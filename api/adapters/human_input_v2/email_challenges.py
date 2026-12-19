@@ -108,8 +108,8 @@ class RedisChallenges:
         """Read the current lifetime after mail delivery, treating missing proof as expired."""
         try:
             remaining = self._redis.ttl(self._challenge_key(delivery_id, token))
-            if not isinstance(remaining, int):
-                raise ValueError("Invalid Redis TTL response")
+            if type(remaining) is not int:
+                raise EmailOtpError(OtpFailure.UNAVAILABLE)
             return max(0, remaining)
         except (RedisError, ValidationError):
             raise EmailOtpError(OtpFailure.UNAVAILABLE) from None

@@ -297,7 +297,8 @@ class SQLAlchemyFormTransactions:
         if app_id is None:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, delivery.tenant_id, app_id).get_form_by_id(delivery.form_id)
-        assert form is not None
+        if form is None:
+            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         recipient = SQLAlchemyRecipientRepository(session, form.tenant_id, form.id).get_recipient(delivery.recipient_id)
         if recipient is None or not isinstance(recipient.subject, ContactRecipientSubject):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)

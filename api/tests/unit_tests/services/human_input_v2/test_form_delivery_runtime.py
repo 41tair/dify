@@ -2873,7 +2873,8 @@ def test_console_approval_rejects_invalid_submission(
 
 
 @pytest.mark.parametrize(
-    "scenario", ["unknown_token", "wrong_account", "wrong_surface", "wrong_form", "wrong_tenant", "removed_contact"]
+    "scenario",
+    ["unknown_token", "wrong_account", "wrong_surface", "wrong_form", "wrong_tenant", "removed_contact", "lost_form"],
 )
 def test_console_approval_requires_the_delivery_recipient(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, scenario: str
@@ -2888,6 +2889,9 @@ def test_console_approval_requires_the_delivery_recipient(
         delivery = session.scalar(sa.select(HumanInputDelivery))
         assert delivery is not None
         match scenario:
+            case "lost_form":
+                # The scoped row can disappear between owner resolution and the second read.
+                monkeypatch.setattr(SQLAlchemyFormRepository, "get_form_by_id", lambda *_: None)
             case "unknown_token":
                 token = "unknown-token"
             case "wrong_account":

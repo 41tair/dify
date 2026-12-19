@@ -528,11 +528,14 @@ def test_cross_tenant_owner_chain_is_rejected(context: Context, owner: str) -> N
     assert not context.sent_emails
 
 
-def test_no_access_token_is_returned_if_challenge_expires_during_send(context: Context) -> None:
-    context.redis.ttl.return_value = 0
+@pytest.mark.parametrize("ttl", [None, "unavailable", True])
+def test_invalid_ttl_rejects_the_challenge_but_keeps_the_send_audit(context: Context, ttl: object) -> None:
+    context.redis.ttl.return_value = ttl
     with pytest.raises(EmailOtpError) as error:
         context.service.request_access(context.token)
-    assert error.value.reason == OtpFailure.CHALLENGE_EXPIRED
+    assert error.value.reason == OtpFailure.UNAVAILABLE
+    with context.sessions() as session:
+        assert isinstance(session.scalars(sa.select(HumanInputAuditEvent)).one().payload, OtpSendEvent)
 
 
 def test_redis_verification_outage_is_audited_without_logging_its_command(
