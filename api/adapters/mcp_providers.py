@@ -42,7 +42,7 @@ class MCPRemote:
         Args:
             tenant_id: Tenant ID for encryption
             new_server_url: The new server URL to validate
-            validation_data: Provider data obtained from get_provider_for_url_validation
+            validation_data: Scoped snapshot with the submitted replacement headers resolved.
 
         Returns:
             ServerUrlValidationResult: Validation result with connection status and tools if successful
@@ -70,12 +70,19 @@ class MCPRemote:
             )
 
         # Perform network validation - this is the expensive operation that should be outside session
-        reconnect_result = MCPRemote.reconnect(
-            server_url=new_server_url,
-            headers=validation_data.headers,
-            timeout=validation_data.timeout,
-            sse_read_timeout=validation_data.sse_read_timeout,
-        )
+        headers = validation_data.headers.get_secret_value()
+        try:
+            reconnect_result = MCPRemote.reconnect(
+                server_url=new_server_url,
+                headers=headers.copy(),
+                timeout=validation_data.timeout,
+                sse_read_timeout=validation_data.sse_read_timeout,
+            )
+        except ValueError:
+            # A remote error can include part of an authorization header, even without its scheme.
+            if headers:
+                raise ValueError("Failed to re-connect MCP server") from None
+            raise
         return ServerUrlValidationResult(
             needs_validation=True,
             validation_passed=True,

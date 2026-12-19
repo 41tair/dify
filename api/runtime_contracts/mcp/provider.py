@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, Secret
 
 from runtime_contracts.mcp.types import OAuthClientInformation, OAuthMetadata
 
@@ -55,7 +55,8 @@ class ProviderUrlValidationData(BaseModel):
     """Data required for URL validation, extracted from database to perform network operations outside of session"""
 
     current_server_url_hash: str
-    headers: dict[str, str]
+    source_headers: str | None = Field(exclude=True, repr=False)
+    headers: Secret[dict[str, str]] = Field(exclude=True, repr=False)
     timeout: float | None
     sse_read_timeout: float | None
 

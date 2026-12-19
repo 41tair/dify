@@ -1,5 +1,6 @@
 """OpenAPI MCP management uses detached admissions and scoped persistence across remote calls."""
 
+import json
 from collections.abc import Callable, Iterator
 
 import pytest
@@ -9,10 +10,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest
 
 from adapters.mcp_providers import MCPRemote
+from clients.mcp.error import MCPError
 from clients.mcp.provider import MCPProviderEntity
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import McpProviderPayload, McpProviderResponse
 from controllers.openapi.mcp_providers import McpProviderApi, McpProviderRefreshApi, McpProvidersApi
+from core.helper import encrypter
 from models.tools import MCPToolProvider
 from runtime_contracts.mcp.provider import IdentityMode, ReconnectResult, ServerUrlValidationResult
 from runtime_contracts.mcp.types import Tool
@@ -211,3 +214,123 @@ def test_revoked_provider_cannot_be_reauthorized_by_an_inflight_refresh(
         assert saved is not None
         assert not saved.authed
         assert not saved.tool_dict
+
+
+@pytest.mark.parametrize("headers", [None, {}, {"X-New": "new-token"}, {"X-Keep": "ke******en", "X-New": "new-token"}])
+def test_changed_url_uses_only_the_effective_replacement_headers(
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    active_transactions: list[object],
+    headers: dict[str, str] | None,
+) -> None:
+    provider = persist_provider(sqlite_session_factory, credentials={"access_token": "oauth-token"})
+    with sqlite_session_factory.begin() as session:
+        session.merge(provider).encrypted_headers = json.dumps(
+            {
+                key: encrypter.encrypt_token(TENANT_ID, value)
+                for key, value in {"X-Keep": "keep-token", "X-Removed": "removed-token"}.items()
+            }
+        )
+    expected = dict(headers or {})
+    if expected.get("X-Keep") == "ke******en":
+        expected["X-Keep"] = "keep-token"
+    seen: list[dict[str, str]] = []
+
+    def reconnect(*, headers: dict[str, str], **_kwargs: object) -> ReconnectResult:
+        assert not active_transactions
+        seen.append(headers.copy())
+        headers["X-Transport"] = "transient"
+        return ReconnectResult(authed=True, tools="[]", encrypted_credentials="{}")
+
+    monkeypatch.setattr(MCPRemote, "reconnect", staticmethod(reconnect))
+    body = _body().model_copy(
+        update={"server_url": SERVER_URL + "/v2", "headers": dict(headers) if headers is not None else None}
+    )
+    api = McpProviderApi()
+    updated = _handler(api.put)(api, CONTEXT, TENANT_ID, PROVIDER_ID, body=body)
+    assert isinstance(updated, McpProviderResponse)
+    assert seen == [expected]
+    assert body.headers == headers
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert saved.to_entity().decrypt_headers() == expected
+        assert saved.to_entity().decrypt_server_url() == body.server_url
+        assert not any(value in (saved.encrypted_headers or "") for value in expected.values())
+    assert not any(
+        value in updated.model_dump_json() for value in ("new-token", "keep-token", "removed-token", "oauth-token")
+    )
+
+
+def test_connection_error_does_not_echo_submitted_headers_or_change_provider(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    persist_provider(sqlite_session_factory, authed=True)
+
+    def unavailable(**_kwargs: object) -> None:
+        raise MCPError("Remote rejected secret-token")
+
+    monkeypatch.setattr("adapters.mcp_providers.MCPClient", unavailable)
+    body = _body().model_copy(
+        update={"server_url": SERVER_URL + "/v2", "headers": {"Authorization": "Bearer secret-token"}}
+    )
+    api = McpProviderApi()
+    with pytest.raises(BadRequest, match="Failed to re-connect") as error:
+        _handler(api.put)(api, CONTEXT, TENANT_ID, PROVIDER_ID, body=body)
+    assert "secret-token" not in str(error.value)
+    with sqlite_session_factory() as session:
+        row = session.get(MCPToolProvider, PROVIDER_ID)
+        assert row is not None
+        assert row.to_entity().decrypt_server_url() == SERVER_URL
+        assert row.encrypted_headers is None
+        assert row.authed
+
+
+def test_inflight_discovery_cannot_restore_a_concurrently_replaced_header(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    persist_provider(sqlite_session_factory, authed=True)
+
+    def rotate(**_kwargs: object) -> ReconnectResult:
+        with sqlite_session_factory.begin() as session:
+            row = session.get(MCPToolProvider, PROVIDER_ID)
+            assert row is not None
+            row.encrypted_headers = json.dumps({"X-Secret": encrypter.encrypt_token(TENANT_ID, "rotated-token")})
+        return ReconnectResult(authed=True, tools="[]", encrypted_credentials="{}")
+
+    monkeypatch.setattr(MCPRemote, "reconnect", staticmethod(rotate))
+    body = _body().model_copy(update={"server_url": SERVER_URL + "/v2"})
+    api = McpProviderApi()
+    with pytest.raises(BadRequest, match="connection settings changed"):
+        _handler(api.put)(api, CONTEXT, TENANT_ID, PROVIDER_ID, body=body)
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert saved.to_entity().decrypt_headers() == {"X-Secret": "rotated-token"}
+        assert saved.to_entity().decrypt_server_url() == SERVER_URL
+
+
+def test_a_mask_cannot_send_a_stored_header_to_a_different_server(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = persist_provider(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.merge(provider).encrypted_headers = json.dumps(
+            {"X-Key": encrypter.encrypt_token(TENANT_ID, "keep-token")}
+        )
+
+    def reject_call(**_kwargs: object) -> None:
+        pytest.fail("a masked header must not be sent to another origin")
+
+    monkeypatch.setattr(MCPRemote, "reconnect", staticmethod(reject_call))
+    api = McpProviderApi()
+    body = _body().model_copy(
+        update={"server_url": "https://other.example.com/sse", "headers": {"X-Key": "ke******en"}}
+    )
+    with pytest.raises(BadRequest, match="changing server origin"):
+        _handler(api.put)(api, CONTEXT, TENANT_ID, PROVIDER_ID, body=body)
+    with sqlite_session_factory() as session:
+        row = session.get(MCPToolProvider, PROVIDER_ID)
+        assert row is not None
+        assert row.to_entity().decrypt_server_url() == SERVER_URL
+        assert row.to_entity().decrypt_headers() == {"X-Key": "keep-token"}

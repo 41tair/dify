@@ -478,3 +478,11 @@ def test_to_api_response_reads_the_updated_at_as_utc() -> None:
 
     # Assert
     assert response["updated_at"] == int(recorded_at.replace(tzinfo=UTC).timestamp())
+
+
+def test_resolve_headers_rejects_undecryptable_masks_without_returning_ciphertext() -> None:
+    entity = _build_mcp_provider_entity()
+    entity.headers = {"X-Token": "opaque"}
+    with patch.object(MCPProviderEntity, "_decrypt_dict", return_value=entity.headers):
+        with pytest.raises(ValueError, match="Unable to restore"):
+            entity.resolve_headers({"X-Token": "******"}, "https://example.com/v2")

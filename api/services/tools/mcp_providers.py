@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from runtime_contracts.mcp.provider import (
@@ -48,7 +48,7 @@ class ProviderInput:
     icon_background: str
     server_identifier: str
     configuration: MCPConfiguration
-    headers: dict[str, str]
+    headers: dict[str, str] = field(repr=False)
     authentication: MCPAuthentication | None
 
 
@@ -61,9 +61,14 @@ class ProviderKey:
 class Providers[Snapshot, View](Protocol):
     def create(self, tenant_id: str, account_id: str, data: ProviderInput, mode: IdentityMode) -> View: ...
     def discovery(self, key: ProviderKey, result: ReconnectResult) -> View: ...
-    def validation_data(self, key: ProviderKey) -> ProviderUrlValidationData: ...
+    def validation_data(self, key: ProviderKey, data: ProviderInput) -> ProviderUrlValidationData: ...
     def update(
-        self, key: ProviderKey, data: ProviderInput, result: ServerUrlValidationResult, mode: IdentityMode | None
+        self,
+        key: ProviderKey,
+        data: ProviderInput,
+        validation: ProviderUrlValidationData,
+        result: ServerUrlValidationResult,
+        mode: IdentityMode | None,
     ) -> None: ...
     def delete(self, key: ProviderKey) -> None: ...
     def describe(self, key: ProviderKey) -> View: ...
@@ -114,14 +119,14 @@ class MCPProviderService[Snapshot: ProviderSnapshot, View: ProviderView]:
         """Validate outside both transactions. Only Console can change mode. Omission preserves the locked value
         unless Console must disable forwarding on this deployment.
         """
-        validation = self.providers.validation_data(key)
+        validation = self.providers.validation_data(key, data)
         result = self.remote.validate_server_url_standalone(
             tenant_id=key.tenant_id, new_server_url=data.server_url, validation_data=validation
         )
         mode = None
         if console:
             mode = requested if self.forwarding_enabled() else IdentityMode.OFF
-        self.providers.update(key, data, result, mode)
+        self.providers.update(key, data, validation, result, mode)
 
     def describe(self, key: ProviderKey) -> View:
         """Return the masked view of an admitted workspace provider or report it missing."""

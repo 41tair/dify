@@ -463,3 +463,39 @@ def test_callback_failure_leaves_saved_credentials(
         saved = session.get(MCPToolProvider, PROVIDER_ID)
         assert saved is not None
         assert saved.to_entity().decrypt_credentials()["access_token"] == "old"
+
+
+def test_console_url_change_sends_replacement_value_and_keeps_it_out_of_the_response(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from core.helper import encrypter
+
+    provider = persist_provider(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.merge(provider).encrypted_headers = json.dumps(
+            {"X-Token": encrypter.encrypt_token(TENANT_ID, "old-value")}
+        )
+
+    seen: list[dict[str, str]] = []
+
+    def reconnect(*, headers: dict[str, str], **_kwargs: object) -> ReconnectResult:
+        seen.append(headers)
+        return ReconnectResult(authed=True, tools="[]", encrypted_credentials="{}")
+
+    monkeypatch.setattr(mcp_providers.MCPRemote, "reconnect", staticmethod(reconnect))
+    payload = MCPProviderUpdatePayload(
+        provider_id=PROVIDER_ID,
+        server_url="https://other.example.com/new",
+        name="Docs MCP",
+        icon="icon",
+        icon_type="emoji",
+        server_identifier="docs_mcp",
+        headers={"X-Token": "new-value"},
+    )
+    api = ToolProviderMCPApi()
+    assert unwrap(api.put)(api, payload, CONTEXT) == {"result": "success"}
+    assert seen == [{"X-Token": "new-value"}]
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert saved.to_entity().decrypt_headers() == seen[0]

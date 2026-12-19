@@ -6,6 +6,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+import httpx
 from pydantic import BaseModel
 
 from configs import dify_config
@@ -15,7 +16,7 @@ from enums.tool import ToolProviderType
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import to_utc_timestamp
 from runtime_contracts.i18n import I18nObject
-from runtime_contracts.mcp.provider import IdentityMode
+from runtime_contracts.mcp.provider import UNCHANGED_SERVER_URL_PLACEHOLDER, IdentityMode
 from runtime_contracts.mcp.types import OAuthClientInformation, OAuthClientMetadata, OAuthTokens
 from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 
@@ -251,6 +252,30 @@ class MCPProviderEntity(BaseModel):
     def masked_headers(self) -> dict[str, str]:
         """Masked headers for display"""
         return {key: self._mask_value(value) for key, value in self.decrypt_headers().items()}
+
+    def resolve_headers(self, submitted: dict[str, str], server_url: str) -> dict[str, str]:
+        """Restore only unchanged masks explicitly submitted for this provider. Omitted keys are removed."""
+        candidates = {
+            key: self.headers[key] for key, value in submitted.items() if key in self.headers and MASK_CHAR in value
+        }
+        resolved = submitted.copy()
+        for key, original in self._decrypt_dict(candidates).items():
+            if submitted[key] != self._mask_value(original):
+                continue
+            # The shared decryptor keeps unreadable ciphertext unchanged. Never forward that fallback.
+            if original == candidates[key]:
+                raise ValueError("Unable to restore a masked MCP header. Enter its value again.")
+            resolved[key] = original
+        if resolved != submitted and UNCHANGED_SERVER_URL_PLACEHOLDER not in server_url:
+            # A mask authorizes reuse on this server. A different origin requires an explicit value.
+            try:
+                old = httpx.URL(self.decrypt_server_url())
+                new = httpx.URL(server_url)
+            except httpx.InvalidURL:
+                raise ValueError("Server URL is not valid.") from None
+            if (old.scheme, old.host, old.port) != (new.scheme, new.host, new.port):
+                raise ValueError("Enter MCP header values again when changing server origin.")
+        return resolved
 
     def masked_credentials(self) -> dict[str, str]:
         """Masked credentials for display"""

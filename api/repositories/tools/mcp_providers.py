@@ -9,6 +9,7 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import urlparse
 
+from pydantic import Secret
 from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -238,7 +239,7 @@ class MCPProviderStore:
         icon_type: str,
         icon_background: str,
         server_identifier: str,
-        headers: dict[str, str] | None = None,
+        validation_data: ProviderUrlValidationData | None = None,
         configuration: MCPConfiguration,
         authentication: MCPAuthentication | None = None,
         validation_result: ServerUrlValidationResult | None = None,
@@ -254,6 +255,11 @@ class MCPProviderStore:
         """
         mcp_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
         self._session.refresh(mcp_provider, with_for_update=True)
+        if validation_data is not None and (
+            validation_data.current_server_url_hash != mcp_provider.server_url_hash
+            or validation_data.source_headers != mcp_provider.encrypted_headers
+        ):
+            raise ValueError("MCP provider connection settings changed. Reload and try again.")
         previous_icon = mcp_provider.icon
 
         # Check for duplicate name (excluding current provider)
@@ -304,9 +310,10 @@ class MCPProviderStore:
             # Update optional configuration fields
             self._update_optional_fields(mcp_provider, configuration)
 
-            # Update headers if provided
-            if headers is not None:
-                mcp_provider.encrypted_headers = self._process_headers(headers, mcp_provider, tenant_id)
+            # Persist exactly the values used for this request's discovery, including an explicit clear.
+            if validation_data is not None:
+                headers = validation_data.headers.get_secret_value()
+                mcp_provider.encrypted_headers = self._prepare_encrypted_dict(headers, tenant_id) if headers else None
 
             # Update credentials if provided
             if authentication and authentication.client_id:
@@ -516,23 +523,6 @@ class MCPProviderStore:
 
         return auth_result.response
 
-    def get_provider_for_url_validation(self, *, tenant_id: str, provider_id: str) -> ProviderUrlValidationData:
-        """
-        Get provider data required for URL validation.
-        This method performs database read and should be called within a session.
-
-        Returns:
-            ProviderUrlValidationData: Data needed for standalone URL validation
-        """
-        provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-        provider_entity = provider.to_entity()
-        return ProviderUrlValidationData(
-            current_server_url_hash=provider.server_url_hash,
-            headers=provider_entity.headers,
-            timeout=provider_entity.timeout,
-            sse_read_timeout=provider_entity.sse_read_timeout,
-        )
-
     def _handle_integrity_error(
         self, error: IntegrityError, name: str, server_url: str, server_identifier: str
     ) -> None:
@@ -564,15 +554,6 @@ class MCPProviderStore:
             if value is not None:
                 setattr(mcp_provider, field, value)
 
-    def _process_headers(self, headers: dict[str, str], mcp_provider: MCPToolProvider, tenant_id: str) -> str | None:
-        """Process headers update, handling empty dict to clear headers."""
-        if not headers:
-            return None
-
-        # Merge with existing headers to preserve masked values
-        final_headers = self._merge_headers_with_masked(incoming_headers=headers, mcp_provider=mcp_provider)
-        return self._prepare_encrypted_dict(final_headers, tenant_id)
-
     def _process_credentials(
         self, authentication: MCPAuthentication, mcp_provider: MCPToolProvider, tenant_id: str
     ) -> str:
@@ -584,28 +565,6 @@ class MCPProviderStore:
 
         # Build and encrypt
         return self._build_and_encrypt_credentials(final_client_id, final_client_secret, tenant_id)
-
-    def _merge_headers_with_masked(
-        self, incoming_headers: dict[str, str], mcp_provider: MCPToolProvider
-    ) -> dict[str, str]:
-        """Merge incoming headers with existing ones, preserving unchanged masked values.
-
-        Args:
-            incoming_headers: Headers from frontend (may contain masked values)
-            mcp_provider: The MCP provider instance
-
-        Returns:
-            Final headers dict with proper values (original for unchanged masked, new for changed)
-        """
-        mcp_provider_entity = mcp_provider.to_entity()
-        existing_decrypted = mcp_provider_entity.decrypt_headers()
-        existing_masked = mcp_provider_entity.masked_headers()
-
-        return {
-            key: (str(existing_decrypted[key]) if key in existing_masked and value == existing_masked[key] else value)
-            for key, value in incoming_headers.items()
-            if key in existing_decrypted or value != existing_masked.get(key)
-        }
 
     def _merge_credentials_with_masked(
         self,
@@ -693,15 +652,29 @@ class MCPProviders:
             provider.tools = result.tools
             return store.describe(provider)
 
-    def validation_data(self, key: ProviderKey) -> ProviderUrlValidationData:
+    def validation_data(self, key: ProviderKey, data: ProviderInput) -> ProviderUrlValidationData:
         """Read the workspace provider and detach only URL validation inputs."""
         with self.sessions() as session:
-            return MCPProviderStore(session).get_provider_for_url_validation(
+            provider = MCPProviderStore(session).get_provider_by_id(
                 tenant_id=key.tenant_id, provider_id=key.provider_id
             )
+            entity = provider.to_entity()
+            url_hash, source_headers = provider.server_url_hash, provider.encrypted_headers
+        return ProviderUrlValidationData(
+            current_server_url_hash=url_hash,
+            source_headers=source_headers,
+            headers=Secret(entity.resolve_headers(data.headers, data.server_url)),
+            timeout=entity.timeout,
+            sse_read_timeout=entity.sse_read_timeout,
+        )
 
     def update(
-        self, key: ProviderKey, data: ProviderInput, result: ServerUrlValidationResult, mode: IdentityMode | None
+        self,
+        key: ProviderKey,
+        data: ProviderInput,
+        validation: ProviderUrlValidationData,
+        result: ServerUrlValidationResult,
+        mode: IdentityMode | None,
     ) -> None:
         """Apply validation to the locked provider. Keep the current mode when the caller cannot change it."""
         with self.sessions.begin() as session:
@@ -715,7 +688,7 @@ class MCPProviders:
                 icon_background=data.icon_background,
                 server_identifier=data.server_identifier,
                 configuration=data.configuration,
-                headers=data.headers,
+                validation_data=validation,
                 authentication=data.authentication,
                 identity_mode=mode,
                 validation_result=result,
