@@ -150,11 +150,11 @@ def submit(form: Form) -> Form:
 def test_v1_event_filter_preserves_v2_completion_without_duplicate_events(
     form: Form, status: HumanInputFormStatus
 ) -> None:
-    from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
     from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
     from graphon.engine.filter import EngineEventFilterContext, filter_engine_events
     from graphon.graph import Graph
     from graphon.runtime import ReadOnlyRuntimeStateWrapper
+    from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 
     form = submit(form) if status == HumanInputFormStatus.SUBMITTED else replace(form, status=status)
     node, _ = build_node(form)

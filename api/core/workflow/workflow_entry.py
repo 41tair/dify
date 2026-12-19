@@ -15,7 +15,6 @@ from core.app.entities.app_invoke_entities import build_dify_run_context
 from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
-from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import (
     DifyGraphInitContext,
@@ -62,6 +61,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
+from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 

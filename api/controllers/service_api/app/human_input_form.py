@@ -7,7 +7,6 @@ paused human input forms in workflow/chatflow runs.
 
 import json
 import logging
-from collections.abc import Sequence
 from typing import Annotated, NoReturn, assert_never
 
 from flask import Response, request
@@ -15,14 +14,20 @@ from flask_restx import Api, Resource
 from pydantic import WithJsonSchema
 from werkzeug.exceptions import BadRequest, NotFound
 
-from controllers.common.human_input import HumanInputFormSubmitPayload, stringify_form_default_values
+from controllers.common.human_input import HumanInputFormSubmitPayload
+from controllers.common.human_input_reads import serialize_form_v1
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
 from controllers.service_api.schema import expect_with_user
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.wraps import (
+    FetchUserArg,
+    WhereisUserArg,
+    service_api_resource_admission,
+    validate_app_token,
+)
 from core.db.session_factory import session_factory
-from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
+from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -31,6 +36,7 @@ from core.workflow.nodes.human_input.entities import (
     SelectInputConfig,
 )
 from domain.human_input_v2.values import TenantId
+from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_service_api_form_presentation
 from fields.base import ResponseModel
 from fields.human_input_v2 import (
@@ -45,18 +51,19 @@ from fields.human_input_v2 import (
 )
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
+from machinery.context import AppRequestContext
 from models.model import App, EndUser
-from repositories.human_input_v2.form_repository import Form as V2Form
 from services.human_input_service import (
-    Form,
     FormExpiredError,
     FormNotFoundError,
     FormSubmittedError,
     InvalidFormDataError,
     ServiceAPIHumanInputService,
 )
+from services.human_input_v2.form_contracts import FormDefinitionV1, ServiceAPIFormActor
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-from services.human_input_v2.submission_service import HumanInputSubmissionService, ServiceAPIFormActor
+from services.human_input_v2.form_queries import require_service_form
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 logger = logging.getLogger(__name__)
 
@@ -82,30 +89,6 @@ register_response_schema_models(
     HumanInputFormDefinitionResponse,
     HumanInputFormSubmitResponse,
 )
-
-
-def _jsonify_form_definition(form: Form, *, inputs: Sequence[FormInputConfig] = ()) -> Response:
-    definition_payload = form.get_definition().model_dump(mode="json")
-    payload = {
-        "form_content": definition_payload["rendered_content"],
-        "inputs": [form_input.model_dump(mode="json") for form_input in inputs],
-        "resolved_default_values": stringify_form_default_values(definition_payload["default_values"]),
-        "user_actions": definition_payload["user_actions"],
-        "expiration_time": to_timestamp(form.expiration_time),
-    }
-    return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
-
-
-def _ensure_form_belongs_to_app(form: Form, app_model: App) -> None:
-    if form.app_id != app_model.id or form.tenant_id != app_model.tenant_id:
-        raise NotFound("Form not found")
-
-
-def _ensure_form_is_allowed_for_service_api(form: Form) -> None:
-    # Keep app-token callers scoped to the public web-form surface; internal HITL
-    # routes must continue to flow through console-only authentication.
-    if not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.SERVICE_API):
-        raise NotFound("Form not found")
 
 
 def _form_input_response(form_input: FormInputConfig) -> HumanInputResponse:
@@ -152,9 +135,9 @@ def _form_input_response(form_input: FormInputConfig) -> HumanInputResponse:
             assert_never(form_input)
 
 
-def _jsonify_v2_form_definition(form: V2Form) -> Response:
+def _jsonify_v2_form_definition(resolved: ResolvedForm, expiration_time: int | None) -> Response:
     """Serialize an authorized form using explicitly constructed response DTOs."""
-    presentation = build_service_api_form_presentation(form.resolved_form)
+    presentation = build_service_api_form_presentation(resolved)
     response = HumanInputFormDefinitionResponse(
         form_content=presentation.form_content,
         inputs=[_form_input_response(form_input) for form_input in presentation.inputs],
@@ -163,7 +146,7 @@ def _jsonify_v2_form_definition(form: V2Form) -> Response:
             HumanInputActionResponse(id=action.id, title=action.title, button_style=action.button_style)
             for action in presentation.user_actions
         ],
-        expiration_time=to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+        expiration_time=expiration_time,
     )
     return Response(response.model_dump_json(), mimetype="application/json")
 
@@ -232,27 +215,18 @@ class WorkflowHumanInputFormApi(Resource):
         "Form retrieved successfully",
         service_api_ns.models[HumanInputFormDefinitionResponse.__name__],
     )
-    @validate_app_token
-    def get(self, app_model: App, form_token: str):
-        service = self._service or ServiceAPIHumanInputService(session_factory.get_session_maker())
-        form = service.get_form_by_token(form_token)
-        if form is None:
-            v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
-            try:
-                v2_form = v2_service.get_service_api_form(
-                    actor=ServiceAPIFormActor(tenant_id=TenantId(app_model.tenant_id), app_id=app_model.id),
-                    form_token=form_token,
-                    ip_address=extract_remote_ip(request) or None,
-                )
-            except HumanInputFormError as error:
-                _raise_form_error(error)
-            return _jsonify_v2_form_definition(v2_form)
-
-        _ensure_form_belongs_to_app(form, app_model)
-        _ensure_form_is_allowed_for_service_api(form)
-        service.ensure_form_active(form)
-        inputs = service.resolve_form_inputs(form)
-        return _jsonify_form_definition(form, inputs=inputs)
+    @service_api_resource_admission
+    def get(self, context: AppRequestContext, form_token: str):
+        """Read only the admitted app's form and retain Service API status codes for both versions."""
+        try:
+            form = application_services().human_input_forms.service_api(
+                context, form_token, extract_remote_ip(request) or None
+            )
+        except HumanInputFormError as error:
+            _raise_form_error(error)
+        if isinstance(form, FormDefinitionV1):
+            return Response(json.dumps(serialize_form_v1(form), ensure_ascii=False), mimetype="application/json")
+        return _jsonify_v2_form_definition(form.resolved_form, to_timestamp(form.expiration_time))
 
     @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
     @service_api_ns.doc(
@@ -314,8 +288,10 @@ class WorkflowHumanInputFormApi(Resource):
                 _raise_form_error(error)
             return {}, 200
 
-        _ensure_form_belongs_to_app(form, app_model)
-        _ensure_form_is_allowed_for_service_api(form)
+        try:
+            require_service_form(form, AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id))
+        except HumanInputFormError as error:
+            _raise_form_error(error)
 
         recipient_type = form.recipient_type
         if recipient_type is None:

@@ -23,9 +23,7 @@ from controllers.console.human_input_form import (
     _jsonify_form_definition,
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
-from core.repositories.human_input_repository import HumanInputFormRecord
 from core.workflow.human_input_adapter import DeliveryMethodType
-from core.workflow.human_input_policy import HumanInputSurface
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
     SelectInputConfig,
@@ -33,17 +31,22 @@ from core.workflow.nodes.human_input.entities import (
     UserActionConfig,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.recipients import HumanInputSurface, RecipientType
 from domain.rbac.permissions import AppAgentBinding, RBACPermission, RBACResourceScope
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from machinery.context import RequestContext
 from models import Account
 from models.enums import WorkflowRunTriggeredFrom
-from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
+from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord
 from services.enterprise.rbac_service import RBACService
-from services.human_input_service import Form
+from services.human_input_service import Form, HumanInputService
+from services.human_input_v2.form_contracts import FormDefinitionV1
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app
 from tests.helpers.unit.rbac_fakes import RBACDomain
@@ -130,6 +133,11 @@ def _form(
     return Form(record)
 
 
+@pytest.fixture(autouse=True)
+def bind_form_queries(app: Flask, application_service_graph: ApplicationServices) -> None:
+    app.extensions["application_services"] = application_service_graph
+
+
 def test_jsonify_form_definition() -> None:
     expiration = datetime(2024, 1, 1, tzinfo=UTC)
     definition = FormDefinition(
@@ -139,7 +147,7 @@ def test_jsonify_form_definition() -> None:
     )
     form = _form(definition=definition)
 
-    response = _jsonify_form_definition(form)
+    response = _jsonify_form_definition(FormDefinitionV1(form.get_definition().model_dump(), form.expiration_time))
 
     assert isinstance(response, Response)
     payload = json.loads(response.get_data(as_text=True))
@@ -160,30 +168,20 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
         rendered_content="# Rendered prompt",
         expiration_time=expiration,
     )
-    form = _form(definition=definition, tenant_id="tenant-1")
+    form = _form(definition=definition, tenant_id="tenant-1", recipient_type=RecipientType.CONSOLE)
     resolved_input = SelectInputConfig(
         output_variable_name="choice",
         option_source=StringListSource(type=ValueSourceType.CONSTANT, value=["a"]),
     )
 
-    class _ServiceStub:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            pass
-
-        def get_form_definition_by_token_for_console(self, _token: str) -> Mock:
-            return form
-
-        def resolve_form_inputs(self, resolved_form: Mock) -> list[SelectInputConfig]:
-            assert resolved_form is form
-            return [resolved_input]
-
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
+    monkeypatch.setattr(HumanInputService, "get_form_by_token", lambda self, token: form)
+    monkeypatch.setattr(HumanInputService, "resolve_form_inputs", lambda self, value: [resolved_input])
 
     api = ConsoleHumanInputFormApi()
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/token", method="GET"):
-        response = handler(api, "tenant-1", form_token="token")
+        response = handler(api, RequestContext("id", None, "user", "tenant-1"), form_token="token")
 
     payload = json.loads(response.get_data(as_text=True))
     assert payload["form_content"] == definition.form_content
@@ -192,21 +190,14 @@ def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch
 
 
 def test_get_form_definition_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    class _ServiceStub:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            pass
-
-        def get_form_definition_by_token_for_console(self, _token: str) -> Mock:
-            return None
-
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
+    monkeypatch.setattr(HumanInputService, "get_form_by_token", lambda self, token: None)
 
     api = ConsoleHumanInputFormApi()
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/token", method="GET"):
         with pytest.raises(NotFoundError):
-            handler(api, "tenant-1", form_token="token")
+            handler(api, RequestContext("id", None, "user", "tenant-1"), form_token="token")
 
 
 def test_post_form_invalid_recipient_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -604,7 +595,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
     handler = unwrap(api.get)
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
-        response = handler(api, "tenant-1", form_token="console-get-token")
+        response = handler(api, RequestContext("id", None, "user", "tenant-1"), form_token="console-get-token")
 
     parsed = FormDefinition.model_validate_json(response.get_data(as_text=True))
     assert parsed.form_content == "# Approve release"
@@ -613,7 +604,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):
         with pytest.raises(NotFoundError):
-            handler(api, "tenant-other", form_token="console-get-token")
+            handler(api, RequestContext("id", None, "user", "tenant-other"), form_token="console-get-token")
 
 
 def test_post_form_submits_real_form_via_session_factory(

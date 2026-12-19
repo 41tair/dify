@@ -27,6 +27,7 @@ from core.workflow.nodes.human_input_v2.entities import Contact
 from dify_app import DifyApp
 from domain.human_input_v2.values import ContactId, TenantId
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager
 from graphon.variables.segments import StringSegment
 from libs.external_api import ExternalApi
@@ -88,7 +89,10 @@ def console_app() -> DifyApp:
 
 @pytest.fixture
 def console_form(
-    console_app: DifyApp, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    application_service_graph: ApplicationServices,
+    console_app: DifyApp,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> ConsoleForm:
     tenant = make_tenant(tenant_id=str(uuid4()))
     active_tenant = make_tenant(tenant_id=str(uuid4()))
@@ -154,6 +158,7 @@ def console_form(
     scenario = ConsoleForm(
         console_app.test_client(), sqlite_session_factory, form, recipient, ContactId(identity.id), account
     )
+    monkeypatch.setitem(console_app.extensions, "application_services", application_service_graph)
     monkeypatch.setitem(console_app.extensions, "test_console_form", scenario)
     return scenario
 

@@ -21,13 +21,15 @@ from controllers.web import web_ns
 from controllers.web.wraps import WebApiResource
 from core.db.session_factory import session_factory
 from domain.human_input_v2.values import TenantId
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.human_input_v2 import ResolvedForm, build_resolved_form_response
 from libs.external_api import error_responses
 from libs.helper import dump_response, extract_remote_ip, to_timestamp
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
+from services.human_input_v2.form_contracts import WebAppFormActor
 from services.human_input_v2.form_errors import HumanInputFormError
-from services.human_input_v2.submission_service import HumanInputSubmissionService, WebAppFormActor
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 
 class WebAppHumanInputV2SubmitPayload(BaseModel):
@@ -68,18 +70,16 @@ class WebAppHumanInputV2FormApi(WebApiResource):
     @web_ns.response(200, "Form retrieved", web_ns.models[WebAppHumanInputV2FormDefinitionResponse.__name__])
     def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, form_token: str):
         actor = _web_app_actor(app_model, end_user)
-        service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
+        service = application_services().human_input_forms
         try:
-            form = service.get_web_app_form(
-                actor=actor, form_token=form_token, ip_address=extract_remote_ip(request) or None
-            )
+            form = service.web_app(actor, form_token, extract_remote_ip(request) or None)
         except HumanInputFormError as exc:
             raise form_http_error(exc, message="The approval could not be accepted.") from exc
         return dump_response(
             WebAppHumanInputV2FormDefinitionResponse,
             {
                 "resolved_form": build_resolved_form_response(form.resolved_form),
-                "expiration_time": to_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+                "expiration_time": to_timestamp(form.expiration_time),
             },
         )
 

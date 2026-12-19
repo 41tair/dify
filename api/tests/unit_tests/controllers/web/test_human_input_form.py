@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -15,7 +16,6 @@ from werkzeug.exceptions import Forbidden
 import controllers.web.human_input_form as human_input_module
 from controllers.common.errors import NotFoundError
 from controllers.web.error import WebFormRateLimitExceededError
-from core.repositories.human_input_repository import HumanInputFormRecord
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
     ParagraphInputConfig,
@@ -23,13 +23,18 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from extensions.ext_application_services import ApplicationServices
+from machinery.context import AppRequestContext
 from models import Tenant
 from models.account import TenantStatus
 from models.enums import CustomizeTokenStrategy
 from models.human_input import RecipientType
 from models.model import App, AppMode, IconType, Site
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord
 from services.entities.feature_entities import FeatureModel
+from services.feature_service import FeatureService
 from services.human_input_service import Form, FormExpiredError
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
 
 HumanInputFormApi = human_input_module.HumanInputFormApi
 HumanInputFormUploadTokenApi = human_input_module.HumanInputFormUploadTokenApi
@@ -42,11 +47,12 @@ pytestmark = [
 
 
 @pytest.fixture
-def app() -> Flask:
+def app(application_service_graph: ApplicationServices) -> Flask:
     """Configure a minimal Flask app for request contexts."""
 
     app = Flask(__name__)
     app.config["TESTING"] = True
+    app.extensions["application_services"] = application_service_graph
     return app
 
 
@@ -179,10 +185,13 @@ def test_get_form_includes_site(
     service_mock.get_form_by_token.return_value = form
     resolved_input = ParagraphInputConfig(output_variable_name="name")
     service_mock.resolve_form_inputs.return_value = [resolved_input]
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     monkeypatch.setattr(
-        human_input_module.FeatureService,
+        FeatureService,
         "get_features",
         lambda tenant_id, **_kwargs: FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True),
     )
@@ -299,12 +308,15 @@ def test_get_form_uses_runtime_select_options(
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
     service_mock.resolve_form_inputs.return_value = runtime_inputs
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     def mock_get_features(tenant_id: str, exclude_vector_space: bool = False) -> FeatureModel:
         return FeatureModel(can_replace_logo=True)
 
-    monkeypatch.setattr(human_input_module.FeatureService, "get_features", mock_get_features)
+    monkeypatch.setattr(FeatureService, "get_features", mock_get_features)
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         response = HumanInputFormApi().get("token-1")
@@ -396,10 +408,13 @@ def test_get_form_rejects_console_tokens(
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
     service_mock.resolve_form_inputs.return_value = list[object]()
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     monkeypatch.setattr(
-        human_input_module.FeatureService,
+        FeatureService,
         "get_features",
         lambda tenant_id, **_kwargs: FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True),
     )
@@ -448,7 +463,10 @@ def test_get_form_raises_forbidden_when_site_missing(
     monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         with pytest.raises(Forbidden):
@@ -496,7 +514,10 @@ def test_get_form_raises_forbidden_when_tenant_archived(
     monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         with pytest.raises(Forbidden):
@@ -581,7 +602,10 @@ def test_get_form_rate_limited(monkeypatch: pytest.MonkeyPatch, app: Flask) -> N
 
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = None
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         with pytest.raises(WebFormRateLimitExceededError):
@@ -604,8 +628,13 @@ def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask) ->
     monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
-    service_mock.ensure_form_active.side_effect = FormExpiredError("form-id")
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    service_mock.ensure_form_active.side_effect = FormStateError(
+        HumanInputFormErrorCode.EXPIRED, form_id="form-id"
+    )
+    services: ApplicationServices = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+    )
 
     with app.test_request_context("/api/form/human_input/token-1", method="GET"):
         with pytest.raises(FormExpiredError):
@@ -648,44 +677,14 @@ def test_public_mutations_reject_console_tokens(
             api.post("token-1")
 
 
-def test_get_app_site_from_form_resolves_app_site_and_tenant_via_session_factory(
-    database_session: Session,
+def test_form_site_rejects_missing_or_mismatched_app(
+    database_session: Session, application_service_graph: ApplicationServices
 ) -> None:
-    """Helper resolves App, Site, and active Tenant in one short-lived session_factory session."""
-
-    tenant, app_model, site = _persist_app_site(database_session)
-    assert site is not None
-    form = _public_form(
-        RecipientType.STANDALONE_WEB_APP,
-        tenant_id=tenant.id,
-        app_id=app_model.id,
-    )
-
-    resolved_app, resolved_site, resolved_tenant = human_input_module._get_app_site_from_form(form)
-
-    assert resolved_app.id == app_model.id
-    assert resolved_site.id == site.id
-    assert resolved_tenant.id == tenant.id
-    assert resolved_tenant.plan == "basic"
-
-
-def test_get_app_site_from_form_rejects_missing_or_mismatched_app(database_session: Session) -> None:
-    """Helper raises NotFoundError when App is absent or belongs to another tenant."""
-
+    """A public form must never resolve a site from a different workspace."""
     _, app_model, _ = _persist_app_site(database_session)
-    missing_app_form = _public_form(
-        RecipientType.STANDALONE_WEB_APP,
-        tenant_id=app_model.tenant_id,
-        app_id=str(uuid4()),
-    )
-    mismatched_tenant_form = _public_form(
-        RecipientType.STANDALONE_WEB_APP,
-        tenant_id=str(uuid4()),
-        app_id=app_model.id,
-    )
-
-    with pytest.raises(NotFoundError):
-        human_input_module._get_app_site_from_form(missing_app_form)
-
-    with pytest.raises(NotFoundError):
-        human_input_module._get_app_site_from_form(mismatched_tenant_form)
+    for context in [
+        AppRequestContext(tenant_id=app_model.tenant_id, app_id=str(uuid4())),
+        AppRequestContext(tenant_id=str(uuid4()), app_id=app_model.id),
+    ]:
+        with pytest.raises(HumanInputFormError):
+            application_service_graph.human_input_forms.site(context)

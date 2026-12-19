@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from core.repositories.human_input_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
-from core.workflow.human_input_policy import resolve_variable_select_input_options
+from adapters.human_input_runtime import resolve_variable_select_input_options
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.engine.filter import EngineEventFilterContext
 from graphon.engine_events import (
@@ -17,6 +16,7 @@ from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprec
 from graphon.enums import BuiltinNodeTypes
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.segments import StringSegment
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 
 from .constants import OUTPUT_FIELD_ACTION_ID, OUTPUT_FIELD_ACTION_VALUE, OUTPUT_FIELD_RENDERED_CONTENT, TIMEOUT_HANDLE
 from .pause_reason import HumanInputRequired

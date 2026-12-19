@@ -10,7 +10,6 @@ from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
 from core.db.session_factory import session_factory as v2_session_factory
-from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input_v2.values import TenantId
 from extensions.ext_database import db
@@ -20,6 +19,7 @@ from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from models.human_input import HumanInputForm
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormExpirationRepository
+from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 from services.human_input_service import HumanInputService
 from services.human_input_v2.form_service import handle_form_timeouts
 from tasks.app_generate.workflow_execute_task import WORKFLOW_BASED_APP_EXECUTION_QUEUE

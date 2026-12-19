@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import NamedTuple, Protocol, cast
 
 from enums import DeploymentEdition
+from libs.helper import build_icon_url
 from services.app.definition_contracts import AppSiteConfiguration
 from services.entities.feature_entities import FeatureModel
 from services.errors.file import FileNotExistsError
@@ -87,6 +88,21 @@ class WebAppRuntimeQueryService:
             site_icon_url = None
             site_icon_unavailable = True
 
+        return self._bootstrap(record, features, site_icon_url, site_icon_unavailable)
+
+    def form_bootstrap(self, record: WebAppRuntimeRecord) -> WebAppBootstrap:
+        """Render an admitted form site with the legacy signed icon URL and no EndUser identity."""
+        features = self._workspace_features(record.tenant_id)
+        return self._bootstrap(record, features, build_icon_url(record.site.icon_type, record.site.icon), False)
+
+    def _bootstrap(
+        self,
+        record: WebAppRuntimeRecord,
+        features: FeatureModel,
+        site_icon_url: str | None,
+        site_icon_unavailable: bool,
+    ) -> WebAppBootstrap:
+        """Apply identical branding and visibility to detached site records on either transport."""
         site = cast(dict[str, str | bool | None], record.site._asdict())
         site["icon_url"] = site_icon_url
         if site_icon_unavailable:

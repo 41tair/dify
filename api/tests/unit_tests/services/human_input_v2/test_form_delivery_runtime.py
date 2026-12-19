@@ -1687,12 +1687,12 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         WorkflowPauseStreamResponse,
     )
     from core.db.session_factory import session_factory
-    from core.workflow.human_input_policy import HumanInputSurface
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
+    from domain.human_input.recipients import HumanInputSurface
     from graphon.entities import WorkflowStartReason
     from graphon.runtime import RuntimeState
-    from models.human_input import HumanInputForm as LegacyForm
+    from models.human_input import HumanInputForm as FormV1
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
     from services import workflow_event_snapshot_service
     from services.human_input_v2.composition import build_human_input_delivery_service
@@ -1706,16 +1706,16 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         form_service=context.service,
         delivery_service=build_human_input_delivery_service(tenant_id=_TENANT, session_factory=context.sessions),
     ).prepare_form(node_execution_id=_EXECUTION, node_data=_node(recipient), variable_pool=VariablePool())
-    legacy_definition = FormDefinition(
+    serialize_form_v1 = FormDefinition(
         form_content="Legacy content", rendered_content="Legacy content", expiration_time=prepared.form.expiration_time
     )
     with context.sessions.begin() as session:
-        legacy_form = LegacyForm(
+        legacy_form = FormV1(
             tenant_id=_TENANT,
             app_id=_APP,
             workflow_run_id=_RUN,
             node_id="legacy-node",
-            form_definition=legacy_definition.model_dump_json(),
+            form_definition=serialize_form_v1.model_dump_json(),
             rendered_content="Legacy content",
             expiration_time=prepared.form.expiration_time,
         )
@@ -1829,14 +1829,14 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from graphon.entities.pause_reason import HitlRequired, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
-    from models.human_input import HumanInputForm as LegacyForm
+    from models.human_input import HumanInputForm as FormV1
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
     from services.workflow_pause_service import load_workflow_pause_snapshot
 
     created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
     legacy_id = str(uuid4())
     with context.sessions.begin() as session:
-        legacy = LegacyForm(
+        legacy = FormV1(
             tenant_id=_TENANT,
             app_id=_APP,
             workflow_run_id=_RUN,
@@ -1909,11 +1909,12 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
     from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+    from domain.human_input.recipients import RecipientType
     from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from machinery.context import RequestContext
-    from models.human_input import HumanInputForm as LegacyForm
-    from models.human_input import HumanInputFormRecipient, RecipientType
+    from models.human_input import HumanInputForm as FormV1
+    from models.human_input import HumanInputFormRecipient
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.workflow_run_service import WorkflowRunPausedNode, WorkflowRunService
@@ -1931,7 +1932,7 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     legacy_id = str(uuid4())
     with context.sessions.begin() as session:
         session.add(
-            LegacyForm(
+            FormV1(
                 id=legacy_id,
                 tenant_id=_TENANT,
                 app_id=_APP,
@@ -4019,7 +4020,17 @@ def public_form_approval(
     )
     challenge = otp_service.request_access(token)
     monkeypatch.setattr(controller, "build_email_otp_service", lambda **_kwargs: otp_service)
+    from configs import dify_config
+    from extensions.ext_application_services import build_application_services
+    from extensions.ext_redis import redis_client
+
     app = Flask(__name__)
+    app.extensions["application_services"] = build_application_services(
+        database_client=context.sessions,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_client,
+    )
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
     return PublicFormApproval(app.test_client(), created.form.id, token, challenge, sent_codes[-1][1], redis)
 

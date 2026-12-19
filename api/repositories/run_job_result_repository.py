@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.task_entities import HumanInputRequiredResponse
-from core.workflow.human_input_policy import HumanInputSurface
+from domain.human_input.recipients import HumanInputSurface
 from factories.file_url_factory import re_sign_file_urls
 from graphon.enums import WorkflowExecutionStatus
 from libs.stream import close_stream

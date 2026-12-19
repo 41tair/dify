@@ -73,6 +73,7 @@ from extensions.application_services.files import (
     build_upload_file_delivery,
 )
 from extensions.application_services.human_input_contacts import HumanInputContacts, build_human_input_contacts
+from extensions.application_services.human_input_forms import HumanInputForms, build_human_input_forms
 from extensions.application_services.inner_api import build_inner_api_services
 from extensions.application_services.installation import build_installation_services
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
@@ -462,6 +463,7 @@ class ApplicationServices:
     feature_queries: FeatureQueryService
     file_grants: FileGrantService
     files: FileService
+    human_input_forms: HumanInputForms
     human_input_contacts: HumanInputContacts
     human_input_file_uploads: HumanInputFileUploadService
     message_feedbacks: MessageFeedbackService
@@ -864,6 +866,13 @@ def build_application_services(
         database_client=database_client, retirement=workflow_agent_retirement
     )
 
+    web_app_runtime = WebAppRuntimeQueryService(
+        runtime=app_definition_repository,
+        file_service=file_service,
+        workspace_features=feature_gateway.get_workspace_features,
+        files_url=dify_config.FILES_URL,
+        deployment_edition=deployment_edition,
+    )
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -1100,13 +1109,8 @@ def build_application_services(
             private_app_access_enabled=webapp_auth_enabled,
         ),
         installed_apps=installed_apps,
-        web_app_runtime=WebAppRuntimeQueryService(
-            runtime=app_definition_repository,
-            file_service=file_service,
-            workspace_features=feature_gateway.get_workspace_features,
-            files_url=dify_config.FILES_URL,
-            deployment_edition=deployment_edition,
-        ),
+        web_app_runtime=web_app_runtime,
+        human_input_forms=build_human_input_forms(database_client, app_definition_repository, web_app_runtime),
         explore_banner_queries=ExploreBannerQueryService(
             banners=ExploreBannerQueryRepository(session_factory=database_client),
             enabled=SystemFeatureService.is_explore_banner_enabled(),

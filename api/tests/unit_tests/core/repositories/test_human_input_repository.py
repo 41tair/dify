@@ -13,13 +13,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.repositories.human_input_repository import (
     FormCreateParams,
-    FormNotFoundError,
-    HumanInputFormRecord,
     HumanInputFormRepositoryImpl,
-    HumanInputFormSubmissionRepository,
     _HumanInputFormEntityImpl,
     _HumanInputFormRecipientEntityImpl,
-    _InvalidTimeoutStatusError,
     _WorkspaceMemberInfo,
 )
 from core.workflow.human_input_adapter import (
@@ -59,6 +55,12 @@ from models.human_input import (
     InstantMessageRecipientPayload,
     RecipientType,
     StandaloneWebAppRecipientPayload,
+)
+from repositories.workflow.human_input.form_repository import (
+    FormNotFoundError,
+    HumanInputFormRecord,
+    HumanInputFormSubmissionRepository,
+    _InvalidTimeoutStatusError,
 )
 from services.errors.human_input import FormAlreadyHandledError
 
@@ -421,7 +423,7 @@ class TestHumanInputFormRepositoryImplCases:
             sqlite_session: Session,
         ):
             fixed_now = datetime(2024, 1, 1, 0, 0, 0)
-            monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
+            monkeypatch.setattr("repositories.workflow.human_input.form_repository.naive_utc_now", lambda: fixed_now)
 
             form = _make_form(tenant_id="tenant-1", expiration_time=fixed_now)
             recipient = _make_recipient(form.id)
@@ -968,7 +970,7 @@ class TestHumanInputRepositoryCases:
         repository_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         fixed_now = datetime(2024, 1, 1, 0, 0, 0)
-        monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
+        monkeypatch.setattr("repositories.workflow.human_input.form_repository.naive_utc_now", lambda: fixed_now)
 
         repo = HumanInputFormSubmissionRepository()
         with pytest.raises(FormNotFoundError, match="form not found"):
@@ -1032,7 +1034,7 @@ class TestHumanInputRepositoryCases:
         repository_session: Session, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         fixed_now = datetime(2024, 1, 1, 0, 0, 0)
-        monkeypatch.setattr("core.repositories.human_input_repository.naive_utc_now", lambda: fixed_now)
+        monkeypatch.setattr("repositories.workflow.human_input.form_repository.naive_utc_now", lambda: fixed_now)
 
         form = _human_input_repository_persist_form(repository_session, form_id="f-complex", workflow_run_id=None)
         recipient = _persist_recipient(

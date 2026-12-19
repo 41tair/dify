@@ -8,13 +8,9 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
+from adapters.human_input_runtime import resolve_variable_select_input_options
 from configs import dify_config
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-from core.repositories.human_input_repository import (
-    HumanInputFormRecord,
-    HumanInputFormSubmissionRepository,
-)
-from core.workflow.human_input_policy import resolve_variable_select_input_options
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -39,7 +35,9 @@ from libs.exception import BaseHTTPException
 from models.human_input import RecipientType
 from models.model import App, AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 from services.errors.human_input import FormAlreadyHandledError
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormErrorCode
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 
 _file_access_controller = DatabaseFileAccessController()
@@ -174,20 +172,6 @@ class HumanInputService:
             return None
         return Form(record)
 
-    def get_form_definition_by_token(self, recipient_type: RecipientType, form_token: str) -> Form | None:
-        form = self.get_form_by_token(form_token)
-        if form is None or form.recipient_type != recipient_type:
-            return None
-        self._ensure_not_submitted(form)
-        return form
-
-    def get_form_definition_by_token_for_console(self, form_token: str) -> Form | None:
-        form = self.get_form_by_token(form_token)
-        if form is None or form.recipient_type not in {RecipientType.CONSOLE, RecipientType.BACKSTAGE}:
-            return None
-        self._ensure_not_submitted(form)
-        return form
-
     def resolve_form_inputs(self, form: Form) -> Sequence[FormInputConfig]:
         definition = form.get_definition()
         inputs = list(definition.inputs)
@@ -225,7 +209,12 @@ class HumanInputService:
         if form is None or form.recipient_type != recipient_type:
             raise WebAppDeliveryNotEnabledError()
 
-        self.ensure_form_active(form)
+        try:
+            self.ensure_form_active(form)
+        except FormStateError as error:
+            if error.code is HumanInputFormErrorCode.ALREADY_SUBMITTED:
+                raise FormSubmittedError(form.id) from error
+            raise FormExpiredError(form.id) from error
         normalized_form_data = self._validate_submission(
             form=form,
             selected_action_id=selected_action_id,
@@ -253,19 +242,14 @@ class HumanInputService:
             self.enqueue_resume(result.workflow_run_id)
 
     def ensure_form_active(self, form: Form) -> None:
+        """Check an owned v1 token without writing. Submission takes precedence over either timeout."""
         if form.submitted:
-            raise FormSubmittedError(form.id)
+            raise FormStateError(HumanInputFormErrorCode.ALREADY_SUBMITTED, form_id=form.id)
         if form.status in {HumanInputFormStatus.TIMEOUT, HumanInputFormStatus.EXPIRED}:
-            raise FormExpiredError(form.id)
+            raise FormStateError(HumanInputFormErrorCode.EXPIRED, form_id=form.id)
         now = naive_utc_now()
-        if ensure_naive_utc(form.expiration_time) <= now:
-            raise FormExpiredError(form.id)
-        if self._is_globally_expired(form, now=now):
-            raise FormExpiredError(form.id)
-
-    def _ensure_not_submitted(self, form: Form) -> None:
-        if form.submitted:
-            raise FormSubmittedError(form.id)
+        if ensure_naive_utc(form.expiration_time) <= now or self._is_globally_expired(form, now=now):
+            raise FormStateError(HumanInputFormErrorCode.EXPIRED, form_id=form.id)
 
     def _validate_submission(
         self,

@@ -37,7 +37,7 @@ from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.task_entities import StreamEvent
 from core.db.session_factory import session_factory
-from core.workflow.human_input_policy import HumanInputSurface
+from domain.human_input.recipients import HumanInputSurface
 from models.model import AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.workflow_event_snapshot_service import build_workflow_event_stream

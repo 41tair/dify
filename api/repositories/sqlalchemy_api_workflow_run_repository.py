@@ -33,8 +33,6 @@ from sqlalchemy import and_, delete, func, null, or_, select, tuple_, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, load_only, selectinload, sessionmaker
 
-from core.workflow.human_input_forms import load_form_tokens_by_form_id
-from core.workflow.human_input_policy import HumanInputSurface
 from core.workflow.nodes.human_input.entities import FormDefinition
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
@@ -44,6 +42,7 @@ from core.workflow.nodes.human_input.pause_reason import (
     PauseReason as DifyPauseReason,
 )
 from core.workflow.nodes.human_input.session_binding import default_session_binding
+from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities.pause_reason import (
@@ -83,6 +82,7 @@ from repositories.types import (
     DailyTerminalsStats,
     DailyTokenCostStats,
 )
+from repositories.workflow.human_input.dispositions import load_form_tokens_by_form_id
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.entities.app_invocation_stats import AppWorkflowRunStats
 from services.external_agents.runtime_contracts import LocalState

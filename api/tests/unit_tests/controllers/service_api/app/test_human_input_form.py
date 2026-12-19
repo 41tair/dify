@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -21,9 +22,16 @@ from controllers.service_api.app.human_input_form import (
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from extensions.ext_application_services import ApplicationServices
+from machinery.context import AppRequestContext
 from models.enums import EndUserType
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode, EndUser
+
+
+@pytest.fixture(autouse=True)
+def bind_form_queries(app: Flask, application_service_graph: ApplicationServices) -> None:
+    app.extensions["application_services"] = application_service_graph
 
 
 def _app() -> App:
@@ -73,12 +81,18 @@ class TestWorkflowHumanInputFormApi:
         service_mock.resolve_form_inputs.return_value = [
             SimpleNamespace(model_dump=lambda **_kwargs: {"output_variable_name": "name"})
         ]
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services: ApplicationServices = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.get)
         app_model = _app()
 
         with app.test_request_context("/form/human_input/token-1", method="GET"):
-            response = handler(api, app_model=app_model, form_token="token-1")
+            response = handler(
+                api, context=AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id), form_token="token-1"
+            )
 
         payload = json.loads(response.get_data(as_text=True))
         assert payload == {
@@ -122,12 +136,18 @@ class TestWorkflowHumanInputFormApi:
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
         service_mock.resolve_form_inputs.return_value = [resolved_input]
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services: ApplicationServices = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.get)
         app_model = _app()
 
         with app.test_request_context("/form/human_input/token-1", method="GET"):
-            response = handler(api, app_model=app_model, form_token="token-1")
+            response = handler(
+                api, context=AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id), form_token="token-1"
+            )
 
         payload = json.loads(response.get_data(as_text=True))
         assert payload["inputs"][0]["option_source"]["value"] == ["approve", "reject"]
@@ -141,13 +161,21 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services: ApplicationServices = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.get)
         app_model = _app()
 
         with app.test_request_context("/form/human_input/token-1", method="GET"):
             with pytest.raises(NotFound):
-                handler(api, app_model=app_model, form_token="token-1")
+                handler(
+                    api,
+                    context=AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id),
+                    form_token="token-1",
+                )
 
     @pytest.mark.parametrize(
         "recipient_type",
@@ -171,13 +199,21 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services: ApplicationServices = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_forms=replace(services.human_input_forms, legacy=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.get)
         app_model = _app()
 
         with app.test_request_context("/form/human_input/token-1", method="GET"):
             with pytest.raises(NotFound):
-                handler(api, app_model=app_model, form_token="token-1")
+                handler(
+                    api,
+                    context=AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id),
+                    form_token="token-1",
+                )
 
         service_mock.ensure_form_active.assert_not_called()
 
@@ -380,7 +416,11 @@ def test_get_reads_real_form_via_session_factory(
     app_model = _app()
 
     with app.test_request_context("/form/human_input/service-api-get-token", method="GET"):
-        response = handler(api, app_model=app_model, form_token="service-api-get-token")
+        response = handler(
+            api,
+            context=AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id),
+            form_token="service-api-get-token",
+        )
 
     parsed = HumanInputFormDefinitionResponse.model_validate_json(response.get_data(as_text=True))
     assert parsed.form_content == "Please review {{#$output.note#}}"

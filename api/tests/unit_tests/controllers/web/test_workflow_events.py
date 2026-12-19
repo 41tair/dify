@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common.errors import NotFoundError
 from controllers.web.workflow_events import WorkflowEventsApi
-from core.workflow.human_input_policy import HumanInputSurface
+from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.enums import WorkflowExecutionStatus

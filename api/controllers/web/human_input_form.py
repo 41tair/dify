@@ -3,17 +3,15 @@ Web App Human Input Form APIs.
 """
 
 import logging
-from collections.abc import Sequence
-from typing import Self
 
 from flask import request
 from flask_restx import Resource
-from sqlalchemy import select
 from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
 from controllers.common.errors import NotFoundError
-from controllers.common.human_input import HumanInputFormSubmitPayload, stringify_form_default_values
+from controllers.common.human_input import HumanInputFormSubmitPayload
+from controllers.common.human_input_reads import form_state_error, serialize_form_v1
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
@@ -21,14 +19,11 @@ from controllers.web.error import WebFormRateLimitExceededError
 from controllers.web.site import WebAppSiteResponse
 from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from domain.human_input.recipients import allows_public_link
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
-from models.account import Tenant, TenantStatus
-from models.human_input import RecipientType
-from models.model import App, AppMode, Site
-from services.feature_service import FeatureService
 from services.human_input_service import (
     Form,
     FormExpiredError,
@@ -37,6 +32,8 @@ from services.human_input_service import (
     HumanInputService,
     InvalidFormDataError,
 )
+from services.human_input_v2.form_contracts import FormSiteUnavailableError
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormError
 
 logger = logging.getLogger(__name__)
 
@@ -53,27 +50,6 @@ class HumanInputFormDefinitionResponse(ResponseModel):
     user_actions: list[UserActionConfig]
     expiration_time: int
     site: WebAppSiteResponse | None = None
-
-    @classmethod
-    def from_form(
-        cls,
-        form: Form,
-        *,
-        inputs: Sequence[FormInputConfig] = (),
-        site: WebAppSiteResponse | None = None,
-    ) -> Self:
-        definition_payload = form.get_definition().model_dump(mode="json")
-        expiration_time = to_timestamp(form.expiration_time)
-        if expiration_time is None:
-            raise ValueError("Human input form expiration_time is required")
-        return cls(
-            form_content=definition_payload["rendered_content"],
-            inputs=list(inputs),
-            resolved_default_values=stringify_form_default_values(definition_payload["default_values"]),
-            user_actions=definition_payload["user_actions"],
-            expiration_time=expiration_time,
-            site=site,
-        )
 
 
 class HumanInputFormSubmitResponse(ResponseModel):
@@ -184,29 +160,20 @@ class HumanInputFormApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_ACCESS_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        service = HumanInputService(session_factory.get_session_maker())
-        form = _get_public_form_by_token(service, form_token)
-
-        service.ensure_form_active(form)
-        app_model, site, tenant = _get_app_site_from_form(form)
-        inputs = service.resolve_form_inputs(form)
-        features = FeatureService.get_features(app_model.tenant_id, exclude_vector_space=True)
-
+        try:
+            definition, site = application_services().human_input_forms.public_link(form_token)
+        except FormStateError as error:
+            raise form_state_error(error) from error
+        except HumanInputFormError as error:
+            raise NotFoundError("Form not found") from error
+        except FormSiteUnavailableError as error:
+            raise Forbidden() from error
         return dump_response(
             HumanInputFormDefinitionResponse,
-            HumanInputFormDefinitionResponse.from_form(
-                form,
-                inputs=inputs,
-                site=WebAppSiteResponse.from_app_site(
-                    tenant=tenant,
-                    app_model=app_model,
-                    mode=AppMode.value_of(app_model.mode),
-                    site=site,
-                    end_user_id=None,
-                    features=features,
-                    can_replace_logo=features.can_replace_logo,
-                ),
-            ),
+            {
+                **serialize_form_v1(definition),
+                "site": site._asdict(),
+            },
         )
 
     @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError, WebFormRateLimitExceededError)
@@ -279,29 +246,6 @@ def _get_public_form_by_token(service: HumanInputService, form_token: str) -> Fo
     v1 form entry is available (#46236). Pause-details links currently use this page.
     """
     form = service.get_form_by_token(form_token)
-    if form is None or form.recipient_type not in {
-        RecipientType.STANDALONE_WEB_APP,
-        RecipientType.EMAIL_MEMBER,
-        RecipientType.EMAIL_EXTERNAL,
-        RecipientType.BACKSTAGE,
-    }:
+    if form is None or not allows_public_link(form.recipient_type):
         raise NotFoundError("Form not found")
     return form
-
-
-def _get_app_site_from_form(form: Form) -> tuple[App, Site, Tenant]:
-    """Resolve App, Site, and active Tenant for the form's app."""
-    with session_factory.create_session() as session:
-        app_model = session.get(App, form.app_id)
-        if app_model is None or app_model.tenant_id != form.tenant_id:
-            raise NotFoundError("Form not found")
-
-        site = session.scalar(select(Site).where(Site.app_id == app_model.id).limit(1))
-        if site is None:
-            raise Forbidden()
-
-        tenant = app_model.tenant(session)
-        if tenant is None or tenant.status == TenantStatus.ARCHIVE:
-            raise Forbidden()
-
-        return app_model, site, tenant

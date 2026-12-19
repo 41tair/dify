@@ -1,19 +1,15 @@
-from typing import Any, Self
+from typing import Any
 
 from pydantic import AliasChoices, Field
 
-from configs import dify_config
 from controllers.common.schema import register_response_schema_models
 from controllers.web import web_ns
 from controllers.web.error import WebAppNotFoundError
 from controllers.web.wraps import WebApiResource
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from libs.helper import build_icon_url, dump_response
-from models.account import Tenant
-from models.model import App, AppMode, Site
-from services.entities.feature_entities import FeatureModel
+from libs.helper import dump_response
+from models.model import AppMode
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.web_app_runtime_query_service import WebAppRuntimeUnavailableError
 
@@ -76,49 +72,6 @@ class WebAppSiteResponse(ResponseModel):
     plan: str
     can_replace_logo: bool
     custom_config: WebAppCustomConfigResponse | None = None
-
-    @classmethod
-    def from_app_site(
-        cls,
-        *,
-        tenant: Tenant,
-        app_model: App,
-        mode: AppMode,
-        site: Site,
-        end_user_id: str | None,
-        features: FeatureModel,
-        can_replace_logo: bool,
-        icon_url: str | None = None,
-    ) -> Self:
-        custom_config = None
-        if can_replace_logo:
-            replace_webapp_logo = (
-                f"{dify_config.FILES_URL}/files/workspaces/{tenant.id}/webapp-logo"
-                if tenant.custom_config_dict.get("replace_webapp_logo")
-                else None
-            )
-            custom_config = WebAppCustomConfigResponse(
-                remove_webapp_brand=tenant.custom_config_dict.get("remove_webapp_brand", False),
-                replace_webapp_logo=replace_webapp_logo,
-            )
-
-        site_response = WebSiteResponse.model_validate(site, from_attributes=True)
-        site_response.icon_url = icon_url if icon_url is not None else build_icon_url(site.icon_type, site.icon)
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and not features.webapp_copyright_enabled:
-            site_response.copyright = None
-            site_response.input_placeholder = None
-
-        return cls(
-            app_id=app_model.id,
-            mode=mode,
-            end_user_id=end_user_id,
-            enable_site=app_model.enable_site,
-            site=site_response,
-            model_config_=None,
-            plan=tenant.plan,
-            can_replace_logo=can_replace_logo,
-            custom_config=custom_config,
-        )
 
 
 register_response_schema_models(

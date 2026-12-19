@@ -52,6 +52,8 @@ from services.app_definition_query_service import AppDefinitionQuery
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageActor
 from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
+from services.human_input_v2.form_contracts import FormSiteUnavailableError
+from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 from services.workflow.entities import TriggerWorkflowSnapshot
 from services.workflow.tool_credentials import requires_end_user_connections
@@ -612,9 +614,23 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             return map_site_configuration(site)
 
     def get_runtime_record(self, app_id: str) -> WebAppRuntimeRecord | None:
+        """Read the admitted Web App, including agent-compatible mode, or None if it is unavailable."""
+        return self._runtime_record(app_id, form_owner=None)
+
+    def get_form_runtime(self, context: AppRequestContext) -> WebAppRuntimeRecord:
+        """Require a scoped app before its site, preserving public form 404 versus 403 errors."""
+        record = self._runtime_record(context.app_id, form_owner=context)
+        if record is None or record.tenant_status == TenantStatus.ARCHIVE:
+            raise FormSiteUnavailableError()
+        return record
+
+    def _runtime_record(self, app_id: str, *, form_owner: AppRequestContext | None) -> WebAppRuntimeRecord | None:
+        """Materialize site and tenant in one session. Public forms use the app's stored mode."""
         with self._session_factory() as session:
-            app = session.get(App, app_id)
+            app = _get_scoped_app(session, form_owner) if form_owner is not None else session.get(App, app_id)
             if app is None:
+                if form_owner is not None:
+                    raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
                 return None
 
             site = session.scalar(select(Site).where(Site.app_id == app_id).limit(1))
@@ -633,7 +649,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             tenant_status = tenant.status.value
             tenant_custom_config_json = tenant.custom_config
             mode = AppMode.value_of(app.mode).value
-            if tenant.status != TenantStatus.ARCHIVE:
+            if form_owner is None and tenant.status != TenantStatus.ARCHIVE:
                 mode = AppMode.value_of(app.mode_compatible_with_agent_with_session(session=session)).value
             return WebAppRuntimeRecord(
                 app_id=app_id,

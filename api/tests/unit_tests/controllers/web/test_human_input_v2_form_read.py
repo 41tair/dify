@@ -28,6 +28,7 @@ from core.human_input_v2.resolved_form import (
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import Contact, DynamicEmail, OnetimeEmail
 from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
+from extensions.ext_application_services import ApplicationServices
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.variables.segments import StringSegment
 from libs.external_api import ExternalApi
@@ -78,7 +79,10 @@ class PublicForm:
 
 @pytest.fixture(params=["email", "dynamic_email", "external_contact"])
 def public_form(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    application_service_graph: ApplicationServices,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> PublicForm:
     tenant = make_tenant(tenant_id=str(uuid4()))
     app_id = str(uuid4())
@@ -170,6 +174,7 @@ def public_form(
     monkeypatch.setattr(EmailOtpService, "verify", reject_otp)
     monkeypatch.setattr("services.human_input_v2.submission_service.naive_utc_now", lambda: _NOW)
     app = Flask(__name__)
+    app.extensions["application_services"] = application_service_graph
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
     return PublicForm(app.test_client(), sqlite_session_factory, form, recipient)
 

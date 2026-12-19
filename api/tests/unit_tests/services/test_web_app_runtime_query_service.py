@@ -195,3 +195,44 @@ def test_get_bootstrap_falls_back_when_site_icon_is_unavailable(
     assert result.site["icon"] == "🤖"
     assert result.site["icon_background"] == "#FFEAD5"
     assert result.site["icon_url"] is None
+
+
+@pytest.mark.parametrize("has_icon", [True, False])
+def test_form_bootstrap_uses_stored_mode_and_nullable_fields_without_another_app_lookup(
+    workspace_features: MagicMock,
+    file_service: FileService,
+    mocker: MockerFixture,
+    has_icon: bool,
+) -> None:
+    runtime = create_autospec(WebAppRuntimeQuery, instance=True, spec_set=True)
+    workspace_features.return_value = FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True)
+    sign = mocker.patch("libs.helper.file_helpers.get_signed_file_url", return_value="https://icon")
+    record = _runtime_record(mode="chat")
+    if not has_icon:
+        record = record._replace(
+            site=record.site._replace(
+                chat_color_theme=None,
+                icon_type=None,
+                icon=None,
+                icon_background=None,
+                description=None,
+                copyright=None,
+                privacy_policy=None,
+            )
+        )
+    bootstrap = _service(runtime, file_service=file_service, workspace_features=workspace_features).form_bootstrap(
+        record
+    )
+    assert bootstrap.app_id == record.app_id
+    assert bootstrap.mode == "chat"
+    assert bootstrap.plan == "pro"
+    assert bootstrap.site == {**record.site._asdict(), "icon_url": "https://icon" if has_icon else None}
+    assert bootstrap.custom_config == {
+        "remove_webapp_brand": True,
+        "replace_webapp_logo": "https://files.example.com/files/workspaces/tenant-1/webapp-logo",
+    }
+    runtime.get_runtime_record.assert_not_called()
+    if has_icon:
+        sign.assert_called_once_with("file-1")
+    else:
+        sign.assert_not_called()
