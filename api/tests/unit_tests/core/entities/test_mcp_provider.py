@@ -10,8 +10,8 @@ from core.entities.mcp_provider import (
     DEFAULT_TOKEN_TYPE,
     MCPProviderEntity,
 )
-from core.mcp.types import OAuthTokens
 from models.tools import MCPToolProvider
+from runtime_contracts.mcp.types import OAuthTokens
 
 
 @pytest.fixture

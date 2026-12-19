@@ -12,16 +12,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from core.entities.mcp_provider import IdentityMode
-from core.mcp.types import (
-    AudioContent,
-    BlobResourceContents,
-    CallToolResult,
-    ContentBlock,
-    EmbeddedResource,
-    ImageContent,
-    TextContent,
-    TextResourceContents,
-)
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
@@ -31,6 +21,16 @@ from enums import DeploymentEdition
 from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.mcp.types import (
+    AudioContent,
+    BlobResourceContents,
+    CallToolResult,
+    ContentBlock,
+    EmbeddedResource,
+    ImageContent,
+    TextContent,
+    TextResourceContents,
+)
 from services.tools.tools_transform_service import ToolTransformService
 
 """MCP tool tests using real SQLite sessions for the ORM invocation contract."""
@@ -254,7 +254,7 @@ class TestMcpToolCases:
         """The minted SSO token must be placed in X-Dify-SSO-Token; the
         workspace-scoped Authorization header and any other custom headers must
         pass through untouched so provider credentials keep working."""
-        from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
+        from runtime_contracts.mcp.types import FORWARDED_IDENTITY_HEADER
 
         tool = _build_forwarding_tool()
         headers: dict[str, str] = {"Authorization": "Bearer static-client-token", "X-Other": "keep"}
@@ -275,7 +275,7 @@ class TestMcpToolCases:
     def test_inject_forwarded_identity_translates_token_error_to_invoke_error() -> None:
         """EnterpriseService failures must surface as ToolInvokeError so the
         workflow halts loudly instead of proceeding without identity."""
-        from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
+        from runtime_contracts.mcp.types import FORWARDED_IDENTITY_HEADER
         from services.enterprise.base import MCPNoRefreshTokenError
 
         tool = _build_forwarding_tool()

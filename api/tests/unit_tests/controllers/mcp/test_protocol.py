@@ -1,249 +1,16 @@
 import json
-from unittest.mock import Mock, patch
 
 import jsonschema
 import pytest
 
-from controllers.mcp.mcp import (
-    build_parameter_schema,
-    convert_input_form_to_parameters,
-    extract_answer_from_response,
-    extract_structured_output,
-    handle_call_tool,
-    handle_initialize,
-    handle_list_tools,
-    handle_mcp_request,
-    handle_ping,
-    negotiate_protocol_version,
-    prepare_tool_arguments,
-    process_mapping_response,
-)
+from adapters.mcp_generation import extract_answer_from_response, extract_structured_output, process_mapping_response
+from controllers.mcp.app_protocol import build_parameter_schema, convert_input_form_to_parameters, handle_list_tools
+from controllers.mcp.protocol import handle_initialize, handle_ping, negotiate_protocol_version
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
-from core.mcp import types
+from enums.app import AppMode
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
-from models.model import App, AppMCPServer, AppMode, EndUser
-from services.errors.app import TriggerWorkflowServiceModeUnavailableError
-
-
-class TestHandleMCPRequest:
-    """Test handle_mcp_request function"""
-
-    def setup_method(self) -> None:
-        """Setup test fixtures"""
-        self.app = App()
-        self.app.name = "test_app"
-        self.app.mode = AppMode.CHAT
-
-        self.mcp_server = AppMCPServer(
-            tenant_id="tenant-id",
-            app_id="app-id",
-            name="Test Server",
-            description="",
-            server_code="test-server",
-            status="active",
-            parameters="{}",
-        )
-        self.mcp_server.description = "Test server"
-
-        self.end_user = EndUser()
-        self.user_input_form = []
-
-        self.request = types.ClientRequest(root=types.PingRequest())
-
-    def test_handle_ping_request(self) -> None:
-        """Test handling ping request"""
-        # Setup ping request
-        self.request.root = types.PingRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-    def test_handle_initialize_request(self) -> None:
-        """Test handling initialize request"""
-        # Setup initialize request
-        self.request.root = types.InitializeRequest(
-            params=types.InitializeRequestParams(
-                protocolVersion="2025-06-18",
-                capabilities=types.ClientCapabilities(),
-                clientInfo=types.Implementation(name="test-client", version="1.0"),
-            )
-        )
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-    def test_handle_list_tools_request(self) -> None:
-        """Test handling list tools request"""
-        # Setup list tools request
-        self.request.root = types.ListToolsRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-    def test_handle_list_tools_request_threads_protocol_version(self) -> None:
-        """The negotiated version reaches handle_list_tools through the dispatcher."""
-        self.request.root = types.ListToolsRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2025-06-18"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        tool = result.result["tools"][0]
-        assert tool["outputSchema"] == {"type": "object"}
-        assert tool["title"] == "test_app"
-
-    def test_handle_list_tools_request_legacy_serialization_unchanged(self) -> None:
-        """A 2024-11-05 tools/list response serializes without any 2025-06-18 fields."""
-        self.request.root = types.ListToolsRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2024-11-05"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        tool = result.result["tools"][0]
-        assert set(tool) == {"name", "description", "inputSchema"}
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_request(self, application_services: Mock) -> None:
-        """Test handling call tool request"""
-        # Setup call tool request
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-
-        self.request.root = call_request
-
-        # Mock app generate service response
-        mock_response = {"answer": "test answer"}
-        app_generation = application_services.return_value.app_generation
-        app_generation.generate.return_value = mock_response
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-
-        # Verify AppGenerateService was called
-        app_generation.generate.assert_called_once()
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_returns_trigger_workflow_business_error(self, application_services: Mock) -> None:
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        self.request.root = call_request
-        application_services.return_value.app_generation.generate.side_effect = (
-            TriggerWorkflowServiceModeUnavailableError()
-        )
-
-        result = handle_mcp_request(
-            Mock(),
-            self.app,
-            self.request,
-            self.user_input_form,
-            self.mcp_server,
-            self.end_user,
-            123,
-        )
-
-        assert isinstance(result, types.JSONRPCError)
-        assert result.error.code == types.INVALID_REQUEST
-        assert result.error.data == {"code": "trigger_workflow_service_mode_unavailable"}
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_request_threads_protocol_version(self, application_services: Mock) -> None:
-        """The negotiated version reaches handle_call_tool through the dispatcher."""
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        self.request.root = call_request
-
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2025-06-18"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert result.result["structuredContent"] == {"answer": "test answer"}
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_request_legacy_serialization_unchanged(self, application_services: Mock) -> None:
-        """A 2024-11-05 tools/call response serializes without structuredContent."""
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        self.request.root = call_request
-
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123, "2024-11-05"
-        )
-
-        assert isinstance(result, types.JSONRPCResponse)
-        assert "structuredContent" not in result.result
-        assert result.result["content"][0]["text"] == "test answer"
-
-    def test_handle_unknown_request_type(self) -> None:
-        """Test handling unknown request type"""
-
-        # A valid request type with no application-side handler.
-        self.request.root = types.ListResourcesRequest()
-
-        result = handle_mcp_request(
-            Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-        )
-
-        assert isinstance(result, types.JSONRPCError)
-        assert result.jsonrpc == "2.0"
-        assert result.id == 123
-        assert result.error.code == types.METHOD_NOT_FOUND
-
-    def test_handle_value_error(self) -> None:
-        """Test handling ValueError"""
-        # Setup request that will cause ValueError
-        self.request.root = types.CallToolRequest(params=types.CallToolRequestParams(name="test_app", arguments={}))
-
-        # Don't provide end_user to cause ValueError
-        result = handle_mcp_request(Mock(), self.app, self.request, self.user_input_form, self.mcp_server, None, 123)
-
-        assert isinstance(result, types.JSONRPCError)
-        assert result.error.code == types.INVALID_PARAMS
-
-    def test_handle_generic_exception(self) -> None:
-        """Test handling generic exception"""
-        # Setup request that will cause generic exception
-        self.request.root = types.PingRequest()
-
-        # Inject the handler failure while preserving normal request dispatch.
-        with patch("controllers.mcp.mcp.handle_ping", side_effect=Exception("Test error")):
-            result = handle_mcp_request(
-                Mock(), self.app, self.request, self.user_input_form, self.mcp_server, self.end_user, 123
-            )
-
-        assert isinstance(result, types.JSONRPCError)
-        assert result.error.code == types.INTERNAL_ERROR
+from runtime_contracts.mcp import types
+from services.app.mcp_runtime import prepare_tool_arguments
 
 
 class TestIndividualHandlers:
@@ -326,85 +93,6 @@ class TestIndividualHandlers:
         assert tool.outputSchema is None
         assert tool.title is None
 
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool(self, application_services: Mock) -> None:
-        """Test call tool handler"""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        request = types.ClientRequest(root=call_request)
-
-        user_input_form: list[VariableEntity] = []
-        end_user = EndUser()
-
-        # Mock app generate service response
-        mock_response = {"answer": "test answer"}
-        application_services.return_value.app_generation.generate.return_value = mock_response
-
-        result = handle_call_tool(Mock(), app, request, user_input_form, end_user)
-
-        assert isinstance(result, types.CallToolResult)
-        assert len(result.content) == 1
-        # Type assertion needed due to union type
-        text_content = result.content[0]
-        assert hasattr(text_content, "text")
-        assert text_content.text == "test answer"
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_structured_output_modern_client(self, application_services: Mock) -> None:
-        """structuredContent is attached alongside TextContent for >= 2025-06-18."""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        request = types.ClientRequest(root=call_request)
-
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_call_tool(Mock(), app, request, [], EndUser(), "2025-06-18")
-
-        assert result.structuredContent == {"answer": "test answer"}
-        text_content = result.content[0]
-        assert isinstance(text_content, types.TextContent)
-        assert text_content.text == "test answer"
-
-    @patch("extensions.ext_application_services.application_services")
-    def test_handle_call_tool_no_structured_output_legacy_client(self, application_services: Mock) -> None:
-        """structuredContent is omitted for 2024-11-05 clients."""
-        app = App(
-            mode=AppMode.CHAT,
-        )
-
-        call_request = types.CallToolRequest(
-            params=types.CallToolRequestParams(name="test_app", arguments={"query": "test question"})
-        )
-        request = types.ClientRequest(root=call_request)
-
-        application_services.return_value.app_generation.generate.return_value = {"answer": "test answer"}
-
-        result = handle_call_tool(Mock(), app, request, [], EndUser(), "2024-11-05")
-
-        assert result.structuredContent is None
-        text_content = result.content[0]
-        assert isinstance(text_content, types.TextContent)
-        assert text_content.text == "test answer"
-
-    def test_handle_call_tool_no_end_user(self) -> None:
-        """Test call tool handler without end user"""
-        app = App()
-        request = types.ClientRequest(root=types.CallToolRequest(params=types.CallToolRequestParams(name="test_app")))
-        user_input_form: list[VariableEntity] = []
-
-        with pytest.raises(ValueError, match="End user not found"):
-            handle_call_tool(Mock(), app, request, user_input_form, None)
-
 
 class TestUtilityFunctions:
     """Test utility functions"""
@@ -456,13 +144,11 @@ class TestUtilityFunctions:
 
     def test_prepare_tool_arguments_chat_mode(self) -> None:
         """Test preparing tool arguments for chat mode"""
-        app = App(
-            mode=AppMode.CHAT,
-        )
+        app_mode = AppMode.CHAT
 
         arguments = {"query": "test question", "name": "John"}
 
-        result = prepare_tool_arguments(app, arguments)
+        result = prepare_tool_arguments(app_mode, arguments)
 
         assert result["query"] == "test question"
         assert result["inputs"]["name"] == "John"
@@ -471,58 +157,50 @@ class TestUtilityFunctions:
 
     def test_prepare_tool_arguments_workflow_mode(self) -> None:
         """Test preparing tool arguments for workflow mode"""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
         arguments = {"input_text": "test input"}
 
-        result = prepare_tool_arguments(app, arguments)
+        result = prepare_tool_arguments(app_mode, arguments)
 
         assert "inputs" in result
         assert result["inputs"]["input_text"] == "test input"
 
     def test_prepare_tool_arguments_completion_mode(self) -> None:
         """Test preparing tool arguments for completion mode"""
-        app = App(
-            mode=AppMode.COMPLETION,
-        )
+        app_mode = AppMode.COMPLETION
 
         arguments = {"name": "John"}
 
-        result = prepare_tool_arguments(app, arguments)
+        result = prepare_tool_arguments(app_mode, arguments)
 
         assert result["query"] == ""
         assert result["inputs"]["name"] == "John"
 
     def test_extract_answer_from_mapping_response_chat(self) -> None:
         """Test extracting answer from mapping response for chat mode"""
-        app = App(
-            mode=AppMode.CHAT,
-        )
+        app_mode = AppMode.CHAT
 
         response = {"answer": "test answer", "other": "data"}
 
-        result = extract_answer_from_response(app, response)
+        result = extract_answer_from_response(app_mode, response)
 
         assert result == "test answer"
 
     def test_extract_answer_from_mapping_response_workflow(self) -> None:
         """Test extracting answer from mapping response for workflow mode"""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
         response = {"data": {"outputs": {"result": "test result"}}}
 
-        result = extract_answer_from_response(app, response)
+        result = extract_answer_from_response(app_mode, response)
 
         expected = json.dumps({"result": "test result"}, ensure_ascii=False)
         assert result == expected
 
     def test_extract_answer_from_streaming_response(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test extracting answer from streaming response"""
-        app = App()
+        app_mode = AppMode.AGENT_CHAT
 
         events = [
             'data: {"event": "agent_message", "answer": "thinking..."}',
@@ -537,7 +215,7 @@ class TestUtilityFunctions:
             rate_limit=rate_limit, generator=(item for item in events), request_id=rate_limit.enter()
         )
         try:
-            result = extract_answer_from_response(app, response)
+            result = extract_answer_from_response(app_mode, response)
         finally:
             response.close()
 
@@ -545,83 +223,62 @@ class TestUtilityFunctions:
 
     def test_extract_structured_output_workflow(self) -> None:
         """Workflow mode exposes the raw outputs mapping as structured content."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
         response = {"data": {"outputs": {"result": "test result"}}}
 
-        assert extract_structured_output(app, response, "ignored") == {"result": "test result"}
+        assert extract_structured_output(app_mode, response, "ignored") == {"result": "test result"}
 
     def test_extract_structured_output_chat(self) -> None:
         """Chat mode wraps the answer string under an 'answer' key."""
-        app = App(
-            mode=AppMode.CHAT,
-        )
+        app_mode = AppMode.CHAT
 
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") == {"answer": "hi"}
+        assert extract_structured_output(app_mode, {"answer": "hi"}, "hi") == {"answer": "hi"}
 
     def test_extract_structured_output_workflow_missing_outputs(self) -> None:
         """Missing or malformed outputs fall back to None."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
-        assert extract_structured_output(app, {"data": {}}, "ignored") is None
+        assert extract_structured_output(app_mode, {"data": {}}, "ignored") is None
 
     def test_extract_structured_output_workflow_non_mapping_response(self) -> None:
         """A non-mapping workflow response yields no structured output."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
-        assert extract_structured_output(app, None, "ignored") is None
+        assert extract_structured_output(app_mode, None, "ignored") is None
 
     def test_extract_structured_output_workflow_non_mapping_data(self) -> None:
         """A non-mapping 'data' entry yields no structured output."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
-        assert extract_structured_output(app, {"data": "not a mapping"}, "ignored") is None
+        assert extract_structured_output(app_mode, {"data": "not a mapping"}, "ignored") is None
 
     def test_extract_structured_output_workflow_non_mapping_outputs(self) -> None:
         """A non-mapping 'outputs' entry yields no structured output."""
-        app = App(
-            mode=AppMode.WORKFLOW,
-        )
+        app_mode = AppMode.WORKFLOW
 
-        assert extract_structured_output(app, {"data": {"outputs": ["not", "a", "mapping"]}}, "ignored") is None
+        assert extract_structured_output(app_mode, {"data": {"outputs": ["not", "a", "mapping"]}}, "ignored") is None
 
     @pytest.mark.parametrize("mode", [AppMode.ADVANCED_CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
     def test_extract_structured_output_other_answer_modes(self, mode: AppMode) -> None:
         """Every chat-style mode wraps the answer string under an 'answer' key."""
-        app = App(
-            mode=mode,
-        )
+        app_mode = mode
 
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") == {"answer": "hi"}
+        assert extract_structured_output(app_mode, {"answer": "hi"}, "hi") == {"answer": "hi"}
 
     def test_extract_structured_output_unknown_mode(self) -> None:
         """Modes outside the MCP surface produce no structured output."""
-        app = App(
-            mode=AppMode.CHANNEL,
-        )
+        app_mode = AppMode.CHANNEL
 
-        assert extract_structured_output(app, {"answer": "hi"}, "hi") is None
+        assert extract_structured_output(app_mode, {"answer": "hi"}, "hi") is None
 
     def test_process_mapping_response_invalid_mode(self) -> None:
         """Test processing mapping response with invalid app mode"""
-        app = App(
-            mode=AppMode.CHANNEL,
-        )
-        # Model a corrupt/legacy database value without weakening the ORM constructor contract.
-        app.__dict__["mode"] = "invalid_mode"
-
+        app_mode = AppMode.CHANNEL
         response = {"answer": "test"}
 
         with pytest.raises(ValueError, match="Invalid app mode"):
-            process_mapping_response(app, response)
+            process_mapping_response(app_mode, response)
 
     def test_convert_input_form_to_parameters(self) -> None:
         """Test converting input form to parameters"""
@@ -734,8 +391,6 @@ class TestUtilityFunctions:
         assert "config" in required
         assert "category" not in required
 
-    # Note: _get_request_id function has been removed as request_id is now passed as parameter
-
     def test_convert_input_form_to_parameters_jsonschema_validation_ok(self) -> None:
         """Generated schema with all supported types should be valid JSON Schema."""
         user_input_form = [
@@ -794,28 +449,6 @@ class TestUtilityFunctions:
             instance={"count": 2, "enabled": True, "metadata": {"key": "val"}},
             schema=schema,
         )
-
-    def test_legacy_float_type_schema_is_invalid(self) -> None:
-        """Legacy/buggy behavior: using 'float' should produce an invalid JSON Schema."""
-        # Manually construct a legacy/incorrect schema (simulating old behavior)
-        bad_schema = {
-            "type": "object",
-            "properties": {
-                "count": {
-                    "type": "float",  # Invalid type: JSON Schema does not support 'float'
-                    "description": "Enter count",
-                }
-            },
-            "required": ["count"],
-        }
-
-        # The schema itself should raise a SchemaError
-        with pytest.raises(jsonschema.exceptions.SchemaError):
-            jsonschema.Draft202012Validator.check_schema(bad_schema)
-
-        # Or validation should also raise SchemaError
-        with pytest.raises(jsonschema.exceptions.SchemaError):
-            jsonschema.validate(instance={"count": 1.23}, schema=bad_schema)
 
 
 class TestNegotiateProtocolVersion:

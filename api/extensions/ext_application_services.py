@@ -102,6 +102,7 @@ from extensions.application_services.knowledge_agent import (
     build_knowledge_agent_services,
 )
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
+from extensions.application_services.mcp import build_app_mcp
 from extensions.application_services.model_catalog import build_model_catalog
 from extensions.application_services.model_settings import build_model_settings
 from extensions.application_services.moderation import build_moderation_service
@@ -151,7 +152,6 @@ from repositories.annotation_reply_job_repository import RedisAnnotationReplyJob
 from repositories.annotation_repository import AnnotationRepository
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.app.mcp_server_repository import AppMCPServerRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
@@ -214,6 +214,7 @@ from services.api_based_extension_adapters import APIBasedExtensionPingProbe, Wo
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
+from services.app.mcp_runtime import AppMCPRuntime
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.settings import AppSettingsService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
@@ -454,6 +455,7 @@ class ApplicationServices:
     service_api: ServiceApiServices
     app_definitions: AppDefinitionQueryService
     app_mcp_servers: AppMCPServerService
+    app_mcp_runtime: AppMCPRuntime
     app_preview_details: AppPreviewDetails
     app_previews: AppPreviewQueryService
     app_settings: AppSettingsService
@@ -730,6 +732,7 @@ def build_application_services(
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
     app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
+    app_mcp_servers, app_mcp_runtime = build_app_mcp(database_client, app_generation)
     app_scoped_end_users = build_app_scoped_end_users(database_client=database_client)
     remote_file_service = build_remote_file_service(files=file_service)
     passwords = DefaultAccountPasswordHasher()
@@ -1034,9 +1037,8 @@ def build_application_services(
         ),
         advanced_prompt_templates=AdvancedPromptTemplateService(),
         app_definitions=app_definitions,
-        app_mcp_servers=AppMCPServerService(
-            servers=AppMCPServerRepository(session_factory=database_client),
-        ),
+        app_mcp_servers=app_mcp_servers,
+        app_mcp_runtime=app_mcp_runtime,
         app_preview_details=AppPreviewDetailsRuntime(details=app_preview_repository),
         app_previews=AppPreviewQueryService(
             apps=app_preview_repository,

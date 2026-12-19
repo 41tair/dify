@@ -19,6 +19,10 @@ from pydantic import (
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden
 
+from clients.mcp.auth.auth_flow import auth, handle_callback
+from clients.mcp.entities import AuthResult, OAuthCallbackState
+from clients.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
+from clients.mcp.mcp_client import MCPClient
 from configs import dify_config
 from constants.end_user_connections import END_USER_OAUTH_CONTEXT_PREFIX
 from controllers.common.end_user_connection_oauth import redirect_end_user_connection_oauth
@@ -47,11 +51,6 @@ from controllers.console.wraps import (
 )
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
-from core.mcp.auth.auth_flow import auth, handle_callback
-from core.mcp.entities import AuthResult, OAuthCallbackState
-from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
-from core.mcp.mcp_client import MCPClient
-from core.mcp.types import OAuthTokens
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from core.tools.entities.api_entities import (
     ToolApiEntity,
@@ -69,6 +68,7 @@ from libs.helper import alphanumeric, dump_response, uuid_value
 from libs.login import login_required
 from libs.plugin_oauth_request import serialize_oauth_callback
 from models import Account
+from runtime_contracts.mcp.types import OAuthTokens
 from runtime_contracts.provider_entities import ProviderConfig
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiToolPreviewResult

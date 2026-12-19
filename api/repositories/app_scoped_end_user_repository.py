@@ -7,7 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
-from models.model import AppMCPServer, EndUser
+from models.model import EndUser
+from repositories.app.mcp_server_repository import require_active_binding
+from services.app.mcp_runtime import InvalidToolCallError, MCPIdentity
 from services.app_scoped_end_user_query_service import AppScopedEndUserQuery
 from services.app_scoped_end_user_service import AppScopedEndUserRepository
 from services.entities.app_scoped_end_user_entities import (
@@ -17,32 +19,51 @@ from services.entities.app_scoped_end_user_entities import (
 )
 
 
+def require_mcp_user(session: Session, identity: MCPIdentity, user_id: str) -> EndUser:
+    """Reload only the selected MCP actor within this application for the attached generation call."""
+    user = session.scalar(
+        select(EndUser).where(
+            EndUser.id == user_id,
+            EndUser.tenant_id == identity.tenant_id,
+            EndUser.app_id == identity.app_id,
+            EndUser.type == EndUserType.MCP,
+        )
+    )
+    if user is None:
+        raise InvalidToolCallError("End user not found")
+    return user
+
+
 class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[EndUser]):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
-    def get_or_create_forwarded_mcp_user(self, *, server_id: str, tenant_id: str, app_id: str, email: str) -> EndUser:
-        with self._session_factory(expire_on_commit=False) as session, session.begin():
-            # Serialize lookup and creation across requests, without locking application execution.
-            session.scalar(select(AppMCPServer.id).where(AppMCPServer.id == server_id).with_for_update())
-            end_user = session.scalar(
-                select(EndUser)
+    def resolve_mcp_user(self, identity: MCPIdentity, session_id: str, *, create_as: str | None) -> str | None:
+        """Serialize shared and forwarded user provisioning on the active server. Calls without a name never write."""
+        with self._session_factory.begin() as session:
+            require_active_binding(session, identity, lock=create_as is not None)
+            user_id = session.scalar(
+                select(EndUser.id)
                 .where(
-                    EndUser.tenant_id == tenant_id,
-                    EndUser.app_id == app_id,
-                    EndUser.session_id == email,
+                    EndUser.tenant_id == identity.tenant_id,
+                    EndUser.app_id == identity.app_id,
+                    EndUser.session_id == session_id,
                     EndUser.type == EndUserType.MCP,
                 )
                 .limit(1)
             )
-            if end_user is None:
-                end_user = EndUser(
-                    tenant_id=tenant_id, app_id=app_id, type=EndUserType.MCP, name=email, session_id=email
-                )
-                session.add(end_user)
-                session.flush()
-                session.refresh(end_user)
-            return end_user
+            if user_id is not None or create_as is None:
+                return user_id
+            user = EndUser(
+                tenant_id=identity.tenant_id,
+                app_id=identity.app_id,
+                type=EndUserType.MCP,
+                name=create_as,
+                session_id=session_id,
+            )
+            session.add(user)
+            session.flush()
+            return user.id
 
     @override
     def find_by_id(self, *, tenant_id: str, app_id: str, end_user_id: str) -> AppScopedEndUserRecord | None:

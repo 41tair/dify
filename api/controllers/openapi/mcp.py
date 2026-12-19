@@ -20,18 +20,20 @@ from flask_restx import Resource
 from werkzeug.exceptions import NotFound, RequestEntityTooLarge, Unauthorized
 
 from configs import dify_config
-from controllers.mcp.mcp import handle_initialize, handle_ping
-from controllers.openapi import openapi_ns
-from controllers.openapi._mcp_call import AUTHORIZATION_HEADER, JSON_CONTENT_TYPE, TRACE_ID_HEADER
-from controllers.openapi._mcp_protocol import (
+from controllers.mcp.protocol import (
     McpRequestError,
     failure,
+    handle_initialize,
+    handle_ping,
     has_id,
     is_initialize,
+    negotiate_protocol_version,
     parse_message,
     request_id_of,
     success,
 )
+from controllers.openapi import openapi_ns
+from controllers.openapi._mcp_call import AUTHORIZATION_HEADER, JSON_CONTENT_TYPE, TRACE_ID_HEADER
 from controllers.openapi._mcp_tools import (
     MCP_INSTRUCTIONS,
     McpCaller,
@@ -42,9 +44,8 @@ from controllers.openapi._mcp_tools import (
 )
 from controllers.openapi.auth.bearer import admit_bearer
 from controllers.openapi.auth.grant_access import openapi_challenge
-from core.mcp import types as mcp_types
-from core.mcp.types import negotiate_protocol_version
 from libs.token import extract_bearer_token
+from runtime_contracts.mcp import types as mcp_types
 from services.dsl_content import DSL_MAX_SIZE
 
 PROTOCOL_VERSION_HEADER: Final = "MCP-Protocol-Version"

@@ -3,7 +3,6 @@ from typing import Any, Self, override
 from jsonschema import Draft202012Validator, SchemaError
 
 from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
-from core.mcp.types import Tool as RemoteMCPTool
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -18,6 +17,7 @@ from core.tools.entities.tool_entities import (
 from core.tools.mcp_tool.tool import MCPTool
 from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
+from runtime_contracts.mcp.types import Tool as RemoteMCPTool
 from services.tools.tools_transform_service import ToolTransformService
 
 

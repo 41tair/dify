@@ -867,7 +867,7 @@ class TestMCPToolManageService:
 
             # Mock MCPClient to raise authentication error
             with patch("services.tools.mcp_tools_manage_service.MCPClientWithAuthRetry") as mock_mcp_client:
-                from core.mcp.error import MCPAuthError
+                from clients.mcp.error import MCPAuthError
 
                 mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
                 mock_client_instance.list_tools.side_effect = MCPAuthError("Authentication required")
@@ -919,7 +919,7 @@ class TestMCPToolManageService:
 
             # Mock MCPClient to raise connection error
             with patch("services.tools.mcp_tools_manage_service.MCPClientWithAuthRetry") as mock_mcp_client:
-                from core.mcp.error import MCPError
+                from clients.mcp.error import MCPError
 
                 mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
                 mock_client_instance.list_tools.side_effect = MCPError("Connection failed")
@@ -1279,7 +1279,7 @@ class TestMCPToolManageService:
             type("MockTool", (), {"model_dump": lambda self: {"name": "test_tool_2", "description": "Test tool 2"}})(),
         ]
 
-        with patch("core.mcp.mcp_client.MCPClient") as mock_mcp_client:
+        with patch("clients.mcp.mcp_client.MCPClient") as mock_mcp_client:
             # Setup mock client
             mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
             mock_client_instance.list_tools.return_value = mock_tools
@@ -1337,8 +1337,8 @@ class TestMCPToolManageService:
         )
 
         # Mock MCPClient to raise authentication error
-        with patch("core.mcp.mcp_client.MCPClient") as mock_mcp_client:
-            from core.mcp.error import MCPAuthError
+        with patch("clients.mcp.mcp_client.MCPClient") as mock_mcp_client:
+            from clients.mcp.error import MCPAuthError
 
             mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
             mock_client_instance.list_tools.side_effect = MCPAuthError("Authentication required")
@@ -1379,8 +1379,8 @@ class TestMCPToolManageService:
         )
 
         # Mock MCPClient to raise connection error
-        with patch("core.mcp.mcp_client.MCPClient") as mock_mcp_client:
-            from core.mcp.error import MCPError
+        with patch("clients.mcp.mcp_client.MCPClient") as mock_mcp_client:
+            from clients.mcp.error import MCPError
 
             mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
             mock_client_instance.list_tools.side_effect = MCPError("Connection failed")

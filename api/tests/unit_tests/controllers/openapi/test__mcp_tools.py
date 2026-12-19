@@ -44,7 +44,7 @@ from controllers.openapi._upload import has_binary_leaf
 from controllers.openapi.auth.spec import Effect
 from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSubmitApi
 from controllers.openapi.transfers import PREPARE_UPLOAD_OP
-from core.mcp import types as mcp_types
+from runtime_contracts.mcp import types as mcp_types
 from services.skills.contracts import SkillArchive
 from services.skills.reads import SkillReads
 from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld, RecordingFiles

@@ -7,7 +7,6 @@ from yarl import URL
 
 from adapters.tools.api_provider import ApiToolProviderController
 from configs import dify_config
-from core.mcp.types import Tool as MCPTool
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
@@ -24,6 +23,7 @@ from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.tool import ToolProviderType
 from extensions.ext_database import db
 from models.tools import BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
+from runtime_contracts.mcp.types import Tool as MCPTool
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiProviderRecord

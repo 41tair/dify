@@ -288,7 +288,6 @@ def test_bound_mcp_graph_uses_native_tool_adapter_and_end_returns_transport_outp
 
     import core.tools.mcp_tool.tool as mcp_module
     from core.entities.mcp_provider import MCPProviderEntity
-    from core.mcp.types import CallToolResult, TextContent
     from core.workflow.node_factory import DifyNodeFactory
     from extensions import ext_database
     from graphon.enums import WorkflowNodeExecutionStatus
@@ -298,6 +297,7 @@ def test_bound_mcp_graph_uses_native_tool_adapter_and_end_returns_transport_outp
     from graphon.nodes.start.start_node import StartNode
     from graphon.nodes.tool.tool_node import ToolNode
     from graphon.runtime import RuntimeState, VariablePool
+    from runtime_contracts.mcp.types import CallToolResult, TextContent
     from services.dify_builder.agent.build import bind_resources
     from services.file_service import UploadFileCreator
     from tests.unit_tests.services.dify_builder.installed_tool_inventory import InventoryDatabase

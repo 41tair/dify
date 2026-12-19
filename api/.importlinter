@@ -2280,6 +2280,52 @@ forbidden_modules =
     core.tools
     models.engine
 
+[importlinter:contract:app-mcp-runtime]
+name = App MCP identity and execution policies depend on scoped ports and plain values
+type = forbidden
+source_modules =
+    services.app.mcp_runtime
+    runtime_contracts.mcp
+forbidden_modules =
+    adapters
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.app_generate_service
+    services.enterprise
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:app-mcp-runtime-controllers]
+name = App and OpenAPI MCP transports do not access generation, credentials or persistence directly
+type = forbidden
+source_modules =
+    controllers.mcp.mcp
+    controllers.mcp.protocol
+    controllers.mcp.app_protocol
+    controllers.openapi.mcp
+    controllers.openapi._mcp_call
+    controllers.openapi._mcp_tools
+forbidden_modules =
+    adapters
+    clients
+    controllers.common.session
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.app_generate_service
+    services.enterprise
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:app-mcp-server-service-boundary]
 name = App MCP server application service is framework and persistence neutral
 type = forbidden
