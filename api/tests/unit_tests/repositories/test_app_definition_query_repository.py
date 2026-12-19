@@ -4,7 +4,7 @@ from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from sqlalchemy import Connection, Engine, event, select
+from sqlalchemy import Connection, Engine, event, select, text
 from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
@@ -1343,7 +1343,8 @@ def test_builder_membership_lookup_requires_complete_owner_chain_and_active_memb
     from services.workflow_test_credentials import BuilderScope
 
     with sqlite_session_factory.begin() as session:
-        _persist_app(session, mode=AppMode.WORKFLOW, created_by=_ACCOUNT_ID)
+        app = _persist_app(session, mode=AppMode.WORKFLOW, created_by=_ACCOUNT_ID)
+        app.maintainer = _ACCOUNT_ID
         account = Account(name="Builder", email="builder@example.com", status=AccountStatus.ACTIVE)
         account.id = _ACCOUNT_ID
         session.add(account)
@@ -1355,6 +1356,13 @@ def test_builder_membership_lookup_requires_complete_owner_chain_and_active_memb
     assert member is not None
     assert member.owner_id == _ACCOUNT_ID
     assert member.member_role == "editor"
+    with sqlite_session_factory.begin() as session:
+        current = session.get(App, _APP_ID)
+        assert current is not None
+        current.maintainer = "new-owner"
+    changed = repository.get_test_membership(scope)
+    assert changed is not None
+    assert changed.owner_id == "new-owner"
     assert repository.get_test_membership(replace(scope, tenant_id=_OTHER_TENANT_ID)) is None
     assert repository.get_test_membership(replace(scope, app_id=_OTHER_TENANT_ID)) is None
     assert repository.get_test_membership(replace(scope, account_id=_OTHER_TENANT_ID)) is None
@@ -1363,6 +1371,38 @@ def test_builder_membership_lookup_requires_complete_owner_chain_and_active_memb
         assert account is not None
         account.status = AccountStatus.BANNED
     assert repository.get_test_membership(scope) is None
+
+
+def test_disabled_app_cannot_authorize_builder_or_supply_draft(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """A disabled App must stop both worker checks and the second read after HTTP authorization."""
+    from models.account import AccountStatus
+    from services.workflow_test_credentials import BuilderScope
+
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session, mode=AppMode.WORKFLOW, created_by=_ACCOUNT_ID)
+        account = Account(name="Builder", email="builder@example.com", status=AccountStatus.ACTIVE)
+        account.id = _ACCOUNT_ID
+        session.add_all(
+            [
+                account,
+                TenantAccountJoin(tenant_id=_TENANT_ID, account_id=_ACCOUNT_ID, role=TenantAccountRole.EDITOR),
+                Workflow(
+                    tenant_id=_TENANT_ID,
+                    app_id=app.id,
+                    type=WorkflowType.WORKFLOW,
+                    version="draft",
+                    graph='{"nodes":[]}',
+                    _features="{}",
+                    created_by=_ACCOUNT_ID,
+                ),
+            ]
+        )
+        session.execute(text("UPDATE apps SET status = 'disabled' WHERE id = :id"), {"id": app.id})
+
+    scope = BuilderScope(_TENANT_ID, _APP_ID, _ACCOUNT_ID)
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    assert repository.get_test_membership(scope) is None
+    assert repository.get_test_draft_graph(scope) is None
 
 
 def test_test_preflight_graph_uses_saved_draft_and_scopes_both_owners(

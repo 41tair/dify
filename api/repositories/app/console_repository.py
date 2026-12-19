@@ -347,7 +347,13 @@ class ConsoleAppRepository(
                 raise ValueError(f"Message not found: {message_id}")
             thoughts = message.agent_thoughts_with_session(session=session)
             if conversation.from_end_user_id:
-                executor = session.scalar(select(EndUser.name).where(EndUser.id == conversation.from_end_user_id))
+                executor = session.scalar(
+                    select(EndUser.name).where(
+                        EndUser.id == conversation.from_end_user_id,
+                        EndUser.tenant_id == app.tenant_id,
+                        EndUser.app_id == app.app_id,
+                    )
+                )
             else:
                 executor = session.scalar(select(Account.name).where(Account.id == conversation.from_account_id))
             timezone = session.scalar(select(Account.timezone).where(Account.id == account_id))

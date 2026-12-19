@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
+from libs.datetime_utils import ensure_aware_utc
 from machinery.context import AppRequestContext, RequestContext
 from services.agent.classic_log_contracts import ClassicAgentLog, ClassicLogResult, LoggedToolCall
 from services.errors.app import ConsoleAppNotFoundError
@@ -45,7 +46,7 @@ class ClassicAgentLogs:
         log = self.reader.read_classic_log(
             app, account_id=context.account_id, conversation_id=conversation_id, message_id=message_id
         )
-        start_time = log.created_at.astimezone(ZoneInfo(log.timezone)).isoformat()
+        start_time = ensure_aware_utc(log.created_at).astimezone(ZoneInfo(log.timezone)).isoformat()
         configured = self.tools.configured_tools(log.config)
         return {
             "meta": {

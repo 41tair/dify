@@ -29,7 +29,7 @@ class BuilderScope:
 
 @dataclass(frozen=True)
 class BuilderTestMembership:
-    # None means the App has no recorded creator.
+    # None means the App has no current maintainer.
     owner_id: str | None
     member_role: str
 
@@ -129,7 +129,7 @@ class BuilderTestAuthorization:
     def require_access(self, scope: BuilderScope) -> None:
         """Read the full owner chain first. Reject a missing member or denied run before loading a draft.
 
-        Builder authorization uses the recorded creator, independent of the route's maintainer check.
+        Only the current maintainer bypasses the RBAC run grant, including during worker rechecks.
         """
         member = self.memberships.get_test_membership(scope)
         if member is not None:

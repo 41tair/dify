@@ -280,6 +280,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             return replace(source, settings=_published_speech_settings(session, published))
 
     def get_test_draft_graph(self, scope: BuilderScope) -> Mapping[str, Any] | None:
+        """After authorization, return only a still-visible workflow or chatflow draft in the same workspace."""
         with self._session_factory() as session:
             workflow = session.scalar(
                 select(Workflow)
@@ -289,21 +290,24 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                     Workflow.app_id == scope.app_id,
                     Workflow.version == Workflow.VERSION_DRAFT,
                     App.tenant_id == scope.tenant_id,
+                    App.status == AppStatus.NORMAL,
                     App.mode.in_([AppMode.WORKFLOW, AppMode.ADVANCED_CHAT]),
                 )
             )
             return workflow.graph_dict if workflow is not None else None
 
     def get_test_membership(self, scope: BuilderScope) -> BuilderTestMembership | None:
+        """Resolve the current maintainer and active member role for a normal App in the requested workspace."""
         with self._session_factory() as session:
             row = session.execute(
-                select(App.created_by, TenantAccountJoin.role)
+                select(App.maintainer, TenantAccountJoin.role)
                 .select_from(App)
                 .join(TenantAccountJoin, TenantAccountJoin.tenant_id == App.tenant_id)
                 .join(Account, Account.id == TenantAccountJoin.account_id)
                 .where(
                     App.id == scope.app_id,
                     App.tenant_id == scope.tenant_id,
+                    App.status == AppStatus.NORMAL,
                     Account.id == scope.account_id,
                     Account.status == AccountStatus.ACTIVE,
                 )
