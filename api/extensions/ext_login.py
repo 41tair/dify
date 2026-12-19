@@ -5,6 +5,7 @@ from typing import assert_never, cast, override
 
 import flask_login
 from flask import Flask, Request, Response, current_app, request
+from flask.globals import app_ctx
 from flask_login import user_loaded_from_request, user_logged_in
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -25,6 +26,7 @@ from libs.token import (
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import AppMCPServer, EndUser
+from services.entities.inner_api import InnerEndUser
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +89,29 @@ class DifyLoginManager(flask_login.LoginManager):
 
 
 login_manager = DifyLoginManager()
+
+
+def bind_inner_end_user(identity: InnerEndUser) -> None:
+    """Publish a committed plugin identity to Flask-Login before the protected view.
+
+    Existing listeners dispatch on EndUser. Rebuild their request-local value
+    without reloading a row or exposing a session to the view or signal handlers.
+    """
+    user = EndUser(
+        id=identity.id,
+        tenant_id=identity.tenant_id,
+        session_id=identity.session_id,
+        type=EndUserType(identity.type),
+        app_id=identity.app_id,
+        name=identity.name,
+        external_user_id=identity.external_user_id,
+        account_id=identity.account_id,
+        _is_anonymous=identity.anonymous,
+    )
+    user.created_at = identity.created_at
+    user.updated_at = identity.updated_at
+    login_manager._update_request_context_with_user(user)
+    user_logged_in.send(app_ctx.app, user=flask_login.current_user)
 
 
 # Flask-Login configuration

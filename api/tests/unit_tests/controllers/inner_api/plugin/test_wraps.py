@@ -1,77 +1,27 @@
-"""
-Unit tests for inner_api plugin decorators
-"""
+"""Plugin admission with real SQLite identities and Flask-Login signals."""
 
-from collections.abc import Iterator
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from collections.abc import Callable
 
 import pytest
 from flask import Flask
+from flask_login import user_logged_in
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import Engine, event, select
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import QueuePool
+from werkzeug.exceptions import NotFound
 
-from controllers.inner_api.plugin import wraps as wraps_module
-from controllers.inner_api.plugin.wraps import (
-    TenantUserPayload,
-    get_user,
-    get_user_tenant,
-    plugin_data,
-)
-from models.account import Tenant
-from models.base import TypeBase
-from models.enums import DEFAULT_END_USER_SESSION_ID, EndUserType
+from controllers.console.error import NotSetupError
+from controllers.console.wraps import _is_setup_completed
+from controllers.inner_api import api
+from controllers.inner_api.plugin.plugin import PluginDownloadFileRequestApi, PluginFetchAppInfoApi
+from controllers.inner_api.plugin.wraps import TenantUserPayload, get_user_tenant, plugin_data
+from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
+from libs.login import current_user
+from models.enums import DEFAULT_END_USER_SESSION_ID
 from models.model import EndUser
-
-_USER_UUID = "00000000-0000-4000-8000-000000000001"
-
-
-@pytest.fixture
-def sqlite_plugin_engine(
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[Engine]:
-    tables = [TypeBase.metadata.tables[model.__tablename__] for model in (Tenant, EndUser)]
-    TypeBase.metadata.create_all(sqlite_engine, tables=tables)
-    session_registry = scoped_session(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
-    monkeypatch.setattr(
-        wraps_module,
-        "db",
-        SimpleNamespace(engine=sqlite_engine, session=session_registry),
-    )
-    try:
-        yield sqlite_engine
-    finally:
-        session_registry.remove()
-
-
-def _persist_tenant(sqlite_engine: Engine, *, tenant_id: str = "tenant123") -> Tenant:
-    tenant = Tenant(name=f"Tenant {tenant_id}")
-    tenant.id = tenant_id
-    with Session(sqlite_engine) as session, session.begin():
-        session.add(tenant)
-    return tenant
-
-
-def _persist_end_user(
-    sqlite_engine: Engine,
-    *,
-    tenant_id: str = "tenant123",
-    user_id: str,
-    session_id: str,
-    is_anonymous: bool = False,
-) -> EndUser:
-    user = EndUser(
-        id=user_id,
-        tenant_id=tenant_id,
-        type=EndUserType.SERVICE_API,
-        _is_anonymous=is_anonymous,
-        session_id=session_id,
-    )
-    with Session(sqlite_engine) as session, session.begin():
-        session.add(user)
-    return user
+from tests.helpers.unit.model_factories import make_end_user, make_tenant
 
 
 class TestTenantUserPayload:
@@ -95,284 +45,110 @@ class TestTenantUserPayload:
             TenantUserPayload.model_validate({"tenant_id": "tenant123"})
 
 
-class TestGetUser:
-    """Test get_user function"""
-
-    def test_should_return_existing_user_by_id(self, sqlite_plugin_engine: Engine, app: Flask) -> None:
-        """Test returning existing user when found by ID"""
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id=_USER_UUID,
-            session_id="existing-session",
-        )
-
-        with app.app_context():
-            result = get_user("tenant123", _USER_UUID)
-
-        assert result.id == _USER_UUID
-        assert result.tenant_id == "tenant123"
-
-    def test_should_not_resolve_non_anonymous_users_across_tenants(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-    ) -> None:
-        """Test that explicit user IDs remain scoped to the current tenant."""
-        _persist_end_user(
-            sqlite_plugin_engine,
-            tenant_id="tenant-foreign",
-            user_id="foreign-user-id",
-            session_id="foreign-session",
-        )
-
-        with app.app_context():
-            result = get_user("tenant-current", "foreign-user-id")
-
-        assert result.id != "foreign-user-id"
-        assert result.tenant_id == "tenant-current"
-        assert result.session_id == "foreign-user-id"
-        with Session(sqlite_plugin_engine) as session:
-            current_tenant_users = session.scalars(select(EndUser).where(EndUser.tenant_id == "tenant-current")).all()
-        assert [user.id for user in current_tenant_users] == [result.id]
-
-    def test_should_return_existing_user_by_session_id_fallback_for_non_anonymous(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-    ) -> None:
-        """Non-anonymous user_id misses on EndUser.id but hits on
-        EndUser.session_id — this is the plugin-daemon Reverse Invocation
-        case where the daemon sends a stable session-derived UUID that
-        was written into session_id on the first call. See #36736.
-        """
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id="persisted-user-id",
-            session_id="daemon-session-uuid",
-        )
-
-        with app.app_context():
-            result = get_user("tenant123", "daemon-session-uuid")
-
-        assert result.id == "persisted-user-id"
-        with Session(sqlite_plugin_engine) as session:
-            users = session.scalars(select(EndUser)).all()
-        assert [user.id for user in users] == ["persisted-user-id"]
-
-    def test_should_skip_uuid_id_lookup_for_text_session_id(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-    ) -> None:
-        """Service actor names must not be compared with the UUID primary key."""
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id="persisted-user-id",
-            session_id="knowledge-fs",
-        )
-        statements: list[str] = []
-
-        def _record_statement(
-            _connection: object,
-            _cursor: object,
-            statement: str,
-            _parameters: object,
-            _context: object,
-            _executemany: bool,
-        ) -> None:
-            statements.append(statement)
-
-        event.listen(sqlite_plugin_engine, "before_cursor_execute", _record_statement)
-        try:
-            with app.app_context():
-                result = get_user("tenant123", "knowledge-fs")
-        finally:
-            event.remove(sqlite_plugin_engine, "before_cursor_execute", _record_statement)
-
-        assert result.id == "persisted-user-id"
-        assert not any("WHERE end_users.id =" in statement for statement in statements)
-
-    def test_should_return_existing_anonymous_user_by_session_id(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-    ) -> None:
-        """Test returning existing anonymous user by session_id"""
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id="anonymous-user-id",
-            session_id="anonymous_session",
-            is_anonymous=True,
-        )
-
-        with app.app_context():
-            result = get_user("tenant123", "anonymous_session")
-
-        assert result.id == "anonymous-user-id"
-
-    def test_should_create_new_user_when_not_found(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-    ) -> None:
-        """Test creating new user when not found in database"""
-        with app.app_context():
-            result = get_user("tenant123", "user123")
-
-        assert result.tenant_id == "tenant123"
-        assert result.session_id == "user123"
-        with Session(sqlite_plugin_engine) as session:
-            persisted_user = session.get(EndUser, result.id)
-        assert persisted_user is not None
-        assert persisted_user.session_id == "user123"
-
-    def test_should_use_default_session_id_when_user_id_none(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-    ) -> None:
-        """Test using default session ID when user_id is None"""
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id="default-user-id",
-            session_id=DEFAULT_END_USER_SESSION_ID,
-            is_anonymous=True,
-        )
-
-        with app.app_context():
-            result = get_user("tenant123", None)
-
-        assert result.id == "default-user-id"
-        assert result.session_id == DEFAULT_END_USER_SESSION_ID
-
-    def test_should_raise_error_on_database_exception(self, sqlite_plugin_engine: Engine, app: Flask) -> None:
-        """Test raising ValueError when database operation fails"""
-
-        def _raise_database_error(*_args, **_kwargs) -> None:
-            raise RuntimeError("Database error")
-
-        event.listen(sqlite_plugin_engine, "before_cursor_execute", _raise_database_error)
-        try:
-            with app.app_context(), pytest.raises(ValueError, match="user not found") as exc_info:
-                get_user("tenant123", "user123")
-            # PEP 3134: the re-raised ValueError must chain the underlying database error.
-            assert isinstance(exc_info.value.__cause__, RuntimeError)
-            assert str(exc_info.value.__cause__) == "Database error"
-        finally:
-            event.remove(sqlite_plugin_engine, "before_cursor_execute", _raise_database_error)
-
-
 class TestGetUserTenant:
-    """Test get_user_tenant decorator"""
-
-    def test_should_inject_tenant_and_user_models(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
+    @pytest.fixture(autouse=True)
+    def _services(
+        self, app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Test that decorator injects tenant_model and user_model into kwargs"""
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
 
-        # Arrange
-        @get_user_tenant
-        def protected_view(
-            tenant_model: Tenant | None = None,
-            user_model: EndUser | None = None,
-            **kwargs: object,
-        ) -> tuple[Tenant, EndUser]:
-            assert tenant_model is not None
-            assert user_model is not None
-            return tenant_model, user_model
-
-        _persist_tenant(sqlite_plugin_engine)
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id=_USER_UUID,
-            session_id="user-session",
-        )
-
-        with app.test_request_context(json={"tenant_id": "tenant123", "user_id": _USER_UUID}):
-            monkeypatch.setattr(app, "login_manager", MagicMock(), raising=False)
-            with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
-                result = protected_view()
-
-        tenant_model, user_model = result
-        assert isinstance(tenant_model, Tenant)
-        assert isinstance(user_model, EndUser)
-        assert tenant_model.id == "tenant123"
-        assert user_model.id == _USER_UUID
-
-    def test_should_raise_error_when_tenant_id_missing(self, app: Flask) -> None:
-        """Test that Pydantic ValidationError is raised when tenant_id is missing from payload"""
-
-        # Arrange
-        @get_user_tenant
-        def protected_view(
-            tenant_model: Tenant | None = None,
-            user_model: EndUser | None = None,
-            **kwargs: object,
-        ) -> str:
-            return "success"
-
-        # Act & Assert - Pydantic validates payload before manual check
-        with app.test_request_context(json={"user_id": "user456"}):
-            with pytest.raises(ValidationError):
-                protected_view()
-
-    def test_should_raise_error_when_tenant_not_found(self, sqlite_plugin_engine: Engine, app: Flask) -> None:
-        """Test that ValueError is raised when tenant is not found"""
-
-        # Arrange
-        @get_user_tenant
-        def protected_view(
-            tenant_model: Tenant | None = None,
-            user_model: EndUser | None = None,
-            **kwargs: object,
-        ) -> str:
-            return "success"
-
-        with app.test_request_context(json={"tenant_id": "nonexistent", "user_id": "user456"}):
-            with pytest.raises(ValueError, match="tenant not found"):
-                protected_view()
-
-    def test_should_use_default_session_id_when_user_id_empty(
-        self,
-        sqlite_plugin_engine: Engine,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
+    @pytest.mark.parametrize("user_id", ["", "session-1", "dbdc81c6-4aa9-4a3a-a849-4c12780340ba"])
+    def test_login_and_view_receive_committed_identity(
+        self, app: Flask, sqlite_session_factory: sessionmaker[Session], sqlite_engine: Engine, user_id: str
     ) -> None:
-        """Test that default session ID is used when user_id is empty string"""
+        with sqlite_session_factory.begin() as session:
+            session.add(make_tenant())
+            if user_id:
+                session.add(make_end_user(end_user_id="dbdc81c6-4aa9-4a3a-a849-4c12780340ba", name="Existing"))
 
-        # Arrange
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
+        calls: list[str] = []
+
+        def on_login(_sender: object, user: EndUser) -> None:
+            assert pool.checkedout() == 0
+            assert isinstance(user, EndUser)
+            assert user.id == current_user.id
+            with sqlite_session_factory() as check:
+                persisted = check.get(EndUser, user.id)
+                assert persisted is not None
+                assert (
+                    user.session_id == persisted.session_id == ("session-1" if user_id else DEFAULT_END_USER_SESSION_ID)
+                )
+                assert user.name == persisted.name
+                assert user.type == persisted.type
+            calls.append(user.id)
+
         @get_user_tenant
-        def protected_view(
-            tenant_model: Tenant | None = None,
-            user_model: EndUser | None = None,
-            **kwargs: object,
-        ) -> tuple[Tenant, EndUser]:
-            assert tenant_model is not None
-            assert user_model is not None
-            return tenant_model, user_model
+        def protected_view(**kwargs: object) -> dict[str, object]:
+            assert pool.checkedout() == 0
+            assert calls == [current_user.id]
+            return kwargs
 
-        _persist_tenant(sqlite_plugin_engine)
-        _persist_end_user(
-            sqlite_plugin_engine,
-            user_id="default-user-id",
-            session_id=DEFAULT_END_USER_SESSION_ID,
-            is_anonymous=True,
+        with (
+            app.test_request_context(json={"tenant_id": "tenant-1", "user_id": user_id}),
+            user_logged_in.connected_to(on_login, sender=app),
+        ):
+            assert protected_view() == {"tenant_id": "tenant-1", "user_id": current_user.id}
+            if user_id:
+                assert current_user.id == "dbdc81c6-4aa9-4a3a-a849-4c12780340ba"
+
+    @pytest.mark.parametrize(
+        ("payload", "message"),
+        [
+            ({"user_id": "u"}, "tenant_id"),
+            ({"tenant_id": "t"}, "user_id"),
+            ({"tenant_id": "", "user_id": "u"}, "tenant_id is required"),
+            ({"tenant_id": "missing", "user_id": "u"}, "tenant not found"),
+        ],
+    )
+    def test_invalid_identity_prevents_login(
+        self, app: Flask, sqlite_session: Session, payload: dict[str, str], message: str
+    ) -> None:
+        @get_user_tenant
+        def view(**kwargs: object) -> None:
+            pytest.fail("invalid identity must not reach the view")
+
+        def fail_login(_sender: object, user: object) -> None:
+            pytest.fail("invalid identity must not publish login")
+
+        with app.test_request_context(method="POST", json=payload), user_logged_in.connected_to(fail_login, sender=app):
+            with pytest.raises(ValueError, match=message):
+                view()
+        assert sqlite_session.scalar(select(EndUser)) is None
+
+    def test_real_callback_resolves_before_key_and_command_validation(
+        self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
+    ) -> None:
+        config_overrides(
+            DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="secret"
         )
+        sqlite_session.add(make_tenant())
+        sqlite_session.commit()
+        payload = {"tenant_id": "tenant-1", "user_id": "external"}
+        with app.test_request_context(method="POST", json=payload), pytest.raises(NotFound):
+            PluginFetchAppInfoApi(api).dispatch_request()
+        assert sqlite_session.scalar(select(EndUser.session_id)) == "external"
+        with (
+            app.test_request_context(method="POST", json=payload, headers={"X-Inner-Api-Key": "secret"}),
+            pytest.raises(ValueError, match="invalid payload"),
+        ):
+            PluginFetchAppInfoApi(api).dispatch_request()
 
-        with app.test_request_context(json={"tenant_id": "tenant123", "user_id": ""}):
-            monkeypatch.setattr(app, "login_manager", MagicMock(), raising=False)
-            with patch("controllers.inner_api.plugin.wraps.user_logged_in"):
-                result = protected_view()
-
-        tenant_model, user_model = result
-        assert isinstance(tenant_model, Tenant)
-        assert isinstance(user_model, EndUser)
-        assert tenant_model.id == "tenant123"
-        assert user_model.id == "default-user-id"
-        assert user_model.session_id == DEFAULT_END_USER_SESSION_ID
+    def test_setup_order_for_callback_and_download(
+        self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
+    ) -> None:
+        """Callback identity precedes setup, while file downloads start with setup and never provision a user."""
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="")
+        sqlite_session.add(make_tenant())
+        sqlite_session.commit()
+        _is_setup_completed.reset_success()
+        payload = {"tenant_id": "tenant-1", "user_id": "identity-before-setup"}
+        with app.test_request_context(method="POST", json=payload), pytest.raises(NotSetupError):
+            PluginFetchAppInfoApi(api).dispatch_request()
+        with app.test_request_context(method="POST", json={}), pytest.raises(NotSetupError):
+            PluginDownloadFileRequestApi(api).dispatch_request()
+        assert sqlite_session.scalars(select(EndUser.session_id)).all() == ["identity-before-setup"]
 
 
 class PluginTestPayload(BaseModel):

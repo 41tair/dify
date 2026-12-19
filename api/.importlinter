@@ -1829,6 +1829,47 @@ forbidden_modules =
     werkzeug
 allow_indirect_imports = True
 
+[importlinter:contract:inner-api-admission-service]
+name = Inner admission depends only on identity records and injected lookups
+type = forbidden
+source_modules =
+    services.inner_api_admission
+    services.entities.inner_api
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    flask_login
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:inner-api-admission-controllers]
+name = Inner admission and plugin callbacks do not own sessions or persistence models
+type = forbidden
+source_modules =
+    controllers.inner_api.wraps
+    controllers.inner_api.plugin.wraps
+    controllers.inner_api.plugin.plugin
+forbidden_modules =
+    controllers.common.session
+    controllers.console.app.wraps
+    core.db
+    extensions.ext_database
+    libs.login
+    models
+    repositories
+    services.file_request_service
+    services.inner_api_admission
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-file-request-controllers]
 name = Agent file request handlers reach persistence through the composition root
 type = forbidden

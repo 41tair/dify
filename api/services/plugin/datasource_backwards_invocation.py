@@ -21,7 +21,6 @@ from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasour
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
 from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from core.plugin.entities.request import RequestInvokeDatasource
-from models.account import Tenant
 from models.provider_ids import DatasourceProviderID
 
 
@@ -33,7 +32,7 @@ class PluginDatasourceBackwardsInvocation(BaseBackwardsInvocation):
         cls,
         *,
         user_id: str,
-        tenant: Tenant,
+        tenant_id: str,
         payload: RequestInvokeDatasource,
     ) -> Generator[BaseModel | dict[str, Any]]:
         """Yield datasource messages for one validated inner-runtime request."""
@@ -41,7 +40,7 @@ class PluginDatasourceBackwardsInvocation(BaseBackwardsInvocation):
         canonical_provider_id = str(provider_id)
         controller = DatasourceManager.get_datasource_plugin_provider(
             provider_id=canonical_provider_id,
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             datasource_type=payload.datasource_type,
         )
         if controller.entity.provider_type != payload.datasource_type:
@@ -55,7 +54,7 @@ class PluginDatasourceBackwardsInvocation(BaseBackwardsInvocation):
 
         providers = build_data_source_credentials(database_client=session_factory.get_session_maker()).providers
         credentials = providers.get_datasource_credentials(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             provider=provider_id.provider_name,
             plugin_id=provider_id.plugin_id,
             credential_id=payload.credential_id,

@@ -301,21 +301,16 @@ def build_agent_app_services(
 
 
 def build_agent_file_request_service(
-    *, database_client: sessionmaker[Session], workspaces: WorkspaceRepository
+    *, users: PluginEndUserRepository, workspaces: WorkspaceRepository, files: FileRequestService
 ) -> AgentFileRequestService:
     """Wire trusted Agent file requests without carrying ORM identities or sessions into the use case."""
 
-    def resolve_tenant_id(tenant_id: str) -> str | None:
-        """Return the persisted workspace identifier, or None if it does not exist."""
-        workspace = workspaces.get(tenant_id)
-        return workspace.id if workspace is not None else None
-
     return AgentFileRequestService(
-        resolve_tenant_id=resolve_tenant_id,
+        resolve_tenant_id=workspaces.resolve_id,
         account_is_member=lambda tenant_id, account_id: workspaces.member_role(tenant_id, account_id) is not None,
-        resolve_end_user_id=PluginEndUserRepository(session_factory=database_client).resolve_id,
+        resolve_end_user_id=users.resolve_id,
         sign_upload=get_signed_file_uri_for_plugin,
-        download_files=FileRequestService().request_download,
+        download_files=files.request_download,
     )
 
 

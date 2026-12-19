@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolProviderType
@@ -24,16 +25,19 @@ class PluginToolInvocationService:
     def __init__(
         self,
         *,
+        session_factory: sessionmaker[Session],
         execution_driver: WorkflowRunDriver,
         knowledge_retrieval: KnowledgeRetriever,
     ) -> None:
+        """Bind the runtime and its session factory without opening a transaction."""
+        self._sessions = session_factory
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
 
+    @contextmanager
     def invoke_tool(
         self,
         *,
-        session: Session,
         tenant_id: str,
         user_id: str,
         tool_type: ToolProviderType,
@@ -41,7 +45,12 @@ class PluginToolInvocationService:
         tool_name: str,
         tool_parameters: dict[str, Any],
         credential_id: str | None = None,
-    ) -> Generator[ToolInvokeMessage]:
+    ) -> Generator[Generator[ToolInvokeMessage]]:
+        """Prepare a tenant-bound invocation, committing after framing and closing before streaming.
+
+        The runtime may commit intermediate work. A failed invocation or response
+        setup rolls back outstanding changes when the session closes.
+        """
         tool_runtime = ToolManager.get_tool_runtime_from_plugin(
             tool_type,
             tenant_id,
@@ -53,7 +62,11 @@ class PluginToolInvocationService:
             execution_driver=self._execution_driver,
             knowledge_retrieval=self._knowledge_retrieval,
         )
-        response = ToolEngine.generic_invoke(
-            session, tool_runtime, tool_parameters, user_id, DifyWorkflowCallbackHandler(), workflow_call_depth=1
-        )
-        return ToolFileMessageTransformer.transform_tool_invoke_messages(response, user_id=user_id, tenant_id=tenant_id)
+        with self._sessions() as session:
+            response = ToolEngine.generic_invoke(
+                session, tool_runtime, tool_parameters, user_id, DifyWorkflowCallbackHandler(), workflow_call_depth=1
+            )
+            yield ToolFileMessageTransformer.transform_tool_invoke_messages(
+                response, user_id=user_id, tenant_id=tenant_id
+            )
+            session.commit()

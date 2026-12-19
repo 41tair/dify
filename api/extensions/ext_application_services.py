@@ -32,7 +32,6 @@ from extensions.application_services.agent import (
     build_agent_app_repository,
     build_agent_app_services,
     build_agent_difyctl_pat_service,
-    build_agent_file_request_service,
     build_agent_invite_options_service,
     build_agent_llm_inner_service,
     build_agent_observability,
@@ -71,6 +70,7 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connections,
 )
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
+from extensions.application_services.inner_api import build_inner_api_services
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
 from extensions.application_services.knowledge import (
     KnowledgeServices,
@@ -239,6 +239,7 @@ from services.feature_service_gateway import FeatureServiceGateway
 from services.file_adapters import build_file_service
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
+from services.file_request_service import FileRequestService
 from services.file_service import FileService
 from services.file_transfer import (
     BUSY_RETRY_AFTER,
@@ -250,6 +251,7 @@ from services.file_transfer import (
 )
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InitValidationService
+from services.inner_api_admission import InnerApiAdmission
 from services.inner_mail_service import InnerMailService
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
@@ -535,6 +537,8 @@ class ApplicationServices:
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     workflow_comments: WorkflowCommentService
+    file_requests: FileRequestService
+    inner_admission: InnerApiAdmission
     inner_mail: InnerMailService
     web_passport: WebPassportService[tuple[App, EndUser]]
     web_identity: WebIdentityService
@@ -708,6 +712,7 @@ def build_application_services(
         builtin=builtin_catalog,
     )
     workspace_repository = WorkspaceRepository(session_factory=database_client)
+    inner_api = build_inner_api_services(database_client=database_client, workspaces=workspace_repository)
     invitation_tokens = RedisInvitationTokenStore(redis=redis)
     workspace_members, workspace_provisioning = build_workspace_membership_services(
         workspaces=workspace_repository,
@@ -1018,9 +1023,7 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
-        agent_file_requests=build_agent_file_request_service(
-            database_client=database_client, workspaces=workspace_repository
-        ),
+        agent_file_requests=inner_api.agent_files,
         agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),
         agent_tools=build_agent_tool_inner_service(
             apps=app_definition_repository,
@@ -1039,6 +1042,7 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         plugin_tools=PluginToolInvocationService(
+            session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=knowledge.retrieval,
         ),
@@ -1339,6 +1343,8 @@ def build_application_services(
             console_web_url=dify_config.CONSOLE_WEB_URL,
             now=naive_utc_now,
         ),
+        file_requests=inner_api.files,
+        inner_admission=inner_api.admission,
         inner_mail=InnerMailService(dispatch=enqueue_inner_mail),
         web_identity=web_identity,
         web_login_handoff=WebLoginHandoffService(

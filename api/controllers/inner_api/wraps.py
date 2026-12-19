@@ -8,11 +8,10 @@ from typing import Concatenate
 from flask import abort, request
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.logging.context import get_request_id, get_trace_id
+from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
-from models.model import EndUser
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 
@@ -44,14 +43,13 @@ def enterprise_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 
 
 def enterprise_inner_api_user_auth[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    """Inject an EndUser for valid inner API HMAC auth, otherwise pass the request through unchanged."""
+    """Inject a snapshot or None for verified HMACs. Leave kwargs untouched for all other callers."""
 
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
         if not dify_config.INNER_API:
             return view(*args, **kwargs)
 
-        # get header 'X-Inner-Api-Key'
         authorization = request.headers.get("Authorization")
         if not authorization:
             return view(*args, **kwargs)
@@ -74,9 +72,8 @@ def enterprise_inner_api_user_auth[**P, R](view: Callable[P, R]) -> Callable[P, 
         if signature_base64 != token:
             return view(*args, **kwargs)
 
-        with session_factory.create_session() as session:
-            kwargs["user"] = session.get(EndUser, user_id)
-            return view(*args, **kwargs)
+        kwargs["user"] = application_services().inner_admission.signed_user(user_id)
+        return view(*args, **kwargs)
 
     return decorated
 
@@ -87,7 +84,6 @@ def plugin_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
         if not dify_config.PLUGIN_DAEMON_KEY:
             abort(404)
 
-        # get header 'X-Inner-Api-Key'
         inner_api_key = request.headers.get("X-Inner-Api-Key")
         if not inner_api_key or inner_api_key != dify_config.INNER_API_KEY_FOR_PLUGIN:
             abort(404)

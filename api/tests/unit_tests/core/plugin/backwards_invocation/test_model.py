@@ -49,7 +49,6 @@ from graphon.model_runtime.model_providers.base.rerank_model import RerankModel
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
-from models.account import Tenant
 from models.provider import ProviderType
 from runtime_contracts.audio_mime import TTSAudioChunk
 from services.billing_client import transport
@@ -124,8 +123,6 @@ def test_system_model_helpers_forward_user_id() -> None:
 
 
 def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     payload = RequestInvokeSummary(text="short", instruction="keep it concise")
 
     with (
@@ -140,7 +137,7 @@ def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
             return_value=10,
         ) as mock_prompt_tokens,
     ):
-        assert PluginModelBackwardsInvocation.invoke_summary("user-1", tenant, payload) == "short"
+        assert PluginModelBackwardsInvocation.invoke_summary("user-1", "tenant-1", payload) == "short"
 
     mock_max_tokens.assert_called_once_with(tenant_id="tenant-1", user_id="user-1")
     mock_prompt_tokens.assert_called_once_with(
@@ -148,12 +145,6 @@ def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
         prompt_messages=[UserPromptMessage(content="short")],
         user_id="user-1",
     )
-
-
-def _backwards_invocation_model_tenant() -> Tenant:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
-    return tenant
 
 
 @dataclass
@@ -241,7 +232,6 @@ class _SchemaModelInstance:
 
 
 def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> None:
-    tenant = _backwards_invocation_model_tenant()
     payload = RequestInvokeTextEmbedding(
         provider="langgenius/openai/openai",
         model="text-embedding-3-small",
@@ -255,7 +245,7 @@ def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> 
         "_get_bound_model_instance",
         return_value=model_instance,
     ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_text_embedding("user-1", tenant, payload)
+        result = PluginModelBackwardsInvocation.invoke_text_embedding("user-1", "tenant-1", payload)
 
     assert result == "embedding-result"
     mock_get_model.assert_called_once_with(
@@ -272,7 +262,6 @@ def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> 
 
 
 def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
-    tenant = _backwards_invocation_model_tenant()
     documents = [{"content": "AQID", "content_type": "image", "file_id": "asset.png"}]
     payload = RequestInvokeMultimodalEmbedding(
         provider="langgenius/clip/clip",
@@ -287,7 +276,7 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
         "_get_bound_model_instance",
         return_value=model_instance,
     ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_multimodal_embedding("user-1", tenant, payload)
+        result = PluginModelBackwardsInvocation.invoke_multimodal_embedding("user-1", "tenant-1", payload)
 
     assert result == "embedding-result"
     mock_get_model.assert_called_once_with(
@@ -307,7 +296,6 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
 
 
 def test_invoke_rerank_accepts_omitted_threshold_and_top_n() -> None:
-    tenant = _backwards_invocation_model_tenant()
     payload = RequestInvokeRerank(
         provider="langgenius/cohere/cohere",
         model="rerank-v3.5",
@@ -321,7 +309,7 @@ def test_invoke_rerank_accepts_omitted_threshold_and_top_n() -> None:
         "_get_bound_model_instance",
         return_value=model_instance,
     ):
-        result = PluginModelBackwardsInvocation.invoke_rerank("user-1", tenant, payload)
+        result = PluginModelBackwardsInvocation.invoke_rerank("user-1", "tenant-1", payload)
 
     assert result == "rerank-result"
     assert model_instance.calls == [
@@ -462,8 +450,6 @@ def test_model_token_limits_respect_the_tighter_declared_alias() -> None:
 
 
 def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     model_instance = _tts_model_instance()
     payload = RequestInvokeTTS(
         provider="provider-a",
@@ -481,7 +467,7 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
         ),
         patch.object(model_instance.model_type_instance, "get_model_schema", return_value=_tts_schema("wav")),
     ):
-        result = list(PluginModelBackwardsInvocation.invoke_tts("user-1", tenant, payload))
+        result = list(PluginModelBackwardsInvocation.invoke_tts("user-1", "tenant-1", payload))
 
     assert result == [
         {
@@ -492,8 +478,6 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
 
 
 def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consumed() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     model_instance = _tts_model_instance()
     payload = RequestInvokeTTS(
         provider="provider-a",
@@ -508,7 +492,7 @@ def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consu
             model_instance.model_type_instance, "invoke", side_effect=RuntimeError("provider failed")
         ) as invoke,
     ):
-        response = PluginModelBackwardsInvocation.invoke_tts("user-1", tenant, payload)
+        response = PluginModelBackwardsInvocation.invoke_tts("user-1", "tenant-1", payload)
 
         invoke.assert_not_called()
         with pytest.raises(RuntimeError, match="provider failed"):
@@ -516,8 +500,6 @@ def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consu
 
 
 def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
     model_instance = _tts_model_instance()
     payload = RequestInvokeTTS(
         provider="provider-a",
@@ -540,7 +522,7 @@ def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
         ),
         patch.object(model_instance.model_type_instance, "get_model_schema", return_value=_tts_schema("mp3")),
     ):
-        response = PluginModelBackwardsInvocation.invoke_tts("user-1", tenant, payload)
+        response = PluginModelBackwardsInvocation.invoke_tts("user-1", "tenant-1", payload)
         chunks = list(PluginModelBackwardsInvocation.convert_to_event_stream(response))
 
     assert json.loads(chunks[0])["error"].startswith("TTS provider output MIME does not match")
@@ -565,12 +547,6 @@ class _ModelBillingAttributionProvidermanager:
 
     def get_configurations(self, _tenant_id: str) -> dict[str, ProviderConfiguration]:
         return {self.bundle.configuration.provider.provider: self.bundle.configuration}
-
-
-def _model_billing_attribution_tenant() -> Tenant:
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-1"
-    return tenant
 
 
 def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
@@ -691,7 +667,7 @@ def test_model_invocation_preserves_billing_origin(
         patch.object(ModelInstance, runtime_method, return_value=provider_result),
         patch.object(transport, "_send", side_effect=billing_transport),
     ):
-        response = invoke_method("synthetic-end-user", _model_billing_attribution_tenant(), payload)
+        response = invoke_method("synthetic-end-user", "tenant-1", payload)
         assert get_credit_usage_metadata() is None
         if model_type == ModelType.LLM:
             assert isinstance(response, Iterator)

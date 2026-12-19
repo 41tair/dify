@@ -16,15 +16,8 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveDownloadMessage,
 )
 from core.plugin.entities.request import RequestInvokeDatasource
-from models.account import Tenant
 from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
-
-
-def _tenant() -> Tenant:
-    tenant = Tenant(name="Test workspace")
-    tenant.id = "tenant-1"
-    return tenant
 
 
 @dataclass
@@ -134,7 +127,7 @@ def test_invoke_online_document_uses_dify_bound_runtime_and_credential() -> None
         result = list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )
@@ -220,7 +213,7 @@ def test_validate_credentials_uses_resolved_provider_controller() -> None:
         result = list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )
@@ -255,7 +248,7 @@ def test_invoke_website_crawl_uses_the_bound_datasource_plugin() -> None:
         result = list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )
@@ -298,7 +291,7 @@ def test_invoke_online_document_content_builds_the_dify_request_entity() -> None
         result = list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )
@@ -364,7 +357,7 @@ def test_invoke_online_drive_builds_typed_dify_requests(
         result = list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )
@@ -490,7 +483,7 @@ def test_invoke_rejects_missing_required_credential() -> None:
         list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )
@@ -510,7 +503,7 @@ def test_invoke_rejects_provider_declaration_type_mismatch() -> None:
         list(
             PluginDatasourceBackwardsInvocation.invoke(
                 user_id="user-1",
-                tenant=_tenant(),
+                tenant_id="tenant-1",
                 payload=payload,
             )
         )

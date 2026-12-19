@@ -8,6 +8,7 @@ handler tests use inspect.unwrap() to bypass them.
 """
 
 import inspect
+from contextlib import nullcontext
 from dataclasses import dataclass
 from unittest.mock import MagicMock, create_autospec, patch
 
@@ -43,23 +44,15 @@ from core.plugin.entities.request import (
     RequestInvokeDatasource,
     RequestInvokeTextEmbedding,
     RequestListModels,
+    RequestRequestDownloadFile,
 )
 from core.workflow.file_reference import build_file_reference
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.model_entities import ModelType
-from models import Account, Tenant
+from services.file_request_service import DownloadFileRequestResult
 from services.plugin.app_invocation import PluginAppInvocationService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant
-
-
-def _tenant() -> Tenant:
-    return make_tenant(tenant_id="tenant-id", name="Test Tenant")
-
-
-def _user() -> Account:
-    user = Account(name="Test User", email="user@example.com")
-    user.id = "user-id"
-    return user
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,8 +111,8 @@ class TestPluginInvokeTextEmbeddingApi:
 
         result = raw_post(
             api_instance,
-            user_model=_user(),
-            tenant_model=_tenant(),
+            user_id="user-id",
+            tenant_id="tenant-id",
             payload=_text_embedding_payload(),
         )
 
@@ -140,8 +133,8 @@ class TestPluginInvokeTextEmbeddingApi:
 
         result = raw_post(
             api_instance,
-            user_model=_user(),
-            tenant_model=_tenant(),
+            user_id="user-id",
+            tenant_id="tenant-id",
             payload=_text_embedding_payload(),
         )
 
@@ -185,15 +178,13 @@ class TestPluginModelCatalogApi:
         self, mock_invocation: MagicMock, api_instance: PluginModelCatalogApi, app: Flask
     ) -> None:
         mock_invocation.list_models.return_value = {"items": list[object](), "next_offset": None}
-        mock_tenant = _tenant()
-        mock_user = _user()
         mock_payload = RequestListModels(model_type=ModelType.LLM)
 
         raw_post = inspect.unwrap(PluginModelCatalogApi.post)
         result = raw_post(
             api_instance,
-            user_model=mock_user,
-            tenant_model=mock_tenant,
+            user_id="user-id",
+            tenant_id="tenant-id",
             payload=mock_payload,
         )
 
@@ -219,8 +210,6 @@ class TestPluginInvokeDatasourceApi:
         api_instance: PluginInvokeDatasourceApi,
         app: Flask,
     ) -> None:
-        mock_tenant = _tenant()
-        mock_user = _user()
         mock_payload = RequestInvokeDatasource(
             tenant_id="tenant-id",
             user_id="user-id",
@@ -239,15 +228,15 @@ class TestPluginInvokeDatasourceApi:
         raw_post = inspect.unwrap(PluginInvokeDatasourceApi.post)
         result = raw_post(
             api_instance,
-            user_model=mock_user,
-            tenant_model=mock_tenant,
+            user_id="user-id",
+            tenant_id="tenant-id",
             payload=mock_payload,
         )
 
         assert result == "response"
         mock_invocation.invoke.assert_called_once_with(
             user_id="user-id",
-            tenant=mock_tenant,
+            tenant_id="tenant-id",
             payload=mock_payload,
         )
         mock_invocation.convert_to_event_stream.assert_called_once_with(invocation)
@@ -342,7 +331,6 @@ class TestPluginInvokeAppApi:
         api_instance: PluginInvokeAppApi,
         app: Flask,
     ) -> None:
-        session = create_autospec(Session, instance=True, spec_set=True)
         plugin_apps = create_autospec(PluginAppInvocationService, instance=True, spec_set=True)
         services = _ApplicationServicesStub(plugin_apps=plugin_apps)
         payload = RequestInvokeApp(
@@ -362,7 +350,7 @@ class TestPluginInvokeAppApi:
             patch.object(
                 plugin_apps,
                 "invoke_app",
-                return_value=response,
+                return_value=nullcontext(response),
             ) as invoke_app,
             patch.object(
                 plugin_module.BaseBackwardsInvocation,
@@ -374,14 +362,13 @@ class TestPluginInvokeAppApi:
             raw_post = inspect.unwrap(PluginInvokeAppApi.post)
             result = raw_post(
                 api_instance,
-                session=session,
-                user_model=_user(),
-                tenant_model=_tenant(),
+                user_id="user-id",
+                tenant_id="tenant-id",
                 payload=payload,
             )
 
         assert result is encoded_response
-        assert invoke_app.call_args.kwargs["session"] is session
+        assert "session" not in invoke_app.call_args.kwargs
         assert invoke_app.call_args.kwargs["app_id"] == "app-id"
         assert "knowledge_retrieval" not in invoke_app.call_args.kwargs
         convert_to_event_stream.assert_called_once_with(response)
@@ -406,16 +393,14 @@ class TestPluginInvokeEncryptApi:
         """Test that post() delegates to PluginEncrypter and returns model_dump output"""
         # Arrange
         mock_encrypter.invoke_encrypt.return_value = {"encrypted": "data"}
-        tenant = _tenant()
-        user = _user()
         mock_payload = MagicMock()
 
         # Act — extract raw post() bypassing all decorators including plugin_data
         raw_post = inspect.unwrap(PluginInvokeEncryptApi.post)
-        result = raw_post(api_instance, user_model=user, tenant_model=tenant, payload=mock_payload)
+        result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
 
         # Assert
-        mock_encrypter.invoke_encrypt.assert_called_once_with(tenant, mock_payload)
+        mock_encrypter.invoke_encrypt.assert_called_once_with("tenant-id", mock_payload)
         assert result["data"] == {"encrypted": "data"}
         assert result.get("error") == ""
 
@@ -426,13 +411,11 @@ class TestPluginInvokeEncryptApi:
         """Test that post() catches exceptions and returns error response"""
         # Arrange
         mock_encrypter.invoke_encrypt.side_effect = RuntimeError("encrypt failed")
-        tenant = _tenant()
-        user = _user()
         mock_payload = MagicMock()
 
         # Act
         raw_post = inspect.unwrap(PluginInvokeEncryptApi.post)
-        result = raw_post(api_instance, user_model=user, tenant_model=tenant, payload=mock_payload)
+        result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
 
         # Assert
         assert "encrypt failed" in result["error"]
@@ -473,8 +456,6 @@ class TestPluginUploadFileRequestApi:
         # Arrange
         mock_get_uri.return_value = "/files/upload/for-plugin?sign=1"
         apply_config_overrides(monkeypatch, INTERNAL_FILES_URL="http://api:5001")
-        tenant = _tenant()
-        user = _user()
         mock_payload = MagicMock()
         mock_payload.filename = "test.pdf"
         mock_payload.mimetype = "application/pdf"
@@ -482,7 +463,7 @@ class TestPluginUploadFileRequestApi:
 
         # Act
         raw_post = inspect.unwrap(PluginUploadFileRequestApi.post)
-        result = raw_post(api_instance, user_model=user, tenant_model=tenant, payload=mock_payload)
+        result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
 
         # Assert
         mock_get_uri.assert_called_once_with(
@@ -506,7 +487,6 @@ class TestPluginDownloadFileRequestApi:
         assert hasattr(api_instance, "post")
         assert callable(api_instance.post)
 
-    @pytest.mark.parametrize("sqlite_session", [(Tenant,)], indirect=True)
     @pytest.mark.parametrize(
         ("for_external", "expected_url"),
         [
@@ -514,10 +494,9 @@ class TestPluginDownloadFileRequestApi:
             (False, "http://api:5001/files/tools/report.pdf?sign=1"),
         ],
     )
-    @patch("controllers.inner_api.plugin.plugin.FileRequestService")
     def test_post_returns_signed_download_url(
         self,
-        mock_service_cls: MagicMock,
+        application_service_graph: ApplicationServices,
         api_instance: PluginDownloadFileRequestApi,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
@@ -525,50 +504,42 @@ class TestPluginDownloadFileRequestApi:
         for_external: bool,
         expected_url: str,
     ) -> None:
-        tenant = Tenant(
-            name="Plugin Tenant",
-            encrypt_public_key=None,
-            plan="basic",
-            custom_config=None,
-        )
-        tenant.id = "49a99e46-bc2c-4885-91fa-47615f6192b5"
+        tenant = make_tenant(tenant_id=None)
         sqlite_session.add(tenant)
         sqlite_session.commit()
-        monkeypatch.setattr(plugin_module.db, "session", sqlite_session)
-        mock_service = mock_service_cls.return_value
-        mock_service.request_download.return_value = MagicMock(
-            filename="report.pdf",
-            mime_type="application/pdf",
-            size=123,
-            download_uri="/files/tools/report.pdf?sign=1",
-        )
-        apply_config_overrides(
-            monkeypatch,
-            FILES_URL="https://files.example.com",
-            INTERNAL_FILES_URL="http://api:5001",
-        )
-        mock_payload = MagicMock()
-        mock_payload.tenant_id = tenant.id
-        mock_payload.user_id = "user-id"
-        mock_payload.user_from = "account"
-        mock_payload.invoke_from = "debugger"
-        mock_payload.for_external = for_external
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+        apply_config_overrides(monkeypatch, FILES_URL="https://files.example.com", INTERNAL_FILES_URL="http://api:5001")
         reference = build_file_reference(record_id="tool-file-1")
-        mock_payload.file.model_dump.return_value = {
-            "transfer_method": "tool_file",
-            "reference": reference,
-        }
-
-        raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
-        result = raw_post(api_instance, payload=mock_payload)
-
-        mock_service.request_download.assert_called_once_with(
-            tenant_id=tenant.id,
-            user_id="user-id",
-            user_from="account",
-            invoke_from="debugger",
-            file_mapping={"transfer_method": "tool_file", "reference": reference},
+        mapping = {"transfer_method": "tool_file", "reference": reference}
+        payload = RequestRequestDownloadFile.model_validate(
+            {
+                "tenant_id": tenant.id,
+                "user_id": "user-id",
+                "user_from": "account",
+                "invoke_from": "debugger",
+                "file": mapping,
+                "for_external": for_external,
+            }
         )
+
+        def download(**kwargs: object) -> DownloadFileRequestResult:
+            assert kwargs == {
+                "tenant_id": tenant.id,
+                "user_id": "user-id",
+                "user_from": "account",
+                "invoke_from": "debugger",
+                "file_mapping": mapping,
+            }
+            return DownloadFileRequestResult(
+                filename="report.pdf",
+                mime_type="application/pdf",
+                size=123,
+                download_uri="/files/tools/report.pdf?sign=1",
+            )
+
+        monkeypatch.setattr(application_service_graph.file_requests, "request_download", download)
+        raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
+        result = raw_post(api_instance, payload=payload)
         assert result["data"] == {
             "filename": "report.pdf",
             "mime_type": "application/pdf",
@@ -593,8 +564,6 @@ class TestPluginFetchAppInfoApi:
         # Arrange
         plugin_apps = create_autospec(PluginAppInvocationService, instance=True, spec_set=True)
         services = _ApplicationServicesStub(plugin_apps=plugin_apps)
-        tenant = _tenant()
-        user = _user()
         mock_payload = MagicMock()
         mock_payload.app_id = "app-123"
 
@@ -608,7 +577,7 @@ class TestPluginFetchAppInfoApi:
             ) as fetch_app_info,
         ):
             raw_post = inspect.unwrap(PluginFetchAppInfoApi.post)
-            result = raw_post(api_instance, user_model=user, tenant_model=tenant, payload=mock_payload)
+            result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
 
         # Assert
         fetch_app_info.assert_called_once_with("app-123", "tenant-id")

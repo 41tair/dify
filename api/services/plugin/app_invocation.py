@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from sqlalchemy import select
@@ -86,6 +87,7 @@ class PluginAppInvocationService:
             "data": get_parameters_from_feature_dict(features_dict=features_dict, user_input_form=user_input_form),
         }
 
+    @contextmanager
     def invoke_app(
         self,
         app_id: str,
@@ -96,10 +98,12 @@ class PluginAppInvocationService:
         stream: bool,
         inputs: Mapping,
         files: list[dict],
-        session: Session,
-    ) -> Generator[Mapping | str] | Mapping:
-        """
-        invoke app
+    ) -> Generator[Generator[Mapping | str] | Mapping]:
+        """Resolve the published app and owner, then yield its response for framing.
+
+        Chat and completion runtimes may commit intermediate work. Commit pending
+        writes only after successful response preparation. Session close rolls
+        back pending changes on failure and precedes stream iteration.
         """
         app = self._get_app(app_id, tenant_id)
         if not user_id:
@@ -118,21 +122,14 @@ class PluginAppInvocationService:
                 if not query:
                     raise ValueError("missing query")
 
-                return self.invoke_chat_app(
-                    app,
-                    user,
-                    conversation_id,
-                    query,
-                    stream,
-                    inputs,
-                    files,
-                    session,
-                )
+                with self._sessions() as session:
+                    yield self.invoke_chat_app(app, user, conversation_id, query, stream, inputs, files, session)
+                    session.commit()
             case AppMode.WORKFLOW:
                 workflow = self._get_workflow(app)
                 if not workflow:
                     raise ValueError("unexpected app type")
-                return self.invoke_workflow_app(
+                yield self.invoke_workflow_app(
                     app,
                     workflow,
                     user,
@@ -141,7 +138,9 @@ class PluginAppInvocationService:
                     files,
                 )
             case AppMode.COMPLETION:
-                return self.invoke_completion_app(app, user, stream, inputs, files, session)
+                with self._sessions() as session:
+                    yield self.invoke_completion_app(app, user, stream, inputs, files, session)
+                    session.commit()
             case _:
                 raise ValueError("unexpected app type")
 
