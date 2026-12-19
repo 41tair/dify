@@ -3,7 +3,7 @@
 import posixpath
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from domain.skills import SkillFileKind, SkillFileStorage, SkillIdentity
 
@@ -114,6 +114,7 @@ class DraftFile:
     content_text: str | None
     tool_file_id: str | None
     size: int | None
+    hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,3 +134,16 @@ class Publication:
 class BoundSkill:
     metadata: dict[str, Any]
     legacy_archive_id: str | None
+
+
+class SkillFileReader(Protocol):
+    def __call__(self, *, tenant_id: str, file_id: str, draft: bool = False) -> bytes:
+        """Read a workspace-owned ToolFile, distinguishing missing drafts from missing archives."""
+        ...
+
+
+class SkillSource(Protocol):
+    """Detach an owned draft or published version, releasing SQL before file access."""
+
+    def draft(self, *, tenant_id: str, skill_id: str) -> Draft: ...
+    def publication(self, *, tenant_id: str, skill_id: str, version_id: str | None) -> Publication: ...

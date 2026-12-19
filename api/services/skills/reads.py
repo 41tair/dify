@@ -8,18 +8,18 @@ from domain.skills import SkillFileStorage
 from services.skills.archives import ZIP_MIME_TYPE, SkillArchiveCodec, decode_text_payload, guess_mime_type
 from services.skills.contracts import (
     BoundSkill,
-    Draft,
     DraftFile,
-    Publication,
     SkillArchive,
     SkillFileContent,
+    SkillFileReader,
     SkillManagementServiceError,
+    SkillSource,
     normalize_skill_file_path,
     normalize_tags,
 )
 
 
-class SkillCatalog(Protocol):
+class SkillCatalog(SkillSource, Protocol):
     """Resolve workspace-owned data and release the read session before returning."""
 
     def list_skills(
@@ -34,19 +34,11 @@ class SkillCatalog(Protocol):
     def list_tags(self, *, tenant_id: str) -> dict[str, Any]: ...
     def get_skill(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]: ...
     def describe_skill(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]: ...
-    def draft(self, *, tenant_id: str, skill_id: str) -> Draft: ...
     def file(self, *, tenant_id: str, skill_id: str, path: str) -> DraftFile: ...
     def list_versions(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]: ...
     def version_detail(self, *, tenant_id: str, skill_id: str, version_id: str) -> tuple[dict[str, Any], str]: ...
-    def publication(self, *, tenant_id: str, skill_id: str, version_id: str | None) -> Publication: ...
     def list_agent_bindings(self, *, tenant_id: str, agent_id: str) -> list[BoundSkill]: ...
     def list_skill_references(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]: ...
-
-
-class SkillFileReader(Protocol):
-    def __call__(self, *, tenant_id: str, file_id: str, draft: bool = False) -> bytes:
-        """Read a workspace-owned ToolFile, distinguishing missing drafts from missing archives."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)

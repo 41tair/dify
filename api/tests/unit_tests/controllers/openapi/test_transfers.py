@@ -61,8 +61,8 @@ from services.file_transfer import (
     TransferTicket,
 )
 from services.run_job import RunResult
-from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
-from services.skill_management_service import SkillManagementService
+from services.skills.commands import SkillImportPayload as ServiceSkillImportPayload
+from services.skills.writes import SkillWrites
 from tests.helpers.unit.libs.zip_builder import zip_bytes
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, RecordingFiles
 from tests.unit_tests.controllers.openapi.test__stream_result import (
@@ -662,13 +662,13 @@ def _imported_paths(
     folder = _received(world, zip_bytes(members), "up.zip", folder=True)
     archives: list[bytes] = []
 
-    def import_skill(_service: SkillManagementService, **kwargs: object) -> dict[str, object]:
+    def import_skill(_service: SkillWrites, **kwargs: object) -> dict[str, object]:
         payload = kwargs["payload"]
         assert isinstance(payload, ServiceSkillImportPayload)
         archives.append(payload.content)
         return {"id": "s", "name": "n", "updated_at": 1, "files": []}
 
-    monkeypatch.setattr(SkillManagementService, "import_skill", import_skill)
+    monkeypatch.setattr(SkillWrites, "import_skill", import_skill)
     body = _parsed(openapi_app, {"files": folder}, SkillImportPayload)
     context = RequestContext(request_id="r", trace_id=None, account_id=str(_OWNER), active_workspace_id="ws")
     with openapi_app.test_request_context():

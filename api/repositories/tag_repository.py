@@ -151,6 +151,17 @@ def tagged_skill_ids(*, tenant_id: str, tags: list[str]) -> sa.Select[tuple[str 
     )
 
 
+def delete_skill_tag_bindings(session: Session, *, workspace_id: str, skill_id: str) -> None:
+    """Remove just this workspace's Skill tag links within the caller's transaction."""
+    session.execute(
+        delete(TagBinding).where(
+            TagBinding.tenant_id == workspace_id,
+            TagBinding.target_id == skill_id,
+            TagBinding.tag_id.in_(select(Tag.id).where(Tag.tenant_id == workspace_id, Tag.type == TagType.SKILL)),
+        )
+    )
+
+
 def replace_skill_tag_bindings(
     session: Session,
     *,
@@ -172,13 +183,7 @@ def replace_skill_tag_bindings(
         )
         tags_by_key[normalized_name] = tag
 
-    session.execute(
-        delete(TagBinding).where(
-            TagBinding.tenant_id == workspace_id,
-            TagBinding.target_id == skill_id,
-            TagBinding.tag_id.in_(select(Tag.id).where(Tag.tenant_id == workspace_id, Tag.type == TagType.SKILL)),
-        )
-    )
+    delete_skill_tag_bindings(session, workspace_id=workspace_id, skill_id=skill_id)
     for tag in sorted(tags_by_key.values(), key=lambda item: item.id):
         _create_tag_binding_if_absent(
             session,

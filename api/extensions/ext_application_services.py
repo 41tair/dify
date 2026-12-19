@@ -113,7 +113,7 @@ from extensions.application_services.plugin import PluginManagement, build_plugi
 from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
-from extensions.application_services.skills import build_skill_reads
+from extensions.application_services.skills import build_skill_assistant, build_skill_reads, build_skill_writes
 from extensions.application_services.system import (
     build_code_based_extension_service,
     build_feature_queries,
@@ -350,7 +350,9 @@ from services.run_job.generation import OpenApiRunService
 from services.saved_message_service import SavedMessageService
 from services.schema_definition_service import SchemaDefinitionService
 from services.setup_service import SetupService
+from services.skills.assistant import SkillAssistant
 from services.skills.reads import SkillReads
+from services.skills.writes import SkillWrites
 from services.snippet_generate_service import SnippetGenerateService
 from services.snippet_service import SnippetService
 from services.step_by_step_tour_service import StepByStepTourService
@@ -407,6 +409,8 @@ _EXTENSION_KEY = "application_services"
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
     skill_reads: SkillReads
+    skill_writes: SkillWrites
+    skill_assistant: SkillAssistant
     consumer: ConsumerService
     moderation: ModerationService
     annotation_commands: AnnotationCommandService
@@ -658,6 +662,8 @@ def build_application_services(
         trial_enabled=trial_app_enabled,
     )
     agent_roster_repository = SQLAlchemyAgentRosterRepository(session_factory=database_client)
+    skill_reads = build_skill_reads(database_client=database_client)
+    skill_writes = build_skill_writes(database_client=database_client, reads=skill_reads)
     workspace_skills = build_workspace_skill_reader(database_client=database_client)
     agent_package_exporter = RosterAgentPackageExporter(
         storage_backend=storage, store=agent_roster_repository, workspace_skills=workspace_skills
@@ -907,7 +913,9 @@ def build_application_services(
         database_client, app_definition_repository, web_app_runtime, redis
     )
     return ApplicationServices(
-        skill_reads=build_skill_reads(database_client=database_client),
+        skill_reads=skill_reads,
+        skill_writes=skill_writes,
+        skill_assistant=build_skill_assistant(writes=skill_writes),
         consumer=build_consumer_service(
             database_client=database_client,
             access=installed_apps.access,
