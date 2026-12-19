@@ -7,11 +7,6 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.repositories.human_input_repository import (
-    FormCreateParams,
-    HumanInputFormEntity,
-    HumanInputFormRepositoryImpl,
-)
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.session_binding import SessionBinding
 from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
@@ -29,6 +24,11 @@ from graphon.variables.factory import build_segment
 from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputForm
 from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
+from repositories.workflow.human_input.runtime_forms import (
+    FormCreateParams,
+    HumanInputFormEntity,
+    HumanInputFormRepositoryImpl,
+)
 
 
 def _ctx(
@@ -51,7 +51,8 @@ def repository(
     mocker: MockerFixture,
 ) -> HumanInputFormRepositoryImpl:
     mocker.patch(
-        "core.repositories.human_input_repository.session_factory.create_session", side_effect=sqlite_session_factory
+        "repositories.workflow.human_input.runtime_forms.session_factory.create_session",
+        side_effect=sqlite_session_factory,
     )
     return HumanInputFormRepositoryImpl(tenant_id="tenant-1", app_id="app-1", workflow_execution_id="run-1")
 

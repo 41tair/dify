@@ -10,11 +10,8 @@ from models.base import Base, TypeBase
 from models.enums import TagType
 from models.model import Tag, TagBinding
 from models.snippet import CustomizedSnippet
-from models.workflow import Workflow, WorkflowType
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
-WORKFLOW_ID = "22222222-2222-2222-2222-222222222222"
-APP_ID = "33333333-3333-3333-3333-333333333333"
 SNIPPET_ID = "44444444-4444-4444-4444-444444444444"
 ACCOUNT_1_ID = "55555555-5555-5555-5555-555555555555"
 ACCOUNT_2_ID = "55555555-5555-5555-5555-555555555556"
@@ -28,36 +25,6 @@ def test_customized_snippet_uses_typebase_registry_and_generates_ids() -> None:
     assert CustomizedSnippet.__mapper__.registry is not Base.registry
     assert snippet.id != another_snippet.id
     assert CustomizedSnippet(id=SNIPPET_ID).id == SNIPPET_ID
-
-
-def test_get_graph_dict_returns_empty_without_workflow_id(sqlite_session: Session) -> None:
-    snippet = CustomizedSnippet(workflow_id=None)
-
-    assert snippet.get_graph_dict(session=sqlite_session) == {}
-
-
-def test_get_graph_dict_loads_published_workflow_graph(sqlite_session: Session) -> None:
-    workflow = Workflow(
-        tenant_id=TENANT_ID,
-        app_id=APP_ID,
-        type=WorkflowType.WORKFLOW,
-        version="1",
-        graph=json.dumps({"nodes": [{"id": "llm-1"}], "edges": []}),
-        _features="{}",
-        created_by=ACCOUNT_1_ID,
-    )
-    workflow.id = WORKFLOW_ID
-    sqlite_session.add(workflow)
-    sqlite_session.commit()
-    snippet = CustomizedSnippet(workflow_id=WORKFLOW_ID)
-
-    assert snippet.get_graph_dict(session=sqlite_session) == {"nodes": [{"id": "llm-1"}], "edges": []}
-
-
-def test_get_graph_dict_returns_empty_when_workflow_missing(sqlite_session: Session) -> None:
-    snippet = CustomizedSnippet(workflow_id=WORKFLOW_ID)
-
-    assert snippet.get_graph_dict(session=sqlite_session) == {}
 
 
 def test_input_fields_list_parses_json_or_returns_empty() -> None:

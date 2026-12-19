@@ -34,7 +34,6 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.db.session_factory import create_session
 from core.helper.code_executor.code_executor import CodeExecutionError
-from core.repositories.human_input_repository import HumanInputFormRepositoryImpl
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -136,6 +135,7 @@ from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
 from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
+from repositories.workflow.human_input.runtime_forms import HumanInputFormRepositoryImpl
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.i18n import I18nObject
 from services.file_adapters import build_file_service

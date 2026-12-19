@@ -41,12 +41,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     WorkflowQueueMessage,
 )
-from core.repositories.human_input_repository import (
-    FormCreateParams,
-    HumanInputFormEntity,
-    HumanInputFormRecipientEntity,
-    HumanInputFormRepository,
-)
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
@@ -110,6 +104,12 @@ from models.enums import ConversationFromSource, MessageStatus
 from models.human_input import HumanInputForm
 from models.model import AppMode
 from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
+from repositories.workflow.human_input.runtime_forms import (
+    FormCreateParams,
+    HumanInputFormEntity,
+    HumanInputFormRecipientEntity,
+    HumanInputFormRepository,
+)
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -516,7 +516,7 @@ class TestHumanInputNodeVariableResolution:
     @pytest.fixture(autouse=True)
     def _bind_repository(self, sqlite_session_factory: sessionmaker[Session], mocker: MockerFixture) -> None:
         mocker.patch(
-            "core.repositories.human_input_repository.session_factory.create_session",
+            "repositories.workflow.human_input.runtime_forms.session_factory.create_session",
             side_effect=sqlite_session_factory,
         )
         with sqlite_session_factory.begin() as session:

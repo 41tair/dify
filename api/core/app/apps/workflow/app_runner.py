@@ -15,7 +15,6 @@ from core.app.apps.workflow.stop_aware_ready_queue import attach_stop_aware_read
 from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner, WorkflowRunDriver
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity, get_credit_usage_app_type
 from core.workflow.node_factory import get_default_root_node_id
-from core.workflow.snippet_start import get_compatible_start_aliases
 from core.workflow.system_variables import build_bootstrap_variables, build_system_variables
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
@@ -30,6 +29,7 @@ from graphon.variable_loader import VariableLoader
 from libs.datetime_utils import naive_utc_now
 from models.workflow import Workflow
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.snippet_start import get_compatible_start_aliases
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever

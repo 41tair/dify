@@ -14,7 +14,7 @@ from models import Account
 from models.workflow import Workflow, WorkflowDataError
 from repositories.workflow.app_versions import require_version_app
 from repositories.workflow.draft_repository import draft_exists, lock_draft
-from repositories.workflow.run_queries import detach_execution_creators
+from repositories.workflow.run_queries import detach_trace_owners
 from repositories.workflow.version_repository import find_draft_workflow
 from services.errors.app import ConsoleAppNotFoundError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -95,8 +95,8 @@ class WorkflowDraftOperations:
                 reject_unread_inputs=True,
             )
             with self.sessions() as session:
-                trace = terminal_trace(execution, session=session, strip_retry_history=False)
-                detach_execution_creators(trace)
+                trace = terminal_trace(execution, session=session, keep_retry_history=True)
+                detach_trace_owners(trace)
                 return trace
 
         return PreparedNode(Workflow.get_node_type_from_node_config(node), execute)

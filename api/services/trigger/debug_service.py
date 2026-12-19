@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from datetime import datetime
-from typing import Any, Protocol
-
-from pydantic import BaseModel
+from typing import Protocol
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, TRIGGER_SCHEDULE_NODE_TYPE, TRIGGER_WEBHOOK_NODE_TYPE
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
@@ -18,6 +16,7 @@ from models.provider_ids import TriggerProviderID
 from runtime_contracts.trigger.responses import TriggerInvokeEventResponse
 from services.trigger.debug_events import (
     PluginTriggerDebugEvent,
+    TriggerDebugEvent,
     WebhookDebugEvent,
     build_plugin_pool_key,
     build_webhook_pool_key,
@@ -25,11 +24,6 @@ from services.trigger.debug_events import (
 from services.trigger.debug_store import ScheduleDebugRuntime, ScheduleDebugRuntimeStore, TriggerDebugEventStore
 from services.trigger.schedule_service import ScheduleService
 from services.trigger.webhook_contracts import build_webhook_workflow_inputs
-
-
-class TriggerDebugEvent(BaseModel):
-    workflow_args: Mapping[str, Any]
-    node_id: str
 
 
 class PluginTriggerEventInvoker(Protocol):

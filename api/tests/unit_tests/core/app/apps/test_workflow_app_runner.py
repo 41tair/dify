@@ -49,7 +49,6 @@ from core.app.entities.queue_entities import (
 )
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
-from core.repositories.human_input_repository import HumanInputFormRepositoryImpl
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
@@ -115,6 +114,7 @@ from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTrigger
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
+from repositories.workflow.human_input.runtime_forms import HumanInputFormRepositoryImpl
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.external_agents.io_contracts import JsonObject

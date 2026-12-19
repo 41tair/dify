@@ -217,7 +217,6 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
-    core.app.apps.workflow.app_generator -> services.snippet_generate_service
     core.app.apps.workflow.app_generator -> services.workflow_draft_variable_service
     # Legacy debug callers delegate input hydration to the application owner during core migration.
     core.app.apps.workflow_app_runner -> services.workflow_node_variables
@@ -6275,8 +6274,6 @@ forbidden_modules =
     services.human_input_v2.submission_service
     services.human_input_v2.submission_contracts
     services.human_input_v2.otp_contracts
-    core.repositories.human_input_repository
-    core.workflow
     extensions.ext_database
     models.human_input
     models.human_input_v2
@@ -6946,4 +6943,95 @@ forbidden_modules =
     services.workflow_service
     services.workflow_variable_reference_validator
     sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:snippet-application]
+name = Snippet use cases and graph policy consume plain contracts and ports
+type = forbidden
+source_modules =
+    services.snippet
+    runtime_contracts.snippet_start
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:snippet-controllers]
+name = Snippet handlers use admitted workspace identities and detached results
+type = forbidden
+source_modules =
+    controllers.console.snippets
+    controllers.console.workspace.snippets
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    models
+    repositories
+    services.app_task_service
+    services.agent.workflow_publish_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-debug-application]
+name = Console workflow debugging uses scoped execution ports without request sessions
+type = forbidden
+source_modules =
+    services.workflow.debug
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    factories
+    fields
+    flask
+    models
+    repositories
+    services.workflow_service
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-debug-controllers]
+name = Console draft debugging and generation do not manage sessions or execution engines
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_debug
+    controllers.console.app.generator
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core.db
+    core.workflow.workflow_entry
+    extensions.ext_database
+    extensions.ext_redis
+    factories
+    models
+    repositories
+    services.workflow_service
+    services.human_input_service
+    services.app_task_service
+    services.trigger.debug_service
+    sqlalchemy
+    tasks
 allow_indirect_imports = True

@@ -1,6 +1,7 @@
 import dataclasses
 import json
-from collections.abc import Mapping, Sequence
+import logging
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Protocol, override
 
@@ -140,6 +141,7 @@ class _HumanInputFormRecipientEntityImpl(HumanInputFormRecipientEntity):
 class _HumanInputFormEntityImpl(HumanInputFormEntity):
     def __init__(self, form_model: HumanInputForm, recipient_models: Sequence[HumanInputFormRecipient]):
         self._form_model = form_model
+        self._recipient_models = recipient_models
         self._recipients = [_HumanInputFormRecipientEntityImpl(recipient) for recipient in recipient_models]
         self._interactive_surface_recipient = next(
             (
@@ -156,6 +158,25 @@ class _HumanInputFormEntityImpl(HumanInputFormEntity):
         self._submitted_data: Mapping[str, Any] | None = (
             json.loads(form_model.submitted_data) if form_model.submitted_data is not None else None
         )
+
+    def email_targets(self) -> list[tuple[str, str]]:
+        """Return email addresses and tokens from the committed form without a second lookup."""
+        targets: list[tuple[str, str]] = []
+        for recipient in self._recipient_models:
+            if (
+                recipient.recipient_type in {RecipientType.EMAIL_MEMBER, RecipientType.EMAIL_EXTERNAL}
+                and recipient.access_token
+            ):
+                try:
+                    email = json.loads(recipient.recipient_payload).get("email")
+                except ValueError:
+                    logging.getLogger(__name__).exception(
+                        "Failed to parse human input recipient payload for delivery test."
+                    )
+                else:
+                    if email:
+                        targets.append((email, recipient.access_token))
+        return targets
 
     @property
     @override
@@ -221,7 +242,9 @@ class HumanInputFormRepositoryImpl:
         workflow_execution_id: str | None = None,
         invoke_source: str | None = None,
         submission_actor_id: str | None = None,
+        sessions: Callable[[], Session] | None = None,
     ) -> None:
+        self._sessions = sessions or session_factory.create_session
         self._tenant_id = tenant_id
         self._app_id = app_id
         self._workflow_execution_id = workflow_execution_id
@@ -421,7 +444,8 @@ class HumanInputFormRepositoryImpl:
             self._invoke_source is not None or self._submission_actor_id is not None
         )
 
-    def create_form(self, params: FormCreateParams) -> HumanInputFormEntity:
+    def create_form(self, params: FormCreateParams) -> _HumanInputFormEntityImpl:
+        """Commit the form and recipients together, preserving their values for delivery outside the transaction."""
         form_config: HumanInputNodeData = params.form_config
         app_id = self._app_id
         if not app_id:
@@ -430,7 +454,8 @@ class HumanInputFormRepositoryImpl:
         if params.form_kind == HumanInputFormKind.RUNTIME and workflow_execution_id is None:
             raise ValueError("a runtime human input form requires a workflow_execution_id")
 
-        with session_factory.create_session() as session, session.begin():
+        with self._sessions() as session, session.begin():
+            session.expire_on_commit = False
             form_id = params.form_id or str(uuidv7())
             start_time = naive_utc_now()
             node_expiration = form_config.expiration_time(start_time)
@@ -529,7 +554,7 @@ class HumanInputFormRepositoryImpl:
             form_query = form_query.where(HumanInputForm.id == form_id)
         if self._app_id is not None:
             form_query = form_query.where(HumanInputForm.app_id == self._app_id)
-        with session_factory.create_session() as session:
+        with self._sessions() as session:
             form_model: HumanInputForm | None = session.scalars(form_query).first()
             if form_model is None:
                 return None
@@ -557,7 +582,7 @@ class HumanInputFormRepositoryImpl:
         )
         if self._app_id is not None:
             statement = statement.where(HumanInputForm.app_id == self._app_id)
-        with session_factory.create_session() as session, session.begin():
+        with self._sessions() as session, session.begin():
             session.execute(statement)
 
         # A submission or global expiration may have won the race to finish the form.

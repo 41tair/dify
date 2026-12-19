@@ -3,7 +3,7 @@ import logging
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import cast
+from typing import Protocol, cast
 from urllib.parse import urlparse
 
 import yaml
@@ -14,13 +14,13 @@ from sqlalchemy.orm import Session
 from constants.dsl_version import UNVERSIONED_DSL_VERSION
 from core.helper import ssrf_proxy
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.utils.encoders import jsonable_encoder
-from models import Account
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from repositories.snippet.store import SnippetRepository, snippet_image_upload_file_id
 from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from runtime_contracts.plugin.dependencies import PluginDependency
@@ -37,7 +37,7 @@ from services.entities.dsl_entities import (
 )
 from services.entities.dsl_import_status import ImportMode
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
-from services.snippet_service import SNIPPET_FORBIDDEN_NODE_TYPES, SnippetService, snippet_image_upload_file_id
+from services.snippet.policy import SNIPPET_FORBIDDEN_NODE_TYPES
 from services.workflow.agent_package_export import export_workflow_agent_packages
 from services.workflow.agent_package_import import graph_without_package_bindings, import_workflow_agent_packages
 
@@ -47,6 +47,13 @@ IMPORT_INFO_REDIS_KEY_PREFIX = "snippet_import_info:"
 CHECK_DEPENDENCIES_REDIS_KEY_PREFIX = "snippet_check_dependencies:"
 IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = "0.2.0"
+
+
+class ImportActor(Protocol):
+    @property
+    def id(self) -> str: ...
+    @property
+    def current_tenant_id(self) -> str | None: ...
 
 
 class SnippetImportInfo(BaseModel):
@@ -73,7 +80,8 @@ class CheckDependenciesPendingData(BaseModel):
 
 
 class SnippetDslService:
-    def __init__(self, session: Session, *, snippets: SnippetService):
+    def __init__(self, session: Session, *, snippets: SnippetRepository, redis: RedisClientWrapper):
+        self._redis = redis
         self._session = session
         self._snippets = snippets
         self._warnings: list[DslImportWarning] = []
@@ -81,7 +89,7 @@ class SnippetDslService:
     def import_snippet(
         self,
         *,
-        account: Account,
+        account: ImportActor,
         import_mode: str,
         yaml_content: str | None = None,
         yaml_url: str | None = None,
@@ -249,7 +257,8 @@ class SnippetDslService:
                     description=description,
                     snippet_id=snippet_id,
                 )
-                redis_client.setex(
+                self._session.commit()
+                self._redis.setex(
                     f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}",
                     IMPORT_INFO_REDIS_EXPIRY,
                     pending_data.model_dump_json(),
@@ -302,13 +311,13 @@ class SnippetDslService:
                 error=str(e),
             )
 
-    def confirm_import(self, *, import_id: str, account: Account) -> SnippetImportInfo:
+    def confirm_import(self, *, import_id: str, account: ImportActor) -> SnippetImportInfo:
         """
         Confirm an import that requires confirmation
         """
         self._warnings = []
         redis_key = f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}"
-        pending_data = redis_client.get(redis_key)
+        pending_data = self._redis.get(redis_key)
 
         if not pending_data:
             return SnippetImportInfo(
@@ -361,7 +370,7 @@ class SnippetDslService:
                 description=pending.description,
             )
 
-            redis_client.delete(redis_key)
+            self._redis.delete(redis_key)
 
             return SnippetImportInfo(
                 id=import_id,
@@ -400,7 +409,7 @@ class SnippetDslService:
         *,
         snippet: CustomizedSnippet | None,
         data: dict,
-        account: Account,
+        account: ImportActor,
         name: str | None = None,
         description: str | None = None,
         dependencies: list[PluginDependency] | None = None,
@@ -483,7 +492,7 @@ class SnippetDslService:
                 snippet=snippet,
                 graph=graph_for_sync,
                 unique_hash=unique_hash,
-                account=account,
+                account_id=account.id,
                 input_fields=input_fields,
                 sync_agent_bindings=False,
             )
@@ -577,6 +586,7 @@ class SnippetDslService:
             graph=parse_agent_node_graph(workflow_dict.get("graph", {})),
             include_assets=False,
         )
+        self._session.commit()
         graph, agent_packages = export_workflow_agent_packages(source)
         workflow_dict["graph"] = graph
         # Filter workspace related data from nodes

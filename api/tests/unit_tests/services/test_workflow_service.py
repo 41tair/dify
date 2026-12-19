@@ -6,7 +6,7 @@ from collections.abc import Callable, Generator, Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import ANY, MagicMock, patch, sentinel
+from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -26,14 +26,6 @@ from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 from core.workflow.system_variables import SystemVariableKey, get_system_text
-from domain.human_input.delivery import (
-    EmailDeliveryConfig,
-    EmailDeliveryMethod,
-    EmailRecipients,
-    ExternalRecipient,
-    MemberRecipient,
-)
-from domain.human_input.node import HumanInputNodeData
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
@@ -69,7 +61,6 @@ from graphon.variables import ObjectSegment, SecretSegment, StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
 from machinery.context import AppRequestContext
-from models import Account as _workflow_human_input_delivery_Account
 from models.account import Account as _workflow_service_Account
 from models.agent import (
     Agent,
@@ -87,7 +78,6 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig
-from models.human_input import HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.tools import BuiltinToolProvider, WorkflowToolProvider
 from models.workflow import (
@@ -3272,52 +3262,6 @@ class TestWorkflowServiceCases:
             assert run_succeeded is True
 
     # ===========================================================================
-    # TestWorkflowServiceGetNodeLastRun
-    # Tests for get_node_last_run delegation to repository
-    # ===========================================================================
-
-    class TestWorkflowServiceGetNodeLastRun:
-        @pytest.fixture
-        def service(self, sqlite_engine: _workflow_service_Engine) -> WorkflowService:
-            return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
-
-        def test_get_node_last_run_should_delegate_to_repository(self, service: WorkflowService) -> None:
-            # Arrange
-            app = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="wf-1")
-            expected = MagicMock()
-
-            service._node_execution_service_repo = MagicMock()
-            service._node_execution_service_repo.get_node_last_execution.return_value = expected
-
-            # Act
-            result = service.get_node_last_run(app, workflow, "node-42")
-
-            # Assert
-            assert result is expected
-            service._node_execution_service_repo.get_node_last_execution.assert_called_once_with(
-                tenant_id="tenant-1",
-                app_id="app-1",
-                workflow_id="wf-1",
-                node_id="node-42",
-            )
-
-        def test_get_node_last_run_should_return_none_when_repository_returns_none(
-            self, service: WorkflowService
-        ) -> None:
-            # Arrange
-            app = TestWorkflowAssociatedDataFactory.create_app(app_id="a", tenant_id="t")
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow(workflow_id="w")
-            service._node_execution_service_repo = MagicMock()
-            service._node_execution_service_repo.get_node_last_execution.return_value = None
-
-            # Act
-            result = service.get_node_last_run(app, workflow, "node-x")
-
-            # Assert
-            assert result is None
-
-    # ===========================================================================
     # TestWorkflowServiceModuleLevelHelpers
     # Tests for module-level helper functions exported from workflow_service
     # ===========================================================================
@@ -3629,56 +3573,6 @@ class TestWorkflowServiceCases:
             # Assert — no key should be added for missing inputs
             assert "attachment" not in result
 
-    class TestWorkflowServiceResolveDeliveryMethod:
-        """
-        Tests for the static helper `_resolve_human_input_delivery_method`.
-        """
-
-        def _make_method(self, method_id) -> MagicMock:
-            m = MagicMock()
-            m.id = method_id
-            return m
-
-        def test_resolve_delivery_method_should_return_method_when_id_matches(self) -> None:
-            # Arrange
-            method_a = self._make_method("method-1")
-            method_b = self._make_method("method-2")
-
-            # Act
-            with patch(
-                "services.workflow_service.parse_human_input_delivery_methods", return_value=[method_a, method_b]
-            ):
-                result = WorkflowService._resolve_human_input_delivery_method(
-                    node_data=MagicMock(), delivery_method_id="method-2"
-                )
-
-            # Assert
-            assert result is method_b
-
-        def test_resolve_delivery_method_should_return_none_when_no_match(self) -> None:
-            # Arrange
-            method_a = self._make_method("method-1")
-
-            # Act
-            with patch("services.workflow_service.parse_human_input_delivery_methods", return_value=[method_a]):
-                result = WorkflowService._resolve_human_input_delivery_method(
-                    node_data=MagicMock(), delivery_method_id="does-not-exist"
-                )
-
-            # Assert
-            assert result is None
-
-        def test_resolve_delivery_method_should_return_none_for_empty_methods(self) -> None:
-            # Act
-            with patch("services.workflow_service.parse_human_input_delivery_methods", return_value=[]):
-                result = WorkflowService._resolve_human_input_delivery_method(
-                    node_data=MagicMock(), delivery_method_id="method-1"
-                )
-
-            # Assert
-            assert result is None
-
-    # ===========================================================================
     # TestWorkflowServiceDraftExecution
     # Tests for run_draft_workflow_node
     # ===========================================================================
@@ -4172,238 +4066,6 @@ class TestWorkflowServiceCases:
                 assert logstore_records[0]["status"] == status
 
     # ===========================================================================
-    # TestWorkflowServiceHumanInputOperations
-    # Tests for Human Input related methods
-    # ===========================================================================
-
-    class TestWorkflowServiceHumanInputOperations:
-        @pytest.fixture
-        def service(self, sqlite_engine: _workflow_service_Engine) -> WorkflowService:
-            return WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
-
-        @staticmethod
-        def _create_human_input_workflow() -> Workflow:
-            return TestWorkflowAssociatedDataFactory.create_workflow(
-                workflow_id="wf-1",
-                tenant_id="tenant-1",
-                app_id="app-1",
-                graph={
-                    "nodes": [
-                        {
-                            "id": "node-1",
-                            "data": {"type": BuiltinNodeTypes.HUMAN_INPUT, "title": "Human Input"},
-                        }
-                    ],
-                    "edges": [],
-                },
-            )
-
-        def test_get_human_input_form_preview_should_raise_if_workflow_not_init(
-            self, service: WorkflowService, sqlite_session: Session
-        ) -> None:
-            service.get_draft_workflow = MagicMock(return_value=None)
-            with pytest.raises(ValueError, match="Workflow not initialized"):
-                service.get_human_input_form_preview(
-                    app_model=TestWorkflowAssociatedDataFactory.create_app(),
-                    account=TestWorkflowAssociatedDataFactory.create_account(),
-                    node_id="node-1",
-                    session=sqlite_session,
-                )
-
-        def test_get_human_input_form_preview_should_raise_if_wrong_node_type(
-            self, service: WorkflowService, sqlite_session: Session
-        ) -> None:
-            draft = TestWorkflowAssociatedDataFactory.create_workflow(
-                graph={"nodes": [{"id": "node-1", "data": {"type": "llm", "title": "LLM"}}], "edges": []}
-            )
-            service.get_draft_workflow = MagicMock(return_value=draft)
-            with pytest.raises(ValueError, match="Node type must be human-input"):
-                service.get_human_input_form_preview(
-                    app_model=TestWorkflowAssociatedDataFactory.create_app(),
-                    account=TestWorkflowAssociatedDataFactory.create_account(),
-                    node_id="node-1",
-                    session=sqlite_session,
-                )
-
-        def test_get_human_input_form_preview_success(self, service: WorkflowService, sqlite_session: Session) -> None:
-            app_model = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
-            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
-            draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
-
-            mock_node = MagicMock()
-            mock_node.render_form_content_before_submission.return_value = "rendered"
-            mock_node.resolve_default_values.return_value = {"def": 1}
-            mock_node.title = "Form Title"
-            mock_node.node_data = MagicMock()
-
-            with (
-                patch.object(service, "_build_human_input_variable_pool"),
-                patch("services.workflow_service.HumanInputNode", return_value=mock_node),
-                patch("services.workflow_service.HumanInputRequired") as mock_required_cls,
-            ):
-                service.get_human_input_form_preview(
-                    app_model=app_model, account=account, node_id="node-1", session=sqlite_session
-                )
-                mock_node.render_form_content_before_submission.assert_called_once()
-                mock_required_cls.return_value.model_dump.assert_called_once()
-
-        def test_submit_human_input_form_preview_success(
-            self, service: WorkflowService, sqlite_session: Session
-        ) -> None:
-            app_model = TestWorkflowAssociatedDataFactory.create_app(app_id="app-1", tenant_id="tenant-1")
-            account = TestWorkflowAssociatedDataFactory.create_account(account_id="user-1")
-            draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
-
-            mock_node = MagicMock()
-            mock_node.node_data = MagicMock()
-            mock_node.node_data.user_actions = [
-                SimpleNamespace(id="submit", title="card_visa_enterprise_001"),
-            ]
-            mock_node.node_data.outputs_field_names.return_value = ["field1"]
-            mock_node.node_data.inputs = []
-            mock_node.render_form_content_before_submission.return_value = "Ticket: {{#$output.field1#}}"
-            mock_node.render_form_content_with_outputs.return_value = "Ticket: val1"
-
-            with (
-                patch("services.workflow_service.db"),
-                patch.object(service, "_build_human_input_variable_pool"),
-                patch("services.workflow_service.HumanInputNode", return_value=mock_node),
-                patch(
-                    "services.workflow_service.HumanInputService.validate_and_normalize_submission",
-                    return_value={"field1": "val1"},
-                ) as mock_validate,
-                patch("services.workflow_service.DraftVariableSaver") as mock_saver_cls,
-            ):
-                result = service.submit_human_input_form_preview(
-                    app_model=app_model,
-                    account=account,
-                    node_id="node-1",
-                    form_inputs={"field1": "val1"},
-                    action="submit",
-                    session=sqlite_session,
-                )
-                assert result["__action_id"] == "submit"
-                mock_validate.assert_called_once()
-                assert result["__action_value"] == "card_visa_enterprise_001"
-                assert result["__rendered_content"] == "Ticket: val1"
-                mock_saver_cls.return_value.save.assert_called_once()
-
-        def test_test_human_input_delivery_success(self, service: WorkflowService, sqlite_session: Session) -> None:
-            draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
-
-            with (
-                patch("services.workflow_service.HumanInputNodeData.model_validate"),
-                patch.object(service, "_resolve_human_input_delivery_method") as mock_resolve,
-                patch("services.workflow_service.apply_dify_debug_email_recipient"),
-                patch.object(service, "_build_human_input_variable_pool"),
-                patch.object(service, "_build_human_input_node_for_debugging"),
-                patch.object(service, "_create_human_input_delivery_test_form", return_value=("form-1", [])),
-                patch("services.workflow_service.HumanInputDeliveryTestService") as mock_test_srv,
-            ):
-                mock_resolve.return_value = MagicMock()
-                service.test_human_input_delivery(
-                    app_model=TestWorkflowAssociatedDataFactory.create_app(),
-                    account=TestWorkflowAssociatedDataFactory.create_account(),
-                    node_id="node-1",
-                    delivery_method_id="method-1",
-                    session=sqlite_session,
-                )
-                mock_test_srv.return_value.send_test.assert_called_once()
-
-        def test_test_human_input_delivery_failure_cases(
-            self, service: WorkflowService, sqlite_session: Session
-        ) -> None:
-            draft = self._create_human_input_workflow()
-            service.get_draft_workflow = MagicMock(return_value=draft)
-
-            with (
-                patch("services.workflow_service.HumanInputNodeData.model_validate"),
-                patch.object(service, "_resolve_human_input_delivery_method", return_value=None),
-            ):
-                with pytest.raises(ValueError, match="Delivery method not found"):
-                    service.test_human_input_delivery(
-                        app_model=TestWorkflowAssociatedDataFactory.create_app(),
-                        account=TestWorkflowAssociatedDataFactory.create_account(),
-                        node_id="node-1",
-                        delivery_method_id="none",
-                        session=sqlite_session,
-                    )
-
-        def test_load_email_recipients_parsing_failure(self, service: WorkflowService, sqlite_session: Session) -> None:
-            """Malformed persisted recipient payloads are skipped instead of aborting delivery tests."""
-            recipient = HumanInputFormRecipient(
-                form_id="form-1",
-                delivery_id="delivery-1",
-                recipient_payload="invalid json",
-                recipient_type=RecipientType.EMAIL_MEMBER,
-                access_token="recipient-token",
-            )
-            sqlite_session.add(recipient)
-            sqlite_session.commit()
-
-            with patch("services.workflow_service.db") as mock_db:
-                mock_db.engine = sqlite_session.get_bind()
-                result = WorkflowService._load_email_recipients("form-1")
-
-            assert result == []
-
-        def test_form_preview_resolves_nested_inputs_without_loading_email_dependencies(
-            self,
-            service: WorkflowService,
-            sqlite_engine: _workflow_service_Engine,
-            sqlite_session: Session,
-            monkeypatch: pytest.MonkeyPatch,
-        ) -> None:
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow(
-                graph={
-                    "nodes": [
-                        {
-                            "id": "human",
-                            "data": {
-                                "type": "human-input",
-                                "title": "Human",
-                                "form_content": "Hello {{#source.object.name#}}",
-                                "inputs": [
-                                    {
-                                        "type": "paragraph",
-                                        "output_variable_name": "comment",
-                                        "default": {"type": "variable", "selector": ["source", "object", "default"]},
-                                    }
-                                ],
-                                "delivery_methods": [
-                                    {
-                                        "type": "email",
-                                        "enabled": True,
-                                        "config": {
-                                            "recipients": {"items": []},
-                                            "subject": "Review",
-                                            "body": "{{#email.missing#}} {{#url#}}",
-                                        },
-                                    }
-                                ],
-                            },
-                        }
-                    ],
-                    "edges": [],
-                }
-            )
-            monkeypatch.setattr(service, "get_draft_workflow", lambda **_: workflow)
-            monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
-            result = service.get_human_input_form_preview(
-                app_model=TestWorkflowAssociatedDataFactory.create_app(),
-                account=TestWorkflowAssociatedDataFactory.create_account(),
-                node_id="human",
-                inputs={"#source.object.name#": "Alice", "#source.object.default#": "Approved"},
-                session=sqlite_session,
-            )
-
-            assert result["form_content"] == "Hello Alice"
-            assert result["resolved_default_values"] == {"comment": "Approved"}
-
-    # ===========================================================================
     # TestWorkflowServiceFreeNodeExecution
     # Tests for run_free_workflow_node and handle_single_step_result
     # ===========================================================================
@@ -4430,7 +4092,10 @@ class TestWorkflowServiceCases:
                 assert result == node_execution
 
         def test_validate_human_input_node_data_error(self, service: WorkflowService) -> None:
-            with patch("services.workflow_service.HumanInputNodeData.model_validate", side_effect=Exception("error")):
+            with patch(
+                "core.workflow.nodes.human_input.entities.HumanInputNodeData.model_validate",
+                side_effect=Exception("error"),
+            ):
                 with pytest.raises(ValueError, match="Invalid HumanInput node data"):
                     service.validate_graph_structure({"nodes": [{"data": {"type": "human-input"}}]})
 
@@ -4438,190 +4103,6 @@ class TestWorkflowServiceCases:
             # Test line 1523 (unreachable)
             with pytest.raises(Exception, match="unreachable"):
                 _rebuild_single_file("tenant-1", {}, cast(Any, "invalid_type"))
-
-        def test_build_human_input_node_for_debugging(self, service: WorkflowService) -> None:
-            """Cover _build_human_input_node_for_debugging."""
-            workflow = TestWorkflowAssociatedDataFactory.create_workflow()
-            account = TestWorkflowAssociatedDataFactory.create_account()
-            node_config = {"id": "n-1", "data": {"type": BuiltinNodeTypes.HUMAN_INPUT, "title": "Human Input"}}
-            variable_pool = MagicMock()
-            node_data = MagicMock()
-            node_data.title = "Human Input"
-
-            with (
-                patch(
-                    "services.workflow_service.adapt_human_input_node_data_for_graph",
-                    return_value=sentinel.adapted_node_data,
-                ) as mock_adapt_node_data,
-                patch("services.workflow_service.HumanInputNodeData.model_validate", return_value=node_data),
-            ):
-                node = service._build_human_input_node_for_debugging(
-                    workflow=workflow, account=account, node_config=node_config, variable_pool=variable_pool
-                )
-                mock_adapt_node_data.assert_called_once_with(node_config["data"])
-                assert node.node_id == "n-1"
-                assert node.title == "Human Input"
-                assert node.node_data is node_data
-                assert node.variable_pool is variable_pool
-
-
-"""Tests for human-input delivery with a persisted draft workflow."""
-
-
-TENANT_ID = "11111111-1111-1111-1111-111111111111"
-APP_ID = "22222222-2222-2222-2222-222222222222"
-ACCOUNT_ID = "33333333-3333-3333-3333-333333333333"
-
-
-def _make_service(sqlite_session: Session) -> WorkflowService:
-    return WorkflowService(
-        session_maker=sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False),
-    )
-
-
-def _app() -> App:
-    return make_app(
-        app_id=APP_ID,
-        tenant_id=TENANT_ID,
-        mode=AppMode.WORKFLOW,
-        icon_type=None,
-        enable_site=False,
-        enable_api=False,
-    )
-
-
-def _account() -> _workflow_human_input_delivery_Account:
-    return make_account(account_id=ACCOUNT_ID, name="Test User", email="test@example.com")
-
-
-def _build_node_config(delivery_methods: list[EmailDeliveryMethod]) -> dict[str, object]:
-    return {
-        "id": "node-1",
-        "data": HumanInputNodeData(
-            title="Human Input",
-            type=BuiltinNodeTypes.HUMAN_INPUT,
-            delivery_methods=delivery_methods,
-            form_content="Test content",
-            inputs=[],
-            user_actions=[],
-        ),
-    }
-
-
-def _persist_workflow(sqlite_session: Session, delivery_methods: list[EmailDeliveryMethod]) -> None:
-    node_config = _build_node_config(delivery_methods)
-    node_data = node_config["data"]
-    assert isinstance(node_data, HumanInputNodeData)
-    workflow = Workflow.new(
-        tenant_id=TENANT_ID,
-        app_id=APP_ID,
-        type=WorkflowType.WORKFLOW,
-        version=Workflow.VERSION_DRAFT,
-        graph=json.dumps(
-            {
-                "nodes": [
-                    {
-                        "id": node_config["id"],
-                        "data": node_data.model_dump(mode="json"),
-                    }
-                ],
-                "edges": [],
-            }
-        ),
-        features="{}",
-        created_by=ACCOUNT_ID,
-        environment_variables=[],
-        conversation_variables=[],
-        rag_pipeline_variables=[],
-    )
-    sqlite_session.add(workflow)
-    sqlite_session.commit()
-    sqlite_session.expunge_all()
-
-
-def _make_email_method(enabled: bool = True, debug_mode: bool = False) -> EmailDeliveryMethod:
-    return EmailDeliveryMethod(
-        id=uuid.uuid4(),
-        enabled=enabled,
-        config=EmailDeliveryConfig(
-            recipients=EmailRecipients(
-                include_bound_group=False,
-                items=[ExternalRecipient(email="tester@example.com")],
-            ),
-            subject="Test subject",
-            body="Test body",
-            debug_mode=debug_mode,
-        ),
-    )
-
-
-class TestWorkflowHumanInputDeliveryCases:
-    @staticmethod
-    @pytest.mark.parametrize("sqlite_session", [(Workflow,)], indirect=True)
-    def test_human_input_delivery_requires_draft_workflow(sqlite_session: Session):
-        service = _make_service(sqlite_session)
-        app_model = _app()
-        account = _account()
-
-        with pytest.raises(ValueError, match="Workflow not initialized"):
-            service.test_human_input_delivery(
-                app_model=app_model,
-                account=account,
-                node_id="node-1",
-                delivery_method_id="delivery-1",
-                session=sqlite_session,
-            )
-        assert sqlite_session.in_transaction()
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("enabled", "debug_mode", "manual_inputs"),
-        [
-            pytest.param(False, False, {}, id="disabled-method"),
-            pytest.param(True, False, {"#node-1.output#": "value"}, id="manual-inputs"),
-            pytest.param(True, True, {}, id="debug-recipient"),
-        ],
-    )
-    def test_human_input_delivery_dispatches_with_expected_methods_and_inputs(
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        sqlite_engine: _workflow_service_Engine,
-        enabled: bool,
-        debug_mode: bool,
-        manual_inputs: dict[str, str],
-    ) -> None:
-        service = _make_service(sqlite_session)
-        delivery_method = _make_email_method(enabled=enabled, debug_mode=debug_mode)
-        _persist_workflow(sqlite_session, [delivery_method])
-        monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
-        account = _account()
-
-        with (
-            patch.object(service, "_build_human_input_variable_pool", return_value=VariablePool()) as build_pool,
-            patch.object(service, "_create_human_input_delivery_test_form", return_value=("form-1", [])),
-            patch.object(workflow_service_module.HumanInputDeliveryTestService, "send_test") as send,
-        ):
-            service.test_human_input_delivery(
-                app_model=_app(),
-                account=account,
-                node_id="node-1",
-                delivery_method_id=str(delivery_method.id),
-                inputs=manual_inputs,
-                session=sqlite_session,
-            )
-
-        assert build_pool.call_args.kwargs["manual_inputs"] == manual_inputs
-        send.assert_called_once()
-        sent_method = send.call_args.kwargs["method"]
-        assert isinstance(sent_method, EmailDeliveryMethod)
-        assert sent_method.enabled is enabled
-        assert sent_method.config.debug_mode is debug_mode
-        if debug_mode:
-            assert not sent_method.config.recipients.include_bound_group
-            (recipient,) = sent_method.config.recipients.items
-            assert isinstance(recipient, MemberRecipient)
-            assert recipient.reference_id == account.id
-        assert sqlite_session.in_transaction()
 
 
 """Agent preview callers are committed before execution and retain their identity."""
