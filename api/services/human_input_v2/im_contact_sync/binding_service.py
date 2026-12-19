@@ -5,25 +5,27 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from pydantic import NaiveDatetime
-from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.entities import HumanInputContactType, IMBindingScope
-from core.human_input_v2.im_integration import ContactIMBindingView, IMBindingCommandError, IMBindingCommandErrorCode
-from core.human_input_v2.shared import AccountId, ContactId, DirectoryScope, IMIdentityId, TenantId
+from domain.human_input_v2.entities import IMBindingScope
+from domain.human_input_v2.values import AccountId, ContactId, DirectoryScope, IMIdentityId, TenantId, WorkspaceScope
 from libs.datetime_utils import naive_utc_now
-from repositories.human_input_v2.contact import IMBinding as ContactIMBinding
-from repositories.human_input_v2.im_binding_repository import (
+from services.human_input_v2.binding_contracts import (
     IMBindingAssignment,
     IMBindingConflictError,
     IMBindingIdentityNotFoundError,
     IMBindingKind,
+    IMBindingRepository,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannel
-from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
-from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
-
-# TODO(QuantumGhost): this abstraction is problematic.
-type ChannelResolver = Callable[[Session, DirectoryScope], IMChannel | None]
+from services.human_input_v2.contact_contracts import (
+    ChannelBindings,
+    Contact,
+    ContactStores,
+    ContactTransactions,
+    ContactWithIMBindings,
+    IMBindingCommandError,
+    IMBindingCommandErrorCode,
+)
+from services.human_input_v2.contact_contracts import IMBinding as ContactIMBinding
 
 
 class ContactIMBindingService:
@@ -31,13 +33,12 @@ class ContactIMBindingService:
 
     def __init__(
         self,
-        session_factory: sessionmaker[Session],
-        channel_resolver: ChannelResolver,
+        transactions: ContactTransactions,
         *,
         clock: Callable[[], NaiveDatetime] = naive_utc_now,
     ) -> None:
-        self._session_factory = session_factory
-        self._channel_resolver = channel_resolver
+        """Use one atomic transaction per admitted binding command and timestamp new assignments."""
+        self._transactions = transactions
         self._clock = clock
 
     def set_organization_binding(
@@ -48,7 +49,7 @@ class ContactIMBindingService:
         contact_id: ContactId,
         identity_id: IMIdentityId,
         bound_by_account_id: AccountId | None,
-    ) -> ContactIMBindingView:
+    ) -> ContactWithIMBindings:
         """Atomically replace either occupied default endpoint for a manual edit.
 
         Identical assignments preserve the Binding ID and metadata. A changed
@@ -73,9 +74,8 @@ class ContactIMBindingService:
     ) -> None:
         """Delete the Contact's current default Binding without changing workspace overrides."""
         tenant_id = _tenant_id(organization_scope)
-        with self._session_factory() as session, session.begin():
-            channel = self._require_channel(session, organization_scope)
-            repository = SQLAlchemyIMBindingRepository(session, channel.id)
+        with self._transactions.open(organization_scope, write=True) as stores:
+            repository = self._require_channel(stores).bindings
             binding = repository.get_default_for_contact(contact_id)
             if binding is None:
                 raise IMBindingCommandError(
@@ -83,7 +83,7 @@ class ContactIMBindingService:
                     "IM Binding was not found",
                 )
             repository.delete(binding.id, expected_identity_id=binding.identity_id)
-            self._require_contact(session, tenant_id, contact_id)
+            self._require_contact(stores, tenant_id, contact_id)
 
     def set_workspace_override(
         self,
@@ -93,7 +93,7 @@ class ContactIMBindingService:
         contact_id: ContactId,
         identity_id: IMIdentityId,
         bound_by_account_id: AccountId | None,
-    ) -> ContactIMBindingView:
+    ) -> ContactWithIMBindings:
         return self._mutate(
             organization_scope,
             tenant_id,
@@ -111,7 +111,7 @@ class ContactIMBindingService:
         organization_scope: DirectoryScope,
         tenant_id: TenantId,
         contact_id: ContactId,
-    ) -> ContactIMBindingView:
+    ) -> ContactWithIMBindings:
         return self._mutate(
             organization_scope,
             tenant_id,
@@ -124,13 +124,14 @@ class ContactIMBindingService:
         owner_scope: DirectoryScope,
         tenant_id: TenantId,
         contact_id: ContactId,
-        mutation: Callable[[SQLAlchemyIMBindingRepository], T],
-    ) -> ContactIMBindingView:
+        mutation: Callable[[IMBindingRepository], T],
+    ) -> ContactWithIMBindings:
+        """Apply a scoped mutation and read its effective projection, translating conflicts after rollback."""
         try:
-            with self._session_factory() as session, session.begin():
-                channel = self._require_channel(session, owner_scope)
-                contact = self._require_contact(session, tenant_id, contact_id)
-                repository = SQLAlchemyIMBindingRepository(session, channel.id)
+            with self._transactions.open(owner_scope, write=True) as stores:
+                channel = self._require_channel(stores)
+                contact = self._require_contact(stores, tenant_id, contact_id)
+                repository = channel.bindings
                 mutation(repository)
                 effective = repository.get_effective(tenant_id, contact_id)
                 bindings = (
@@ -150,15 +151,7 @@ class ContactIMBindingService:
                     if effective is not None
                     else ()
                 )
-                return ContactIMBindingView(
-                    id=contact.id,
-                    type=HumanInputContactType(contact.type.value),
-                    name=contact.name,
-                    email=contact.email,
-                    avatar_file_id=contact.avatar_file_id,
-                    im_bindings=bindings,
-                    created_at=contact.created_at,
-                )
+                return ContactWithIMBindings(contact, bindings)
         except IMBindingIdentityNotFoundError:
             raise IMBindingCommandError(
                 IMBindingCommandErrorCode.IDENTITY_NOT_FOUND, "IM Identity was not found"
@@ -166,8 +159,10 @@ class ContactIMBindingService:
         except IMBindingConflictError:
             raise IMBindingCommandError(IMBindingCommandErrorCode.BINDING_CONFLICT, "IM Binding conflicts") from None
 
-    def _require_channel(self, session: Session, owner_scope: DirectoryScope) -> IMChannel:
-        channel = self._channel_resolver(session, owner_scope)
+    @staticmethod
+    def _require_channel(stores: ContactStores) -> ChannelBindings:
+        """Require a configured directory before touching the contact or any binding."""
+        channel = stores.channel
         if channel is None:
             raise IMBindingCommandError(
                 IMBindingCommandErrorCode.INTEGRATION_NOT_CONFIGURED,
@@ -176,16 +171,15 @@ class ContactIMBindingService:
         return channel
 
     @staticmethod
-    def _require_contact(session: Session, tenant_id: TenantId, contact_id: ContactId):
-        contact = SQLAlchemyContactRepository(session).get_contacts_by_id(tenant_id, contact_id)
+    def _require_contact(stores: ContactStores, tenant_id: TenantId, contact_id: ContactId) -> Contact:
+        """Reject an unavailable contact in the transaction, rolling back any tentative deletion."""
+        contact = stores.contacts.get_contacts_by_id(tenant_id, contact_id)
         if contact is None:
             raise IMBindingCommandError(IMBindingCommandErrorCode.CONTACT_NOT_FOUND, "Contact was not found")
         return contact
 
 
 def _tenant_id(scope: DirectoryScope) -> TenantId:
-    from core.human_input_v2.shared import WorkspaceScope
-
     if isinstance(scope, WorkspaceScope):
         return scope.id
     raise IMBindingCommandError(IMBindingCommandErrorCode.INVALID_SCOPE, "Workspace tenant is required")

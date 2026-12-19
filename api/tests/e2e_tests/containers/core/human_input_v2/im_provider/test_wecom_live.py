@@ -11,15 +11,15 @@ import pytest
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
 from wechatpy.enterprise import WeChatClient
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestSuccess,
     Directory,
     MessageAccepted,
-    ProviderUserId,
     WeComCredentials,
 )
 from core.human_input_v2.im_integration.adapters.wecom import WeComIMProviderAdapter
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _SDK_TIMEOUT_SECONDS = 5.0
 

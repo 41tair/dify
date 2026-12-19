@@ -9,14 +9,11 @@ from typing import NewType, get_type_hints
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration import adapters as im_adapters
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
     CorrelationToken,
     CredentialTestSuccess,
     Directory,
-    DirectoryEntry,
     IMCardEvent,
     IMCardEventDecoder,
     IMCardEventDecodeResult,
@@ -27,11 +24,13 @@ from core.human_input_v2.im_integration.adapters import (
     IMStreamStopError,
     MessageAccepted,
     MessageLocator,
-    ProviderUserId,
     SlackCredentials,
     UnrecognizedIMEvent,
 )
 from core.human_input_v2.resolved_form import ResolvedForm
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_integration import adapters as im_adapters
 
 
 def _credentials() -> SlackCredentials:

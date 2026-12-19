@@ -18,10 +18,10 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailureKind,
     CredentialTestRejectedError,
 )
+from domain.human_input_v2.values import IMChannelId
 from enums import DeploymentEdition
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
@@ -385,7 +385,7 @@ def test_community_discovery_exposes_only_im_channels(
     path: str,
     mail_type: str | None,
 ) -> None:
-    from core.human_input_v2.entities import IMProvider
+    from domain.human_input_v2.entities import IMProvider
     from repositories.human_input_v2.im_channel_repository import IMChannelStatus
     from services.human_input_v2.im_channel_service import IMChannelView
 
@@ -479,7 +479,7 @@ def test_saved_connection_test_accepts_retention_without_saving(
     wire_app: Flask, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     from controllers.console.human_input_v2.config_version import encode_email_config_version
-    from core.human_input_v2.shared import EmailProviderId
+    from domain.human_input_v2.values import EmailProviderId
     from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
     tested: list[object] = []
@@ -540,7 +540,7 @@ def test_saved_connection_test_translates_failures_safely(
     expected_code: str | None,
 ) -> None:
     from controllers.console.human_input_v2.config_version import encode_email_config_version
-    from core.human_input_v2.shared import EmailProviderId
+    from domain.human_input_v2.values import EmailProviderId
     from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
     class Owner:
@@ -589,8 +589,8 @@ def test_im_detail_returns_identifiers_and_redacted_secret_states(
 ) -> None:
     from datetime import datetime
 
-    from core.human_input_v2.entities import IMProvider
     from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials
+    from domain.human_input_v2.entities import IMProvider
     from repositories.human_input_v2.im_channel_repository import IMChannelStatus
     from services.human_input_v2.im_channel_service import IMChannelDetailView, IMChannelView
 
@@ -668,7 +668,7 @@ def test_provider_diagnostics_are_structured_test_results(
     wire_app: Flask, monkeypatch: pytest.MonkeyPatch, kind: str, saved: bool, request_id: str | None
 ) -> None:
     from controllers.console.human_input_v2.config_version import encode_email_config_version
-    from core.human_input_v2.shared import EmailProviderId
+    from domain.human_input_v2.values import EmailProviderId
     from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
     failure = ChannelProviderError(

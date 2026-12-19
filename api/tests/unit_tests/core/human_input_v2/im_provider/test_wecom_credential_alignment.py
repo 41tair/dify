@@ -4,8 +4,8 @@ import pytest
 from pydantic import ValidationError
 
 from controllers.console.human_input_v2.providers import WeComCredentialsInput as WeComCredentialUpdate
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration import adapters as im_adapters
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_integration import adapters as im_adapters
 
 
 def test_wecom_credential_projections_are_field_aligned() -> None:

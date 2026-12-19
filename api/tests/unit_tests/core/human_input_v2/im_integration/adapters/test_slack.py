@@ -6,9 +6,9 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CorrelationToken,
     DynamicCardMessagingError,
     MessageAccepted,
-    ProviderUserId,
 )
 from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput
+from domain.human_input_v2.directory import ProviderUserId
 from tests.helpers.unit.core.human_input_v2.slack import (
     SlackApiServer,
     make_slack_adapter,

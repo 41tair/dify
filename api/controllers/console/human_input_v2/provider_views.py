@@ -4,7 +4,6 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from core.human_input_v2.entities import EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import (
     DingTalkCredentials,
     FeishuCredentials,
@@ -13,6 +12,7 @@ from core.human_input_v2.im_integration.adapters.credentials import (
     MSTeamsCredentials,
     SlackCredentials,
 )
+from domain.human_input_v2.entities import EmailProviderType, IMProvider
 from fields.base import ResponseModel
 
 

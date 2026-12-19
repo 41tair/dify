@@ -3,9 +3,8 @@ from types import ModuleType
 
 import pytest
 
-from core.human_input_v2.shared import EmailProviderId
+from domain.human_input_v2.values import EmailProviderId, IMChannelId
 from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 
 
 def _config_version_module() -> ModuleType:

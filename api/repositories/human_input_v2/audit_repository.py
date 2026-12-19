@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from core.human_input_v2.shared.values import RecipientId
+from domain.human_input_v2.values import RecipientId
 
 
 class AuditRepository(Protocol):

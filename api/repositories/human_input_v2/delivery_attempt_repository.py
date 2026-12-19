@@ -9,7 +9,7 @@ from typing import Protocol
 
 from pydantic import JsonValue, NaiveDatetime
 
-from core.human_input_v2.shared.values import TenantId
+from domain.human_input_v2.values import TenantId
 
 
 class DeliveryStatus(StrEnum):

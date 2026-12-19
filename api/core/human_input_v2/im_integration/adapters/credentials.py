@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from core.human_input_v2.entities import IMProvider
+from domain.human_input_v2.entities import IMProvider
 
 
 class _ProviderCredentials(BaseModel):

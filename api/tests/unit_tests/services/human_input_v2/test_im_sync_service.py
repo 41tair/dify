@@ -11,21 +11,23 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.entities import IMProvider, IMSyncResultType, IMSyncRunStatus
-from core.human_input_v2.im_integration import SyncResultFact
-from core.human_input_v2.im_integration.sync_records import (
+from domain.human_input_v2.entities import IMProvider, IMSyncResultType, IMSyncRunStatus
+from domain.human_input_v2.im_integration import SyncResultFact
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.im_integration.sync_records import (
     AccountIMSyncInitiator,
     IMSyncInitiator,
     SyncContactSnapshot,
     SysUserId,
     SysUserIMSyncInitiator,
 )
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     DeploymentScope,
     DirectoryScope,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMSyncResultId,
     IMSyncRunId,
@@ -36,15 +38,9 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputIMSyncRun
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_binding_repository import IMBindingAssignment
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
-from repositories.human_input_v2.im_identity_repository import IMIdentityObservation, OpaqueProviderPayload
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.mappers import sync_result_to_record
+from repositories.human_input_v2.im_integration.sync_store import SQLAlchemyIMSyncStore
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     DeploymentIMChannelReader,
@@ -53,13 +49,15 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     WorkspaceIMChannelWriter,
 )
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
-from services.human_input_v2.im_contact_sync.service import (
+from services.human_input_v2.binding_contracts import IMBindingAssignment
+from services.human_input_v2.identity_contracts import IMIdentityObservation
+from services.human_input_v2.im_contact_sync.errors import (
     IMChannelNotConfiguredError,
     IMSyncDispatchUnavailableError,
     IMSyncRevisionChangedError,
     IMSyncRunNotFoundError,
-    IMSyncService,
 )
+from services.human_input_v2.im_contact_sync.service import IMSyncService
 from tests.helpers.unit.model_factories import make_upload_file
 
 _NOW = datetime(2026, 8, 11, 8)
@@ -100,8 +98,7 @@ class _ServiceContext:
             return DeploymentIMChannelReader(session).get()
 
         return IMSyncService(
-            self.sessions,
-            resolve_channel,
+            SQLAlchemyIMSyncStore(self.sessions, resolve_channel),
             lambda run_id, scope: self.dispatched.append((run_id, scope)),
             account_query=SQLAlchemyAccountRepository(self.sessions),
             clock=lambda: _NOW,
@@ -150,8 +147,7 @@ def test_dispatch_failure_occurs_after_queued_run_is_committed(
         return WorkspaceIMChannelReader(session, scope.id).get()
 
     service = IMSyncService(
-        service_context.sessions,
-        resolve_channel,
+        SQLAlchemyIMSyncStore(service_context.sessions, resolve_channel),
         fail_dispatch,
         account_query=SQLAlchemyAccountRepository(service_context.sessions),
         clock=lambda: _NOW,
@@ -169,8 +165,7 @@ def test_dispatch_failure_occurs_after_queued_run_is_committed(
 
 def test_missing_or_stale_channel_fails_before_run_creation(service_context: _ServiceContext) -> None:
     missing = IMSyncService(
-        service_context.sessions,
-        lambda _session, _scope: None,
+        SQLAlchemyIMSyncStore(service_context.sessions, lambda _session, _scope: None),
         lambda _id, _scope: None,
         account_query=SQLAlchemyAccountRepository(service_context.sessions),
     )
@@ -412,8 +407,7 @@ def test_sync_run_preserves_initiating_identity_when_another_caller_reuses_it(
         else:
             DeploymentIMChannelWriter(session).create(channel)
     service = IMSyncService(
-        sessions,
-        lambda _session, _scope: channel,
+        SQLAlchemyIMSyncStore(sessions, lambda _session, _scope: channel),
         lambda _run_id, _scope: None,
         account_query=SQLAlchemyAccountRepository(sessions),
     )

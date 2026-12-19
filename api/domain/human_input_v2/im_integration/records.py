@@ -1,4 +1,4 @@
-"""Historical synchronization payload values."""
+"""Opaque provider data for IM observations and historical snapshots."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pydantic import ConfigDict, JsonValue, RootModel
 
 
 class OpaqueProviderPayload(RootModel[dict[str, JsonValue]]):
-    """Opaque JSON retained by historical synchronization facts."""
+    """Strict provider JSON shared by current observations and historical synchronization facts."""
 
     model_config = ConfigDict(frozen=True, strict=True, validate_default=True)
 

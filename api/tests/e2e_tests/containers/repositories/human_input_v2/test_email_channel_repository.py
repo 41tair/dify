@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     EmailProviderId,
     NormalizedEmail,

@@ -20,16 +20,16 @@ from alibabacloud_tea_util.models import RuntimeOptions
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from Tea.exceptions import RetryError, TeaException, ValidateException
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestSuccess,
     DingTalkCredentials,
     Directory,
     MessageAccepted,
-    ProviderUserId,
 )
 from core.human_input_v2.im_integration.adapters import dingtalk as dingtalk_module
 from core.human_input_v2.im_integration.adapters.dingtalk import DingTalkIMProviderAdapter
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _DEPARTMENT_LIST_URL = "https://oapi.dingtalk.com/topapi/v2/department/listsub"
 _USER_LIST_URL = "https://oapi.dingtalk.com/topapi/v2/user/list"

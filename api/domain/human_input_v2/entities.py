@@ -1,9 +1,16 @@
 from enum import StrEnum
-from typing import NewType
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.shared import AccountId, ContactId, NormalizedEmail, TenantId
+from domain.human_input_v2.values import (
+    AccountId,
+    ContactId,
+    IMBindingId,
+    IMIdentityId,
+    IMSyncRunId,
+    NormalizedEmail,
+    TenantId,
+)
 
 
 class HumanInputContactType(StrEnum):
@@ -105,17 +112,6 @@ class EmailProviderType(StrEnum):
 
 # Organization candidate identifiers round-trip as stable Contact IDs.
 OrganizationCandidateId = ContactId
-
-# Identifiers for synced IM identities. This is not the same as user_id or account_id
-# on the IM provider side. It is the identifier for the synced IM user record in Dify.
-IMIdentityId = NewType("IMIdentityId", str)
-
-# Identifiers for a full IM user synchronization.
-IMSyncRunId = NewType("IMSyncRunId", str)
-
-# Identifier for an IM binding, an association between an IM identity and a Dify contact.
-IMBindingId = NewType("IMBindingId", str)
-
 
 __all__ = [
     "AccountId",

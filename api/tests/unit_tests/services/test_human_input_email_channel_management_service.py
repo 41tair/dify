@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from core.helper import encrypter
-from core.human_input_v2.entities import EmailProviderType
-from core.human_input_v2.shared import (
+from domain.human_input_v2.entities import EmailProviderType
+from domain.human_input_v2.values import (
     AccountId,
     EmailProviderId,
     NormalizedEmail,

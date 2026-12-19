@@ -10,10 +10,10 @@ from urllib import request as urllib_request
 import pytest
 import requests
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import DingTalkCredentials
 from core.human_input_v2.im_integration.adapters.dingtalk import DingTalkIMProviderAdapter
 from core.human_input_v2.im_integration.adapters.entities import CredentialTestFailure, CredentialTestFailureKind
+from domain.human_input_v2.entities import IMProvider
 
 
 @pytest.mark.parametrize(

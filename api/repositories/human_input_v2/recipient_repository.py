@@ -8,8 +8,8 @@ from typing import Protocol
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.shared.values import ContactId, NormalizedEmail, RecipientId, TenantId
 from core.workflow.nodes.human_input_v2.entities import RecipientConfig
+from domain.human_input_v2.values import ContactId, NormalizedEmail, RecipientId, TenantId
 
 
 @dataclass(frozen=True, slots=True)

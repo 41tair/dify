@@ -21,18 +21,20 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.human_input_v2 import contact as human_input
 from controllers.console.human_input_v2.contact import WorkspaceContactIMBindingsApi
-from core.human_input_v2.entities import HumanInputContactType, IMBindingScope, IMProvider
-from core.human_input_v2.im_integration import IMBindingCommandError, IMBindingCommandErrorCode
-from core.human_input_v2.shared import (
+from domain.human_input_v2.entities import HumanInputContactType, IMBindingScope, IMProvider
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     DirectoryScope,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMSyncRunId,
     TenantId,
     WorkspaceScope,
 )
+from extensions.application_services.human_input_contacts import build_human_input_contacts
 from models.account import Account, AccountStatus
 from models.human_input_v2 import (
     ContactSubjectType,
@@ -42,24 +44,24 @@ from models.human_input_v2 import (
     HumanInputPlatformContactWorkspaceEntry,
 )
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.contact import ExternalContact, IMBinding
-from repositories.human_input_v2.im_binding_repository import IMBindingAssignment
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
-from repositories.human_input_v2.im_identity_repository import IMIdentityObservation, OpaqueProviderPayload
+from repositories.human_input_v2.contact_transactions import SQLAlchemyContactTransactions
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_contact_repository import (
     SQLAlchemyContactIMBindingRepository,
     SQLAlchemyContactRepository,
 )
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.binding_contracts import IMBindingAssignment
+from services.human_input_v2.contact_contracts import (
+    ExternalContact,
+    IMBinding,
+    IMBindingCommandError,
+    IMBindingCommandErrorCode,
+)
 from services.human_input_v2.contact_service import ContactManagementService
+from services.human_input_v2.identity_contracts import IMIdentityObservation
 from services.human_input_v2.im_contact_sync.binding_service import ContactIMBindingService
-from services.human_input_v2.im_contact_sync.composition import build_im_contact_sync_application
 
 _NOW = datetime(2026, 8, 11, 8)
 _TENANT_ID = TenantId("00000000-0000-0000-0000-000000000101")
@@ -98,6 +100,11 @@ def _observation(provider_user_id: str) -> IMIdentityObservation:
         sync_run_id=IMSyncRunId("00000000-0000-0000-0000-000000000601"),
         observed_at=_NOW,
     )
+
+
+@dataclass(frozen=True)
+class _Services:
+    human_input_contacts: object
 
 
 @dataclass(frozen=True)
@@ -142,14 +149,14 @@ def binding_context(sqlite_engine: Engine) -> _BindingContext:
 
     return _BindingContext(
         sessions=sessions,
-        service=ContactIMBindingService(sessions, resolve_channel, clock=lambda: _NOW),
+        service=ContactIMBindingService(SQLAlchemyContactTransactions(sessions, resolve_channel), clock=lambda: _NOW),
     )
 
 
 def test_default_create_and_delete_preserve_contact_projection_and_actor_metadata(
     binding_context: _BindingContext,
 ) -> None:
-    contact = binding_context.service.set_organization_binding(
+    view = binding_context.service.set_organization_binding(
         organization_scope=_OWNER_SCOPE,
         tenant_id=_TENANT_ID,
         contact_id=_CONTACT_ID,
@@ -157,12 +164,12 @@ def test_default_create_and_delete_preserve_contact_projection_and_actor_metadat
         bound_by_account_id=_ACCOUNT_ID,
     )
 
-    assert contact.id == _CONTACT_ID
-    assert contact.type is HumanInputContactType.PLATFORM
-    assert contact.name == "Reviewer"
-    assert contact.email == "reviewer@example.com"
-    assert len(contact.im_bindings) == 1
-    binding = contact.im_bindings[0]
+    assert view.contact.id == _CONTACT_ID
+    assert view.contact.type is HumanInputContactType.PLATFORM
+    assert view.contact.name == "Reviewer"
+    assert view.contact.email == "reviewer@example.com"
+    assert len(view.im_bindings) == 1
+    binding = view.im_bindings[0]
     assert binding.scope is IMBindingScope.ORGANIZATION
     assert binding.contact_id == _CONTACT_ID
     assert binding.identity_id == _IDENTITY_ID
@@ -442,10 +449,12 @@ def test_put_replaces_default_binding_and_retries_are_idempotent(
 ) -> None:
     monkeypatch.setattr(
         import_module("controllers.console.human_input_v2.contact"),
-        "build_im_contact_sync_application",
-        lambda: replace(
-            build_im_contact_sync_application(session_maker=binding_context.sessions),
-            binding_service=binding_context.service,
+        "application_services",
+        lambda: _Services(
+            replace(
+                build_human_input_contacts(binding_context.sessions),
+                binding_service=binding_context.service,
+            )
         ),
     )
     with binding_context.sessions() as session:
@@ -454,7 +463,7 @@ def test_put_replaces_default_binding_and_retries_are_idempotent(
     def put(identity_id: IMIdentityId) -> object:
         with app.test_request_context(method="PUT", json={"identity_id": str(identity_id)}):
             return unwrap(WorkspaceContactIMBindingsApi.put)(
-                WorkspaceContactIMBindingsApi(), str(_TENANT_ID), account, str(_CONTACT_ID)
+                WorkspaceContactIMBindingsApi(), str(_TENANT_ID), account.id, str(_CONTACT_ID)
             )
 
     first = put(_IDENTITY_ID)
@@ -527,10 +536,12 @@ def test_put_transfers_identity_from_another_contact(
         ).im_bindings[0]
     monkeypatch.setattr(
         human_input,
-        "build_im_contact_sync_application",
-        lambda: replace(
-            build_im_contact_sync_application(session_maker=binding_context.sessions),
-            binding_service=binding_context.service,
+        "application_services",
+        lambda: _Services(
+            replace(
+                build_human_input_contacts(binding_context.sessions),
+                binding_service=binding_context.service,
+            )
         ),
     )
     with binding_context.sessions() as session:
@@ -539,7 +550,7 @@ def test_put_transfers_identity_from_another_contact(
     def put() -> object:
         with app.test_request_context(method="PUT", json={"identity_id": str(_OTHER_IDENTITY_ID)}):
             return unwrap(WorkspaceContactIMBindingsApi.put)(
-                WorkspaceContactIMBindingsApi(), str(_TENANT_ID), account, str(_CONTACT_ID)
+                WorkspaceContactIMBindingsApi(), str(_TENANT_ID), account.id, str(_CONTACT_ID)
             )
 
     response = put()
@@ -714,7 +725,9 @@ def test_contact_boundary_and_missing_default_binding_errors_are_stable(
 
 
 def test_missing_channel_maps_to_not_configured_before_mutation(binding_context: _BindingContext) -> None:
-    service = ContactIMBindingService(binding_context.sessions, lambda _session, _scope: None)
+    service = ContactIMBindingService(
+        SQLAlchemyContactTransactions(binding_context.sessions, lambda _session, _scope: None)
+    )
 
     with pytest.raises(IMBindingCommandError) as error_info:
         service.set_organization_binding(
@@ -759,10 +772,12 @@ def test_delete_binding_through_uuid_route(
         ).im_bindings[0]
     monkeypatch.setattr(
         human_input,
-        "build_im_contact_sync_application",
-        lambda: replace(
-            build_im_contact_sync_application(session_maker=binding_context.sessions),
-            binding_service=binding_context.service,
+        "application_services",
+        lambda: _Services(
+            replace(
+                build_human_input_contacts(binding_context.sessions),
+                binding_service=binding_context.service,
+            )
         ),
     )
     app = Flask(__name__)

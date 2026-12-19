@@ -6,7 +6,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared.values import TenantId
+from domain.human_input_v2.values import TenantId
 from extensions.ext_mail import mail
 from repositories.human_input_v2.email_channel.entities import EmailChannelConfiguration, ResendCandidate
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository

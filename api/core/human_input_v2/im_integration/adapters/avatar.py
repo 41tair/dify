@@ -9,8 +9,8 @@ from itertools import batched
 import httpx
 
 from core.file import remote_fetcher
-from core.human_input_v2.im_integration.adapters.entities import Avatar
 from core.tools.errors import ToolSSRFError
+from domain.human_input_v2.directory import Avatar
 
 _DOWNLOAD_TIMEOUT_SECONDS = 10.0
 _MAX_CONCURRENT_DOWNLOADS = 8

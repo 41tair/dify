@@ -8,14 +8,9 @@ import pytest
 from pytest_mock import MockerFixture
 from wechatpy.exceptions import WeChatClientException
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration.adapters import (
-    Directory,
-    DirectoryEntry,
-    DirectoryReadFailure,
-    ProviderUserId,
-    WeComCredentials,
-)
+from core.human_input_v2.im_integration.adapters import Directory, DirectoryReadFailure, WeComCredentials
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 
 class _TokenClient:

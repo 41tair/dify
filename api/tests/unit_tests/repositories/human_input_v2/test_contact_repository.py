@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import Engine, event, func
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.shared import AccountId, ContactId, TenantId
+from domain.human_input_v2.values import AccountId, ContactId, TenantId
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.human_input_v2 import (
     ContactSubjectType,
@@ -20,16 +20,16 @@ from models.human_input_v2 import (
 )
 from repositories.account.avatar import validated_account_avatar
 from repositories.human_input_v2 import sqlalchemy_contact_repository
-from repositories.human_input_v2.contact import (
+from repositories.human_input_v2.sqlalchemy_contact_repository import (
+    SQLAlchemyContactIMBindingRepository,
+    SQLAlchemyContactRepository,
+)
+from services.human_input_v2.contact_contracts import (
     ContactError,
     ContactErrorCode,
     ContactQuery,
     ContactType,
     ExternalContact,
-)
-from repositories.human_input_v2.sqlalchemy_contact_repository import (
-    SQLAlchemyContactIMBindingRepository,
-    SQLAlchemyContactRepository,
 )
 from tests.helpers.unit.model_factories import make_upload_file
 

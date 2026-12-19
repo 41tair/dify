@@ -9,8 +9,8 @@ from typing import Protocol
 from pydantic import NaiveDatetime
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import EmailProviderType
-from core.human_input_v2.shared import AccountId, EmailProviderId, TenantId, WorkspaceScope
+from domain.human_input_v2.entities import EmailProviderType
+from domain.human_input_v2.values import AccountId, EmailProviderId, TenantId, WorkspaceScope
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from repositories.human_input_v2.email_channel import (

@@ -27,7 +27,6 @@ from pytest_mock import MockerFixture
 from Tea.exceptions import TeaException, UnretryableException
 from Tea.request import TeaRequest
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -38,11 +37,12 @@ from core.human_input_v2.im_integration.adapters import (
     EventAcceptance,
     MessageAccepted,
     MessageSendingError,
-    ProviderUserId,
 )
 from core.human_input_v2.im_integration.adapters import dingtalk as dingtalk_module
 from core.human_input_v2.im_integration.adapters.dingtalk import DingTalkIMProviderAdapter
 from core.human_input_v2.im_integration.adapters.entities import IMProviderError
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _FIXTURE_PATH = Path(__file__).parents[4] / "fixtures" / "im_provider" / "dingtalk" / "sanitized_protocol.json"
 

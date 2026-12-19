@@ -24,7 +24,6 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
-from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     SelectInputConfig,
@@ -42,6 +41,7 @@ from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormReq
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, HumanInputRuntime, PreparedForm
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.human_input_v2.values import RecipientId, TenantId
 from graphon.engine_events import (
     EngineEvent,
     NodeRunFailedEvent,

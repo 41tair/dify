@@ -5,8 +5,8 @@ from datetime import datetime
 
 import pytest
 
-from core.human_input_v2.shared import ContactId
-from repositories.human_input_v2.contact import (
+from domain.human_input_v2.values import ContactId
+from services.human_input_v2.contact_contracts import (
     CandidateId,
     Contact,
     ContactQuery,

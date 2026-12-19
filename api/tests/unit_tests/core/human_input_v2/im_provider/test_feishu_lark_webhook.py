@@ -11,7 +11,6 @@ import pytest
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
     EventAcceptance,
@@ -24,6 +23,7 @@ from core.human_input_v2.im_integration.adapters.feishu_lark import (
     FeishuIMProviderAdapter,
     LarkIMProviderAdapter,
 )
+from domain.human_input_v2.entities import IMProvider
 
 _RECEIVED_AT = datetime(2026, 8, 6, 10, 0, 0)
 _TIMESTAMP = str(int(_RECEIVED_AT.replace(tzinfo=UTC).timestamp()))

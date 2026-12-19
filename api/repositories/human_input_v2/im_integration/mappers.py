@@ -5,8 +5,9 @@ from typing import assert_never
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.entities import IMSyncRemovalReason
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMSyncRemovalReason
+from domain.human_input_v2.im_integration import (
     IMBindingChangeSnapshot,
     IMChannelRevision,
     IMIdentityChangeSnapshot,
@@ -18,17 +19,17 @@ from core.human_input_v2.im_integration import (
     SyncIdentitySnapshot,
     SyncResultFact,
 )
-from core.human_input_v2.im_integration.adapters.entities import ProviderUserId
-from core.human_input_v2.im_integration.sync_records import (
+from domain.human_input_v2.im_integration.sync_records import (
     AccountIMSyncInitiator,
     IMSyncInitiator,
     SysUserId,
     SysUserIMSyncInitiator,
 )
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMReconciliationChangeId,
     IMSyncResultId,
@@ -46,7 +47,6 @@ from models.human_input_v2 import (
     IMSyncDirectoryEntryPayload,
     IMSyncIdentitySnapshot,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 
 
 def _timestamp(value: datetime) -> NaiveDatetime:

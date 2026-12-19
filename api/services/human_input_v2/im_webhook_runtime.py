@@ -9,7 +9,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.db.session_factory import session_factory
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.entities import (
     IMCardEventDecodingError,
     UnrecognizedIMEvent,
@@ -19,24 +18,21 @@ from core.human_input_v2.im_integration.adapters.entities import (
 from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
 from core.human_input_v2.im_integration.adapters.protocols import IMCardEventDecoder
 from core.human_input_v2.im_message_inbox.contracts import IMInboxRecord
-from core.human_input_v2.shared import WorkspaceScope
 from dify_app import DifyApp
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import IMChannelId, WorkspaceScope
 from extensions.ext_key_provider import key_provider_manager
 from libs.key_providers.base import BaseKeyProvider
-from repositories.human_input_v2.im_channel_repository import IMChannelId, WebhookId
+from repositories.human_input_v2.im_channel_repository import WebhookId
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import SQLAlchemyIMWebhookChannelRepository
+from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.human_input_v2.im_credential_codec import IMCredentialCodec, IMCredentialError
 from services.human_input_v2.im_message_inbox.processor import IMInboxProcessor
 from services.human_input_v2.im_message_inbox.sink import IMMessageInboxSink
 from services.human_input_v2.im_message_inbox.storage import IMInboxStorage
 from services.human_input_v2.im_message_inbox.telemetry import OpenTelemetryIMInboxMetrics
 from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
-from services.human_input_v2.submission_service import (
-    HumanInputFormError,
-    HumanInputFormErrorCode,
-    HumanInputSubmissionService,
-    IMFormActor,
-)
+from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
 from tasks.im_message_inbox_tasks import configure_im_inbox_task_runtime
 
 logger = logging.getLogger(__name__)

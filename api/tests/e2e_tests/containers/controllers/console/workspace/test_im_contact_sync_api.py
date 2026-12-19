@@ -10,23 +10,25 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import (
+from domain.human_input_v2.entities import (
     IMProvider,
     IMSyncRemovalReason,
     IMSyncResultType,
     IMSyncRunStatus,
 )
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.im_integration import (
     IMChannelRevision,
     IMSyncRun,
     SyncContactSnapshot,
     SyncIdentitySnapshot,
     SyncResultFact,
 )
-from core.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
-from core.human_input_v2.shared import (
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
+    IMChannelId,
     IMIdentityId,
     IMSyncResultId,
     IMSyncRunId,
@@ -41,20 +43,15 @@ from models.human_input_v2 import (
     HumanInputIMSyncRun,
 )
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.contact import Contact, ContactType
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
-from repositories.human_input_v2.im_identity_repository import IMIdentity, IMIdentityObservation, OpaqueProviderPayload
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.mappers import (
     sync_result_to_record,
     sync_run_to_record,
 )
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.contact_contracts import Contact, ContactType
+from services.human_input_v2.identity_contracts import IMIdentity, IMIdentityObservation
 from tasks.im_contact_sync_tasks import reconcile_im_contacts_task
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,

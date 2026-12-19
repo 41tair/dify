@@ -1113,9 +1113,9 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
 
     from pydantic import SecretStr
 
-    from core.human_input_v2.shared.values import TenantId
     from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as V2NodeData
     from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+    from domain.human_input_v2.values import TenantId
     from models.workflow import WorkflowPauseReason
 
     monkeypatch.setattr(storage, "storage_runner", OpenDALStorage(scheme="fs", root=str(tmp_path)), raising=False)

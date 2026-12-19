@@ -6,7 +6,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
-from core.human_input_v2.im_integration.adapters.entities import Avatar
+from domain.human_input_v2.directory import Avatar
 
 
 def test_batch_preserves_order_skips_missing_urls_and_downloads_shared_urls_once(mocker: MockerFixture) -> None:

@@ -7,9 +7,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 
-from core.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType
-from core.human_input_v2.im_integration.adapters.entities import DirectoryEntry, ProviderUserId
-from core.human_input_v2.shared import (
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType
+from domain.human_input_v2.values import (
     ContactId,
     IMBindingId,
     IMIdentityId,

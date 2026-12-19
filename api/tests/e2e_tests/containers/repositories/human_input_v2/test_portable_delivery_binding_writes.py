@@ -13,9 +13,9 @@ from sqlalchemy.orm import ORMExecuteState, Session
 from testcontainers.community.mysql import MySqlContainer
 from testcontainers.community.postgres import PostgresContainer
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-from core.human_input_v2.shared.values import ContactId, IMBindingId, IMIdentityId, RecipientId, TenantId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import ContactId, IMBindingId, IMChannelId, IMIdentityId, RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import (
     HumanInputDelivery,
@@ -31,10 +31,9 @@ from repositories.human_input_v2.delivery_repository import (
     InitiatorSnapshot,
     SubmissionAuthType,
 )
-from repositories.human_input_v2.im_binding_repository import IMBinding, IMBindingAssignment, IMBindingConflictError
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
+from services.human_input_v2.binding_contracts import IMBinding, IMBindingAssignment, IMBindingConflictError
 from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 
 

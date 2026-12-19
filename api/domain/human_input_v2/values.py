@@ -11,6 +11,7 @@ RecipientId = NewType("RecipientId", str)
 PlatformEntryId = NewType("PlatformEntryId", str)
 TenantId = NewType("TenantId", str)
 EmailProviderId = NewType("EmailProviderId", str)
+IMChannelId = NewType("IMChannelId", str)
 IMIdentityId = NewType("IMIdentityId", str)
 IMBindingId = NewType("IMBindingId", str)
 IMReconciliationChangeId = NewType("IMReconciliationChangeId", str)
@@ -60,3 +61,8 @@ class WorkspaceScope:
 
 
 type DirectoryScope = DeploymentScope | WorkspaceScope
+
+
+def directory_scope(tenant_id: TenantId, *, centrally_managed: bool) -> DirectoryScope:
+    """Select the IM directory for an admitted workspace without changing contact ownership."""
+    return DeploymentScope() if centrally_managed else WorkspaceScope(tenant_id)

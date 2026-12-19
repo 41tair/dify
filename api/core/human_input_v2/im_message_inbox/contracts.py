@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import NewType, Protocol
 
 from core.human_input_v2.im_integration.adapters.entities import AuthenticatedIMEvent
-from repositories.human_input_v2.im_channel_repository import IMChannelId
+from domain.human_input_v2.values import IMChannelId
 
 IM_INBOX_PROVIDER_METADATA_MAX_LENGTH = 128
 

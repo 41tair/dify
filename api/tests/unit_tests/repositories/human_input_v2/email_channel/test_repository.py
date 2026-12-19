@@ -12,7 +12,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper import encrypter
-from core.human_input_v2.shared import AccountId, EmailProviderId, NormalizedEmail, TenantId, WorkspaceScope
+from domain.human_input_v2.values import AccountId, EmailProviderId, NormalizedEmail, TenantId, WorkspaceScope
 from models.account import Tenant
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.email_channel import (

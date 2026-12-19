@@ -7,8 +7,6 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.shared.values import AccountId, ContactId, TenantId
 from core.workflow.nodes.human_input_v2.entities import (
     Contact,
     DynamicEmail,
@@ -17,6 +15,8 @@ from core.workflow.nodes.human_input_v2.entities import (
     OnetimeEmail,
 )
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import AccountId, ContactId, TenantId
 from graphon.runtime import VariablePool
 from models.human_input_v2 import HumanInputIMBinding, HumanInputIMIdentity
 from services.human_input_v2.form_service import CreatedForm, FormExecutionContext, HumanInputFormService
@@ -62,10 +62,11 @@ def make_form_node(*recipients: Contact | DynamicEmail | Initiator | OnetimeEmai
 
 
 def add_slack_channel(context: FormRuntimeContext) -> None:
+    from domain.human_input_v2.values import IMChannelId
     from libs.datetime_utils import naive_utc_now
     from models.human_input_v2 import IMIdentityRawPayload
     from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-    from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
+    from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
     from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
 
     now = naive_utc_now()

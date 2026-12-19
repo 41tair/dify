@@ -46,12 +46,9 @@ from libs.external_api import error_responses
 from libs.helper import dump_response, extract_remote_ip
 from services.human_input_file_upload_service import InvalidUploadTokenError
 from services.human_input_v2.email_otp_composition import build_email_otp_service
-from services.human_input_v2.email_otp_service import EmailOtpError
 from services.human_input_v2.file_upload_service import build_file_upload_service
-from services.human_input_v2.submission_service import (
-    HumanInputFormError,
-    HumanInputSubmissionService,
-)
+from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 register_schema_models(web_ns, FormAccessRequestPayload, HumanInputV2FormSubmitRequest)
 register_response_schema_models(

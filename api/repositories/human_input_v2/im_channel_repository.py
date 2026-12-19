@@ -8,12 +8,11 @@ from typing import NewType, Protocol
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.shared.values import DirectoryScope
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import DirectoryScope, IMChannelId
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 
 WebhookId = NewType("WebhookId", str)
-IMChannelId = NewType("IMChannelId", str)
 
 
 class IMChannelStatus(StrEnum):
@@ -106,7 +105,6 @@ class IMChannelWriter(Protocol):
 __all__ = [
     "IMChannel",
     "IMChannelAlreadyConfiguredError",
-    "IMChannelId",
     "IMChannelReader",
     "IMChannelStatus",
     "IMChannelWriter",

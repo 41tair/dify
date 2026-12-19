@@ -40,7 +40,7 @@ from services import remote_file_service as remote_errors
 from services.errors import file as file_errors
 from services.human_input_file_upload_service import InvalidUploadTokenError
 from services.human_input_v2.file_upload_service import V2_UPLOAD_TOKEN_PREFIX, build_file_upload_service
-from services.human_input_v2.submission_service import HumanInputFormError
+from services.human_input_v2.form_errors import HumanInputFormError
 
 register_response_schema_models(web_ns, FileWithSignedUrl)
 

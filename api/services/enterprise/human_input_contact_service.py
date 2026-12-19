@@ -4,16 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from core.human_input_v2.shared import AccountId, ContactId, TenantId
-from repositories.human_input_v2.contact import (
+from domain.human_input_v2.values import AccountId, ContactId, TenantId
+from services.human_input_v2.contact_contracts import (
     Contact,
-    ContactRepository,
     ContactType,
+    ContactWithIMBindings,
     EnterpriseContactRepository,
-    ExternalContact,
     OrganizationCandidate,
 )
-from services.human_input_v2.contact_service import ContactManagementService, ContactWithIMBindings
+from services.human_input_v2.contact_service import ContactManagementService
 
 _CANDIDATE_PAGE_LIMIT = 500
 
@@ -23,11 +22,9 @@ class EnterpriseContactManagementService:
 
     def __init__(
         self,
-        contacts: ContactRepository,
         enterprise_contacts: EnterpriseContactRepository,
         contact_queries: ContactManagementService,
     ) -> None:
-        self._contacts = contacts
         self._enterprise_contacts = enterprise_contacts
         self._contact_queries = contact_queries
 
@@ -55,20 +52,12 @@ class EnterpriseContactManagementService:
         return self._contact_queries.get_contacts(tenant_id, distinct_ids)
 
     def remove_contacts(self, tenant_id: TenantId, contact_ids: Sequence[ContactId]) -> tuple[ContactId, ...]:
-        distinct_ids = tuple(dict.fromkeys(contact_ids))
-        contacts = self._contacts.get_contacts_by_ids(tenant_id, distinct_ids)
-        contacts_by_id = {contact.id: contact for contact in contacts}
-        if len(contacts_by_id) != len(distinct_ids):
-            raise ValueError("one or more Contacts are unavailable")
-        for contact_id in distinct_ids:
-            contact = contacts_by_id[contact_id]
-            if contact.type is ContactType.WORKSPACE:
-                raise ValueError("workspace Contacts must be removed through membership management")
-            if contact.type is ContactType.PLATFORM:
-                self._enterprise_contacts.delete_platform_entry(tenant_id, contact.id)
-                continue
-            self._contacts.delete_external_contact(tenant_id, _external_contact(contact))
-        return distinct_ids
+        """Apply the common removal rules with the platform visibility capability enabled."""
+        return self._contact_queries.remove_contacts(
+            tenant_id,
+            contact_ids,
+            delete_platform=self._enterprise_contacts.delete_platform_entry,
+        )
 
 
 class EnterpriseOrganizationContactReader:
@@ -109,18 +98,6 @@ class EnterpriseOrganizationContactReader:
             for candidate in candidates
         )
         return self._cached_contacts
-
-
-def _external_contact(contact: Contact) -> ExternalContact:
-    if contact.email is None:
-        raise RuntimeError("External Contact is missing its required Email")
-    return ExternalContact(
-        contact.id,
-        contact.name,
-        contact.email,
-        contact.avatar_file_id,
-        contact.created_at,
-    )
 
 
 __all__ = ["EnterpriseContactManagementService", "EnterpriseOrganizationContactReader"]

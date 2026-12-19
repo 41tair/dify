@@ -19,13 +19,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, MessageSendingError
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
 from core.human_input_v2.resolved_form import ParagraphInput, SelectInput
-from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
+from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from graphon.variables.segments import ArrayStringSegment, StringSegment
 from graphon.variables.variables import StringVariable
 from libs.datetime_utils import naive_utc_now
@@ -53,9 +53,10 @@ from repositories.human_input_v2.delivery_repository import (
 from repositories.human_input_v2.email_channel.entities import ResendCredentials
 from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
 from services.human_input_v2.message_template_test_service import (
     MessageTemplateSendError,
@@ -63,11 +64,7 @@ from services.human_input_v2.message_template_test_service import (
     MessageTemplateTestService,
 )
 from services.human_input_v2.resend_channel import ResendProviderGateway
-from services.human_input_v2.submission_service import (
-    HumanInputFormError,
-    HumanInputFormErrorCode,
-    HumanInputSubmissionService,
-)
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.core.human_input_v2.slack import SlackApiServer, make_slack_adapter
 
@@ -280,7 +277,7 @@ def test_email_template_test_uses_complete_encrypted_credentials(
     from cryptography.fernet import Fernet
 
     from core.helper import encrypter
-    from core.human_input_v2.shared import NormalizedEmail
+    from domain.human_input_v2.values import NormalizedEmail
     from repositories.human_input_v2.email_channel.entities import ResendCandidate
     from services.human_input_v2.email_credential_codec import seal_email_credentials
 

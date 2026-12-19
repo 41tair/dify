@@ -10,20 +10,15 @@ from flask.testing import FlaskClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import IMProvider, IMSyncRunStatus
 from core.human_input_v2.im_integration.adapters import SlackCredentials
-from core.human_input_v2.shared import AccountId, IMSyncRunId, TenantId, WorkspaceScope
+from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
+from domain.human_input_v2.values import AccountId, IMChannelId, IMSyncRunId, TenantId, WorkspaceScope
 from extensions.ext_key_provider import key_provider_manager
 from libs.datetime_utils import naive_utc_now
 from libs.rsa import generate_key_pair
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import HumanInputIMIdentity, HumanInputIMSyncResult
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
 from services.human_input_v2.im_contact_sync.composition import build_im_contact_sync_worker
 from services.human_input_v2.im_credential_codec import IMCredentialCodec

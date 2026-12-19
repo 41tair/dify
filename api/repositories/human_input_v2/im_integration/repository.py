@@ -7,8 +7,8 @@ from pydantic import NaiveDatetime
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import IMIdentityBindingStatus, IMSyncResultType, IMSyncRunStatus
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.entities import IMIdentityBindingStatus, IMSyncResultType, IMSyncRunStatus
+from domain.human_input_v2.im_integration import (
     ActiveRunDecision,
     ActiveRunDecisionKind,
     IMChannelRevision,
@@ -19,13 +19,13 @@ from core.human_input_v2.im_integration import (
     SyncResultFact,
     SyncResultPage,
 )
-from core.human_input_v2.im_integration.sync_records import IMSyncInitiator
-from core.human_input_v2.shared import IMSyncResultId, IMSyncRunId
+from domain.human_input_v2.im_integration.sync_records import IMSyncInitiator
+from domain.human_input_v2.values import IMChannelId, IMSyncResultId, IMSyncRunId
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import HumanInputIMChannel, HumanInputIMSyncResult, HumanInputIMSyncRun
-from repositories.human_input_v2.im_binding_repository import IMBindingRepository
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId
-from repositories.human_input_v2.im_identity_repository import IMIdentityRepository
+from repositories.human_input_v2.im_channel_repository import IMChannel
+from services.human_input_v2.binding_contracts import IMBindingRepository
+from services.human_input_v2.identity_contracts import IMIdentityRepository
 
 from .mappers import sync_result_from_record, sync_result_to_record, sync_run_from_record, sync_run_to_record
 

@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.values import TenantId
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
 from graphon.enums import WorkflowExecutionStatus
@@ -23,13 +23,14 @@ from libs.helper import RateLimiter
 from models.human_input_v2 import HumanInputAuditEvent, HumanInputForm, OtpVerificationEvent
 from models.model import App
 from models.workflow import WorkflowRun
-from repositories.human_input_v2.contact import ContactType
 from repositories.human_input_v2.delivery_repository import Delivery, EmailTargetSnapshot, SubmissionAuthType
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
 from repositories.human_input_v2.sqlalchemy_audit_repository import SQLAlchemyAuditRepository
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
+from services.human_input_v2.contact_contracts import ContactType
+from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
 
 logger = logging.getLogger(__name__)
 _COOLDOWN_SECONDS = 60
@@ -76,25 +77,6 @@ _MAX_FAILED_ATTEMPTS = 5
 
 _CHALLENGE_ADAPTER = TypeAdapter(EmailOtpChallenge)
 _COUNTER_ADAPTER = TypeAdapter(Annotated[int, Field(ge=0)])
-
-
-class OtpFailure(StrEnum):
-    NOT_FOUND = "human_input_form_not_found"
-    EXPIRED = "human_input_form_expired"
-    SUBMITTED = "human_input_form_submitted"
-    RATE_LIMIT = "human_input_access_rate_limit_exceeded"
-    DELIVERY = "human_input_access_delivery_failed"
-    UNAVAILABLE = "human_input_v2_unavailable"
-    INVALID = "human_input_invalid_otp"
-    STALE = "human_input_challenge_stale"
-    CHALLENGE_EXPIRED = "human_input_challenge_expired"
-
-
-class EmailOtpError(Exception):
-    def __init__(self, reason: OtpFailure, retry_after: int | None = None) -> None:
-        super().__init__(reason.value)
-        self.reason = reason
-        self.retry_after = retry_after
 
 
 class AccessChallenge(BaseModel):

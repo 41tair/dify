@@ -18,8 +18,8 @@ from sqlalchemy.engine import Row, RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import IMBindingScope
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, NormalizedEmail, TenantId
+from domain.human_input_v2.entities import IMBindingScope
+from domain.human_input_v2.values import AccountId, ContactId, IMBindingId, NormalizedEmail, TenantId
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.account import Account, AccountStatus, TenantAccountJoin
@@ -31,7 +31,10 @@ from models.human_input_v2 import (
 )
 from models.model import UploadFile
 from repositories.account.avatar import validated_account_avatar
-from repositories.human_input_v2.contact import (
+from repositories.human_input_v2.im_channel_repository import IMChannel
+from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
+from services.human_input_v2.binding_contracts import IMBindingKind
+from services.human_input_v2.contact_contracts import (
     CandidateId,
     Contact,
     ContactError,
@@ -43,9 +46,6 @@ from repositories.human_input_v2.contact import (
     OrganizationCandidate,
     Page,
 )
-from repositories.human_input_v2.im_binding_repository import IMBindingKind
-from repositories.human_input_v2.im_channel_repository import IMChannel
-from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 
 _CONTACT_ID = "contact_id"
 _CONTACT_TYPE = "contact_type"
@@ -239,6 +239,16 @@ class SQLAlchemyContactRepository:
             )
         )
         self._session.flush()
+
+    def lock_external_contact(self, tenant_id: TenantId, contact_id: ContactId) -> Contact | None:
+        """Lock the owned profile in the caller's write transaction or return None without provisioning."""
+        statement = (
+            self._external_contacts_query(tenant_id)
+            .where(HumanInputExternalContactProfile.contact_id == str(contact_id))
+            .with_for_update()
+        )
+        row = self._session.execute(statement).mappings().one_or_none()
+        return self._contact_from_row(row) if row is not None else None
 
     def save_external_contact(self, tenant_id: TenantId, external_contact: ExternalContact) -> Contact:
         """Create identity/profile together or update only the existing profile."""
@@ -527,7 +537,13 @@ class SQLAlchemyContactRepository:
                 ),
             )
         )
-        external_contacts = (
+        external_contacts = SQLAlchemyContactRepository._external_contacts_query(tenant_id)
+        return sa.union_all(workspace_contacts, platform_contacts, external_contacts).subquery("current_contacts")
+
+    @staticmethod
+    def _external_contacts_query(tenant_id: TenantId):
+        """Select only valid external identities linked to profiles in this workspace."""
+        return (
             sa.select(
                 HumanInputContactIdentity.id.label(_CONTACT_ID),
                 sa.literal(ContactType.EXTERNAL.value).label(_CONTACT_TYPE),
@@ -547,7 +563,6 @@ class SQLAlchemyContactRepository:
                 HumanInputExternalContactProfile.tenant_id == str(tenant_id),
             )
         )
-        return sa.union_all(workspace_contacts, platform_contacts, external_contacts).subquery("current_contacts")
 
     @staticmethod
     def _organization_candidates_query(keyword: str) -> sa.Select[tuple[str]]:

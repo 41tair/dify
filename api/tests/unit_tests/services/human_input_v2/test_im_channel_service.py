@@ -16,7 +16,6 @@ from yarl import URL
 
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import (
     DingTalkCredentials,
     FeishuCredentials,
@@ -32,13 +31,13 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestRejectedError,
     CredentialTestSuccess,
 )
-from core.human_input_v2.shared import AccountId, TenantId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from libs.key_providers.base import BaseKeyProvider
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.im_channel_repository import (
     IMChannel,
     IMChannelAlreadyConfiguredError,
-    IMChannelId,
     IMChannelStatus,
     StaleIMChannelWriteError,
     WebhookId,

@@ -22,7 +22,6 @@ from controllers.service_api import service_api_ns
 from controllers.service_api.schema import expect_with_user
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from core.db.session_factory import session_factory
-from core.human_input_v2.shared.values import TenantId
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
@@ -31,6 +30,7 @@ from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     SelectInputConfig,
 )
+from domain.human_input_v2.values import TenantId
 from factories.human_input_v2_form_presentation import build_service_api_form_presentation
 from fields.base import ResponseModel
 from fields.human_input_v2 import (
@@ -55,12 +55,8 @@ from services.human_input_service import (
     InvalidFormDataError,
     ServiceAPIHumanInputService,
 )
-from services.human_input_v2.submission_service import (
-    HumanInputFormError,
-    HumanInputFormErrorCode,
-    HumanInputSubmissionService,
-    ServiceAPIFormActor,
-)
+from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+from services.human_input_v2.submission_service import HumanInputSubmissionService, ServiceAPIFormActor
 
 logger = logging.getLogger(__name__)
 

@@ -71,6 +71,7 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connections,
 )
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
+from extensions.application_services.human_input_contacts import HumanInputContacts, build_human_input_contacts
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
 from extensions.application_services.knowledge import (
     KnowledgeServices,
@@ -504,6 +505,7 @@ class ApplicationServices:
     feature_queries: FeatureQueryService
     file_grants: FileGrantService
     files: FileService
+    human_input_contacts: HumanInputContacts
     human_input_file_uploads: HumanInputFileUploadService
     message_feedbacks: MessageFeedbackService
     message_queries: MessageQueryService
@@ -1218,6 +1220,7 @@ def build_application_services(
         ),
         file_grants=_build_file_grant_service(repository=file_grant_repository, files=file_service),
         files=file_service,
+        human_input_contacts=build_human_input_contacts(database_client),
         human_input_file_uploads=HumanInputFileUploadService(
             uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=database_client),
             workflow_run_repository=workflow_run_query_repository,

@@ -13,23 +13,30 @@ from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.mysql import MySqlContainer
 from testcontainers.community.postgres import PostgresContainer
 
-from core.human_input_v2.entities import IMProvider, IMSyncRunStatus
-from core.human_input_v2.im_integration import IMSyncRun
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
     Directory,
-    DirectoryEntry,
     IMCardEventDecoder,
     IMDynamicCardMessaging,
     IMEventConsumer,
     IMEventStream,
     IMMessaging,
     IMWebhookHandler,
-    ProviderUserId,
 )
-from core.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator, SysUserId, SysUserIMSyncInitiator
-from core.human_input_v2.shared import AccountId, ContactId, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
+from domain.human_input_v2.im_integration import IMSyncRun
+from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator, SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.values import (
+    AccountId,
+    ContactId,
+    DirectoryScope,
+    IMChannelId,
+    IMSyncRunId,
+    TenantId,
+    WorkspaceScope,
+)
 from libs.datetime_utils import naive_utc_now
 from models.account import Account
 from models.human_input_v2 import (
@@ -43,15 +50,17 @@ from models.human_input_v2 import (
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.contact import Contact
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
+from repositories.human_input_v2.im_integration.sync_store import SQLAlchemyIMSyncStore
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     WorkspaceIMChannelReader,
     WorkspaceIMChannelWriter,
 )
+from services.human_input_v2.contact_contracts import Contact
 from services.human_input_v2.im_contact_sync.coordinator import IMChannelReconciliationService
-from services.human_input_v2.im_contact_sync.service import IMSyncRunNotFoundError, IMSyncService
+from services.human_input_v2.im_contact_sync.errors import IMSyncRunNotFoundError
+from services.human_input_v2.im_contact_sync.service import IMSyncService
 from services.human_input_v2.im_contact_sync.worker import IMContactSyncWorker
 from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 
@@ -152,8 +161,7 @@ class _SyncContext:
 
     def service(self) -> IMSyncService:
         return IMSyncService(
-            self.sessions,
-            self.resolve_channel,
+            SQLAlchemyIMSyncStore(self.sessions, self.resolve_channel),
             lambda _run, _scope: None,
             account_query=SQLAlchemyAccountRepository(self.sessions),
         )

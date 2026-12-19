@@ -17,7 +17,6 @@ from slack_sdk.socket_mode.request import SocketModeRequest
 from slack_sdk.web import WebClient
 
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
     CorrelationToken,
@@ -31,7 +30,6 @@ from core.human_input_v2.im_integration.adapters import (
     MessageAccepted,
     MessageLocator,
     MessageSendingError,
-    ProviderUserId,
     ReplacementError,
     ReplacementErrorKind,
     SlackCredentials,
@@ -49,6 +47,8 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _SIGNING_SECRET = "sanitized-signing-material"
 

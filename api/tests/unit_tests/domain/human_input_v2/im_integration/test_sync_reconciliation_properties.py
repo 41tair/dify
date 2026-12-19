@@ -20,8 +20,9 @@ from enum import StrEnum
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from core.human_input_v2.entities import IMProvider, IMSyncResultType
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider, IMSyncResultType
+from domain.human_input_v2.im_integration import (
     BlockedReconciliation,
     ContactEmailMatchState,
     CreateIMBinding,
@@ -40,8 +41,7 @@ from core.human_input_v2.im_integration import (
     ReplaceIMBinding,
     SyncReconciler,
 )
-from core.human_input_v2.im_integration.adapters import DirectoryEntry, ProviderUserId
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     ContactId,
     IMBindingId,
     IMIdentityId,

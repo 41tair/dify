@@ -2,7 +2,7 @@
 
 import logging
 
-from core.human_input_v2.entities import IMProvider
+from domain.human_input_v2.entities import IMProvider
 
 
 def log_provider_failure(

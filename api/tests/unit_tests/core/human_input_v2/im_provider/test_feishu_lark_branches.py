@@ -10,8 +10,6 @@ from typing import cast, get_type_hints, is_protocol
 import pytest
 
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration import adapters as adapters_package
 from core.human_input_v2.im_integration.adapters import (
     CorrelationToken,
     IMStreamStartError,
@@ -34,6 +32,8 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_integration import adapters as adapters_package
 
 
 def test_stream_factory_returns_private_concrete_type_without_stream_contract_stub() -> None:

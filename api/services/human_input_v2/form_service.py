@@ -21,8 +21,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
-from core.human_input_v2.entities import DebugChannel
-from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
 from core.workflow.nodes.human_input_v2.entities import (
@@ -37,6 +35,8 @@ from core.workflow.nodes.human_input_v2.entities import (
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, TenantId
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
@@ -46,8 +46,6 @@ from graphon.variables.template_resolution import convert_template
 from libs.datetime_utils import naive_utc_now
 from models.workflow import WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.human_input_v2.contact import Contact as ResolvedContact
-from repositories.human_input_v2.contact import ContactQuery, ContactType
 from repositories.human_input_v2.delivery_repository import (
     DeliveryCreateParams,
     InitiatorSnapshot,
@@ -68,6 +66,8 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.human_input_v2.contact_contracts import Contact as ResolvedContact
+from services.human_input_v2.contact_contracts import ContactQuery, ContactType
 
 from .delivery_service import ResolvedMessageTemplate, build_form_request_url, generate_form_link_token
 

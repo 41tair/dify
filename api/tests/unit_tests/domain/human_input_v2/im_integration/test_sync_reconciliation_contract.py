@@ -6,7 +6,7 @@ import ast
 import dataclasses
 import inspect
 
-from core.human_input_v2.im_integration import sync_reconciliation
+from domain.human_input_v2.im_integration import sync_reconciliation
 
 _COMPOSITE_VALUE_TYPES = (
     sync_reconciliation.ReconciliationRunRef,

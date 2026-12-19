@@ -9,15 +9,15 @@ from requests import Response
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from wechatpy.exceptions import WeChatClientException
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     DirectoryReadFailure,
     MessageAccepted,
     MessageLocator,
     MessageSendingError,
-    ProviderUserId,
     WeComCredentials,
 )
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 
 class _TokenClient:

@@ -6,15 +6,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from pydantic import ConfigDict, JsonValue, NaiveDatetime, RootModel
+from pydantic import NaiveDatetime
 
-from core.human_input_v2.shared import IMIdentityId, IMSyncRunId
-
-
-class OpaqueProviderPayload(RootModel[dict[str, JsonValue]]):
-    """Opaque Provider JSON retained only for persistence diagnostics."""
-
-    model_config = ConfigDict(frozen=True, strict=True, validate_default=True)
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.values import IMIdentityId, IMSyncRunId
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,5 +111,4 @@ __all__ = [
     "IMIdentityPage",
     "IMIdentityRepository",
     "IMIdentityRepositoryError",
-    "OpaqueProviderPayload",
 ]

@@ -10,8 +10,6 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 
-from core.human_input_v2.entities import DebugChannel
-from core.human_input_v2.shared.values import ContactId, NormalizedEmail
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
     EmailDeliveryConfig,
@@ -21,6 +19,8 @@ from core.workflow.human_input_adapter import (
     WebAppDeliveryMethod,
 )
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
+from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.values import ContactId, NormalizedEmail
 
 from .entities import (
     HUMAN_INPUT_NODE_TYPE,

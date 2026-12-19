@@ -10,7 +10,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from pydantic import ValidationError
 
 from core.helper import encrypter
-from core.human_input_v2.shared import EmailProviderId, NormalizedEmail, TenantId
+from domain.human_input_v2.values import EmailProviderId, NormalizedEmail, TenantId
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.email_channel.entities import (
     EmailChannelConfiguration,

@@ -17,11 +17,11 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.shared import AccountId, ContactId, IMIdentityId, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from dify_app import DifyApp
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import AccountId, ContactId, IMChannelId, IMIdentityId, TenantId
 from extensions import ext_blueprints
 from extensions.ext_key_provider import KeyProviderManager
 from graphon.enums import WorkflowExecutionStatus
@@ -43,19 +43,19 @@ from models.human_input_v2 import (
     IMMessageEvent,
 )
 from models.workflow import WorkflowPause, WorkflowRun
-from repositories.human_input_v2.contact import ExternalContact
 from repositories.human_input_v2.delivery_repository import (
     DeliveryCreateParams,
     IMUserTargetSnapshot,
     SubmissionAuthType,
 )
-from repositories.human_input_v2.im_binding_repository import IMBindingAssignment, IMBindingKind
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId, IMChannelStatus, WebhookId
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2.binding_contracts import IMBindingAssignment, IMBindingKind
+from services.human_input_v2.contact_contracts import ExternalContact
 from services.human_input_v2.form_service import AccountInitiator, CreatedForm
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
 from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher

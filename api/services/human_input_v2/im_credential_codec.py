@@ -1,11 +1,11 @@
 from base64 import b64decode, b64encode
 from typing import Protocol
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import (
     IMProviderCredentials,
     IMProviderCredentialsAdapter,
 )
+from domain.human_input_v2.entities import IMProvider
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 
 _SAFE_ERROR = "IM credential configuration is unavailable"

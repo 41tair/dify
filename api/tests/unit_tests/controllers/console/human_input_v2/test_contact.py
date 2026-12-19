@@ -13,6 +13,7 @@ from configs import dify_config
 from controllers.console import bp as console_bp
 from controllers.console.human_input_v2 import contact as controller
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole
 from models.human_input_v2 import HumanInputExternalContactProfile
 
@@ -69,12 +70,17 @@ def console_app() -> Flask:
 
 @pytest.fixture(params=[False, True], ids=["legacy-roles", "rbac"])
 def client(
-    console_app: Flask, current_account: Account, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+    application_service_graph: ApplicationServices,
+    console_app: Flask,
+    current_account: Account,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> FlaskClient:
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", True)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", request.param)
     monkeypatch.setitem(console_app.extensions, "test_login_user", current_account)
+    monkeypatch.setitem(console_app.extensions, "application_services", application_service_graph)
     return console_app.test_client()
 
 
@@ -95,9 +101,7 @@ def test_management_rejects_non_administrators_before_business_work(
     def reject_business_work(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("Unauthorized requests must not enter Contact management")
 
-    monkeypatch.setattr(controller, "_contact_service", reject_business_work)
-    monkeypatch.setattr(controller, "build_enterprise_contact_management_service", reject_business_work)
-    monkeypatch.setattr(controller, "build_im_contact_sync_application", reject_business_work)
+    monkeypatch.setattr(controller, "application_services", reject_business_work)
 
     response = client.open(f"{_BASE_URL}{path}", method=method, json={})
 
@@ -185,8 +189,36 @@ def test_contact_options_reject_non_editing_roles_before_query(
     def reject_contact_query(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("Unauthorized requests must not query Contact options")
 
-    monkeypatch.setattr(controller, "_contact_service", reject_contact_query)
+    monkeypatch.setattr(controller, "application_services", reject_contact_query)
 
     response = client.get(f"{_BASE_URL}{path}")
 
     assert response.status_code == 403, response.get_json()
+
+
+def test_contact_changes_are_isolated_to_the_admitted_workspace(
+    client: FlaskClient, current_account: Account, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """A foreign contact cannot be patched or removed, even by an owner of another workspace."""
+    created = client.post(f"{_BASE_URL}/contacts/external", json={"name": "Original", "email": "first@example.com"})
+    assert created.status_code == 200
+    foreign_id = created.get_json()["contact"]["id"]
+    with sqlite_session_factory.begin() as session:
+        other = Tenant(name="Another workspace")
+        session.add(other)
+    current_account._current_tenant = other
+
+    patched = client.patch(f"{_BASE_URL}/contacts/external/{foreign_id}", json={"name": "Forbidden"})
+    assert patched.status_code == 404
+    local = client.post(f"{_BASE_URL}/contacts/external", json={"name": "Local", "email": "local@example.com"})
+    assert local.status_code == 200
+    local_id = local.get_json()["contact"]["id"]
+    removed = client.post(f"{_BASE_URL}/contacts/remove", json={"contact_ids": [local_id, foreign_id]})
+    assert removed.status_code == 422
+    with sqlite_session_factory() as session:
+        profiles = session.scalars(select(HumanInputExternalContactProfile))
+        assert {profile.contact_id: profile.name for profile in profiles} == {foreign_id: "Original", local_id: "Local"}
+
+    retry = client.post(f"{_BASE_URL}/contacts/remove", json={"contact_ids": [local_id, local_id]})
+    assert retry.status_code == 200
+    assert retry.get_json()["removed_contact_ids"] == [local_id]

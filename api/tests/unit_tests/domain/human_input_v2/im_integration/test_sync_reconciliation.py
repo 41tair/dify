@@ -6,8 +6,9 @@ from datetime import datetime
 
 import pytest
 
-from core.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType, IMSyncRunStatus
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType, IMSyncRunStatus
+from domain.human_input_v2.im_integration import (
     BlockedReconciliation,
     ContactEmailMatchState,
     CreateIMBinding,
@@ -27,9 +28,8 @@ from core.human_input_v2.im_integration import (
     ReplaceIMBinding,
     SyncReconciler,
 )
-from core.human_input_v2.im_integration.adapters import DirectoryEntry, ProviderUserId
-from core.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
-from core.human_input_v2.shared import (
+from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     IMBindingId,

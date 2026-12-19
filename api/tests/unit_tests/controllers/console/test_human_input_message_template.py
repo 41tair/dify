@@ -16,9 +16,9 @@ from configs import dify_config
 from controllers.console import bp as console_bp
 from controllers.console.app import workflow_human_input_v2 as controller
 from controllers.console.human_input_v2 import channel as channel_controller
-from core.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
-from core.human_input_v2.shared import AccountId, TenantId
+from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
+from domain.human_input_v2.values import AccountId, TenantId
 from enums import DeploymentEdition
 from extensions.ext_mail import mail
 from graphon.variable_loader import VariableLoader

@@ -44,8 +44,8 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
 from core.db.session_factory import session_factory
-from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
+from domain.human_input_v2.values import AccountId, TenantId
 from enums.creator import CreatorUserRole
 from factories.human_input_v2_form_presentation import build_form_presentation
 from libs.exception import BaseHTTPException
@@ -54,12 +54,8 @@ from libs.helper import extract_remote_ip, to_timestamp
 from models.model import App
 from services.entities.upload_file import FileUploadActor
 from services.human_input_service import FormNotFoundError, HumanInputService
-from services.human_input_v2.submission_service import (
-    HumanInputFormError,
-    HumanInputFormErrorCode,
-    HumanInputSubmissionService,
-    WebAppFormActor,
-)
+from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+from services.human_input_v2.submission_service import HumanInputSubmissionService, WebAppFormActor
 
 logger = logging.getLogger(__name__)
 

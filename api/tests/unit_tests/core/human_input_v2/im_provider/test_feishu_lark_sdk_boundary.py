@@ -25,7 +25,6 @@ from controllers.console.human_input_v2.providers import (
 )
 from controllers.console.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
     CorrelationToken,
@@ -33,7 +32,6 @@ from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailureKind,
     CredentialTestSuccess,
     Directory,
-    DirectoryEntry,
     DirectoryReadFailure,
     DynamicCardMessagingError,
     EventAcceptance,
@@ -42,7 +40,6 @@ from core.human_input_v2.im_integration.adapters import (
     IMStreamStopError,
     MessageAccepted,
     MessageSendingError,
-    ProviderUserId,
     ReplacementError,
     ReplacementErrorKind,
     StaticCardIntent,
@@ -59,6 +56,8 @@ from core.human_input_v2.im_integration.adapters.feishu_lark import (
     _SynchronousEventChannel,
 )
 from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 
 @dataclass(slots=True)

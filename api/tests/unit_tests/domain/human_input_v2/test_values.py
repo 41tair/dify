@@ -4,7 +4,7 @@ from typing import NewType, Protocol
 
 import pytest
 
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     DeploymentScope,

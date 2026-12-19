@@ -3,22 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.entities import IMBindingScope, IMProvider
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, IMIdentityId, TenantId
+from domain.human_input_v2.entities import HumanInputContactType, IMBindingScope, IMProvider
+from domain.human_input_v2.values import AccountId, ContactId, DirectoryScope, IMBindingId, IMIdentityId, TenantId
+from services.human_input_v2.binding_contracts import IMBindingRepository
+from services.human_input_v2.identity_contracts import IMIdentity, IMIdentityRepository
 
-
-class ContactType(StrEnum):
-    """Workspace-scoped classification of a currently available Contact."""
-
-    WORKSPACE = "workspace"
-    PLATFORM = "platform"
-    EXTERNAL = "external"
+ContactType = HumanInputContactType
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +119,14 @@ class ContactRepository(Protocol):
     ) -> Sequence[Contact]: ...
 
 
+class ContactWriteRepository(ContactRepository, Protocol):
+    """Add a locked read for partial updates within an open transaction."""
+
+    def lock_external_contact(self, tenant_id: TenantId, contact_id: ContactId) -> Contact | None:
+        """Lock the tenant's profile until commit so concurrent patches merge against current values."""
+        ...
+
+
 CandidateId = ContactId
 
 
@@ -192,18 +197,90 @@ class ContactError(RuntimeError):
         self.code = code
 
 
-__all__ = [
-    "CandidateId",
-    "Contact",
-    "ContactError",
-    "ContactErrorCode",
-    "ContactIMBindingRepository",
-    "ContactQuery",
-    "ContactRepository",
-    "ContactType",
-    "EnterpriseContactRepository",
-    "ExternalContact",
-    "IMBinding",
-    "OrganizationCandidate",
-    "Page",
-]
+@dataclass(frozen=True, slots=True)
+class ContactWithIMBindings:
+    contact: Contact
+    im_bindings: tuple[IMBinding, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class IMBindingDetail:
+    binding: IMBinding
+    identity: IMIdentity
+
+
+@dataclass(frozen=True, slots=True)
+class ContactDetails:
+    contact: ContactWithIMBindings
+    im_binding_details: tuple[IMBindingDetail, ...]
+
+
+class IMBindingCommandErrorCode(StrEnum):
+    """Stable application failures suitable for transport-specific mapping."""
+
+    INTEGRATION_NOT_CONFIGURED = "im_integration_not_configured"
+    CONTACT_NOT_FOUND = "contact_not_found"
+    IDENTITY_NOT_FOUND = "im_identity_not_found"
+    BINDING_NOT_FOUND = "im_binding_not_found"
+    BINDING_CONFLICT = "im_binding_conflict"
+    INVALID_SCOPE = "invalid_im_binding_scope"
+
+
+class IMBindingCommandError(RuntimeError):
+    """Expected manual-binding rejection without persistence implementation detail."""
+
+    def __init__(self, code: IMBindingCommandErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelBindings:
+    """A single resolved channel pins the provider, identities and writes together."""
+
+    provider: IMProvider
+    identities: IMIdentityRepository
+    bindings: IMBindingRepository
+
+
+@dataclass(frozen=True, slots=True)
+class ContactStores:
+    """Transaction-local ports. A missing channel leaves contacts available without IM."""
+
+    contacts: ContactWriteRepository
+    projections: ContactIMBindingRepository
+    enterprise: EnterpriseContactRepository
+    channel: ChannelBindings | None
+
+
+class ContactTransactions(Protocol):
+    """Open one directory snapshot, close it on return and roll back every failed command.
+
+    Each workspace lookup uses its tenant ID even when the IM directory is deployment-wide.
+    Writes share a transaction across the complete batch. The contact email and binding
+    endpoint constraints reject collisions, and manual replacement locks current identities.
+    """
+
+    def open(self, scope: DirectoryScope, *, write: bool) -> AbstractContextManager[ContactStores]:
+        """Yield channel-bound ports. Only a successful write commits, and no port may escape."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ContactPage[T]:
+    """A page of projected contacts and a count computed with the same filter."""
+
+    items: tuple[T, ...]
+    page: int
+    limit: int
+    total: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalContactPatch:
+    """None keeps name and email. Only an explicitly supplied avatar can clear the image."""
+
+    name: str | None
+    email: str | None
+    avatar_supplied: bool
+    avatar_file_id: str | None

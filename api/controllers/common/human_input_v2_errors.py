@@ -4,8 +4,7 @@ from typing import override
 
 from controllers.common.errors import NotFoundError
 from libs.exception import BaseHTTPException
-from services.human_input_v2.email_otp_service import EmailOtpError, OtpFailure
-from services.human_input_v2.submission_service import HumanInputFormError, HumanInputFormErrorCode
+from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError, HumanInputFormErrorCode, OtpFailure
 
 
 class HumanInputV2AlreadySubmittedError(BaseHTTPException):

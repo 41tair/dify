@@ -12,7 +12,7 @@ from core.human_input_v2.im_message_inbox.contracts import (
     InboxAcceptance,
     InboxPersistenceError,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
+from domain.human_input_v2.values import IMChannelId
 from repositories.human_input_v2.im_message_inbox.repository import SQLAlchemyIMMessageInboxRepository
 
 

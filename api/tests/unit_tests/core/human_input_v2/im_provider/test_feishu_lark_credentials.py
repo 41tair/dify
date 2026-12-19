@@ -5,8 +5,8 @@ from controllers.console.human_input_v2.providers import (
     FeishuCredentialsInput as FeishuCredentialRequest,
 )
 from controllers.console.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials, LarkCredentials
+from domain.human_input_v2.entities import IMProvider
 
 
 @pytest.mark.parametrize(

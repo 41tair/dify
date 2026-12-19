@@ -15,9 +15,9 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import ContactId, NormalizedEmail, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
+from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
 from extensions.ext_redis import redis_client
 from extensions.redis_names import serialize_redis_name
 from libs.datetime_utils import naive_utc_now
@@ -33,7 +33,6 @@ from models.human_input_v2 import (
     OtpVerificationEvent,
 )
 from models.model import App, AppMode
-from repositories.human_input_v2.contact import ExternalContact
 from repositories.human_input_v2.delivery_repository import (
     Delivery,
     DeliveryCreateParams,
@@ -50,7 +49,9 @@ from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemy
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
-from services.human_input_v2.email_otp_service import EmailOtpError, EmailOtpService, OtpFailure, OtpMail, VerifiedEmail
+from services.human_input_v2.contact_contracts import ExternalContact
+from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail, VerifiedEmail
+from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
 
 pytestmark = pytest.mark.usefixtures("flask_app_with_containers")
 

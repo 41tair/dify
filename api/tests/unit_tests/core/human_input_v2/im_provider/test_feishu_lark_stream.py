@@ -12,7 +12,6 @@ import pytest
 from lark_oapi.core.exception import EventException
 from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
     EventAcceptance,
@@ -26,6 +25,7 @@ from core.human_input_v2.im_integration.adapters.feishu_lark import (
     FeishuIMProviderAdapter,
     LarkIMProviderAdapter,
 )
+from domain.human_input_v2.entities import IMProvider
 
 _LEGACY_STREAM_PAYLOAD_KEY = "__dify_feishu_lark.stream"
 _CARD_ACTION_TRIGGER_OBJECT_TYPE = "lark_oapi.event.callback.model.p2_card_action_trigger.P2CardActionTrigger"

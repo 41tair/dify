@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.im_integration import (
     ContactEmailMatchState,
     CurrentIMBindingState,
     CurrentIMIdentityState,
@@ -12,10 +13,9 @@ from core.human_input_v2.im_integration import (
     ReconciliationRunRef,
     SyncReconciler,
 )
-from core.human_input_v2.im_integration.adapters.entities import DirectoryEntry, ProviderUserId
-from core.human_input_v2.shared import NormalizedEmail
-from repositories.human_input_v2.im_binding_repository import IMBinding
-from repositories.human_input_v2.im_identity_repository import IMIdentity
+from domain.human_input_v2.values import NormalizedEmail
+from services.human_input_v2.binding_contracts import IMBinding
+from services.human_input_v2.identity_contracts import IMIdentity
 
 
 def generate_reconciliation_plan(

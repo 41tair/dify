@@ -15,8 +15,11 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType, IMSyncRunStatus
-from core.human_input_v2.im_integration import (
+from core.human_input_v2.im_integration.adapters import IMProviderAdapter
+from core.human_input_v2.im_integration.adapters.entities import DirectoryReadFailure
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType, IMSyncRunStatus
+from domain.human_input_v2.im_integration import (
     BlockedReconciliation,
     ContactEmailMatchState,
     CreateIMBinding,
@@ -37,13 +40,13 @@ from core.human_input_v2.im_integration import (
     SyncIdentitySnapshot,
     SyncResultFact,
 )
-from core.human_input_v2.im_integration.adapters import IMProviderAdapter
-from core.human_input_v2.im_integration.adapters.entities import DirectoryEntry, DirectoryReadFailure, ProviderUserId
-from core.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
-from core.human_input_v2.shared import (
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMReconciliationChangeId,
     IMSyncResultId,
@@ -59,9 +62,7 @@ from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import CreatorUserRole
 from models.human_input_v2 import HumanInputIMBinding, HumanInputIMChannel, HumanInputIMSyncRun
 from models.model import UploadFile
-from repositories.human_input_v2.contact import Contact, ContactType
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId
-from repositories.human_input_v2.im_identity_repository import IMIdentity, IMIdentityObservation, OpaqueProviderPayload
+from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.im_integration.mappers import (
     reconciliation_change_to_record,
     sync_result_to_record,
@@ -70,10 +71,12 @@ from repositories.human_input_v2.im_integration.mappers import (
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.contact_contracts import Contact, ContactType
+from services.human_input_v2.identity_contracts import IMIdentity, IMIdentityObservation
+from services.human_input_v2.im_contact_sync.errors import IMSyncRunNotFoundError
 from services.human_input_v2.im_credential_codec import IMCredentialError
 
 from .reconciliation import generate_reconciliation_plan
-from .service import IMSyncRunNotFoundError
 
 logger = logging.getLogger(__name__)
 
