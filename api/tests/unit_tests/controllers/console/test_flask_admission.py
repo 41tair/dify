@@ -324,6 +324,9 @@ def test_workspace_less_session_is_rejected_by_console_profile_without_revocatio
     [
         "/console/api/apps",
         "/console/api/features",
+        "/console/api/code-based-extension",
+        "/console/api/workspaces/current/agent-providers",
+        "/console/api/workspaces/current/agent-provider/langgenius/agent/agent",
         "/console/api/workspaces/current/summary",
         "/console/api/workspaces/current/rbac/my-permissions",
     ],

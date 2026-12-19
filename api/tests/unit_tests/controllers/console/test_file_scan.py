@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from inspect import unwrap
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
-import controllers.console.file_scan as module
 import extensions.application_services.file_scans as composition
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, RBACPermission, Workspace
 from controllers.console.file_scan import (
@@ -26,30 +28,23 @@ from controllers.console.file_scan import (
 )
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
-from models.file_scan import FileScanFallbackAction
+from models.file_scan import FileScanFallbackAction, FileScanPolicy, FileScanProvider
 from services.file_scan import (
     FileScanProviderInUseError,
     FileScanProviderNotFoundError,
     FileScanValidationError,
-    ScanPolicy,
-    ScanScope,
 )
 from services.file_scan.provider_service import FileScanProviderTypeView, FileScanProviderView
 from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_service import KnowledgeFSProductNotFoundError
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_dataset
 
 TENANT_ID = "tenant-123"
 ACCOUNT_ID = "account-123"
 PROVIDER_ID = uuid.UUID("11111111-1111-4111-8111-111111111111")
 DATASET_ID = uuid.UUID("22222222-2222-4222-8222-222222222222")
 SPACE_ID = "33333333-3333-4333-8333-333333333333"
-
-
-def unwrap(func: Callable[..., object]) -> Callable[..., object]:
-    while hasattr(func, "__wrapped__"):
-        func = func.__wrapped__
-    return func
 
 
 _VIEW = FileScanProviderView(
@@ -110,15 +105,12 @@ def request_context() -> RequestContext:
 
 
 @pytest.fixture
-def providers() -> Iterator[MagicMock]:
-    with patch.object(module, "application_services") as graph:
-        yield graph.return_value.file_scans.providers
-
-
-@pytest.fixture
-def policies() -> Iterator[MagicMock]:
-    with patch.object(module, "FileScanPolicyService") as service:
-        yield service.return_value
+def providers(app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    scans = application_service_graph.file_scans
+    providers = MagicMock(spec=scans.providers)
+    services = replace(application_service_graph, file_scans=replace(scans, providers=providers))
+    monkeypatch.setitem(app.extensions, "application_services", services)
+    return providers
 
 
 def test_every_route_is_hidden_while_the_deployment_switch_is_off(
@@ -246,58 +238,59 @@ def test_provider_errors_keep_their_readable_message(request_context: RequestCon
 
 
 def test_dataset_policy_is_read_and_written_for_the_dataset_scope(
-    request_context: RequestContext, policies: MagicMock
+    request_context: RequestContext, sqlite_session: Session
 ) -> None:
-    stored = ScanPolicy(
-        enabled=True,
-        provider_id=str(PROVIDER_ID),
-        on_unavailable=FileScanFallbackAction.ALLOW,
-        on_unscannable=FileScanFallbackAction.BLOCK,
+    """The composed store persists both the scope and the account with no request-local service."""
+    provider = FileScanProvider(tenant_id=TENANT_ID, name="Scanner", provider_type="scanii")
+    provider.id = str(PROVIDER_ID)
+    sqlite_session.add_all([provider, make_dataset(dataset_id=str(DATASET_ID), tenant_id=TENANT_ID)])
+    sqlite_session.commit()
+    api = DatasetFileScanPolicyApi()
+    payload = FileScanPolicyPayload(
+        enabled=True, provider_id=str(PROVIDER_ID), on_unavailable=FileScanFallbackAction.ALLOW
     )
-    policies.get.return_value = stored
-    policies.set.return_value = stored
-    scope = ScanScope("dataset", str(DATASET_ID))
-
-    with patch.object(module, "_dataset_scope", return_value=scope) as resolve:
-        read = unwrap(DatasetFileScanPolicyApi().get)(DatasetFileScanPolicyApi(), request_context, DATASET_ID)
-        payload = FileScanPolicyPayload(
-            enabled=True, provider_id=str(PROVIDER_ID), on_unavailable=FileScanFallbackAction.ALLOW
-        )
-        written = unwrap(DatasetFileScanPolicyApi().put)(
-            DatasetFileScanPolicyApi(), payload, request_context, DATASET_ID
-        )
-
-    expected = {
-        "enabled": True,
-        "provider_id": str(PROVIDER_ID),
-        "on_unavailable": "allow",
-        "on_unscannable": "block",
-    }
-    assert read == written == expected
-    assert resolve.call_count == 2
-    policies.get.assert_called_once_with(tenant_id=TENANT_ID, scope=scope)
-    policies.set.assert_called_once_with(tenant_id=TENANT_ID, scope=scope, policy=stored, account_id=ACCOUNT_ID)
+    written = unwrap(api.put)(api, payload, request_context, DATASET_ID)
+    read = unwrap(api.get)(api, request_context, DATASET_ID)
+    assert (
+        read
+        == written
+        == {
+            "enabled": True,
+            "provider_id": str(PROVIDER_ID),
+            "on_unavailable": "allow",
+            "on_unscannable": "block",
+        }
+    )
+    row = sqlite_session.scalars(select(FileScanPolicy)).one()
+    assert (row.tenant_id, row.scope_type, row.scope_id, row.updated_by) == (
+        TENANT_ID,
+        "dataset",
+        str(DATASET_ID),
+        ACCOUNT_ID,
+    )
 
 
-def test_policy_validation_error_is_a_bad_request(request_context: RequestContext, policies: MagicMock) -> None:
-    policies.set.side_effect = FileScanValidationError("Choose a scanner before turning on the malware scan.")
-
-    with patch.object(module, "_dataset_scope", return_value=ScanScope("dataset", str(DATASET_ID))):
-        with pytest.raises(BadRequest, match="Choose a scanner"):
-            unwrap(DatasetFileScanPolicyApi().put)(
-                DatasetFileScanPolicyApi(), FileScanPolicyPayload(enabled=True), request_context, DATASET_ID
-            )
+def test_policy_validation_error_is_a_bad_request(request_context: RequestContext, sqlite_session: Session) -> None:
+    """A missing provider for an enabled policy fails before any write."""
+    sqlite_session.add(make_dataset(dataset_id=str(DATASET_ID), tenant_id=TENANT_ID))
+    sqlite_session.commit()
+    api = DatasetFileScanPolicyApi()
+    with pytest.raises(BadRequest, match="Choose a scanner"):
+        unwrap(api.put)(api, FileScanPolicyPayload(enabled=True), request_context, DATASET_ID)
+    assert sqlite_session.scalar(select(FileScanPolicy)) is None
 
 
 def test_dataset_scope_rejects_a_dataset_the_workspace_does_not_own(
-    request_context: RequestContext, policies: MagicMock
+    request_context: RequestContext, sqlite_session: Session
 ) -> None:
-    policies.dataset_scope.return_value = None
-
+    """Both routes hide foreign scopes before reading or validating scanner settings."""
+    sqlite_session.add(make_dataset(dataset_id=str(DATASET_ID), tenant_id="other-tenant"))
+    sqlite_session.commit()
+    api = DatasetFileScanPolicyApi()
     with pytest.raises(NotFound):
-        module._dataset_scope(request_context, DATASET_ID)
-
-    policies.dataset_scope.assert_called_once_with(tenant_id=TENANT_ID, dataset_id=str(DATASET_ID))
+        unwrap(api.get)(api, request_context, DATASET_ID)
+    with pytest.raises(NotFound):
+        unwrap(api.put)(api, FileScanPolicyPayload(enabled=True), request_context, DATASET_ID)
 
 
 def test_knowledge_fs_policy_uses_the_space_permissions(request_context: RequestContext) -> None:

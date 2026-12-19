@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.files.signature import bind_plugin_file_uri, get_signed_file_uri_for_plugin
 from services.data_source.provider_service import DatasourceProviderService
 from services.file_request_service import FileRequestService
-from services.inner_api_admission import InnerApiAdmission
+from services.inner_api.admission import InnerApiAdmission
 from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
 from services.plugin.encryption_gateway import invoke_encrypt
 from services.plugin.file_requests import PluginFileRequests

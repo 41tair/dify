@@ -9,7 +9,7 @@ from repositories.plugin_end_user_repository import PluginEndUserRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent.file_request_service import AgentFileRequestService
 from services.file_request_service import FileRequestService
-from services.inner_api_admission import InnerApiAdmission
+from services.inner_api.admission import InnerApiAdmission
 
 
 @dataclass(frozen=True, slots=True)

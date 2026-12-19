@@ -6,7 +6,7 @@ from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from extensions.ext_code_based_extension import code_based_extension
 from services.code_based_extension_service import CodeBasedExtensionService
 from services.feature_query_service import FeatureQueryGateway, FeatureQueryService
-from services.version_service import VersionService
+from services.system.version import VersionService
 
 
 def build_version_service() -> VersionService:

@@ -777,6 +777,7 @@ source_modules =
     controllers.service_api.app.file_preview
 forbidden_modules =
     adapters
+    configs
     controllers.common.session
     core
     extensions.ext_database
@@ -789,6 +790,17 @@ forbidden_modules =
     services.knowledge_fs.runtime
     sqlalchemy
     tasks
+allow_indirect_imports = True
+
+[importlinter:contract:file-scan-policy-controller]
+name = Console scan routes receive the policy store through the application graph
+type = forbidden
+source_modules =
+    controllers.console.file_scan
+forbidden_modules =
+    services.file_scan
+    services.file_scan.policy_service
+as_packages = False
 allow_indirect_imports = True
 
 [importlinter:contract:file-upload-services]
@@ -2032,7 +2044,7 @@ forbidden_modules =
 name = Version checks and code extension queries use only plain values and injected dependencies
 type = forbidden
 source_modules =
-    services.version_service
+    services.system.version
     services.code_based_extension_service
     runtime_contracts.code_based_extension
 forbidden_modules =
@@ -2082,6 +2094,7 @@ forbidden_modules =
     core
     extensions.ext_code_based_extension
     extensions.ext_database
+    libs.login
     models
     repositories
     sqlalchemy
@@ -2814,7 +2827,7 @@ allow_indirect_imports = True
 name = Inner admission depends only on identity records and injected lookups
 type = forbidden
 source_modules =
-    services.inner_api_admission
+    services.inner_api.admission
     services.entities.inner_api
 forbidden_modules =
     adapters
@@ -2847,7 +2860,7 @@ forbidden_modules =
     models
     repositories
     services.file_request_service
-    services.inner_api_admission
+    services.inner_api.admission
     sqlalchemy
 allow_indirect_imports = True
 
@@ -5784,6 +5797,16 @@ forbidden_modules =
     services.model_provider.service
     sqlalchemy
     werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:console-agent-provider-admission]
+name = Agent provider queries receive the admitted workspace through Console admission
+type = forbidden
+source_modules =
+    controllers.console.workspace.agent_providers
+forbidden_modules =
+    controllers.console.wraps
+    libs.login
 allow_indirect_imports = True
 
 [importlinter:contract:model-catalog-controllers]

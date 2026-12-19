@@ -275,7 +275,7 @@ from services.file_transfer import FileTransferService
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.human_input_v2.workspace_channels import WorkspaceChannels
 from services.init_validation_service import InitValidationService
-from services.inner_api_admission import InnerApiAdmission
+from services.inner_api.admission import InnerApiAdmission
 from services.inner_mail_service import InnerMailService
 from services.knowledge.api_key_service import DatasetApiKeyService
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
@@ -350,6 +350,7 @@ from services.skills.writes import SkillWrites
 from services.snippet_generate_service import SnippetGenerateService
 from services.snippet_service import SnippetService
 from services.step_by_step_tour_service import StepByStepTourService
+from services.system.version import VersionService
 from services.system_feature_service import SystemFeatureService
 from services.tag_application_service import TagApplicationService
 from services.tool_file_download_service import ToolFileDownloadService
@@ -361,7 +362,6 @@ from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.webhook_service import WebhookRequestService
 from services.trigger.workflow_dispatch_gateway import AppScopedTriggerEndUsers
 from services.upload_file_delivery_service import UploadFileDeliveryService
-from services.version_service import VersionService
 from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.web_authentication_adapters import (
     AccountWebAuthenticationSecurityGateway,

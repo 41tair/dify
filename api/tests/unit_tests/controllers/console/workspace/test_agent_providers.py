@@ -1,4 +1,3 @@
-from inspect import unwrap
 from unittest.mock import patch
 
 import pytest
@@ -11,10 +10,16 @@ from controllers.console.workspace.agent_providers import (
     AgentProviderListResponse,
     AgentProviderResponse,
 )
+from controllers.console.workspace.error import AccountNotInitializedError
 from core.agent.plugin_entities import AgentStrategyParameter
 from core.plugin.impl.exc import PluginNotFoundError
+from enums import DeploymentEdition
+from enums.account import AccountStatus
 from extensions.ext_application_services import ApplicationServices
+from models.account import Account
 from services.entities.agent_provider import PluginAgentProviderEntity
+from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 def _provider() -> PluginAgentProviderEntity:
@@ -56,9 +61,7 @@ def _provider() -> PluginAgentProviderEntity:
 class TestAgentProviderListApi:
     def test_get_success(self, app: Flask) -> None:
         api = AgentProviderListApi()
-        method = unwrap(api.get)
 
-        tenant_id = "tenant1"
         provider = _provider()
 
         with (
@@ -68,17 +71,15 @@ class TestAgentProviderListApi:
                 return_value=[provider],
             ) as list_providers,
         ):
-            result = method(api, tenant_id)
+            result = api.get()
 
+        assert isinstance(result, list)
         assert result == [provider.model_dump(mode="json")]
         assert result[0]["declaration"]["identity"]["name"] == "langgenius/agent/agent"
-        list_providers.assert_called_once_with(tenant_id)
+        list_providers.assert_called_once_with("tenant1")
 
     def test_get_empty_list(self, app: Flask) -> None:
         api = AgentProviderListApi()
-        method = unwrap(api.get)
-
-        tenant_id = "tenant1"
 
         with (
             app.test_request_context("/"),
@@ -87,7 +88,7 @@ class TestAgentProviderListApi:
                 return_value=[],
             ),
         ):
-            result = method(api, tenant_id)
+            result = api.get()
 
         assert result == []
 
@@ -95,9 +96,7 @@ class TestAgentProviderListApi:
 class TestAgentProviderApi:
     def test_get_success(self, app: Flask) -> None:
         api = AgentProviderApi()
-        method = unwrap(api.get)
 
-        tenant_id = "tenant1"
         provider_name = "langgenius/agent/agent"
         provider = _provider()
 
@@ -108,8 +107,9 @@ class TestAgentProviderApi:
                 return_value=provider,
             ) as get_provider,
         ):
-            result = method(api, tenant_id, provider_name)
+            result = api.get(provider_name=provider_name)
 
+        assert isinstance(result, dict)
         assert result == provider.model_dump(mode="json")
         assert result["meta"]["version"] is None
         strategy = result["declaration"]["strategies"][0]
@@ -120,13 +120,11 @@ class TestAgentProviderApi:
         assert strategy["parameters"][0]["type"] == "array[tools]"
         assert strategy["parameters"][1]["default"] == 0
         assert strategy["parameters"][2]["default"] is False
-        get_provider.assert_called_once_with(tenant_id, provider_name)
+        get_provider.assert_called_once_with("tenant1", provider_name)
 
     def test_get_provider_not_found(self, app: Flask) -> None:
         api = AgentProviderApi()
-        method = unwrap(api.get)
 
-        tenant_id = "tenant1"
         provider_name = "langgenius/missing/agent"
 
         with (
@@ -137,7 +135,7 @@ class TestAgentProviderApi:
             ),
         ):
             with pytest.raises(ValueError, match="Agent provider is not installed"):
-                method(api, tenant_id, provider_name)
+                api.get(provider_name=provider_name)
 
 
 class TestAgentProviderResponseContract:
@@ -161,7 +159,23 @@ class TestAgentProviderResponseContract:
 
 
 @pytest.fixture(autouse=True)
-def install_catalog(
+def workspace_member(
     app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> Account:
+    """Keep the actual workspace gates and provide a signed-in account without browser credentials."""
+    apply_config_overrides(
+        monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, INIT_PASSWORD="", LOGIN_DISABLED=True
+    )
+    member = make_account(tenant=make_tenant(tenant_id="tenant1"))
+    monkeypatch.setattr("libs.login.current_user", member)
     monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    return member
+
+
+def test_provider_admission_precedes_plugin_access(app: Flask, workspace_member: Account) -> None:
+    """Reject an uninitialized member before either catalogue request."""
+    workspace_member.status = AccountStatus.UNINITIALIZED
+    with app.test_request_context("/"), pytest.raises(AccountNotInitializedError):
+        AgentProviderListApi().get()
+    with app.test_request_context("/"), pytest.raises(AccountNotInitializedError):
+        AgentProviderApi().get(provider_name="langgenius/agent/agent")

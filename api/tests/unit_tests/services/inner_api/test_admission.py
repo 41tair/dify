@@ -3,7 +3,7 @@
 import pytest
 
 from services.entities.inner_api import InnerEndUser
-from services.inner_api_admission import InnerApiAdmission
+from services.inner_api.admission import InnerApiAdmission
 
 
 class _Users:

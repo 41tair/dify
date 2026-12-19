@@ -1,10 +1,12 @@
-"""Wire scanner management independently of dataset policy handling."""
+"""Share one scan policy store while retaining separate authorization for each resource."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.scanning.runtime import ScannerRuntime
+from configs import dify_config
 from repositories.file.file_scan_provider_repository import FileScanProviderRepository
 from services.file_scan.policy_service import FileScanPolicyService
 from services.file_scan.provider_service import FileScanProviderService
@@ -17,6 +19,8 @@ from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 
 @dataclass(frozen=True, slots=True)
 class FileScanServices:
+    is_enabled: Callable[[], bool]
+    policies: FileScanPolicyService
     providers: FileScanProviderService
     spaces: SpaceScanPolicies
 
@@ -27,7 +31,7 @@ def build_scan_providers(sessions: sessionmaker[Session]) -> FileScanProviderSer
 
 
 def build_file_scans(sessions: sessionmaker[Session]) -> FileScanServices:
-    """Resolve KnowledgeFS only for an enabled space request and reuse its control plane."""
+    """Bind the shared session factory without opening a session. Resolve KnowledgeFS only for space requests."""
 
     def authorize(tenant_id: str, account_id: str, space_id: str, permission: KnowledgeFSProductPermission) -> None:
         """Hide disabled or missing spaces and propagate permission failures before reading a policy."""
@@ -41,7 +45,10 @@ def build_file_scans(sessions: sessionmaker[Session]) -> FileScanServices:
         except KnowledgeFSProductNotFoundError as error:
             raise SpaceScanNotFoundError() from error
 
+    policies = FileScanPolicyService(sessions)
     return FileScanServices(
+        is_enabled=lambda: dify_config.FILE_SCAN_ENABLED,
+        policies=policies,
         providers=build_scan_providers(sessions),
-        spaces=SpaceScanPolicies(policies=FileScanPolicyService(sessions), authorize=authorize),
+        spaces=SpaceScanPolicies(policies=policies, authorize=authorize),
     )

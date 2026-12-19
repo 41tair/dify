@@ -14,7 +14,6 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
-from configs import dify_config
 from controllers.common.rbac import DatasetId, RBACCheck, Workspace
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.flask_admission import console_account_admission
@@ -24,13 +23,11 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
 from machinery.context import RequestContext
-from services.file_scan import (
-    FileScanPolicyService,
+from services.file_scan.entities import ScanPolicy, ScanScope
+from services.file_scan.errors import (
     FileScanProviderInUseError,
     FileScanProviderNotFoundError,
     FileScanValidationError,
-    ScanPolicy,
-    ScanScope,
 )
 from services.file_scan.provider_service import FileScanProviderView
 from services.file_scan.space_policy import SpaceScanNotFoundError
@@ -123,7 +120,8 @@ register_response_schema_models(
 
 
 def _require_enabled() -> None:
-    if not dify_config.FILE_SCAN_ENABLED:
+    """After the route gates and input parsing, hide disabled scans before scope or provider I/O."""
+    if not application_services().file_scans.is_enabled():
         raise NotFound()
 
 
@@ -142,7 +140,7 @@ def _policy_response(policy: ScanPolicy) -> dict[str, Any]:
 
 def _set_policy(request_context: RequestContext, scope: ScanScope, payload: FileScanPolicyPayload) -> dict[str, Any]:
     try:
-        policy = FileScanPolicyService().set(
+        policy = application_services().file_scans.policies.set(
             tenant_id=request_context.active_workspace_id,
             scope=scope,
             policy=ScanPolicy(
@@ -264,7 +262,7 @@ class FileScanProviderTestApi(Resource):
 
 
 def _dataset_scope(request_context: RequestContext, dataset_id: UUID) -> ScanScope:
-    scope = FileScanPolicyService().dataset_scope(
+    scope = application_services().file_scans.policies.dataset_scope(
         tenant_id=request_context.active_workspace_id, dataset_id=str(dataset_id)
     )
     if scope is None:
@@ -280,7 +278,9 @@ class DatasetFileScanPolicyApi(Resource):
     def get(self, request_context: RequestContext, dataset_id: UUID):
         _require_enabled()
         scope = _dataset_scope(request_context, dataset_id)
-        return _policy_response(FileScanPolicyService().get(tenant_id=request_context.active_workspace_id, scope=scope))
+        return _policy_response(
+            application_services().file_scans.policies.get(tenant_id=request_context.active_workspace_id, scope=scope)
+        )
 
     @console_ns.doc(description="Set the malware scan policy of a Classic Knowledge Base")
     @console_ns.expect(console_ns.models[FileScanPolicyPayload.__name__])

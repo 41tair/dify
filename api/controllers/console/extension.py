@@ -11,7 +11,6 @@ from controllers.console.flask_admission import console_account_admission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response, to_timestamp
-from libs.login import login_required
 from machinery.context import RequestContext
 from services.api_based_extension_application_service import (
     APIBasedExtensionError,
@@ -21,7 +20,7 @@ from services.api_based_extension_application_service import (
 )
 
 from . import console_ns
-from .wraps import account_initialization_required, model_validate, setup_required
+from .wraps import model_validate
 
 
 class CodeBasedExtensionQuery(BaseModel):
@@ -102,11 +101,9 @@ class CodeBasedExtensionAPI(Resource):
         "Success",
         console_ns.models[CodeBasedExtensionResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
+    @console_account_admission()
     @model_validate(CodeBasedExtensionQuery)
-    def get(self, query: CodeBasedExtensionQuery):
+    def get(self, query: CodeBasedExtensionQuery, _context: RequestContext):
         # RESTX generates an operation summary from a docstring. Keep this endpoint without one.
         # Admitted requests expose custom metadata or propagate the existing module validation error.
         extensions = application_services().code_based_extensions.list_extensions(query.module)

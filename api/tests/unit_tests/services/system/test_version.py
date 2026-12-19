@@ -3,7 +3,7 @@ from typing import Never
 import httpx
 import pytest
 
-from services.version_service import VersionInfo, VersionService
+from services.system.version import VersionInfo, VersionService
 
 
 def test_disabled_check_does_not_contact_update_server() -> None:

@@ -1,19 +1,15 @@
 from __future__ import annotations
 
-import builtins
 import uuid
-from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from inspect import unwrap
+from unittest.mock import MagicMock
 
 import pytest
 from flask import Flask
-from flask.views import MethodView as FlaskMethodView
 from werkzeug.exceptions import UnprocessableEntity
 
-import controllers.console.extension as module
 from constants import HIDDEN_VALUE
 from controllers.console.extension import (
     APIBasedExtensionAPI,
@@ -21,10 +17,11 @@ from controllers.console.extension import (
     APIBasedExtensionPayload,
     CodeBasedExtensionAPI,
 )
+from controllers.console.workspace.error import AccountNotInitializedError
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
-from models.account import Account, AccountStatus, Tenant
+from models.account import Account, AccountStatus
 from runtime_contracts.code_based_extension import ExtensionMetadata
 from services.api_based_extension_application_service import (
     APIBasedExtensionInput,
@@ -35,20 +32,7 @@ from services.api_based_extension_application_service import (
 )
 from services.code_based_extension_service import CodeBasedExtensionService
 from tests.helpers.unit.config_override import apply_config_overrides
-
-_NEEDS_METHOD_VIEW_CLEANUP = False
-if not hasattr(builtins, "MethodView"):
-    builtins.__dict__["MethodView"] = FlaskMethodView
-    _NEEDS_METHOD_VIEW_CLEANUP = True
-
-if _NEEDS_METHOD_VIEW_CLEANUP:
-    del builtins.__dict__["MethodView"]
-
-
-def unwrap(func: Callable[..., object]) -> Callable[..., object]:
-    while hasattr(func, "__wrapped__"):
-        func = func.__wrapped__
-    return func
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 def _record(
@@ -73,30 +57,21 @@ def _masked_api_key(api_key: str) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _mock_console_guards(monkeypatch: pytest.MonkeyPatch) -> Account:
-    """Bypass console decorators so the code-based handler can run in isolation."""
-
-    from controllers.console import wraps as wraps_module
-
-    tenant = Tenant(name="Test Workspace")
-    tenant.id = "tenant-123"
-    account = Account(name="Test User", email="user@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-123"
-    account._current_tenant = tenant
-
+def workspace_member(monkeypatch: pytest.MonkeyPatch) -> Account:
+    """Provide a signed-in member and keep workspace resolution and initialization checks active."""
+    account = make_account(account_id="account-123", tenant=make_tenant(tenant_id="tenant-123"))
     apply_config_overrides(
-        monkeypatch,
-        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
-        INIT_PASSWORD="",
-        LOGIN_DISABLED=True,
+        monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, INIT_PASSWORD="", LOGIN_DISABLED=True
     )
-    monkeypatch.setattr(wraps_module, "current_account_with_tenant", lambda: (account, "tenant-123"))
-
-    # The login_required decorator consults the shared LocalProxy in libs.login.
     monkeypatch.setattr("libs.login.current_user", account)
-    monkeypatch.setattr("libs.login.check_csrf_token", lambda *_, **__: None)
-
     return account
+
+
+def test_extension_admission_precedes_query_validation(app: Flask, workspace_member: Account) -> None:
+    """An invalid account is rejected before the missing module can produce a validation error."""
+    workspace_member.status = AccountStatus.UNINITIALIZED
+    with app.test_request_context("/console/api/code-based-extension"), pytest.raises(AccountNotInitializedError):
+        CodeBasedExtensionAPI().get()
 
 
 @pytest.fixture(autouse=True)
@@ -116,10 +91,14 @@ def request_context() -> RequestContext:
 
 
 @pytest.fixture
-def extensions_service() -> Iterator[MagicMock]:
-    service = MagicMock()
-    with patch.object(module, "application_services", return_value=SimpleNamespace(api_based_extensions=service)):
-        yield service
+def extensions_service(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    service = MagicMock(spec=application_service_graph.api_based_extensions)
+    monkeypatch.setitem(
+        app.extensions, "application_services", replace(application_service_graph, api_based_extensions=service)
+    )
+    return service
 
 
 def test_code_based_extension_get_returns_service_data(
