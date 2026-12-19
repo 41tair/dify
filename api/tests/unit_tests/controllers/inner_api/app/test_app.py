@@ -725,6 +725,23 @@ def test_wrong_workspace_cannot_supply_the_published_workflow(app: Flask, sqlite
     assert detail.site is not None
 
 
+@pytest.mark.usefixtures("enterprise_apps")
+def test_selected_draft_is_not_a_published_trigger(app: Flask, sqlite_session: Session) -> None:
+    """A stale pointer to an owned draft cannot supply a live version or change manual access."""
+    owned = _app(WS_A, "unpublished", created_at=NOW)
+    draft = _workflow(owned, version=Workflow.VERSION_DRAFT, created_by="owner", entry_node_type="trigger-webhook")
+    owned.workflow_id = draft.id
+    sqlite_session.add_all([owned, draft])
+    sqlite_session.commit()
+
+    assert not _list(app, "?name=unpublished").data[0].published
+    detail = _detail(app, owned.id)
+    assert detail.published_version is None
+    assert detail.published_version_count == 0
+    assert detail.site is not None
+    assert detail.api is not None
+
+
 class _StubWorkflowRuns:
     """Stands in for a workflow run store outside the database, such as LogStore."""
 

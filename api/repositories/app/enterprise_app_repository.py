@@ -76,6 +76,16 @@ def _studio_visible_condition() -> sa.ColumnElement[bool]:
     )
 
 
+def _published_workflow_condition(app: App | type[App]) -> sa.ColumnElement[bool]:
+    """A selected workflow must belong to this App and workspace and be a published version."""
+    return sa.and_(
+        Workflow.id == app.workflow_id,
+        Workflow.app_id == app.id,
+        Workflow.tenant_id == app.tenant_id,
+        Workflow.version != Workflow.VERSION_DRAFT,
+    )
+
+
 def _summary_query() -> sa.Select[_SummaryRow]:
     # TODO: read workspace names and creators through the workspace and account
     # domain repositories once they can serve batch lookups.
@@ -175,11 +185,7 @@ class EnterpriseAppRepository:
         # TODO: move to the workflow domain repository once it exists.
         if app.mode != AppMode.WORKFLOW or not app.workflow_id:
             return False
-        workflow = session.scalar(
-            sa.select(Workflow).where(
-                Workflow.id == app.workflow_id, Workflow.app_id == app.id, Workflow.tenant_id == app.tenant_id
-            )
-        )
+        workflow = session.scalar(sa.select(Workflow).where(_published_workflow_condition(app)))
         return workflow is not None and workflow.has_trigger_node()
 
     @staticmethod
@@ -203,14 +209,7 @@ class EnterpriseAppRepository:
             published.update(
                 session.scalars(
                     sa.select(App.id)
-                    .join(
-                        Workflow,
-                        sa.and_(
-                            Workflow.id == App.workflow_id,
-                            Workflow.app_id == App.id,
-                            Workflow.tenant_id == App.tenant_id,
-                        ),
-                    )
+                    .join(Workflow, _published_workflow_condition(App))
                     .where(App.id.in_(workflow_app_ids))
                 )
             )
@@ -271,7 +270,7 @@ class EnterpriseAppRepository:
                 Account.email,
             )
             .outerjoin(Account, Account.id == Workflow.created_by)
-            .where(Workflow.id == app.workflow_id, Workflow.app_id == app.id, Workflow.tenant_id == app.tenant_id)
+            .where(_published_workflow_condition(app))
         ).one_or_none()
         if row is None:
             return None, count

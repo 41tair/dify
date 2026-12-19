@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 from flask import Flask
+from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
 from models import Dataset
@@ -176,6 +177,25 @@ def test_working_resources_are_retired_even_when_the_app_is_missing(
     assert working_binding.status == AgentWorkingResourceStatus.RETIRED
     assert collection.call_args.kwargs["workspace_ids"] == ["working"]
     assert collection.call_args.kwargs["binding_ids"] == ["binding"]
+
+
+def test_retirement_enumerates_and_updates_resources_in_one_transaction(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Even a retry with no work must not read IDs using separate sessions before the write."""
+    transactions: list[object] = []
+
+    def record(_session: Session, transaction: object, _connection: object) -> None:
+        transactions.append(transaction)
+
+    event.listen(sqlite_session_factory, "after_begin", record)
+    try:
+        retired = WorkspaceResourceCleanupRepository(sqlite_session_factory).retire_agent_workspaces("target")
+    finally:
+        event.remove(sqlite_session_factory, "after_begin", record)
+    assert not retired.workspace_ids
+    assert not retired.binding_ids
+    assert len(transactions) == 1
 
 
 def test_resource_failure_does_not_skip_the_other_groups(
