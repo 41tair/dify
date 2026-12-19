@@ -14,7 +14,7 @@ from models.model import UploadFile
 from models.tools import ToolFile
 from repositories.knowledge_fs import query_image_file_repository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
-from services.knowledge_fs import query_images
+from services.knowledge_fs import image_contracts, image_validation, query_images
 from services.knowledge_fs.image_contracts import WorkflowQueryImageGrant
 from services.knowledge_fs.query_image_service import QueryImageService
 
@@ -66,7 +66,7 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
     )
 
     assert result == [
-        query_images.KnowledgeFSQueryImageMetadata(
+        image_contracts.KnowledgeFSQueryImageMetadata(
             upload_file_id=upload.id,
             byte_size=12,
             mime_type="image/png",
@@ -86,7 +86,7 @@ def test_validate_query_images_checks_actor_bounds_and_marks_usage(
         (_upload(account_id="other"), "QUERY_IMAGE_NOT_FOUND"),
         (_upload(mime_type="image/svg+xml"), "QUERY_IMAGE_MIME_UNSUPPORTED"),
         (_upload(size=0), "QUERY_IMAGE_EMPTY"),
-        (_upload(size=query_images.QUERY_IMAGE_MAX_BYTES + 1), "QUERY_IMAGE_TOO_LARGE"),
+        (_upload(size=image_validation.QUERY_IMAGE_MAX_BYTES + 1), "QUERY_IMAGE_TOO_LARGE"),
     ],
 )
 # spec: knowledge-retrieval/pick-an-unsupported-or-oversized-file
@@ -137,7 +137,7 @@ def test_load_previews_signs_only_files_the_actor_owns(
     )
 
     assert list(previews) == [owned.id]
-    assert previews[owned.id] == query_images.KnowledgeFSQueryImagePreview(
+    assert previews[owned.id] == image_contracts.KnowledgeFSQueryImagePreview(
         upload_file_id=owned.id,
         name="diagram.png",
         mime_type="image/png",
@@ -413,9 +413,9 @@ def test_workflow_grant_rejects_cross_tenant_files_and_expiry(
 # spec: knowledge-retrieval/reference-another-user-s-upload-through-the-api
 def test_reference_shape_rejects_duplicates_and_over_count() -> None:
     with pytest.raises(query_images.KnowledgeFSQueryImageError, match="duplicate"):
-        query_images.normalized_reference_ids(["same", "same"])
+        image_validation.normalized_reference_ids(["same", "same"])
     with pytest.raises(query_images.KnowledgeFSQueryImageError, match="max count"):
-        query_images.normalized_reference_ids([str(index) for index in range(5)])
+        image_validation.normalized_reference_ids([str(index) for index in range(5)])
 
 
 @pytest.mark.parametrize("file_kind", ["upload_file", "tool_file"])

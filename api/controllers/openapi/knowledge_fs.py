@@ -38,12 +38,11 @@ from controllers.openapi._errors import (
     KnowledgeFsResourceNotFoundError,
     KnowledgeFsUnavailableError,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject, CheckWorkspaceMember
 from controllers.openapi.auth.subjects import AccountSubject
-from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from machinery.context import RequestContext
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
 from services.knowledge_fs.product_dto import (
@@ -79,7 +78,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
 )
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError
 
 _PATH_DESCRIPTION = "Canonical Agent Knowledge Base virtual path under /sources, /knowledge, /evidence, or /workspaces."
@@ -430,12 +428,6 @@ register_response_schema_models(
 )
 
 
-def _knowledge_fs_facade() -> KnowledgeFSDataFacade:
-    if not get_knowledge_fs_features().enabled:
-        raise NotFound()
-    return get_knowledge_fs_runtime(session_factory.get_session_maker()).facade
-
-
 def _knowledge_fs_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
@@ -465,17 +457,13 @@ def _knowledge_fs_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return decorated
 
 
-def _account_id(ctx: Context) -> str:
-    return str(ctx.subject.account_id)
-
-
-def _facade_args(workspace_id: str, knowledge_space_id: str, ctx: Context) -> dict[str, str]:
+def _facade_args(knowledge_space_id: str, ctx: RequestContext) -> dict[str, str]:
     # The OpenAPI resource ID is resolved through Dify's control-plane record.
     # Keeping that implementation name at this adapter boundary prevents it from
     # leaking into the external path and leaves the backing lookup replaceable.
     return {
-        "tenant_id": workspace_id,
-        "account_id": _account_id(ctx),
+        "tenant_id": ctx.active_workspace_id,
+        "account_id": ctx.account_id,
         "control_space_id": knowledge_space_id,
     }
 
@@ -583,6 +571,7 @@ class KnowledgeFsEntryListApi(Resource):
     """List direct child entries; default ordering is stable and encoded by the page token."""
 
     @endpoint(
+        context="workspace",
         op="knowledge_fs.ls",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -616,12 +605,16 @@ class KnowledgeFsEntryListApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         query: KnowledgeFSEntryListQuery,
     ) -> KnowledgeFSEntryListResponse:
-        response = _knowledge_fs_facade().list_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_list_product_query(query),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .list_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_list_product_query(query),
+            )
         )
         return KnowledgeFSEntryListResponse.from_product(response)
 
@@ -629,6 +622,7 @@ class KnowledgeFsEntryListApi(Resource):
 @openapi_ns.route(f"{_FS_ROUTE}:tree")
 class KnowledgeFsEntryTreeApi(Resource):
     @endpoint(
+        context="workspace",
         op="knowledge_fs.tree",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -666,12 +660,16 @@ class KnowledgeFsEntryTreeApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         query: KnowledgeFSEntryTreeQuery,
     ) -> KnowledgeFSEntryTreeResponse:
-        response = _knowledge_fs_facade().tree_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_tree_product_query(query),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .tree_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_tree_product_query(query),
+            )
         )
         return KnowledgeFSEntryTreeResponse.from_product(response)
 
@@ -679,6 +677,7 @@ class KnowledgeFsEntryTreeApi(Resource):
 @openapi_ns.route(f"{_FS_ROUTE}:grep")
 class KnowledgeFsEntryContentSearchApi(Resource):
     @endpoint(
+        context="workspace",
         op="knowledge_fs.grep",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -716,12 +715,16 @@ class KnowledgeFsEntryContentSearchApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         query: KnowledgeFSEntryContentSearchQuery,
     ) -> KnowledgeFSEntryContentSearchResponse:
-        response = _knowledge_fs_facade().grep_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_content_search_product_query(query),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .grep_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_content_search_product_query(query),
+            )
         )
         return KnowledgeFSEntryContentSearchResponse.from_product(response)
 
@@ -729,6 +732,7 @@ class KnowledgeFsEntryContentSearchApi(Resource):
 @openapi_ns.route(f"{_FS_ROUTE}:find")
 class KnowledgeFsEntrySearchApi(Resource):
     @endpoint(
+        context="workspace",
         op="knowledge_fs.find",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -767,12 +771,16 @@ class KnowledgeFsEntrySearchApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         query: KnowledgeFSEntrySearchQuery,
     ) -> KnowledgeFSEntryListResponse:
-        response = _knowledge_fs_facade().find_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_search_product_query(query),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .find_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_search_product_query(query),
+            )
         )
         return KnowledgeFSEntryListResponse.from_product(response)
 
@@ -782,6 +790,7 @@ class KnowledgeFsEntryCompareApi(Resource):
     """Side-effect-free comparison query; semantic summaries can consume model quota on every retry."""
 
     @endpoint(
+        context="workspace",
         op="knowledge_fs.diff",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -820,12 +829,16 @@ class KnowledgeFsEntryCompareApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         body: KnowledgeFSEntryComparePayload,
     ) -> KnowledgeFSEntryComparisonResponse:
-        response = _knowledge_fs_facade().diff_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_compare_product_query(body),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .diff_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_compare_product_query(body),
+            )
         )
         return KnowledgeFSEntryComparisonResponse.from_product(response)
 
@@ -833,6 +846,7 @@ class KnowledgeFsEntryCompareApi(Resource):
 @openapi_ns.route(f"{_FS_ROUTE}:cat")
 class KnowledgeFsEntryReadContentApi(Resource):
     @endpoint(
+        context="workspace",
         op="knowledge_fs.cat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -869,12 +883,16 @@ class KnowledgeFsEntryReadContentApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         query: KnowledgeFSEntryReadContentQuery,
     ) -> KnowledgeFSEntryReadContentResponse:
-        response = _knowledge_fs_facade().cat_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_read_content_product_query(query),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .cat_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_read_content_product_query(query),
+            )
         )
         return KnowledgeFSEntryReadContentResponse.from_product(response)
 
@@ -882,6 +900,7 @@ class KnowledgeFsEntryReadContentApi(Resource):
 @openapi_ns.route(f"{_FS_ROUTE}:stat")
 class KnowledgeFsEntryInspectApi(Resource):
     @endpoint(
+        context="workspace",
         op="knowledge_fs.stat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -918,12 +937,16 @@ class KnowledgeFsEntryInspectApi(Resource):
         workspace_id: str,
         knowledge_space_id: str,
         *,
-        ctx: Context,
+        ctx: RequestContext,
         query: KnowledgeFSEntryInspectQuery,
     ) -> KnowledgeFSEntryMetadataResponse:
-        response = _knowledge_fs_facade().stat_knowledge_fs(
-            **_facade_args(workspace_id, knowledge_space_id, ctx),
-            query=_inspect_product_query(query),
+        response = (
+            application_services()
+            .knowledge_fs.filesystem()
+            .stat_knowledge_fs(
+                **_facade_args(knowledge_space_id, ctx),
+                query=_inspect_product_query(query),
+            )
         )
         return KnowledgeFSEntryMetadataResponse.from_product(response)
 

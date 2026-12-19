@@ -22,7 +22,6 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.knowledge_fs.console_urls import knowledge_fs_console_api_url
 from controllers.console.knowledge_fs.error import (
     KNOWLEDGE_FS_SPACE_CALL_ERRORS,
     KnowledgeFSAccessDeniedHTTPError,
@@ -50,6 +49,7 @@ from fields.knowledge_fs.common import KnowledgeFSCursorQuery
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.knowledge_fs.feature_service import knowledge_fs_console_api_url
 
 # Shared with the Service API, which takes or answers with them too.
 from services.knowledge_fs.product_dto import (

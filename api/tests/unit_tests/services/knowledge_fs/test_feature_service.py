@@ -90,3 +90,13 @@ def test_get_knowledge_fs_features_controls_availability_by_edition_or_developme
     )
 
     assert get_knowledge_fs_features().enabled is expected
+
+
+@pytest.mark.parametrize(("enabled", "v2", "expected"), [(False, True, None), (True, False, None), (True, True, 0)])
+def test_public_key_publication_distinguishes_disabled_from_zero_cache_lifetime(
+    enabled: bool, v2: bool, expected: int | None, config_overrides: Callable[..., None]
+) -> None:
+    from services.knowledge_fs.feature_service import capability_key_cache_age
+
+    config_overrides(KNOWLEDGE_FS_CAPABILITY_V2_ENABLED=v2, KNOWLEDGE_FS_JWKS_CACHE_MAX_AGE_SECONDS=0)
+    assert capability_key_cache_age(KnowledgeFSFeatures(enabled, False, False)) == expected

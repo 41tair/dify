@@ -1,27 +1,74 @@
 """The uploaded files that KnowledgeFS query images name, read and marked used in one session."""
 
 from collections.abc import Sequence
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
+from extensions.storage.storage_type import StorageType
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
 from models import ToolFile
+from models.enums import ApiTokenType
+from models.model import ApiToken, UploadFile
 from repositories.file.upload_file_repository import get_upload_files_in_session
 from services.knowledge_fs.errors import QUERY_IMAGE_MAX_TOTAL_BYTES, KnowledgeFSQueryImageError
-from services.knowledge_fs.image_contracts import QueryImageRecord, WorkflowQueryImageGrant
-from services.knowledge_fs.query_images import (
+from services.knowledge_fs.image_contracts import (
     KnowledgeFSQueryImageMetadata,
     KnowledgeFSQueryImagePreview,
-    _validate_image_metadata,
-    assert_active_service_image_actor,
-    assert_actor_owned,
-    image_actor,
-    normalized_reference_ids,
-    validated_image_mime_type,
+    QueryImageRecord,
+    ServiceImageRecord,
+    WorkflowQueryImageGrant,
 )
+from services.knowledge_fs.image_validation import (
+    DATASET_API_KEY_SUBJECT_PREFIX,
+    normalized_reference_ids,
+    validate_image_metadata,
+)
+
+
+def image_actor(account_id: str) -> tuple[CreatorUserRole, str]:
+    """Validate a service principal or retain the signed-in account identifier."""
+    if account_id.startswith(DATASET_API_KEY_SUBJECT_PREFIX):
+        try:
+            token_id = str(UUID(account_id.removeprefix(DATASET_API_KEY_SUBJECT_PREFIX)))
+        except ValueError as error:
+            raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found") from error
+        return CreatorUserRole.DATASET_API_KEY, token_id
+    return CreatorUserRole.ACCOUNT, account_id
+
+
+def assert_actor_owned(upload_file: UploadFile, *, account_id: str) -> None:
+    """Hide a foreign owner or creator role behind the ordinary missing-file response."""
+    role, actor_id = image_actor(account_id)
+    if upload_file.created_by_role != role or upload_file.created_by != actor_id:
+        # Deliberately use the same not-found result as an unknown id to avoid disclosing foreign files.
+        raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
+
+
+def validated_image_mime_type(upload_file: UploadFile) -> str:
+    """Return the validated MIME type for a stored image or reject invalid metadata."""
+    return validate_image_metadata(mime_type=upload_file.mime_type, size=upload_file.size)
+
+
+def assert_active_service_image_actor(session: Session, *, tenant_id: str, account_id: str) -> None:
+    """Reject revoked or foreign service principals in the same transaction as the file lookup."""
+    role, actor_id = image_actor(account_id)
+    if role is not CreatorUserRole.DATASET_API_KEY:
+        return
+    # Dataset credentials are revoked by deleting ApiToken. Recheck at admission and at byte
+    # loading so a previously admitted capability never resurrects a removed credential.
+    token_id = session.scalar(
+        select(ApiToken.id).where(
+            ApiToken.id == actor_id,
+            ApiToken.tenant_id == tenant_id,
+            ApiToken.type == ApiTokenType.DATASET,
+        )
+    )
+    if token_id is None:
+        raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
 
 
 class SQLAlchemyQueryImageFileRepository:
@@ -29,6 +76,38 @@ class SQLAlchemyQueryImageFileRepository:
 
     def __init__(self, *, session_maker: sessionmaker[Session]) -> None:
         self._session_maker = session_maker
+
+    def require_service_key(self, *, tenant_id: str, api_token_id: str) -> None:
+        """Fail before reading an upload stream if its workspace credential is no longer active."""
+        with self._session_maker() as session:
+            assert_active_service_image_actor(
+                session, tenant_id=tenant_id, account_id=f"{DATASET_API_KEY_SUBJECT_PREFIX}{api_token_id}"
+            )
+
+    def save_service_image(self, record: ServiceImageRecord) -> str:
+        """Recheck the key after storage I/O and return only the committed upload ID."""
+        upload = UploadFile(
+            tenant_id=record.tenant_id,
+            storage_type=StorageType(record.storage_type),
+            key=record.key,
+            name=record.name,
+            size=record.size,
+            extension=record.extension,
+            mime_type=record.mime_type,
+            created_by_role=CreatorUserRole.DATASET_API_KEY,
+            created_by=record.api_token_id,
+            created_at=naive_utc_now(),
+            used=False,
+            hash=record.digest,
+        )
+        with self._session_maker() as session:
+            assert_active_service_image_actor(
+                session, tenant_id=record.tenant_id, account_id=f"{DATASET_API_KEY_SUBJECT_PREFIX}{record.api_token_id}"
+            )
+            session.add(upload)
+            file_id = upload.id
+            session.commit()
+        return file_id
 
     def image_record(self, *, tenant_id: str, file_id: str, owner: str | WorkflowQueryImageGrant) -> QueryImageRecord:
         """Read one tenant file in a short session, rechecking account or service ownership.
@@ -47,7 +126,7 @@ class SQLAlchemyQueryImageFileRepository:
                     raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
                 return QueryImageRecord(
                     key=tool.file_key,
-                    mime_type=_validate_image_metadata(mime_type=tool.mimetype, size=tool.size),
+                    mime_type=validate_image_metadata(mime_type=tool.mimetype, size=tool.size),
                     size=tool.size,
                 )
             lookup_id = file_id.strip() if isinstance(owner, str) else file_id

@@ -13,10 +13,12 @@ from controllers.inner_api.wraps import plugin_inner_api_only
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from services.agent.config_assets_store import AgentConfigTargetError
-from services.knowledge_fs.app_admission_service import KnowledgeFSAppAdmissionError
+from services.knowledge_fs.errors import (
+    KnowledgeFSAppAdmissionError,
+    KnowledgeFSOperationUnavailableError,
+    KnowledgeFSQueryImageError,
+)
 from services.knowledge_fs.product_authorization import KnowledgeFSProductNotFoundError
-from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageError
 from services.knowledge_fs_capability import KnowledgeFSCapabilityConfigurationError, KnowledgeFSCapabilityPolicyError
 
 register_schema_models(
@@ -79,16 +81,7 @@ class AgentKnowledgeInvestigationApi(Resource):
     def post(self) -> tuple[dict[str, object], int]:
         try:
             payload = KnowledgeInvestigationPayload.model_validate(request.get_json(silent=True) or {})
-            application_services().agent_apps.knowledge.authorize_investigation(payload)
-            from tasks.knowledge_fs_agent_investigation_tasks import capture_agent_knowledge_investigation_task
-
-            # Per-space jobs allow one unavailable knowledge base to fail independently.
-            # An uncertain broker acknowledgement can be retried with the same investigation ID.
-            for space_id in sorted({str(a.control_space_id) for a in payload.attempts}):
-                capture_agent_knowledge_investigation_task.delay(
-                    report=payload.model_dump(mode="json"),
-                    control_space_id=space_id,
-                )
+            application_services().agent_apps.knowledge.submit_investigation(payload)
             return KnowledgeInvestigationAcceptedResponse(accepted=True).model_dump(mode="json"), 202
         except ValidationError:
             return {"code": "KNOWLEDGE_INVALID_REQUEST", "message": "Invalid investigation."}, 400

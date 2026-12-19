@@ -18,7 +18,6 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.knowledge_fs.console_urls import knowledge_fs_console_api_url
 from controllers.console.knowledge_fs.error import (
     KNOWLEDGE_FS_SPACE_CALL_ERRORS,
     KnowledgeFSMultimodalAssetNotFoundHTTPError,
@@ -49,6 +48,7 @@ from services.knowledge_fs.document_detail.errors import (
     DocumentMultimodalAssetTooLargeError,
     DocumentMultimodalManifestNotFoundError,
 )
+from services.knowledge_fs.feature_service import knowledge_fs_console_api_url
 
 # The rendition the console shows in lists.
 _THUMBNAIL_VARIANT = "thumbnail"

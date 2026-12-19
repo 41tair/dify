@@ -25,6 +25,8 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSNamespacePreviewConsumePayload,
     KnowledgeFSNamespacePreviewImportResponse,
     KnowledgeFSProfileMigrationResponse,
+    KnowledgeFSQueryAdmissionResponse,
+    KnowledgeFSQueryCreatePayload,
     KnowledgeFSResearchTaskCreatePayload,
     KnowledgeFSResearchTaskPlanPayload,
     KnowledgeFSRetrievalProfileUpdatePayload,
@@ -63,8 +65,8 @@ from services.knowledge_fs.retrieval_contracts import (
     KnowledgeFSRetrievalTestPayload,
     KnowledgeFSRetrievalTestResponse,
 )
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
-from services.knowledge_fs.service_query_image_upload import validate_service_query_image_references
+from services.knowledge_fs.service_api_contracts import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.service_query_image_upload import ImageReferences, validate_service_query_image_references
 from services.knowledge_fs.space_settings.change_rule import (
     DraftEdit,
     EmbeddingProfileReplacement,
@@ -87,10 +89,39 @@ class KnowledgeFSDataFacade:
         self,
         *,
         broker: KnowledgeFSProductCapabilityIssuer,
+        image_references: ImageReferences,
         remote: KnowledgeFSProductRemotePort,
     ) -> None:
         self._broker = broker
+        self._image_references = image_references
         self._remote = remote
+
+    def admit_service_query(
+        self, *, profile: KnowledgeFSServiceApiProfile, payload: KnowledgeFSQueryCreatePayload, stream_url: str
+    ) -> KnowledgeFSQueryAdmissionResponse:
+        """Check image ownership before issuing a query capability bound to the authorized space.
+
+        The service key has passed workspace and space checks. A rejected image prevents issuance.
+        The stream receives the broker's space ID, never a client-supplied space.
+        """
+        if payload.query_images:
+            validate_service_query_image_references(
+                self._image_references,
+                profile=profile,
+                upload_file_ids=[image.upload_file_id for image in payload.query_images],
+            )
+        issued = self._broker.issue_service(profile=profile, operation_id="createQuery")
+        admitted_request = KnowledgeFSAdmittedQueryRequest.model_validate(
+            {**payload.model_dump(mode="json", by_alias=True), "knowledgeSpaceId": issued.knowledge_space_id}
+        )
+        return KnowledgeFSQueryAdmissionResponse(
+            token=issued.token,
+            trace_id=issued.trace_id,
+            expires_at=issued.expires_at,
+            operation_id="createQuery",
+            request=admitted_request,
+            url=stream_url,
+        )
 
     def stream_query(
         self,
@@ -569,6 +600,7 @@ class KnowledgeFSDataFacade:
             and payload.query_images
         ):
             validate_service_query_image_references(
+                self._image_references,
                 profile=profile,
                 upload_file_ids=[image.upload_file_id for image in payload.query_images],
             )

@@ -87,6 +87,7 @@ class FakeRuntime:
     """The subset of ``KnowledgeFSRuntime`` that controllers resolve per request."""
 
     facade: FakeComponent = field(default_factory=FakeComponent)
+    images: FakeComponent = field(default_factory=FakeComponent)
     application: FakeComponent = field(default_factory=FakeComponent)
     control_plane: FakeComponent = field(default_factory=FakeComponent)
     app_bindings: FakeComponent = field(default_factory=FakeComponent)
@@ -108,3 +109,13 @@ def raising(error: BaseException) -> Callable[..., object]:
         raise error
 
     return operation
+
+
+@dataclass(frozen=True)
+class ServiceAccess:
+    service_api: Callable[[], object]
+
+
+@dataclass(frozen=True)
+class ServiceGraph:
+    knowledge_fs: ServiceAccess

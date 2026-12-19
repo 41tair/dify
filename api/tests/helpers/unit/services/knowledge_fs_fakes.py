@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Never, cast
 
 from models.knowledge_fs import (
     KnowledgeFSCapabilityClaimsSummary,
@@ -27,7 +27,7 @@ from services.knowledge_fs.lifecycle_port import (
     KnowledgeFSIntegratedProvisionRequest,
     KnowledgeFSRemoteSpace,
 )
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.service_api_contracts import KnowledgeFSServiceApiProfile
 
 
 class UnexpectedLifecycleRemote:
@@ -66,6 +66,11 @@ class UnexpectedLifecycleRemote:
     def list_spaces(self, *, namespace_id: str, control_space_id: str) -> tuple[KnowledgeFSRemoteSpace, ...]:
         del namespace_id, control_space_id
         raise AssertionError("Unexpected KnowledgeFS operation: list_spaces")
+
+
+class UnexpectedImageReferences:
+    def check_references(self, **_kwargs: object) -> Never:
+        raise AssertionError("This operation should not consume an image")
 
 
 class UnexpectedCapabilityIssuer:

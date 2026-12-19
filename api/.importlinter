@@ -3837,6 +3837,8 @@ source_modules =
     services.agent.knowledge_gateway
     services.agent.build_config_gateway
 forbidden_modules =
+    configs
+    tasks
     controllers
     core.db.session_factory
     extensions
@@ -3865,6 +3867,11 @@ type = forbidden
 source_modules =
     controllers.inner_api.agent.knowledge
 forbidden_modules =
+    configs
+    tasks
+    core
+    services.knowledge_fs.query_images
+    services.knowledge_fs.app_admission_service
     repositories
     sqlalchemy
 allow_indirect_imports = True
@@ -4775,6 +4782,61 @@ forbidden_modules =
     tasks
 allow_indirect_imports = True
 
+[importlinter:contract:knowledge-fs-admission-application]
+name = KnowledgeFS space admission and image handling use detached records and injected ports
+type = forbidden
+source_modules =
+    services.knowledge_fs.image_validation
+    services.knowledge_fs.service_api
+    services.knowledge_fs.service_api_authorization
+    services.knowledge_fs.service_api_contracts
+    services.knowledge_fs.service_query_image_upload
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.knowledge_fs.capability_broker
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.query_images
+    services.knowledge_fs.runtime
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:knowledge-fs-admission-controllers]
+name = KnowledgeFS public routes receive admitted identities and resolve product operations through the application graph
+type = forbidden
+source_modules =
+    controllers.openapi.knowledge_fs
+    controllers.service_api.knowledge_fs
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.openapi.auth.context
+    core
+    extensions.application_services
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    services.knowledge_fs.capability_broker
+    services.knowledge_fs.data_facade
+    services.knowledge_fs.query_images
+    services.knowledge_fs.runtime
+    services.knowledge_fs.service_api_authorization
+    services.knowledge_fs.service_query_image_upload
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:console-knowledge-fs-controller-boundary]
 name = Console KnowledgeFS handlers reach KnowledgeFS only through slice contracts and the composition root
 type = forbidden
@@ -4784,6 +4846,7 @@ source_modules =
     controllers.console.knowledge_fs.capability_keys
     controllers.console.knowledge_fs.document_detail
     controllers.console.knowledge_fs.documents
+    controllers.console.knowledge_fs.features
     controllers.console.knowledge_fs.quality
     controllers.console.knowledge_fs.request_checks
     controllers.console.knowledge_fs.retrieval
@@ -4797,7 +4860,10 @@ source_modules =
     controllers.console.knowledge_fs.tidy
     controllers.console.knowledge_fs.uploads
 forbidden_modules =
-    core.db
+    adapters
+    configs
+    core
+    extensions.application_services
     domain
     extensions.ext_database
     extensions.ext_redis

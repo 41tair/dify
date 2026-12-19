@@ -12,7 +12,6 @@ from flask_restx import Resource
 from pydantic import BaseModel, JsonValue, ValidationError
 from werkzeug.exceptions import NotFound
 
-from configs import dify_config
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -33,7 +32,7 @@ from controllers.service_api.knowledge_fs.error import (
     KnowledgeFSServiceUpstreamUnavailableHTTPError,
 )
 from controllers.service_api.wraps import check_knowledge_rate_limit, validate_and_get_api_token
-from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from fields.knowledge_fs.documents import (
     KnowledgeFSBackgroundTaskListQuery,
     KnowledgeFSBulkDocumentDeletePayload,
@@ -50,7 +49,8 @@ from fields.knowledge_fs.sources import (
 )
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.knowledge_fs.feature_service import get_knowledge_fs_features, knowledge_fs_service_api_url
+from services.knowledge_fs.image_contracts import IncomingImage
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSAnswerTraceResponse,
@@ -134,17 +134,13 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductResourceNotFoundError,
     KnowledgeFSRemoteSSEResponse,
 )
-from services.knowledge_fs.runtime import KnowledgeFSRuntime, get_knowledge_fs_runtime
-from services.knowledge_fs.service_api_authorization import (
+from services.knowledge_fs.service_api import KnowledgeFSServiceAPI
+from services.knowledge_fs.service_api_contracts import (
     KnowledgeFSServiceApiAuthorizationError,
     KnowledgeFSServiceApiProfile,
     KnowledgeFSServiceApiScopeError,
 )
 from services.knowledge_fs.service_api_source_payloads import durable_file_import, durable_page_import
-from services.knowledge_fs.service_query_image_upload import (
-    upload_service_query_image,
-    validate_service_query_image_references,
-)
 
 _MAX_STREAM_CAPABILITY_BYTES = 16 * 1024
 _MAX_STREAM_TRACE_ID_BYTES = 255
@@ -237,12 +233,6 @@ register_response_schema_models(
     KnowledgeFSTraceEntryListResponse,
     KnowledgeFSTraceListResponse,
 )
-
-
-def _runtime() -> KnowledgeFSRuntime:
-    if not get_knowledge_fs_features().enabled:
-        raise NotFound()
-    return get_knowledge_fs_runtime(session_factory.get_session_maker())
 
 
 def _service_api_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
@@ -374,17 +364,8 @@ def _stream_response(upstream: KnowledgeFSRemoteSSEResponse) -> Response:
     )
 
 
-def _service_api_url(path: str) -> str:
-    base_url = str(dify_config.SERVICE_API_URL or "").strip().rstrip("/")
-    if not base_url:
-        return f"/v1{path}"
-    if base_url.endswith("/v1"):
-        return f"{base_url}{path}"
-    return f"{base_url}/v1{path}"
-
-
 def _profile(
-    runtime: KnowledgeFSRuntime,
+    runtime: KnowledgeFSServiceAPI,
     *,
     operation_id: str,
     control_space_id: str,
@@ -416,7 +397,7 @@ def _execute_service_operation(
     path_parameters: tuple[tuple[str, str], ...] = (),
     headers: tuple[tuple[str, str], ...] = (),
 ) -> JsonValue:
-    runtime = _runtime()
+    runtime = application_services().knowledge_fs.service_api()
     profile = _profile(runtime, operation_id=operation_id, control_space_id=control_space_id)
     return runtime.facade.execute_service(
         profile=profile,
@@ -441,7 +422,7 @@ class KnowledgeFSServiceDocumentsApi(Resource):
     )
     @_service_api_errors
     def get(self, control_space_id: str) -> JsonValue:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="listDocuments", control_space_id=control_space_id)
         query = KnowledgeFSCursorQuery.model_validate(request.args.to_dict())
         raw = runtime.facade.execute_service(
@@ -750,29 +731,13 @@ class KnowledgeFSServiceQueryAdmissionApi(Resource):
     )
     @_service_api_errors
     def post(self, control_space_id: str) -> JsonValue:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="createQuery", control_space_id=control_space_id)
         payload = _payload(KnowledgeFSQueryCreatePayload)
-        if payload.query_images:
-            validate_service_query_image_references(
-                profile=profile,
-                upload_file_ids=[image.upload_file_id for image in payload.query_images],
-            )
-        issued = runtime.broker.issue_service(profile=profile, operation_id="createQuery")
-        admitted_request = KnowledgeFSAdmittedQueryRequest.model_validate(
-            {**payload.model_dump(mode="json", by_alias=True), "knowledgeSpaceId": issued.knowledge_space_id}
+        admitted = runtime.facade.admit_service_query(
+            profile=profile, payload=payload, stream_url=knowledge_fs_service_api_url(_QUERY_STREAM_PROXY_PATH)
         )
-        return _dump_response(
-            KnowledgeFSQueryAdmissionResponse,
-            KnowledgeFSQueryAdmissionResponse(
-                token=issued.token,
-                trace_id=issued.trace_id,
-                expires_at=issued.expires_at,
-                operation_id="createQuery",
-                request=admitted_request,
-                url=_service_api_url(_QUERY_STREAM_PROXY_PATH),
-            ),
-        )
+        return _dump_response(KnowledgeFSQueryAdmissionResponse, admitted)
 
 
 @service_api_ns.route(_QUERY_STREAM_PROXY_PATH)
@@ -790,10 +755,14 @@ class KnowledgeFSServiceQueryStreamProxyApi(Resource):
     def post(self) -> Response:
         capability_token, trace_id = _stream_capability()
         payload = _payload(KnowledgeFSAdmittedQueryRequest)
-        upstream = _runtime().facade.stream_query(
-            capability_token=capability_token,
-            trace_id=trace_id,
-            payload=payload,
+        upstream = (
+            application_services()
+            .knowledge_fs.service_api()
+            .facade.stream_query(
+                capability_token=capability_token,
+                trace_id=trace_id,
+                payload=payload,
+            )
         )
         return _stream_response(upstream)
 
@@ -808,7 +777,7 @@ class KnowledgeFSServiceSettingsApi(Resource):
     )
     @_service_api_errors
     def get(self, control_space_id: str) -> JsonValue:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="getSettings", control_space_id=control_space_id)
         raw = runtime.facade.execute_service(profile=profile, operation_id="getSettings")
         return _dump_response(KnowledgeFSSettingsResponse, raw)
@@ -832,7 +801,7 @@ class KnowledgeFSServiceSettingsApi(Resource):
     )
     @_service_api_errors
     def patch(self, control_space_id: str) -> tuple[JsonValue, HTTPStatus]:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="updateSettings", control_space_id=control_space_id)
         result = runtime.facade.update_service_settings(profile=profile, payload=_payload(KnowledgeFSSettingsPayload))
         return _dump_response(KnowledgeFSSettingsUpdateResponse, result), (
@@ -851,7 +820,7 @@ class KnowledgeFSServiceSourcesApi(Resource):
     )
     @_service_api_errors
     def get(self, control_space_id: str) -> JsonValue:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="listSources", control_space_id=control_space_id)
         query = KnowledgeFSCursorQuery.model_validate(request.args.to_dict())
         raw = runtime.facade.execute_service(
@@ -875,7 +844,7 @@ class KnowledgeFSServiceSourcesApi(Resource):
     )
     @_service_api_errors
     def post(self, control_space_id: str) -> tuple[JsonValue, HTTPStatus]:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="createSource", control_space_id=control_space_id)
         raw = runtime.facade.execute_service(
             profile=profile,
@@ -1121,7 +1090,7 @@ class KnowledgeFSServiceResearchTasksApi(Resource):
     )
     @_service_api_errors
     def get(self, control_space_id: str) -> JsonValue:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="listResearchTasks", control_space_id=control_space_id)
         query = KnowledgeFSCursorQuery.model_validate(request.args.to_dict())
         raw = runtime.facade.execute_service(
@@ -1259,7 +1228,7 @@ class KnowledgeFSServiceTracesApi(Resource):
     )
     @_service_api_errors
     def get(self, control_space_id: str) -> JsonValue:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="listTraces", control_space_id=control_space_id)
         query = KnowledgeFSTraceListQuery.model_validate(request.args.to_dict())
         raw = runtime.facade.execute_service(
@@ -1361,7 +1330,9 @@ __all__ = [
 
 def _deletion_accepted(control_space_id: str, raw: JsonValue) -> tuple[JsonValue, HTTPStatus, dict[str, str]]:
     result = _upstream_model(KnowledgeFSDurableDeletionAcceptedResponse, raw)
-    result.status_url = _service_api_url(f"/knowledge-fs/spaces/{control_space_id}/deletion-jobs/{result.job.id}")
+    result.status_url = knowledge_fs_service_api_url(
+        f"/knowledge-fs/spaces/{control_space_id}/deletion-jobs/{result.job.id}"
+    )
     return (
         _dump_response(KnowledgeFSDurableDeletionAcceptedResponse, result),
         HTTPStatus.ACCEPTED,
@@ -1378,14 +1349,16 @@ def _bulk_deletion_accepted(control_space_id: str, raw: JsonValue) -> tuple[Json
 
 def _rewrite_deletion_batch_urls(control_space_id: str, result: KnowledgeFSBulkDeletionAcceptedResponse) -> None:
     if result.batch_id:
-        result.status_url = _service_api_url(
+        result.status_url = knowledge_fs_service_api_url(
             f"/knowledge-fs/spaces/{control_space_id}/deletion-batches/{result.batch_id}"
         )
     for item in result.items:
-        item.status_url = _service_api_url(f"/knowledge-fs/spaces/{control_space_id}/deletion-jobs/{item.job.id}")
+        item.status_url = knowledge_fs_service_api_url(
+            f"/knowledge-fs/spaces/{control_space_id}/deletion-jobs/{item.job.id}"
+        )
     for outcome in result.results:
         outcome.status_url = (
-            _service_api_url(f"/knowledge-fs/spaces/{control_space_id}/deletion-jobs/{outcome.job.id}")
+            knowledge_fs_service_api_url(f"/knowledge-fs/spaces/{control_space_id}/deletion-jobs/{outcome.job.id}")
             if outcome.job
             else None
         )
@@ -2025,7 +1998,9 @@ class KnowledgeFSServiceQueryImagesApi(Resource):
     )
     @_service_api_errors
     def post(self, control_space_id: str) -> tuple[JsonValue, HTTPStatus]:
-        runtime = _runtime()
+        runtime = application_services().knowledge_fs.service_api()
         profile = _profile(runtime, operation_id="createQuery", control_space_id=control_space_id)
-        raw = upload_service_query_image(profile=profile, file=request.files.get("file"))
+        upload = request.files.get("file")
+        file = IncomingImage(upload.filename, upload.mimetype, upload.stream.read) if upload is not None else None
+        raw = runtime.images.upload(profile=profile, file=file)
         return _dump_response(KnowledgeFSServiceQueryImageUploadResponse, raw), HTTPStatus.CREATED

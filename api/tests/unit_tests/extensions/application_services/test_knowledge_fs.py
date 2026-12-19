@@ -53,7 +53,7 @@ _SERVICE_TYPES: dict[str, type] = {
 
 
 def test_every_use_case_group_is_wired() -> None:
-    assert set(_SERVICE_TYPES) == {field.name for field in fields(KnowledgeFSServices)}
+    assert set(_SERVICE_TYPES) | {"filesystem", "service_api"} == {field.name for field in fields(KnowledgeFSServices)}
 
 
 def test_services_are_built_without_a_configured_deployment_and_fail_only_when_used(
@@ -65,6 +65,10 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
     services = build_knowledge_fs_services(database_client=sqlite_session_factory, files=files)
 
     assert isinstance(services, KnowledgeFSServices)
+    with pytest.raises(KnowledgeFSOperationUnavailableError):
+        services.filesystem()
+    with pytest.raises(KnowledgeFSOperationUnavailableError):
+        services.service_api()
     wired: dict[str, object] = {
         "inner": services.inner,
         "app_bindings": services.app_bindings,

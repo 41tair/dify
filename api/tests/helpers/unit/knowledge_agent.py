@@ -98,13 +98,14 @@ from services.knowledge_fs.product_dto import (
 from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls
 from services.knowledge_fs.retrieval_contracts import KnowledgeFSRetrievalTestPayload, KnowledgeFSRetrievalTestResponse
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.service_api_contracts import KnowledgeFSServiceApiProfile
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.tidy.contracts import TidyFindingFilter, TidyFindingPage, TidySettings, TidySummary
 from services.oauth_device_contracts import OAuthDeviceTokenWrite
 from services.openapi_resource.profile import OPENAPI_RESOURCE, OpenApiResourcePolicy
 from tests.helpers.unit.knowledge_fs_console import RecordingRemote
 from tests.helpers.unit.knowledge_fs_space_access import space_grant
+from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedImageReferences
 
 URLS = AuthorizationUrls(
     issuer="https://dify.test",
@@ -319,7 +320,11 @@ class FakeKnowledgeFacade(KnowledgeFSDataFacade):
     """
 
     def __init__(self) -> None:
-        super().__init__(broker=RefusingCapabilityIssuer(), remote=UnavailableKnowledgeFSProductRemote())
+        super().__init__(
+            broker=RefusingCapabilityIssuer(),
+            remote=UnavailableKnowledgeFSProductRemote(),
+            image_references=UnexpectedImageReferences(),
+        )
         self.calls: list[tuple[str, _RecordedArgs]] = []
         self.answers: _FacadeAnswers = {}
         self.failures: dict[str, Exception] = {}
@@ -520,7 +525,7 @@ class FakeKnowledgeRuntime:
 # Where the knowledge MCP server resolves the KnowledgeFS runtime.
 KNOWLEDGE_FS_RUNTIME: Final = "extensions.application_services.knowledge_agent.get_knowledge_fs_runtime"
 # What the composition root reads Agent Knowledge Base availability from.
-KNOWLEDGE_FS_FEATURES: Final = "extensions.application_services.knowledge_agent.get_knowledge_fs_features"
+KNOWLEDGE_FS_FEATURES: Final = "services.knowledge_fs.feature_service.get_knowledge_fs_features"
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,6 @@ from dify_agent.protocol.knowledge_investigation import KnowledgeInvestigationPa
 from pydantic import JsonValue
 
 from adapters.files.access import DatabaseFileAccessController
-from configs import dify_config
 from context.file_access import FileAccessScope, bind_file_access_scope
 from factories.file_factory.builders import build_from_mapping
 from models.agent_config_entities import AgentSoulConfig
@@ -34,11 +33,11 @@ from services.agent.config_assets_store import AgentConfigReader
 from services.agent.knowledge_store import AgentKnowledgeContextError, AgentKnowledgeExecutionStore
 from services.knowledge_fs.app_execution_capability import _move_query_image_grants_to_internal_header
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.knowledge_fs.image_contracts import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.product_dto import KnowledgeFSRetrievalQueryImageReference, KnowledgeFSRetrievalTestPayload
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
 from services.knowledge_fs.query_images import (
     QUERY_IMAGE_MAX_TOTAL_BYTES,
-    KnowledgeFSQueryImageMetadata,
     issue_workflow_query_image_reference,
 )
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
@@ -73,12 +72,16 @@ class AgentKnowledgeGateway:
         configs: AgentConfigReader,
         load_runtime: Callable[[], KnowledgeFSRuntime],
         validate_query_images: QueryImageValidator,
+        base_url: Callable[[], str | None],
+        publish_investigation: Callable[[dict[str, object], str], None],
     ) -> None:
         """Use detached execution admission and config reads, loading KnowledgeFS only when needed."""
         self._contexts = contexts
         self._configs = configs
         self._load_runtime = load_runtime
         self._validate_query_images = validate_query_images
+        self._base_url = base_url
+        self._publish_investigation = publish_investigation
 
     def _authorized_bindings(self, request: KnowledgeFsPrepareRequest) -> list[KnowledgeFsBinding]:
         soul = self._authorize_context(request)
@@ -94,7 +97,18 @@ class AgentKnowledgeGateway:
 
         return expected
 
-    def authorize_investigation(self, report: KnowledgeInvestigationPayload) -> KnowledgeFsPrepareRequest:
+    def submit_investigation(self, report: KnowledgeInvestigationPayload) -> None:
+        """Authorize all attempts before queueing one job per distinct space in stable order.
+
+        A broker error propagates without acknowledging the submission. Retried reports preserve
+        their investigation ID so each space's existing capture operation can deduplicate them.
+        """
+        self._authorize_investigation(report)
+        for space_id in sorted({str(attempt.control_space_id) for attempt in report.attempts}):
+            self._publish_investigation(report.model_dump(mode="json"), space_id)
+
+    def _authorize_investigation(self, report: KnowledgeInvestigationPayload) -> KnowledgeFsPrepareRequest:
+        """Recheck the deployment, execution snapshot and complete attempt scope on submission and redelivery."""
         if not get_knowledge_fs_features().enabled:
             raise KnowledgeFsError("KNOWLEDGE_UNAVAILABLE", "Agent Knowledge Base is disabled.", 503)
         request = KnowledgeFsPrepareRequest(
@@ -108,7 +122,7 @@ class AgentKnowledgeGateway:
         return request
 
     def capture_investigation(self, report: KnowledgeInvestigationPayload, control_space_id: str) -> JsonValue:
-        request = self.authorize_investigation(report)
+        request = self._authorize_investigation(report)
         binding = next((b for b in request.bindings if b.control_space_id == control_space_id), None)
         if binding is None:
             raise KnowledgeFsError("KNOWLEDGE_SCOPE_MISMATCH", "Investigation space is not bound.", 403)
@@ -191,7 +205,7 @@ class AgentKnowledgeGateway:
             path = path.replace("{itemId}", quote(command.item_id, safe=""))
         if "{" in path or not path.startswith("/knowledge-spaces/"):
             raise KnowledgeFsError("KNOWLEDGE_PROTOCOL_UNAVAILABLE", "Knowledge command route is unavailable.", 503)
-        base = dify_config.KNOWLEDGE_FS_BASE_URL or ""
+        base = self._base_url() or ""
         parsed = urlsplit(base)
         if (
             parsed.scheme not in {"http", "https"}

@@ -5,8 +5,8 @@ from typing import Protocol
 
 from pydantic import Field
 
+from services.knowledge_fs.image_contracts import KnowledgeFSQueryImagePreview
 from services.knowledge_fs.query_image_previews.contracts import QueryImagePreview
-from services.knowledge_fs.query_images import KnowledgeFSQueryImagePreview
 from services.knowledge_fs.remote_replies import KnowledgeFSReply
 
 

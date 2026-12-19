@@ -46,7 +46,7 @@ from services.agent.config_assets_store import AgentConfigTargetError
 from services.agent.knowledge_citations import knowledge_sources_from_tool_part
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
 from services.knowledge_fs.errors import KnowledgeFSWorkflowQueryImageReference
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
+from services.knowledge_fs.image_contracts import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.runtime import KnowledgeFSRuntime
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.services.knowledge_fs_services_b_fakes import RecordingCallable
@@ -212,6 +212,8 @@ def authorized_gateway(
     runtime = FakeRuntime()
     return (
         gateway.AgentKnowledgeGateway(
+            base_url=lambda: "http://kfs:8000",
+            publish_investigation=lambda *_args: pytest.fail("Unexpected investigation publication"),
             contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
             configs=authorized_configs,
             load_runtime=lambda: cast(KnowledgeFSRuntime, runtime),
@@ -445,6 +447,8 @@ def test_real_context_scope_rejects_foreign_tenant_wrong_agent_and_changed_workf
     sqlite_session_factory: sessionmaker[Session], authorized_configs: AgentConfigRepository
 ) -> None:
     service = gateway.AgentKnowledgeGateway(
+        base_url=lambda: "http://kfs:8000",
+        publish_investigation=lambda *_args: pytest.fail("Unexpected investigation publication"),
         contexts=AgentKnowledgeRepository(session_factory=sqlite_session_factory),
         configs=authorized_configs,
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
@@ -493,6 +497,8 @@ def test_execution_admission_closes_its_session_before_config_reads(
         return session
 
     service = gateway.AgentKnowledgeGateway(
+        base_url=lambda: "http://kfs:8000",
+        publish_investigation=lambda *_args: pytest.fail("Unexpected investigation publication"),
         contexts=AgentKnowledgeRepository(session_factory=admission_session),
         configs=AgentConfigRepository(session_factory=config_session),
         load_runtime=lambda: pytest.fail("Context authorization must not load the runtime"),
