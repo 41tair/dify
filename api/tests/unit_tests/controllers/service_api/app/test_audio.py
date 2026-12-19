@@ -21,12 +21,13 @@ from controllers.service_api.app.error import (
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.logging.context import get_request_id
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioChunk
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 from models.account import Tenant
 from models.enums import ApiTokenType, EndUserType
 from models.model import ApiToken, App, AppMode, AppModelConfig, EndUser
+from runtime_contracts.audio_mime import TTSAudioChunk
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.errors.audio import AudioProviderError
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations, checked_audio_stream

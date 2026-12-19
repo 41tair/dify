@@ -2009,6 +2009,7 @@ allow_indirect_imports = True
 name = App audio operations and values are framework and persistence neutral
 type = forbidden
 source_modules =
+    runtime_contracts.audio_mime
     services.app.audio.contracts
     services.app.audio.upload
     services.app.audio.service
@@ -2036,6 +2037,8 @@ source_modules =
     controllers.console.explore.audio
     controllers.service_api.app.audio
 forbidden_modules =
+    configs
+    core.base.tts
     models
     repositories
     sqlalchemy
@@ -2050,6 +2053,7 @@ source_modules =
     controllers.console.explore.trial
     controllers.web.audio
 forbidden_modules =
+    core.base.tts
     repositories
     sqlalchemy
     extensions.ext_database

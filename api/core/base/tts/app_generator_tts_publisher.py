@@ -12,16 +12,16 @@ from core.app.entities.queue_entities import (
     QueueTextChunkEvent,
     WorkflowQueueMessage,
 )
-from core.base.tts.audio_mime import (
-    DEFAULT_TTS_AUDIO_MIME_TYPE,
-    get_model_audio_mime_type,
-    inspect_audio_stream,
-)
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_manager import ModelManager
 from graphon.model_runtime.entities.message_entities import TextPromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
+from runtime_contracts.audio_mime import (
+    DEFAULT_TTS_AUDIO_MIME_TYPE,
+    get_model_audio_mime_type,
+    inspect_audio_stream,
+)
 
 
 class AudioTrunk:

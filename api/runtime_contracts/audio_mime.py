@@ -1,16 +1,13 @@
+"""Shared TTS runtime contract for provider metadata, byte validation and stream ownership."""
+
 import logging
 from collections.abc import Generator, Iterable, Iterator
 from itertools import chain
-from typing import TYPE_CHECKING, override
+from typing import Protocol, override
 
-from core.plugin.entities.plugin_daemon import TTSAudioChunk
-from graphon.model_runtime.entities.model_entities import ModelPropertyKey
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
 from libs.stream import close_stream
-
-if TYPE_CHECKING:
-    from core.model_manager import ModelInstance
-
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +47,31 @@ def normalize_audio_mime_type(audio_type: object | None) -> str | None:
     return _AUDIO_MIME_TYPE_ALIASES.get(mime_type)
 
 
-def get_model_audio_mime_type(model_instance: "ModelInstance") -> str | None:
-    """Read the model's declared TTS MIME type without making it mandatory."""
+class TTSAudioChunk(bytes):
+    """A bytes-compatible TTS chunk carrying optional daemon MIME metadata.
+
+    The currently released Graphon runtime exposes TTS output as ``bytes``.
+    This carrier preserves that contract while retaining the daemon field until
+    the structured Graphon ``TTSChunk`` protocol is available in a release.
+    """
+
+    mime_type: str | None
+
+    def __new__(cls, data: bytes | bytearray | memoryview, mime_type: str | None = None):
+        """Preserve provider bytes and attach the reported type, or None for an undeclared format."""
+        instance = super().__new__(cls, data)
+        instance.mime_type = mime_type
+        return instance
+
+
+class _AudioModel(Protocol):
+    def get_model_schema(self) -> AIModelEntity:
+        """Return the selected model's schema or raise if it is unavailable."""
+        ...
+
+
+def get_model_audio_mime_type(model_instance: _AudioModel) -> str | None:
+    """Return the normalized model declaration or None for missing, invalid or inaccessible metadata."""
     try:
         model_schema = model_instance.get_model_schema()
         audio_type = model_schema.model_properties.get(ModelPropertyKey.AUDIO_TYPE)
@@ -188,20 +208,21 @@ def inspect_audio_stream(
 
     try:
         iterator = iter(audio_stream)
-        while len(signature) < _SIGNATURE_SIZE:
+        exhausted = False
+        while not exhausted and len(signature) < _SIGNATURE_SIZE:
             try:
                 chunk, chunk_mime_type = _extract_audio_chunk(next(iterator))
             except StopIteration:
-                break
-            normalized_chunk_mime_type = _normalize_reported_mime_type(chunk_mime_type, "chunk")
-            if normalized_chunk_mime_type:
-                if reported_mime_type and reported_mime_type != normalized_chunk_mime_type:
-                    raise InvokeBadRequestError("TTS provider changed MIME type within one audio response")
-                reported_mime_type = normalized_chunk_mime_type
-            if not chunk:
-                continue
-            leading_chunks.append(chunk)
-            signature.extend(chunk[: _SIGNATURE_SIZE - len(signature)])
+                exhausted = True
+            else:
+                normalized_chunk_mime_type = _normalize_reported_mime_type(chunk_mime_type, "chunk")
+                if normalized_chunk_mime_type:
+                    if reported_mime_type and reported_mime_type != normalized_chunk_mime_type:
+                        raise InvokeBadRequestError("TTS provider changed MIME type within one audio response")
+                    reported_mime_type = normalized_chunk_mime_type
+                if chunk:
+                    leading_chunks.append(chunk)
+                    signature.extend(chunk[: _SIGNATURE_SIZE - len(signature)])
 
         mime_type = resolve_audio_mime_type(signature, declared_mime_type, reported_mime_type)
     except BaseException:

@@ -219,12 +219,18 @@ class WorkspaceMemberService:
     def rbac_enabled(self) -> bool:
         return self._access.rbac_enabled
 
-    def require_active_role(self, workspace_id: str, account_id: str) -> TenantAccountRole:
-        """For an admitted identity, return its current role or reject an inactive account, membership or workspace."""
-        role = self._workspaces.active_member_role(workspace_id, account_id)
+    def require_active_member(self, context: RequestContext, *, allowed_roles: frozenset[TenantAccountRole]) -> None:
+        """Recheck an admitted workspace identity after request parsing without changing membership.
+
+        Inactive accounts, memberships or workspaces raise AccountNotFoundError first.
+        Without RBAC a disallowed role raises NoPermissionError. With RBAC the caller
+        must still enforce the route's resource permissions after this check.
+        """
+        role = self._workspaces.active_member_role(context.active_workspace_id, context.account_id)
         if role is None:
             raise AccountNotFoundError()
-        return role
+        if not self.rbac_enabled and role not in allowed_roles:
+            raise NoPermissionError()
 
     def get_role(self, workspace_id: str, account_id: str | None) -> TenantAccountRole | None:
         return self._workspaces.member_role(workspace_id, account_id)

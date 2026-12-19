@@ -24,11 +24,11 @@ from controllers.web.error import (
     UnsupportedAudioTypeError,
 )
 from controllers.web.wraps import decode_web_passport, set_web_identity, web_app_access_errors
-from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
+from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from services.app.audio.contracts import SpeechRequest, WebAudioAppRef
 from services.entities.message_entities import MessageEndUser
 
