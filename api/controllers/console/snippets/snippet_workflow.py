@@ -148,7 +148,7 @@ class SnippetDraftWorkflowApi(Resource):
     @get_snippet
     @edit_permission_required
     def get(self, snippet: SnippetScope):
-        """Return the admitted draft with agent bindings projected, or report a missing draft."""
+        """Get draft workflow for snippet."""
         version = application_services().snippet_console.versions.version(snippet, draft=True)
         if version is None:
             raise DraftWorkflowNotExist()
@@ -169,7 +169,7 @@ class SnippetDraftWorkflowApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     @model_validate(SnippetDraftSyncPayload)
     def post(self, req_data: SnippetDraftSyncPayload, snippet: SnippetScope):
-        """Save graph and input fields at the expected revision or report a stale hash."""
+        """Sync draft workflow for snippet."""
         try:
             receipt = application_services().snippet_console.versions.sync(
                 snippet, graph=req_data.graph, unique_hash=req_data.hash, input_fields=req_data.input_fields
@@ -216,7 +216,7 @@ class SnippetPublishedWorkflowApi(Resource):
     @get_snippet
     @edit_permission_required
     def get(self, snippet: SnippetScope):
-        """Return the active version or null for an unpublished snippet."""
+        """Get published workflow for snippet."""
         version = application_services().snippet_console.versions.version(snippet, draft=False)
         return _version_response(version) if version is not None else None
 
@@ -229,7 +229,7 @@ class SnippetPublishedWorkflowApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     def post(self, snippet: SnippetScope):
-        """Publish an admitted draft and report validation errors after rollback."""
+        """Publish snippet workflow."""
         try:
             created = application_services().snippet_console.versions.publish(snippet)
         except ValueError as error:
@@ -249,7 +249,7 @@ class SnippetDefaultBlockConfigsApi(Resource):
     @get_snippet
     @edit_permission_required
     def get(self, snippet: SnippetScope):
-        """Return workflow node defaults after snippet admission."""
+        """Get default block configurations for snippet workflow."""
         return application_services().snippet_console.execution.defaults()
 
 
@@ -270,7 +270,7 @@ class SnippetPublishedAllWorkflowApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     @model_validate(SnippetWorkflowListQuery)
     def get(self, req_data: SnippetWorkflowListQuery, snippet: SnippetScope):
-        """List published snapshots with current snippet input fields."""
+        """Get all published workflow versions for snippet."""
         versions, more = application_services().snippet_console.versions.page_versions(
             snippet, page=req_data.page, limit=req_data.limit
         )
@@ -295,7 +295,7 @@ class SnippetDraftWorkflowRestoreApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     def post(self, snippet: SnippetScope, workflow_id: str):
-        """Restore a published snippet version or translate missing, draft and invalid sources."""
+        """Restore a published snippet workflow version into the draft workflow."""
         try:
             receipt = application_services().snippet_console.versions.restore(snippet, workflow_id)
         except IsDraftWorkflowError as exc:
@@ -326,7 +326,7 @@ class SnippetWorkflowByIdApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     @model_validate(WorkflowUpdatePayload)
     def patch(self, req_data: WorkflowUpdatePayload, snippet: SnippetScope, workflow_id: str):
-        """Update only supplied version metadata, rejecting empty and missing targets."""
+        """Update a published snippet workflow version's display metadata."""
         data = req_data.model_dump(exclude_unset=True)
         if not data:
             raise InvalidArgumentError("No valid fields to update")
@@ -346,7 +346,7 @@ class SnippetWorkflowByIdApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     def delete(self, snippet: SnippetScope, workflow_id: str):
-        """Delete a published version unless active or referenced by a tool."""
+        """Delete a published snippet workflow version."""
         try:
             application_services().snippet_console.versions.delete_version(snippet, workflow_id)
         except (WorkflowInUseError, DraftWorkflowDeletionError) as error:
@@ -368,7 +368,7 @@ class SnippetWorkflowRunsApi(Resource):
     @console_account_admission()
     @get_snippet
     def get(self, snippet: SnippetScope):
-        """Read only debugger runs of the admitted workspace snippet."""
+        """List workflow runs for snippet."""
         query = SnippetWorkflowRunQuery.model_validate(
             {
                 "last_id": request.args.get("last_id"),
@@ -396,7 +396,7 @@ class SnippetWorkflowRunDetailApi(Resource):
     @console_account_admission()
     @get_snippet
     def get(self, snippet: SnippetScope, run_id: str):
-        """Read a single scoped run or hide it as missing."""
+        """Get workflow run detail for snippet."""
         run = application_services().workflow_runs.get_workflow_run(
             snippet.context, app_id=snippet.id, run_id=str(run_id)
         )
@@ -416,7 +416,7 @@ class SnippetWorkflowRunNodeExecutionsApi(Resource):
     @console_account_admission()
     @get_snippet
     def get(self, snippet: SnippetScope, run_id: str):
-        """Return terminal and retry traces of a visible run, otherwise an empty list."""
+        """List node executions for a workflow run."""
         nodes = application_services().workflow_runs.get_workflow_run_node_executions(
             snippet.context, app_id=snippet.id, run_id=str(run_id)
         )
@@ -440,7 +440,12 @@ class SnippetDraftNodeRunApi(Resource):
     @edit_permission_required
     @model_validate(SnippetDraftNodeRunPayload)
     def post(self, req_data: SnippetDraftNodeRunPayload, snippet: SnippetScope, node_id: str):
-        """Run a draft node with the validated input, file references and query."""
+        """
+        Run a single node in snippet draft workflow.
+
+        Executes a specific node with provided inputs for single-step debugging.
+        Returns the node execution result including status, outputs, and timing.
+        """
         try:
             node = application_services().snippet_console.execution.debug(
                 snippet, node_id, inputs=req_data.inputs, query=req_data.query, files=req_data.files
@@ -462,7 +467,12 @@ class SnippetDraftNodeLastRunApi(Resource):
     @console_account_admission()
     @get_snippet
     def get(self, snippet: SnippetScope, node_id: str):
-        """Return the last run, preserving distinct missing-draft and missing-node errors."""
+        """
+        Get the last run result for a specific node in snippet draft workflow.
+
+        Returns the most recent execution record for the given node,
+        including status, inputs, outputs, and timing information.
+        """
         try:
             node = application_services().snippet_console.execution.last(snippet, node_id)
         except MissingDraftError as error:
@@ -489,7 +499,12 @@ class SnippetDraftRunIterationNodeApi(Resource):
     @edit_permission_required
     @model_validate(SnippetIterationNodeRunPayload)
     def post(self, req_data: SnippetIterationNodeRunPayload, snippet: SnippetScope, node_id: str):
-        """Start an admitted draft iteration stream and translate unexpected runtime failures."""
+        """
+        Run a draft workflow iteration node for snippet.
+
+        Iteration nodes execute their internal sub-graph multiple times over an input list.
+        Returns an SSE event stream with iteration progress and results.
+        """
         try:
             response = application_services().snippet_console.execution.container(
                 snippet, node_id, inputs=req_data.inputs, iteration=True
@@ -519,7 +534,12 @@ class SnippetDraftRunLoopNodeApi(Resource):
     @edit_permission_required
     @model_validate(SnippetLoopNodeRunPayload)
     def post(self, req_data: SnippetLoopNodeRunPayload, snippet: SnippetScope, node_id: str):
-        """Start an admitted draft loop stream and translate unexpected runtime failures."""
+        """
+        Run a draft workflow loop node for snippet.
+
+        Loop nodes execute their internal sub-graph repeatedly until a condition is met.
+        Returns an SSE event stream with loop progress and results.
+        """
         try:
             response = application_services().snippet_console.execution.container(
                 snippet, node_id, inputs=req_data.inputs, iteration=False
@@ -547,7 +567,12 @@ class SnippetDraftWorkflowRunApi(Resource):
     @edit_permission_required
     @model_validate(SnippetDraftRunPayload)
     def post(self, req_data: SnippetDraftRunPayload, snippet: SnippetScope):
-        """Start an admitted draft workflow stream and translate unexpected runtime failures."""
+        """
+        Run draft workflow for snippet.
+
+        Executes the snippet's draft workflow with the provided inputs
+        and returns an SSE event stream with execution progress and results.
+        """
         try:
             response = application_services().snippet_console.execution.run(
                 snippet, req_data.model_dump(exclude_none=True)
@@ -569,6 +594,6 @@ class SnippetWorkflowTaskStopApi(Resource):
     @get_snippet
     @edit_permission_required
     def post(self, snippet: SnippetScope, task_id: str):
-        """Request cancellation in the admitted workspace and snippet scope."""
+        """Stop a running or paused task belonging to this snippet."""
         application_services().snippet_console.stop(snippet, task_id)
         return {"result": "success"}

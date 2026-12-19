@@ -119,7 +119,7 @@ class CustomizedSnippetsApi(Resource):
     )
     @console_account_admission()
     def get(self, request_context: RequestContext):
-        """Return the requested page for the admitted workspace using repeated query filters."""
+        """List customized snippets with pagination and search."""
         query = _snippet_list_query_from_request()
         rows, total, more = application_services().snippet_console.catalog.page(
             request_context,
@@ -146,7 +146,7 @@ class CustomizedSnippetsApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     @model_validate(CreateSnippetPayload)
     def post(self, req_data: CreateSnippetPayload, request_context: RequestContext):
-        """Create an admitted snippet after graph validation and return its metadata."""
+        """Create a new customized snippet."""
         command = NewSnippet(
             name=req_data.name,
             description=req_data.description,
@@ -169,7 +169,7 @@ class CustomizedSnippetDetailApi(Resource):
     @console_ns.response(404, "Snippet not found")
     @console_account_admission()
     def get(self, request_context: RequestContext, snippet_id: UUID):
-        """Return only the addressed workspace snippet or a 404."""
+        """Get customized snippet details."""
         with _snippet_errors():
             result = application_services().snippet_console.catalog.detail(
                 SnippetScope(request_context, str(snippet_id))
@@ -186,7 +186,7 @@ class CustomizedSnippetDetailApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     @model_validate(UpdateSnippetPayload)
     def patch(self, req_data: UpdateSnippetPayload, request_context: RequestContext, snippet_id: str):
-        """Apply explicit metadata fields and serialize only after the write commits."""
+        """Update customized snippet."""
         data = req_data.model_dump(exclude_unset=True)
         if req_data.icon_info is not None:
             data["icon_info"] = req_data.icon_info.model_dump()
@@ -201,7 +201,7 @@ class CustomizedSnippetDetailApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_MANAGE, Workspace()))
     def delete(self, request_context: RequestContext, snippet_id: str):
-        """Delete the workspace snippet after management admission or return a 404."""
+        """Delete customized snippet."""
         with _snippet_errors():
             application_services().snippet_console.delete(SnippetScope(request_context, str(snippet_id)))
         return "", 204
@@ -219,7 +219,7 @@ class CustomizedSnippetExportApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     def get(self, request_context: RequestContext, snippet_id: str):
-        """Require the workspace snippet before parsing export options, then return the YAML attachment."""
+        """Export snippet as DSL."""
         service = application_services().snippet_console
         with _snippet_errors():
             scope = service.admit(request_context, str(snippet_id))
@@ -250,7 +250,7 @@ class CustomizedSnippetImportApi(Resource):
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     @model_validate(SnippetImportPayload)
     def post(self, req_data: SnippetImportPayload, request_context: RequestContext):
-        """Import validated content, distinguishing failed, pending and completed outcomes."""
+        """Import snippet from DSL."""
         result = application_services().snippet_console.transfers.load(
             request_context,
             import_mode=req_data.mode,
@@ -274,7 +274,7 @@ class CustomizedSnippetImportConfirmApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     def post(self, request_context: RequestContext, import_id: str):
-        """Confirm for the admitted actor and preserve the import failure envelope."""
+        """Confirm a pending snippet import."""
         result = application_services().snippet_console.transfers.confirm(request_context, import_id)
         return result, 400 if result["status"] == ImportStatus.FAILED else 200
 
@@ -294,7 +294,7 @@ class CustomizedSnippetCheckDependenciesApi(Resource):
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace()))
     def get(self, request_context: RequestContext, snippet_id: str):
-        """Return unresolved dependencies only for a visible snippet."""
+        """Check dependencies for a snippet."""
         with _snippet_errors():
             return application_services().snippet_console.transfers.dependencies(
                 SnippetScope(request_context, str(snippet_id))
@@ -311,7 +311,7 @@ class CustomizedSnippetUseCountIncrementApi(Resource):
     @console_account_admission()
     @edit_permission_required
     def post(self, request_context: RequestContext, snippet_id: str):
-        """Return the new use count of the addressed workspace snippet."""
+        """Increment snippet use count when it is inserted into a workflow."""
         with _snippet_errors():
             count = application_services().snippet_console.catalog.increment(
                 SnippetScope(request_context, str(snippet_id))
