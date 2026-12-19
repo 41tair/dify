@@ -1,16 +1,37 @@
 """Validate workspace defaults against a single catalog before writing the selection."""
 
-from collections.abc import Sequence
+from __future__ import annotations
 
-from sqlalchemy import select
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.model_catalog.models import ProviderConfigurations
-from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider import TenantDefaultModel
 from repositories.model_provider.locking import lock_model_settings
 from runtime_contracts.provider_entities import DefaultModelSetting
+
+if TYPE_CHECKING:
+    from adapters.model_catalog.models import ProviderConfigurations
+    from core.provider_manager import ProviderManager
+
+
+def default_model_query(tenant_id: str, model_type: ModelType) -> Select[tuple[TenantDefaultModel]]:
+    """Scope the unique default to one workspace and model type. Only writers add a row lock."""
+    return select(TenantDefaultModel).where(
+        TenantDefaultModel.tenant_id == tenant_id, TenantDefaultModel.model_type == model_type
+    )
+
+
+def saved_default_model(session: Session, tenant_id: str, model_type: ModelType) -> tuple[str, str] | None:
+    """Read the stored names in the caller's transaction, without discovery or initialization."""
+    statement = default_model_query(tenant_id, model_type).with_only_columns(
+        TenantDefaultModel.provider_name, TenantDefaultModel.model_name
+    )
+    row = session.execute(statement).one_or_none()
+    return (row.provider_name, row.model_name) if row is not None else None
 
 
 class ModelDefaultsRepository:
@@ -30,13 +51,9 @@ class ModelDefaultsRepository:
         """
         provider_configurations = self._manager.get_configurations(tenant_id)
         self._validate_default_model(provider_configurations, model_type, provider, model)
-        stmt = select(TenantDefaultModel).where(
-            TenantDefaultModel.tenant_id == tenant_id,
-            TenantDefaultModel.model_type == model_type,
-        )
         with self._session_maker.begin() as session:
             lock_model_settings(session, tenant_id)
-            default_model = session.scalar(stmt.with_for_update())
+            default_model = session.scalar(default_model_query(tenant_id, model_type).with_for_update())
 
             # create or update TenantDefaultModel record
             if default_model:

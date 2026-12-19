@@ -1,3 +1,5 @@
+"""Provider-configuration behavior with persisted SQLite credential records."""
+
 from __future__ import annotations
 
 import json
@@ -7,7 +9,7 @@ from contextlib import contextmanager
 from unittest.mock import Mock, patch
 
 import pytest
-from sqlalchemy import Engine, event, select
+from sqlalchemy import Engine, event, select, text
 from sqlalchemy.orm import Session
 
 from constants import HIDDEN_VALUE
@@ -981,4 +983,75 @@ class TestProviderSettings:
         configuration_cache.assert_not_called()
 
 
-"""Provider-configuration behavior with persisted SQLite credential records."""
+@pytest.mark.parametrize("source", [CredentialSourceType.PROVIDER, CredentialSourceType.CUSTOM_MODEL])
+def test_deleting_credentials_only_removes_balancers_for_the_same_workspace_provider_and_source(
+    sqlite_session: Session, source: CredentialSourceType
+) -> None:
+    """Credential IDs must be resolved together with their owning workspace, provider names and source table."""
+    canonical = "langgenius/openai/openai"
+    settings = ProviderSettingsRepository(_build_provider_configuration(provider_name=canonical), get_session_maker())
+    credential_id = (
+        _provider_credential(sqlite_session).id
+        if source == CredentialSourceType.PROVIDER
+        else _model_credential(sqlite_session).id
+    )
+    other = (
+        CredentialSourceType.CUSTOM_MODEL if source == CredentialSourceType.PROVIDER else CredentialSourceType.PROVIDER
+    )
+    for name, tenant, provider, kind in (
+        ("canonical", "tenant-1", canonical, source),
+        ("short", "tenant-1", "openai", source),
+        ("other-workspace", "tenant-2", canonical, source),
+        ("other-provider", "tenant-1", "vendor/openai/openai", source),
+        ("other-source", "tenant-1", canonical, other),
+        ("inherit", "tenant-1", canonical, None),
+    ):
+        sqlite_session.add(
+            LoadBalancingModelConfig(
+                tenant_id=tenant,
+                provider_name=provider,
+                model_name="gpt-4o",
+                model_type=ModelType.LLM,
+                name=name,
+                credential_id=credential_id,
+                credential_source_type=kind,
+            )
+        )
+    sqlite_session.commit()
+    with _mock_cache_boundaries():
+        if source == CredentialSourceType.PROVIDER:
+            settings.delete_provider_credential(credential_id)
+        else:
+            settings.delete_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
+    assert set(sqlite_session.scalars(select(LoadBalancingModelConfig.name))) == {
+        "other-workspace",
+        "other-provider",
+        "other-source",
+        "inherit",
+    }
+
+
+def test_legacy_model_type_is_readable_and_counted_but_not_switchable(sqlite_session: Session) -> None:
+    """A legacy sibling keeps the model alive when the canonical credential is removed."""
+    credential_id = _model_credential(sqlite_session).id
+    # The model's enum binder disallows legacy values on new writes.
+    sqlite_session.execute(
+        text("UPDATE provider_model_credentials SET model_type = 'text-generation' WHERE id = :id"),
+        {"id": credential_id},
+    )
+    sqlite_session.commit()
+    settings = ProviderSettingsRepository(_build_provider_configuration(), get_session_maker())
+    result = settings.get_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
+    assert result is not None
+    assert result["current_credential_id"] == credential_id
+    with pytest.raises(ValueError, match="Credential record not found"):
+        settings.switch_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
+    active_id = _model_credential(sqlite_session, name="Current").id
+    model_id = _provider_model_record(sqlite_session, credential_id=active_id).id
+    with _mock_cache_boundaries():
+        settings.delete_custom_model_credential(ModelType.LLM, "gpt-4o", active_id)
+    sqlite_session.expire_all()
+    assert sqlite_session.get(ProviderModelCredential, active_id) is None
+    model = sqlite_session.get(ProviderModel, model_id)
+    assert model is not None
+    assert model.credential_id is None

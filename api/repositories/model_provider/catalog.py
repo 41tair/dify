@@ -13,10 +13,10 @@ from models.provider import (
     ProviderModel,
     ProviderModelCredential,
     ProviderType,
-    TenantDefaultModel,
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from repositories.model_provider.defaults import saved_default_model
 from runtime_contracts.provider_entities import CredentialConfiguration
 from services.entities.model_provider_entities import ProviderSummaryState
 
@@ -28,12 +28,7 @@ class ModelCatalogRepository:
     def saved_default(self, tenant_id: str, model_type: ModelType) -> tuple[str, str] | None:
         """Read the saved provider and model names for this workspace, if present."""
         with self._session_factory() as session:
-            row = session.execute(
-                select(TenantDefaultModel.provider_name, TenantDefaultModel.model_name).where(
-                    TenantDefaultModel.tenant_id == tenant_id, TenantDefaultModel.model_type == model_type
-                )
-            ).one_or_none()
-        return (row.provider_name, row.model_name) if row else None
+            return saved_default_model(session, tenant_id, model_type)
 
     def load_provider_summary_states(self, tenant_id: str) -> dict[str, ProviderSummaryState]:
         """Load workspace configuration metadata, including free quota row presence, without reading secrets."""

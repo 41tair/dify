@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import ConfigDict, RootModel, ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants import HIDDEN_VALUE
@@ -153,6 +153,18 @@ class _StoredConfig:
         return cls(record.id, record.name, record.encrypted_config, record.credential_id, record.enabled)
 
 
+def _model_configs(
+    tenant_id: str, provider: str, model_type: ModelType, model: str
+) -> Select[tuple[LoadBalancingModelConfig]]:
+    """Select one exact provider and model. Readers add source filters, replacement locks all sources."""
+    return select(LoadBalancingModelConfig).where(
+        LoadBalancingModelConfig.tenant_id == tenant_id,
+        LoadBalancingModelConfig.provider_name == provider,
+        LoadBalancingModelConfig.model_type == model_type,
+        LoadBalancingModelConfig.model_name == model,
+    )
+
+
 class ModelLoadBalancingRepository:
     def __init__(
         self,
@@ -268,12 +280,8 @@ class ModelLoadBalancingRepository:
             load_balancing_configs = [
                 _StoredConfig.from_record(record)
                 for record in active_session.scalars(
-                    select(LoadBalancingModelConfig)
+                    _model_configs(tenant_id, provider_configuration.provider.provider, model_type_enum, model)
                     .where(
-                        LoadBalancingModelConfig.tenant_id == tenant_id,
-                        LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
-                        LoadBalancingModelConfig.model_type == model_type_enum,
-                        LoadBalancingModelConfig.model_name == model,
                         or_(
                             LoadBalancingModelConfig.credential_source_type == credential_source_type,
                             LoadBalancingModelConfig.credential_source_type.is_(None),
@@ -360,11 +368,7 @@ class ModelLoadBalancingRepository:
         with self._sessions.begin() as session:
             lock_model_settings(session, tenant_id)
             existing = session.scalar(
-                select(LoadBalancingModelConfig).where(
-                    LoadBalancingModelConfig.tenant_id == tenant_id,
-                    LoadBalancingModelConfig.provider_name == provider,
-                    LoadBalancingModelConfig.model_type == model_type,
-                    LoadBalancingModelConfig.model_name == model,
+                _model_configs(tenant_id, provider, model_type, model).where(
                     LoadBalancingModelConfig.name == "__inherit__",
                     LoadBalancingModelConfig.credential_source_type.is_(None),
                 )
@@ -423,12 +427,7 @@ class ModelLoadBalancingRepository:
         if not isinstance(configs, list):
             raise ValueError("Invalid load balancing configs")
 
-        scope = (
-            LoadBalancingModelConfig.tenant_id == tenant_id,
-            LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
-            LoadBalancingModelConfig.model_type == model_type_enum,
-            LoadBalancingModelConfig.model_name == model,
-        )
+        scope = _model_configs(tenant_id, provider_configuration.provider.provider, model_type_enum, model)
         # Hidden keys need the stored ciphertext. Release the connection before using the token cipher.
         existing_ids = [
             str(item["id"]) for item in configs if isinstance(item, dict) and item.get("id") and item.get("credentials")
@@ -438,9 +437,9 @@ class ModelLoadBalancingRepository:
             with self._sessions() as read_session:
                 originals = dict(
                     read_session.execute(
-                        select(LoadBalancingModelConfig.id, LoadBalancingModelConfig.encrypted_config).where(
-                            *scope, LoadBalancingModelConfig.id.in_(existing_ids)
-                        )
+                        scope.with_only_columns(
+                            LoadBalancingModelConfig.id, LoadBalancingModelConfig.encrypted_config
+                        ).where(LoadBalancingModelConfig.id.in_(existing_ids))
                     )
                     .tuples()
                     .all()
@@ -470,9 +469,7 @@ class ModelLoadBalancingRepository:
         # Lock and replace this model's rows as a unit. Failed entries cannot leave a partial list.
         with self._sessions.begin() as active_session:
             lock_model_settings(active_session, tenant_id)
-            current_load_balancing_configs = active_session.scalars(
-                select(LoadBalancingModelConfig).where(*scope).with_for_update()
-            ).all()
+            current_load_balancing_configs = active_session.scalars(scope.with_for_update()).all()
 
             # id as key, config as value
             current_load_balancing_configs_dict = {config.id: config for config in current_load_balancing_configs}
@@ -640,14 +637,9 @@ class ModelLoadBalancingRepository:
             if config_id:
                 # Get load balancing config
                 record = active_session.execute(
-                    select(LoadBalancingModelConfig.encrypted_config)
-                    .where(
-                        LoadBalancingModelConfig.tenant_id == tenant_id,
-                        LoadBalancingModelConfig.provider_name == provider,
-                        LoadBalancingModelConfig.model_type == model_type_enum,
-                        LoadBalancingModelConfig.model_name == model,
-                        LoadBalancingModelConfig.id == config_id,
-                    )
+                    _model_configs(tenant_id, provider, model_type_enum, model)
+                    .with_only_columns(LoadBalancingModelConfig.encrypted_config)
+                    .where(LoadBalancingModelConfig.id == config_id)
                     .limit(1)
                 ).one_or_none()
                 if record is None:

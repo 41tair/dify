@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from json import JSONDecodeError
 from typing import Any
 
-from sqlalchemy import String, func, literal, select
+from sqlalchemy import Select, String, func, literal, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import BindParameter
 
@@ -39,7 +39,7 @@ from models.provider import (
     ProviderType,
     TenantPreferredModelProvider,
 )
-from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.credentials.query_repository import CredentialQueryRepository, model_credentials, provider_credentials
 from repositories.model_provider.locking import lock_model_settings
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,39 @@ class ProviderSettingsRepository:
 
         return session.execute(stmt).scalar_one_or_none()
 
+    def _provider_credentials(self) -> Select[tuple[ProviderCredential]]:
+        """Return this configured provider's credential scope without opening a session."""
+        return provider_credentials(self.tenant_id, configured_provider_names(self.provider.provider))
+
+    def _require_provider_credential(self, session: Session, credential_id: str) -> ProviderCredential:
+        """Resolve the provider credential under the caller's workspace lock or fail before mutation."""
+        stmt = self._provider_credentials().where(ProviderCredential.id == credential_id)
+        record = session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            raise ValueError("Credential record not found.")
+        return record
+
+    def _model_credentials(
+        self, model_type: ModelType, model: str, *, include_legacy: bool = False
+    ) -> Select[tuple[ProviderModelCredential]]:
+        """Apply the exact model scope. Only display and deletion also accept legacy type spellings."""
+        return model_credentials(self.tenant_id, configured_provider_names(self.provider.provider)).where(
+            ProviderModelCredential.model_name == model,
+            ProviderModelCredential.model_type.in_(_model_type_db_literals(model_type))
+            if include_legacy
+            else ProviderModelCredential.model_type == model_type,
+        )
+
+    def _require_model_credential(
+        self, session: Session, model_type: ModelType, model: str, credential_id: str
+    ) -> ProviderModelCredential:
+        """Require a canonical model credential in the existing write transaction."""
+        stmt = self._model_credentials(model_type, model).where(ProviderModelCredential.id == credential_id)
+        record = session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            raise ValueError("Credential record not found.")
+        return record
+
     def _stored_provider_credentials(self, credential_id: str) -> str | None:
         return CredentialQueryRepository(session_factory=self._sessions).get_model_credential_config(
             workspace_id=self.tenant_id,
@@ -155,10 +188,10 @@ class ProviderSettingsRepository:
         """
         not allowed same name when create or update a credential
         """
-        stmt = select(ProviderCredential.id).where(
-            ProviderCredential.tenant_id == self.tenant_id,
-            ProviderCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            ProviderCredential.credential_name == credential_name,
+        stmt = (
+            self._provider_credentials()
+            .with_only_columns(ProviderCredential.id)
+            .where(ProviderCredential.credential_name == credential_name)
         )
         if exclude_id:
             stmt = stmt.where(ProviderCredential.id != exclude_id)
@@ -236,10 +269,7 @@ class ProviderSettingsRepository:
         """
         return self._generate_next_api_key_name(
             session=session,
-            query_factory=lambda: select(ProviderCredential).where(
-                ProviderCredential.tenant_id == self.tenant_id,
-                ProviderCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            ),
+            query_factory=self._provider_credentials,
         )
 
     def _generate_custom_model_credential_name(self, model: str, model_type: ModelType, session) -> str:
@@ -249,12 +279,7 @@ class ProviderSettingsRepository:
         """
         return self._generate_next_api_key_name(
             session=session,
-            query_factory=lambda: select(ProviderModelCredential).where(
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type == model_type,
-            ),
+            query_factory=lambda: self._model_credentials(model_type, model),
         )
 
     def _generate_next_api_key_name(self, session, query_factory) -> str:
@@ -415,15 +440,7 @@ class ProviderSettingsRepository:
             ):
                 raise ValueError(f"Credential with name '{credential_name}' already exists.")
             provider_record = self._get_provider_record(session)
-            stmt = select(ProviderCredential).where(
-                ProviderCredential.id == credential_id,
-                ProviderCredential.tenant_id == self.tenant_id,
-                ProviderCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            )
-
-            credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                raise ValueError("Credential record not found.")
+            credential_record = self._require_provider_credential(session, credential_id)
             credential_record.encrypted_config = json.dumps(credentials)
             credential_record.updated_at = naive_utc_now()
             if credential_name:
@@ -446,11 +463,36 @@ class ProviderSettingsRepository:
             provider_load_balancing_configs=bool(updated_ids),
         )
 
+    def _credential_configs(
+        self, credential_id: str, source: CredentialSourceType
+    ) -> Select[tuple[LoadBalancingModelConfig]]:
+        """Select dependent rows by workspace, provider and credential table. Inherited rows have no source."""
+        return select(LoadBalancingModelConfig).where(
+            LoadBalancingModelConfig.tenant_id == self.tenant_id,
+            LoadBalancingModelConfig.provider_name.in_(configured_provider_names(self.provider.provider)),
+            LoadBalancingModelConfig.credential_id == credential_id,
+            LoadBalancingModelConfig.credential_source_type == source,
+        )
+
+    def _delete_credential_configs(
+        self,
+        session: Session,
+        credential_id: str,
+        source: CredentialSourceType,
+        invalidations: list[tuple[str, ProviderCredentialsCacheType]],
+    ) -> bool:
+        """Stage only matching deletions and their post-commit invalidations under the caller's workspace lock."""
+        configs = session.scalars(self._credential_configs(credential_id, source)).all()
+        for config in configs:
+            invalidations.append((config.id, ProviderCredentialsCacheType.LOAD_BALANCING_MODEL))
+            session.delete(config)
+        return bool(configs)
+
     def _update_load_balancing_configs_with_credential(
         self,
         credential_id: str,
         credential_record: ProviderCredential | ProviderModelCredential,
-        credential_source: str,
+        credential_source: CredentialSourceType,
         session: Session,
     ) -> list[str]:
         """
@@ -463,12 +505,7 @@ class ProviderSettingsRepository:
         :param session: the database session
         :return:
         """
-        stmt = select(LoadBalancingModelConfig).where(
-            LoadBalancingModelConfig.tenant_id == self.tenant_id,
-            LoadBalancingModelConfig.provider_name.in_(configured_provider_names(self.provider.provider)),
-            LoadBalancingModelConfig.credential_id == credential_id,
-            LoadBalancingModelConfig.credential_source_type == credential_source,
-        )
+        stmt = self._credential_configs(credential_id, credential_source)
         updated_ids = []
         for lb_config in session.scalars(stmt):
             lb_config.encrypted_config = credential_record.encrypted_config
@@ -485,41 +522,19 @@ class ProviderSettingsRepository:
         :return:
         """
         preferred_model_providers_changed = False
-        load_balancing_configs_changed = False
         with self._write() as (session, invalidations):
-            stmt = select(ProviderCredential).where(
-                ProviderCredential.id == credential_id,
-                ProviderCredential.tenant_id == self.tenant_id,
-                ProviderCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            )
+            credential_record = self._require_provider_credential(session, credential_id)
 
-            # Get the credential record to update
-            credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                raise ValueError("Credential record not found.")
-
-            # Check if this credential is used in load balancing configs
-            lb_stmt = select(LoadBalancingModelConfig).where(
-                LoadBalancingModelConfig.tenant_id == self.tenant_id,
-                LoadBalancingModelConfig.provider_name.in_(configured_provider_names(self.provider.provider)),
-                LoadBalancingModelConfig.credential_id == credential_id,
-                LoadBalancingModelConfig.credential_source_type == CredentialSourceType.PROVIDER,
+            load_balancing_configs_changed = self._delete_credential_configs(
+                session, credential_id, CredentialSourceType.PROVIDER, invalidations
             )
-            lb_configs_using_credential = session.execute(lb_stmt).scalars().all()
-            load_balancing_configs_changed = bool(lb_configs_using_credential)
-            for lb_config in lb_configs_using_credential:
-                invalidations.append((lb_config.id, ProviderCredentialsCacheType.LOAD_BALANCING_MODEL))
-                session.delete(lb_config)
 
             # Check if this is the currently active credential
             provider_record = self._get_provider_record(session)
 
             # Check available credentials count BEFORE deleting
             # if this is the last credential, we need to delete the provider record
-            count_stmt = select(func.count(ProviderCredential.id)).where(
-                ProviderCredential.tenant_id == self.tenant_id,
-                ProviderCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            )
+            count_stmt = self._provider_credentials().with_only_columns(func.count(ProviderCredential.id))
             available_credentials_count = session.execute(count_stmt).scalar() or 0
             session.delete(credential_record)
 
@@ -555,14 +570,7 @@ class ProviderSettingsRepository:
         """
         preferred_model_providers_changed = False
         with self._write() as (session, invalidations):
-            stmt = select(ProviderCredential).where(
-                ProviderCredential.id == credential_id,
-                ProviderCredential.tenant_id == self.tenant_id,
-                ProviderCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            )
-            credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                raise ValueError("Credential record not found.")
+            credential_record = self._require_provider_credential(session, credential_id)
 
             provider_record = self._get_provider_record(session)
             if not provider_record:
@@ -614,16 +622,14 @@ class ProviderSettingsRepository:
         )
 
         with self._sessions() as session:
-            stmt = select(
-                ProviderModelCredential.id,
-                ProviderModelCredential.credential_name,
-                ProviderModelCredential.encrypted_config,
-            ).where(
-                ProviderModelCredential.id == credential_id,
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type.in_(_model_type_db_literals(model_type)),
+            stmt = (
+                self._model_credentials(model_type, model, include_legacy=True)
+                .with_only_columns(
+                    ProviderModelCredential.id,
+                    ProviderModelCredential.credential_name,
+                    ProviderModelCredential.encrypted_config,
+                )
+                .where(ProviderModelCredential.id == credential_id)
             )
             record = session.execute(stmt).one_or_none()
             if not record or not record.encrypted_config:
@@ -662,12 +668,10 @@ class ProviderSettingsRepository:
         """
         not allowed same name when create or update a credential
         """
-        stmt = select(ProviderModelCredential).where(
-            ProviderModelCredential.tenant_id == self.tenant_id,
-            ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-            ProviderModelCredential.model_name == model,
-            ProviderModelCredential.model_type == model_type,
-            ProviderModelCredential.credential_name == credential_name,
+        stmt = (
+            self._model_credentials(model_type, model)
+            .with_only_columns(ProviderModelCredential.id)
+            .where(ProviderModelCredential.credential_name == credential_name)
         )
         if exclude_id:
             stmt = stmt.where(ProviderModelCredential.id != exclude_id)
@@ -736,19 +740,13 @@ class ProviderSettingsRepository:
         if credential_id:
             with self._sessions() as session:
                 try:
-                    stmt = select(ProviderModelCredential).where(
-                        ProviderModelCredential.id == credential_id,
-                        ProviderModelCredential.tenant_id == self.tenant_id,
-                        ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                        ProviderModelCredential.model_name == model,
-                        ProviderModelCredential.model_type == model_type,
+                    stmt = (
+                        self._model_credentials(model_type, model)
+                        .with_only_columns(ProviderModelCredential.encrypted_config)
+                        .where(ProviderModelCredential.id == credential_id)
                     )
-                    credential_record = session.execute(stmt).scalar_one_or_none()
-                    original_credentials = (
-                        json.loads(credential_record.encrypted_config)
-                        if credential_record and credential_record.encrypted_config
-                        else {}
-                    )
+                    stored = session.execute(stmt).scalar_one_or_none()
+                    original_credentials = json.loads(stored) if stored else {}
                 except JSONDecodeError:
                     original_credentials = {}
 
@@ -881,16 +879,7 @@ class ProviderSettingsRepository:
                 raise ValueError(f"Model credential with name '{credential_name}' already exists for {model}.")
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
 
-            stmt = select(ProviderModelCredential).where(
-                ProviderModelCredential.id == credential_id,
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type == model_type,
-            )
-            credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                raise ValueError("Credential record not found.")
+            credential_record = self._require_model_credential(session, model_type, model, credential_id)
 
             credential_record.encrypted_config = json.dumps(credentials)
             credential_record.updated_at = naive_utc_now()
@@ -922,22 +911,15 @@ class ProviderSettingsRepository:
         :param credential_id: credential id
         :return:
         """
-        load_balancing_configs_changed = False
         with self._write() as (session, invalidations):
-            stmt = select(ProviderModelCredential).where(
-                ProviderModelCredential.id == credential_id,
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type.in_(_model_type_db_literals(model_type)),
+            stmt = self._model_credentials(model_type, model, include_legacy=True).where(
+                ProviderModelCredential.id == credential_id
             )
             credential_record = session.execute(stmt).scalar_one_or_none()
             if not credential_record:
-                fallback_stmt = select(ProviderModelCredential).where(
-                    ProviderModelCredential.id == credential_id,
-                    ProviderModelCredential.tenant_id == self.tenant_id,
-                    ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                )
+                fallback_stmt = model_credentials(
+                    self.tenant_id, configured_provider_names(self.provider.provider)
+                ).where(ProviderModelCredential.id == credential_id)
                 credential_record = session.execute(fallback_stmt).scalar_one_or_none()
                 if not credential_record:
                     raise ValueError("Credential record not found.")
@@ -945,29 +927,17 @@ class ProviderSettingsRepository:
                 model = credential_record.model_name
                 model_type = ModelType(credential_record.model_type)
 
-            lb_stmt = select(LoadBalancingModelConfig).where(
-                LoadBalancingModelConfig.tenant_id == self.tenant_id,
-                LoadBalancingModelConfig.provider_name.in_(configured_provider_names(self.provider.provider)),
-                LoadBalancingModelConfig.credential_id == credential_id,
-                LoadBalancingModelConfig.credential_source_type == CredentialSourceType.CUSTOM_MODEL,
+            load_balancing_configs_changed = self._delete_credential_configs(
+                session, credential_id, CredentialSourceType.CUSTOM_MODEL, invalidations
             )
-            lb_configs_using_credential = session.execute(lb_stmt).scalars().all()
-            load_balancing_configs_changed = bool(lb_configs_using_credential)
-
-            for lb_config in lb_configs_using_credential:
-                invalidations.append((lb_config.id, ProviderCredentialsCacheType.LOAD_BALANCING_MODEL))
-                session.delete(lb_config)
 
             # Check if this is the currently active credential
             provider_model_record = self._get_custom_model_record(model_type, model, session=session)
 
             # Check available credentials count BEFORE deleting
             # if this is the last credential, we need to delete the custom model record
-            count_stmt = select(func.count(ProviderModelCredential.id)).where(
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type.in_(_model_type_db_literals(model_type)),
+            count_stmt = self._model_credentials(model_type, model, include_legacy=True).with_only_columns(
+                func.count(ProviderModelCredential.id)
             )
             available_credentials_count = session.execute(count_stmt).scalar() or 0
             session.delete(credential_record)
@@ -1005,16 +975,7 @@ class ProviderSettingsRepository:
         :return:
         """
         with self._write() as (session, invalidations):
-            stmt = select(ProviderModelCredential).where(
-                ProviderModelCredential.id == credential_id,
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type == model_type,
-            )
-            credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                raise ValueError("Credential record not found.")
+            credential_record = self._require_model_credential(session, model_type, model, credential_id)
 
             # validate custom model config
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
@@ -1051,16 +1012,7 @@ class ProviderSettingsRepository:
         :return:
         """
         with self._write() as (session, invalidations):
-            stmt = select(ProviderModelCredential).where(
-                ProviderModelCredential.id == credential_id,
-                ProviderModelCredential.tenant_id == self.tenant_id,
-                ProviderModelCredential.provider_name.in_(configured_provider_names(self.provider.provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type == model_type,
-            )
-            credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                raise ValueError("Credential record not found.")
+            credential_record = self._require_model_credential(session, model_type, model, credential_id)
 
             provider_model_record = self._get_custom_model_record(model_type=model_type, model=model, session=session)
             if not provider_model_record:

@@ -13,11 +13,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from core.plugin.entities.plugin_daemon import CredentialType as TriggerCredentialType
+from graphon.model_runtime.entities.model_entities import ModelType
 from models.account import Account, TenantAccountRole
 from models.credential_permission import CredentialPermission, CredentialType
 from models.enums import PermissionEnum
 from models.oauth import DatasourceProvider
-from models.provider import ProviderCredential
+from models.provider import ProviderCredential, ProviderModelCredential
 from models.tools import BuiltinToolProvider
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
 from repositories.credentials.query_repository import (
@@ -840,3 +841,39 @@ def test_metadata_omits_secrets_and_preserves_hidden_workspace_default(
         ("workspace", "plugin", "other"),
     ]:
         assert not repository.list_datasource_metadata(workspace_id=workspace, plugin_id=plugin, provider=provider)
+
+
+def test_model_visibility_and_listing_share_google_aliases_but_exclude_third_party_names(
+    sqlite_session: Session, repository: CredentialQueryRepository
+) -> None:
+    """Both visibility and listing accept Google's Gemini alias only for the first-party provider."""
+    tenant, actor = str(uuid4()), str(uuid4())
+    rows = [
+        ProviderModelCredential(
+            tenant_id=tenant,
+            provider_name=provider,
+            model_type=ModelType.LLM,
+            model_name="gemini",
+            credential_name=provider,
+            encrypted_config="{}",
+        )
+        for provider in ("google", "langgenius/gemini/google", "vendor/gemini/google")
+    ]
+    sqlite_session.add_all(rows)
+    sqlite_session.commit()
+    records = repository.list_custom_model_credentials(tenant, "google", ModelType.LLM.value, "gemini")
+    assert {row.id for row in records} == {rows[0].id, rows[1].id}
+    assert repository.model_credentials_visible(
+        workspace_id=tenant,
+        actor_id=actor,
+        provider="google",
+        provider_credential_ids=[],
+        model_credential_ids=[item.id for item in records],
+    )
+    assert not repository.model_credentials_visible(
+        workspace_id=tenant,
+        actor_id=actor,
+        provider="google",
+        provider_credential_ids=[],
+        model_credential_ids=[rows[2].id],
+    )

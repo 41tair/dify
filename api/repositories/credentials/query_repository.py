@@ -30,6 +30,20 @@ from services.credentials.query import (
 )
 
 
+def provider_credentials(workspace_id: str, providers: Sequence[str]) -> Select[tuple[ProviderCredential]]:
+    """Scope provider rows to approved names in one workspace. Public reads still apply actor visibility."""
+    return select(ProviderCredential).where(
+        ProviderCredential.tenant_id == workspace_id, ProviderCredential.provider_name.in_(providers)
+    )
+
+
+def model_credentials(workspace_id: str, providers: Sequence[str]) -> Select[tuple[ProviderModelCredential]]:
+    """Scope model credentials to the approved provider names before filtering model type or exact IDs."""
+    return select(ProviderModelCredential).where(
+        ProviderModelCredential.tenant_id == workspace_id, ProviderModelCredential.provider_name.in_(providers)
+    )
+
+
 def plugin_credential_exists(
     session: Session,
     credential_id: str,
@@ -121,15 +135,12 @@ class CredentialQueryRepository(CredentialQuery):
         provider_credential_ids: Sequence[str],
         model_credential_ids: Sequence[str],
     ) -> bool:
-        names = {provider}
-        provider_id = ModelProviderID(provider)
-        if provider_id.is_langgenius():
-            names.add(provider_id.provider_name if "/" in provider else str(provider_id))
+        names = self._model_provider_names(provider)
         provider_ids = set(provider_credential_ids)
-        query = select(ProviderCredential.id).where(
-            ProviderCredential.tenant_id == workspace_id,
-            ProviderCredential.provider_name.in_(names),
-            ProviderCredential.id.in_(provider_ids),
+        query = (
+            provider_credentials(workspace_id, names)
+            .with_only_columns(ProviderCredential.id)
+            .where(ProviderCredential.id.in_(provider_ids))
         )
         query = apply_credential_visibility_filter_for_actor(
             query,
@@ -148,11 +159,9 @@ class CredentialQueryRepository(CredentialQuery):
             model_ids = set(model_credential_ids)
             visible = set(
                 session.scalars(
-                    select(ProviderModelCredential.id).where(
-                        ProviderModelCredential.tenant_id == workspace_id,
-                        ProviderModelCredential.provider_name.in_(names),
-                        ProviderModelCredential.id.in_(model_ids),
-                    )
+                    model_credentials(workspace_id, names)
+                    .with_only_columns(ProviderModelCredential.id)
+                    .where(ProviderModelCredential.id.in_(model_ids))
                 )
             )
             return visible == model_ids
@@ -236,10 +245,10 @@ class CredentialQueryRepository(CredentialQuery):
         self, *, workspace_id: str, providers: tuple[str, ...], credential_id: str
     ) -> str | None:
         """Read only the exact trusted provider credential ciphertext. Missing or out-of-scope rows yield None."""
-        query = select(ProviderCredential.encrypted_config).where(
-            ProviderCredential.tenant_id == workspace_id,
-            ProviderCredential.provider_name.in_(providers),
-            ProviderCredential.id == credential_id,
+        query = (
+            provider_credentials(workspace_id, providers)
+            .with_only_columns(ProviderCredential.encrypted_config)
+            .where(ProviderCredential.id == credential_id)
         )
         with self._session_factory() as session:
             return session.scalar(query)
@@ -343,13 +352,9 @@ class CredentialQueryRepository(CredentialQuery):
     ) -> list[ModelCredentialRecord]:
         """Read only the named model's credential references, newest first."""
         query = (
-            select(ProviderModelCredential.id, ProviderModelCredential.credential_name)
-            .where(
-                ProviderModelCredential.tenant_id == tenant_id,
-                ProviderModelCredential.provider_name.in_(self._model_provider_names(provider)),
-                ProviderModelCredential.model_name == model,
-                ProviderModelCredential.model_type == model_type,
-            )
+            model_credentials(tenant_id, self._model_provider_names(provider))
+            .with_only_columns(ProviderModelCredential.id, ProviderModelCredential.credential_name)
+            .where(ProviderModelCredential.model_name == model, ProviderModelCredential.model_type == model_type)
             .order_by(ProviderModelCredential.created_at.desc())
         )
         with self._session_factory() as session:
@@ -359,8 +364,8 @@ class CredentialQueryRepository(CredentialQuery):
     def list_models(self, *, workspace_id: str, provider: str, actor_id: str | None) -> Sequence[ModelCredentialRecord]:
         names = self._model_provider_names(provider)
         query = (
-            select(ProviderCredential.id, ProviderCredential.credential_name)
-            .where(ProviderCredential.tenant_id == workspace_id, ProviderCredential.provider_name.in_(names))
+            provider_credentials(workspace_id, names)
+            .with_only_columns(ProviderCredential.id, ProviderCredential.credential_name)
             .order_by(ProviderCredential.created_at.desc())
         )
         if actor_id is not None:

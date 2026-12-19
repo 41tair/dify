@@ -1,6 +1,5 @@
 import logging
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -8,9 +7,8 @@ from core.db.session_factory import session_factory
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.model_entities import ModelType
-from models.provider import (
-    TenantDefaultModel,
-)
+from models.provider import TenantDefaultModel
+from repositories.model_provider.defaults import default_model_query, saved_default_model
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +30,7 @@ class ModelProviderService:
         self, tenant_id: str, model_type: ModelType, *, session: Session
     ) -> tuple[str, str] | None:
         """Resolve a workspace default without creating or committing a default-model record."""
-        return self._get_saved_default_model_selection(tenant_id, model_type, session=session) or (
+        return saved_default_model(session, tenant_id, model_type) or (
             self._discover_default_model_selection(tenant_id, model_type)
         )
 
@@ -41,21 +39,8 @@ class ModelProviderService:
     ) -> tuple[str, str] | None:
         """Read the saved choice in a short session, then discover a model if no choice is saved."""
         with session_factory() as session:
-            saved_model = self._get_saved_default_model_selection(tenant_id, model_type, session=session)
+            saved_model = saved_default_model(session, tenant_id, model_type)
         return saved_model or self._discover_default_model_selection(tenant_id, model_type)
-
-    @staticmethod
-    def _get_saved_default_model_selection(
-        tenant_id: str, model_type: ModelType, *, session: Session
-    ) -> tuple[str, str] | None:
-        """Return the saved provider and model names, or None when there is no selection."""
-        saved_model = session.execute(
-            select(TenantDefaultModel.provider_name, TenantDefaultModel.model_name).where(
-                TenantDefaultModel.tenant_id == tenant_id,
-                TenantDefaultModel.model_type == model_type,
-            )
-        ).one_or_none()
-        return (saved_model.provider_name, saved_model.model_name) if saved_model is not None else None
 
     def _discover_default_model_selection(self, tenant_id: str, model_type: ModelType) -> tuple[str, str] | None:
         """Return the first active provider model, or None if discovery fails or finds none."""
@@ -73,10 +58,7 @@ class ModelProviderService:
 
     def initialize_default_llm(self, tenant_id: str) -> None:
         """Save the first active LLM during onboarding without replacing a configured default."""
-        saved_default = select(TenantDefaultModel.id).where(
-            TenantDefaultModel.tenant_id == tenant_id,
-            TenantDefaultModel.model_type == ModelType.LLM,
-        )
+        saved_default = default_model_query(tenant_id, ModelType.LLM).with_only_columns(TenantDefaultModel.id)
         with session_factory.create_session() as session:
             if session.scalar(saved_default) is not None:
                 return

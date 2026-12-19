@@ -40,10 +40,10 @@ from models.provider import (
     ProviderModelCredential,
     ProviderModelSetting,
     ProviderType,
-    TenantDefaultModel,
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from repositories.model_provider.defaults import saved_default_model
 from runtime_contracts.model_entities import DefaultModelEntity, DefaultModelProviderEntity
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
@@ -977,16 +977,11 @@ class ProviderManager:
         :param model_type: model type
         :return:
         """
-        stmt = select(TenantDefaultModel).where(
-            TenantDefaultModel.tenant_id == tenant_id,
-            TenantDefaultModel.model_type == model_type,
-        )
         with self._session_maker() as session:
-            default_model = session.scalar(stmt)
-            if not default_model:
-                return None
-            provider_name = default_model.provider_name
-            model_name = default_model.model_name
+            selection = saved_default_model(session, tenant_id, model_type)
+        if selection is None:
+            return None
+        provider_name, model_name = selection
 
         model_provider_factory = ModelProviderFactory(runtime=self._model_runtime)
         provider_schema = model_provider_factory.get_provider_schema(provider=provider_name)
