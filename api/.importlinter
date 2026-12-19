@@ -2476,6 +2476,48 @@ forbidden_modules =
     services.tracing.service
 allow_indirect_imports = True
 
+[importlinter:contract:webhook-service-boundary]
+name = Native webhook delivery is independent of transport, persistence and runtime adapters
+type = forbidden
+source_modules =
+    services.trigger.webhook_service
+    services.trigger.webhook_contracts
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.trigger.webhook_gateway
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:webhook-controller-boundary]
+name = Native webhook routes reach infrastructure only through the application container
+type = forbidden
+source_modules =
+    controllers.trigger.webhook
+    controllers.trigger.webhook_request
+forbidden_modules =
+    adapters
+    celery
+    configs
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    services.trigger.webhook_gateway
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:trigger-oauth-client-service-boundary]
 name = Trigger OAuth client orchestration does not directly depend on persistence or HTTP
 type = forbidden
@@ -2490,7 +2532,6 @@ source_modules =
     services.trigger.subscription_binding_service
     services.async_workflow_service
     services.trigger.workflow_dispatch_service
-    services.trigger.webhook_service
     services.trigger.schedule_service
     services.trigger.schedule_store
     services.trigger.execution_service

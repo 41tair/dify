@@ -24,7 +24,7 @@ from services.trigger.debug_events import (
 )
 from services.trigger.debug_store import ScheduleDebugRuntime, ScheduleDebugRuntimeStore, TriggerDebugEventStore
 from services.trigger.schedule_service import ScheduleService
-from services.trigger.webhook_service import build_webhook_workflow_inputs
+from services.trigger.webhook_contracts import build_webhook_workflow_inputs
 
 
 class TriggerDebugEvent(BaseModel):

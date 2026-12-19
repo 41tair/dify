@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from core.workflow.nodes.trigger_webhook.entities import (
+from domain.workflow.webhook import (
     ContentType,
     Method,
     WebhookBodyParameter,

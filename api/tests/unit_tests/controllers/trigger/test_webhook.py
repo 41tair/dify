@@ -3,7 +3,7 @@
 import json
 from collections.abc import Iterator
 from contextvars import Context
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
@@ -21,13 +21,17 @@ from werkzeug.test import EnvironBuilder, TestResponse
 from controllers.trigger import bp
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums import DeploymentEdition
+from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from graphon.file.runtime import use_workflow_file_runtime
 from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import AppMode, EndUser
 from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
+from models.utils.trigger_endpoint import generate_webhook_trigger_endpoint
 from models.workflow import Workflow
+from services.trigger.debug_events import WebhookDebugEvent
+from services.trigger.webhook_service import WebhookRequestService
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_app, make_workflow
@@ -260,6 +264,12 @@ def test_success_publishes_actual_workflow_task_and_preserves_actor_and_inputs(
     assert message.headers["task"] == execute_workflow_sandbox.name
     message.ack()
     assert broker.qsize() == 0
+    assert [(path, body["feature_key"]) for path, body in billing.requests] == [
+        ("/quota/reserve", "trigger_event"),
+        ("/quota/reserve", "api_rate_limit"),
+        ("/quota/commit", "api_rate_limit"),
+        ("/quota/commit", "trigger_event"),
+    ]
     assert billing.open_connections
     assert not any(billing.open_connections)
 
@@ -270,8 +280,12 @@ def test_success_publishes_actual_workflow_task_and_preserves_actor_and_inputs(
         ('{"accepted":true}', 202, {"accepted": True}),
         ('["one",2]', 201, ["one", 2]),
         ("accepted", 200, {"message": "accepted"}),
+        ("{invalid", 202, {"message": "{invalid"}),
+        ("true", 202, {"message": "true"}),
+        ("", 202, {"status": "success", "message": "Webhook processed successfully"}),
     ],
 )
+# spec: trigger-webhooks/configured-response-body-preserves-json-or-wraps-plain-text
 def test_configured_response_preserves_status_and_json_shape(
     harness: _Harness, webhook: _Webhook, broker: SimpleQueue, body: str, status: int, expected: object
 ) -> None:
@@ -320,6 +334,7 @@ def test_invalid_stored_webhook_configuration_does_not_expose_details(
 
 
 @pytest.mark.parametrize("debug", [False, True])
+# spec: trigger-webhooks/disabled-or-unpublished-webhook-is-rejected-as-not-found-without-leaking-details
 def test_unknown_webhook_is_opaque_noncacheable_404(harness: _Harness, webhook: _Webhook, debug: bool) -> None:
     url = webhook.debug_url if debug else webhook.url
     with harness.session_factory.begin() as session:
@@ -395,6 +410,7 @@ def test_streamed_body_limit_returns_413(
 
 
 @pytest.mark.parametrize("status", [AppTriggerStatus.DISABLED, AppTriggerStatus.RATE_LIMITED])
+# spec: trigger-webhooks/rate-limited-webhook-rejects-immediately-before-validation
 def test_published_status_blocks_execution_but_draft_still_reaches_request_validation(
     harness: _Harness, webhook: _Webhook, status: AppTriggerStatus
 ) -> None:
@@ -402,7 +418,7 @@ def test_published_status_blocks_execution_but_draft_still_reaches_request_valid
         trigger = session.get(AppTrigger, webhook.trigger_id)
         assert trigger is not None
         trigger.status = status
-    response = Context().run(harness.client.post, webhook.url, json={})
+    response = Context().run(harness.client.post, webhook.url, data="{bad", content_type="application/json")
     assert response.status_code == (
         HTTPStatus.NOT_FOUND if status == AppTriggerStatus.DISABLED else HTTPStatus.TOO_MANY_REQUESTS
     )
@@ -460,6 +476,7 @@ def test_unavailable_trigger_status_precedes_published_workflow_lookup_and_parsi
         ("api_rate_limit", "Workflow execution quota exceeded. Please upgrade your plan."),
     ],
 )
+# spec: trigger-webhooks/quota-exhaustion-marks-workspace-triggers-rate-limited
 def test_real_quota_denial_returns_specific_429_without_publishing(
     harness: _Harness, webhook: _Webhook, broker: SimpleQueue, billing: _Billing, feature: str, message: str
 ) -> None:
@@ -482,6 +499,11 @@ def test_real_quota_denial_returns_specific_429_without_publishing(
         assert trigger.status == (
             AppTriggerStatus.RATE_LIMITED if feature == "trigger_event" else AppTriggerStatus.ENABLED
         )
+    if feature == "api_rate_limit":
+        path, released = billing.requests[-1]
+        assert path == "/quota/release"
+        assert released["feature_key"] == "trigger_event"
+        assert released["tenant_id"] == harness.tenant_id
     assert not any(billing.open_connections)
 
 
@@ -539,3 +561,102 @@ def test_uploaded_files_use_real_tool_file_storage_and_detached_workflow_inputs(
         assert saved_file["size"] == len(content)
         assert saved_file["mime_type"] == tool_file.mimetype
     assert storage.load_once(file_key) == content
+
+
+@pytest.mark.parametrize("listening", [False, True])
+# spec: trigger-webhooks/debug-webhook-without-an-active-listener-is-rejected-with-conflict
+# spec: trigger-webhooks/debug-webhook-with-an-active-listener-delivers-event-and-returns-configured-response
+def test_debug_uses_only_draft_and_never_bills_or_queues(
+    harness: _Harness, webhook: _Webhook, broker: SimpleQueue, billing: _Billing, listening: bool
+) -> None:
+    delivered: list[WebhookDebugEvent] = []
+
+    def deliver(*, tenant_id: str, app_id: str, event: WebhookDebugEvent) -> int:
+        assert (tenant_id, app_id, event.node_id) == (harness.tenant_id, webhook.app_id, webhook.node_id)
+        if listening:
+            delivered.append(event)
+        return len(delivered)
+
+    with harness.app.app_context():
+        services = application_services()
+        handler = WebhookRequestService(
+            webhooks=services.triggers.webhooks,
+            files=services.triggers.webhook_files,
+            dispatch_debug=deliver,
+            execution_url=generate_webhook_trigger_endpoint,
+            body_limit=lambda: 1024,
+            now=lambda: 1234.5,
+        )
+        harness.app.extensions["application_services"] = replace(services, webhook_requests=handler)
+
+    with harness.session_factory.begin() as session:
+        session.execute(delete(AppTrigger))
+        draft = session.get(Workflow, webhook.draft_id)
+        assert draft is not None
+        graph = json.loads(draft.graph)
+        graph["nodes"][0]["data"].update(
+            status_code=202, response_body='["draft"]', params=[{"name": "enabled", "type": "boolean"}]
+        )
+        draft.graph = json.dumps(graph)
+
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+        response = Context().run(harness.client.post, webhook.debug_url + "?enabled=yes", json={"ref": "main"})
+
+    if listening:
+        assert response.status_code == HTTPStatus.ACCEPTED
+        assert response.get_json() == ["draft"]
+        (event,) = delivered
+        assert event.request_id == f"webhook_debug_{webhook.webhook_id}_1234500"
+        assert event.timestamp == 1234
+        assert event.payload["method"] == "POST"
+        assert event.payload["inputs"] == {
+            "webhook_data": event.payload["webhook_data"],
+            "webhook_headers": event.payload["webhook_data"]["headers"],
+            "webhook_query_params": {"enabled": True},
+            "webhook_body": {"ref": "main"},
+        }
+    else:
+        assert response.status_code == HTTPStatus.CONFLICT
+        assert response.get_json() == {
+            "error": "No active debug listener",
+            "message": (
+                "The webhook debug URL only works while the Variable Inspector is listening. "
+                "Use the published webhook URL to execute the workflow in Celery."
+            ),
+            "execution_url": generate_webhook_trigger_endpoint(webhook.webhook_id),
+        }
+    assert billing.requests == []
+    assert broker.qsize() == 0
+    with harness.session_factory() as session:
+        assert session.scalar(select(WorkflowTriggerLog)) is None
+        assert session.scalar(select(EndUser)) is None
+
+
+def test_broker_failure_releases_both_reservations_and_hides_internal_error(
+    harness: _Harness, webhook: _Webhook, billing: _Billing
+) -> None:
+    previous = execute_workflow_sandbox.app
+    celery = Celery("webhook-dispatch-failure", broker="memory://", set_as_current=False)
+    celery.conf.update(task_always_eager=False, task_serializer="unregistered-webhook-serializer")
+    celery.set_current()
+    try:
+        with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
+            response = Context().run(harness.client.post, webhook.url, json={})
+    finally:
+        previous.set_current()
+        celery.close()
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert response.get_json() == {"error": "Internal server error", "message": "An internal error has occurred."}
+    assert [(path, body["feature_key"]) for path, body in billing.requests] == [
+        ("/quota/reserve", "trigger_event"),
+        ("/quota/reserve", "api_rate_limit"),
+        ("/quota/release", "api_rate_limit"),
+        ("/quota/release", "trigger_event"),
+    ]
+    assert not any(billing.open_connections)
+    with harness.session_factory() as session:
+        log = session.scalar(select(WorkflowTriggerLog))
+        assert log is not None
+        assert log.status == WorkflowTriggerStatus.FAILED
+        assert log.celery_task_id is None

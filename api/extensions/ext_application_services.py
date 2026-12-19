@@ -95,6 +95,7 @@ from extensions.application_services.system import (
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
+from extensions.application_services.webhook import build_webhook_requests
 from extensions.application_services.workspace import (
     WorkspaceServices,
     build_workspace_membership_services,
@@ -339,6 +340,7 @@ from services.tag_application_service import TagApplicationService
 from services.tool_file_download_service import ToolFileDownloadService
 from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
+from services.trigger.webhook_service import WebhookRequestService
 from services.trigger.workflow_dispatch_gateway import AppScopedTriggerEndUsers
 from services.upload_file_delivery_service import UploadFileDeliveryService
 from services.version_service import VersionService
@@ -537,6 +539,7 @@ class ApplicationServices:
     workflow_runs: WorkflowRunService
     workspaces: WorkspaceServices
     triggers: TriggerServices
+    webhook_requests: WebhookRequestService
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     workflow_comments: WorkflowCommentService
@@ -1320,6 +1323,7 @@ def build_application_services(
         ),
         workspaces=workspace_services,
         triggers=triggers,
+        webhook_requests=build_webhook_requests(triggers),
         workflow_app_logs=workflow_app_logs,
         workflow_log_exports=LogExportTaskService(
             task_type=WorkflowLogExportTask,

@@ -14,7 +14,8 @@ from models.model import App, AppMode
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow, WorkflowDataError
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
-from services.trigger.webhook_service import WebhookBindingService, WebhookContext, WebhookNotFoundError
+from services.trigger.webhook_contracts import WebhookContext, WebhookNotFoundError
+from services.trigger.webhook_service import WebhookBindingService
 
 
 @dataclass(frozen=True)
@@ -109,9 +110,7 @@ def test_webhook_context_is_detached_and_uses_the_selected_version(
     assert isinstance(live, WebhookContext)
     assert isinstance(draft, WebhookContext)
     assert live.workflow_id == webhook_seed.workflow_id
-    assert live.status == AppTriggerStatus.ENABLED
     assert draft.workflow_id == webhook_seed.draft_id
-    assert draft.status is None
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
     assert pool.checkedout() == 0
