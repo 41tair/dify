@@ -608,7 +608,7 @@ class DslInvalid(OpenApiError):  # noqa: N818
 class DraftChanged(OpenApiError):  # noqa: N818
     code = 409
     error_code = OpenApiErrorCode.DRAFT_CHANGED
-    description = "The draft changed after it was exported. Export it again and reapply your edits."
+    description = "The draft changed. Review the latest version before retrying."
 
 
 class AppModeMismatch(OpenApiError):  # noqa: N818

@@ -125,7 +125,7 @@ class WorkspaceByIdApi(Resource):
         returns=(200, WorkspaceDetailResponse, "Workspace detail"),
     )
     def get(self, ctx: IdentityContext, workspace_id: str):
-        """Use only the membership snapshot admitted for this path. An unresolved role must not expose details."""
+        # Use the membership snapshot admitted for this path. An unresolved role must not expose details.
         row = ctx.workspace
         if row is None or row.role is None or UUID(row.id) != UUID(workspace_id):
             raise NotFound("workspace not found")
