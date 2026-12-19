@@ -154,7 +154,7 @@ def test_create_calls_the_service_and_answers_201(app: Flask, monkeypatch: pytes
 
     api = ApiToolProvidersApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/api-tool-providers", method="POST"):
-        created_result = _handler(api.post)(api, _IDENTITY, "ws", body=_payload())
+        created_result = _handler(api.post)(api, _IDENTITY, "ws", body=_payload(" weather "))
 
     assert isinstance(created_result, tuple)
     response, status = created_result
@@ -163,6 +163,7 @@ def test_create_calls_the_service_and_answers_201(app: Flask, monkeypatch: pytes
     (_user_id, tenant_id, name, *_rest) = created[0]
     assert (tenant_id, name) == ("ws", _NAME)
     assert isinstance(response, ApiToolProviderResponse)
+    assert response.name == _NAME
 
 
 def test_set_renames_through_the_path_name(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -172,7 +173,7 @@ def test_set_renames_through_the_path_name(app: Flask, monkeypatch: pytest.Monke
 
     api = ApiToolProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}", method="PUT"):
-        response = _handler(api.put)(api, _IDENTITY, "ws", _NAME, body=_payload("weather-v2"))
+        response = _handler(api.put)(api, _IDENTITY, "ws", _NAME, body=_payload(" weather-v2 "))
 
     (_user_id, tenant_id, new_name, original, *_rest) = updated[0]
     assert (tenant_id, new_name, original) == ("ws", "weather-v2", _NAME)

@@ -134,11 +134,12 @@ class ApiToolProvidersApi(Resource):
         Answers 400 for a duplicate name, an invalid schema, or invalid
         credentials. The response masks credential values.
         """
+        name = body.name.strip()
         with _api_tool_errors():
             _api_tools().create_api_tool_provider(
                 ctx.account_id,
                 ctx.active_workspace_id,
-                body.name,
+                name,
                 body.icon.model_dump(mode="json"),
                 body.credentials,
                 body.schema_type,
@@ -147,7 +148,7 @@ class ApiToolProvidersApi(Resource):
                 body.custom_disclaimer or "",
                 body.labels or [],
             )
-        return _describe(ctx, body.name), HTTPStatus.CREATED
+        return _describe(ctx, name), HTTPStatus.CREATED
 
 
 @openapi_ns.route(_ITEM)
@@ -201,11 +202,12 @@ class ApiToolProviderApi(Resource):
         `provider_name` renames the provider. Answers 404 when `provider_name`
         names no provider and 400 for invalid input.
         """
+        name = body.name.strip()
         with _api_tool_errors():
             _api_tools().update_api_tool_provider(
                 ctx.account_id,
                 ctx.active_workspace_id,
-                body.name,
+                name,
                 provider_name,
                 body.icon.model_dump(mode="json"),
                 body.credentials,
@@ -215,7 +217,7 @@ class ApiToolProviderApi(Resource):
                 body.custom_disclaimer or "",
                 body.labels or [],
             )
-        return _describe(ctx, body.name)
+        return _describe(ctx, name)
 
     @endpoint(
         context="workspace",

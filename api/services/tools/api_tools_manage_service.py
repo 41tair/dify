@@ -29,7 +29,7 @@ class ApiProviderMissingError(ValueError):
 class ApiProviders(Protocol):
     def get(self, tenant_id: str, name: str) -> ApiProviderRecord | None: ...
     def list_providers(self, tenant_id: str) -> list[ApiProviderRecord]: ...
-    def save(self, provider: ApiProviderRecord, *, original: str | None) -> None: ...
+    def save(self, provider: ApiProviderRecord, *, original: ApiProviderRecord | None) -> None: ...
     def delete(self, tenant_id: str, name: str) -> bool: ...
 
 
@@ -42,6 +42,7 @@ class ApiRuntime(Protocol):
     def encrypt(
         self, provider: ApiProviderRecord, credentials: dict[str, Any], *, updating: bool
     ) -> tuple[str, Callable[[], None] | None]: ...
+    def evict(self, tenant_id: str, name: str) -> None: ...
     def detail(self, provider: ApiProviderRecord, *, mask: bool) -> ApiToolProviderDetail: ...
     def tools(self, provider: ApiProviderRecord) -> list[ToolApiEntity]: ...
     def catalog_entry(self, provider: ApiProviderRecord) -> ToolProviderApiEntity | None: ...
@@ -100,9 +101,10 @@ class ApiToolManageService:
         return [self._runtime.summary(provider) for provider in self._providers.list_providers(tenant_id)]
 
     def delete_api_tool_provider(self, user_id: str, tenant_id: str, provider_name: str) -> SimpleSuccessResult:
-        """Delete the named provider in the admitted workspace or report it missing."""
+        """Delete the scoped provider before evicting its name from the cache, or report it missing."""
         if not self._providers.delete(tenant_id, provider_name):
             raise ApiProviderMissingError(f"you have not added provider {provider_name}")
+        self._runtime.evict(tenant_id, provider_name)
         return {"result": "success"}
 
     def create_api_tool_provider(
@@ -202,9 +204,11 @@ class ApiToolManageService:
             labels=tuple(valid_tool_labels(labels)),
         )
         encrypted, invalidate = self._runtime.encrypt(record, credentials, updating=existing is not None)
-        self._providers.save(replace(record, credentials_str=encrypted), original=existing.name if existing else None)
+        self._providers.save(replace(record, credentials_str=encrypted), original=existing)
         if invalidate is not None:
             invalidate()
+        if existing is not None and existing.name != name:
+            self._runtime.evict(tenant_id, existing.name)
         return {"result": "success"}
 
     def test_api_tool_preview(
@@ -229,8 +233,8 @@ class ApiToolManageService:
         provider = self._providers.get(tenant_id, provider_name)
         if provider is None:
             provider = ApiProviderRecord(
-                id=str(uuid4()),
-                tenant_id="",
+                id="",
+                tenant_id=tenant_id,
                 user_id="",
                 name="",
                 icon="",
@@ -238,7 +242,7 @@ class ApiToolManageService:
                 description="",
                 schema_type=ApiProviderSchemaType.OPENAPI,
                 tools_str=json.dumps([tool.model_dump(mode="json") for tool in bundles]),
-                credentials_str=json.dumps(credentials),
+                credentials_str="{}",
                 privacy_policy=None,
                 custom_disclaimer="",
                 author=None,
