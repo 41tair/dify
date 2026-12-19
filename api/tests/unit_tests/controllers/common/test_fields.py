@@ -2,8 +2,8 @@ from unittest.mock import patch
 
 import pytest
 
+from adapters.webapp.parameters import app_parameter_limits
 from controllers.common.fields import Parameters, Site
-from extensions.application_services.app_parameters import app_parameter_limits
 from models.model import IconType
 from services.app.parameters import get_parameters_from_feature_dict
 

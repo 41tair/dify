@@ -12,6 +12,7 @@ from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.trigger.client import PluginTriggerClient
+from adapters.webapp.parameters import app_parameter_limits
 from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.schemas.schema_manager import SchemaManager
@@ -42,9 +43,9 @@ from extensions.application_services.app import (
     build_app_scoped_end_users,
     build_app_services,
     build_service_api_services,
+    build_web_app_runtime,
     build_workflow_test_credentials,
 )
-from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
     build_authorization_server_services,
@@ -1092,11 +1093,10 @@ def build_application_services(
             private_app_access_enabled=webapp_auth_enabled,
         ),
         installed_apps=installed_apps,
-        web_app_runtime=WebAppRuntimeQueryService(
-            runtime=app_definition_repository,
-            file_service=file_service,
-            workspace_features=feature_gateway.get_workspace_features,
-            files_url=dify_config.FILES_URL,
+        web_app_runtime=build_web_app_runtime(
+            definitions=app_definition_repository,
+            files=file_service,
+            features=feature_gateway,
             deployment_edition=deployment_edition,
         ),
         explore_banner_queries=ExploreBannerQueryService(

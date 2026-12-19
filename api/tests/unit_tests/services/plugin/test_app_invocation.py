@@ -6,8 +6,8 @@ from pytest_mock import MockerFixture
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.webapp.parameters import app_parameter_limits
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from extensions.application_services.app_parameters import app_parameter_limits
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser

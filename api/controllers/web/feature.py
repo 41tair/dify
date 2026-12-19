@@ -1,23 +1,14 @@
 from flask_restx import Resource
-from pydantic import Field
 
-from configs import dify_config
 from controllers.common.schema import register_response_schema_models
 from controllers.web import web_ns
 from extensions.ext_application_services import application_services
 from libs.helper import dump_response
-from services.entities.feature_entities import SystemFeatureModel
+from services.entities.feature_entities import WebSystemFeatures
 
 
-class WebSystemFeatureResponse(SystemFeatureModel):
-    """Extend public bootstrap with the Web-only Account login entry point."""
-
-    console_web_url: str = Field(
-        description=(
-            "Web console base URL, preserving its deployment base path; independent of whether Account login "
-            "is enabled. An empty string means the same-origin root."
-        ),
-    )
+class WebSystemFeatureResponse(WebSystemFeatures):
+    """Public Web bootstrap with the Console login base URL."""
 
 
 register_response_schema_models(web_ns, WebSystemFeatureResponse)
@@ -49,10 +40,4 @@ class SystemFeatureApi(Resource):
         Read deployment settings without issuing credentials or changing state;
         feature-query failures propagate unchanged.
         """
-        return dump_response(
-            WebSystemFeatureResponse,
-            {
-                **application_services().feature_queries.get_public_system_features().model_dump(mode="json"),
-                "console_web_url": dify_config.CONSOLE_WEB_URL.rstrip("/"),
-            },
-        )
+        return dump_response(WebSystemFeatureResponse, application_services().feature_queries.get_web_system_features())

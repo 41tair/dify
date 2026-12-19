@@ -9,10 +9,10 @@ from flask import Flask
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from clients.plugin.auth_entities import CredentialCheckResult
 from controllers.web import app as app_controller
 from controllers.web import bp, connection_preflight, wraps
-from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.ext_application_services import ApplicationServices
 from models.model import App, AppMode, EndUser, Site
 from models.workflow import Workflow
@@ -67,6 +67,7 @@ def client(
 
     definitions = AppDefinitionQueryService(
         parameter_limits=app_parameter_limits,
+        web_login=web_login_settings,
         definitions=AppDefinitionQueryRepository(session_factory=harness.base.sessions),
         plugin_verified=lambda *_args: True,
         plugin_readme=plugin_readme,

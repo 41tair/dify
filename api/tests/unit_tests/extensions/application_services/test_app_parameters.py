@@ -1,7 +1,7 @@
 import pytest
 
+from adapters.webapp.parameters import app_parameter_limits
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from extensions.application_services.app_parameters import app_parameter_limits
 from tests.helpers.unit.config_override import apply_config_overrides
 
 

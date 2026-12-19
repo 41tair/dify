@@ -15,11 +15,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound, Unauthorized
 
+from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN, HEADER_NAME_PASSPORT
 from controllers.web import app as app_controller
 from controllers.web import bp, login, passport, site, wraps
 from enums import DeploymentEdition
-from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
 from machinery.logging_context import clear_request_context, get_identity_context
@@ -163,6 +163,7 @@ def _harness(
         ),
         app_definitions=AppDefinitionQueryService(
             parameter_limits=app_parameter_limits,
+            web_login=web_login_settings,
             definitions=definitions,
             plugin_verified=base_services.app_definitions._plugin_verified,
             plugin_readme=base_services.app_definitions._plugin_readme,
@@ -175,7 +176,7 @@ def _harness(
             file_service=build_file_service(session_factory=factory),
             workspace_features=lambda _: FeatureModel(),
             files_url="https://files.example",
-            deployment_edition=DeploymentEdition.CLOUD,
+            require_copyright_entitlement=True,
         ),
     )
     metadata_calls = tuple(

@@ -265,3 +265,14 @@ class ConsoleSystemFeatures(SystemFeatureModel):
             "Falls back to the Console frontend URL; an empty string means the same-origin root."
         ),
     )
+
+
+class WebSystemFeatures(SystemFeatureModel):
+    """Extend public bootstrap with the Web-only Account login entry point."""
+
+    console_web_url: str = Field(
+        description=(
+            "Web console base URL, preserving its deployment base path; independent of whether Account login "
+            "is enabled. An empty string means the same-origin root."
+        ),
+    )

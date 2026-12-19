@@ -72,3 +72,9 @@ def get_parameters_from_feature_dict(
         ),
         "system_parameters": limits.system.copy(),
     }
+
+
+class WebLoginSettings(TypedDict):
+    allow_anonymous_end_user_auth: bool
+    account_login_enabled: bool
+    console_web_url: str

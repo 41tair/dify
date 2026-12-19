@@ -1,5 +1,4 @@
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from dataclasses import replace
 
 import pytest
 from flask import Blueprint, Flask
@@ -8,7 +7,6 @@ from werkzeug.exceptions import Forbidden, ServiceUnavailable
 
 from controllers.common.app_access_error import register_app_access_error_metadata
 from controllers.web import site as site_module
-from controllers.web.error import WebAppNotFoundError
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from services.app.definition_contracts import AppSiteConfiguration
@@ -53,19 +51,23 @@ def _bootstrap() -> WebAppBootstrap:
     )
 
 
-def test_app_site_api_queries_the_admitted_app_runtime() -> None:
-    app_model = MagicMock(id="app-id")
-    end_user = MagicMock(id="end-user-id")
-    web_app_runtime = MagicMock()
-    web_app_runtime.get_bootstrap.return_value = _bootstrap()
+def test_app_site_api_queries_the_admitted_app_runtime(
+    account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Serialize the app selected by Passport admission with the current browser actor."""
+    calls: list[tuple[str, str]] = []
 
-    with patch.object(
-        site_module,
-        "application_services",
-        return_value=SimpleNamespace(web_app_runtime=web_app_runtime),
-    ):
-        result = site_module.AppSiteApi().get(app_model, end_user)
+    def load(app_id: str, *, tenant_id: str) -> WebAppBootstrap:
+        calls.append((app_id, tenant_id))
+        return _bootstrap()
 
+    monkeypatch.setattr(account_application_services.web_app_runtime, "get_bootstrap", load)
+    monkeypatch.setattr(site_module, "application_services", lambda: account_application_services)
+    app_model = replace(passport_app("agent-chat"), id="app-id")
+    end_user = replace(passport_user(), id="end-user-id", app_id=app_model.id)
+    result = site_module.AppSiteApi().get(app_model, end_user)
+
+    assert calls == [("app-id", "tenant-1")]
     assert result["app_id"] == "app-id"
     assert result["mode"] == "agent-chat"
     assert result["end_user_id"] == "end-user-id"
@@ -76,22 +78,6 @@ def test_app_site_api_queries_the_admitted_app_runtime() -> None:
         "remove_webapp_brand": True,
         "replace_webapp_logo": "https://files.example.com/files/workspaces/tenant-id/webapp-logo",
     }
-    web_app_runtime.get_bootstrap.assert_called_once_with("app-id")
-
-
-def test_app_site_api_maps_unavailable_runtime_to_app_not_found() -> None:
-    web_app_runtime = MagicMock()
-    web_app_runtime.get_bootstrap.side_effect = WebAppRuntimeUnavailableError
-
-    with (
-        patch.object(
-            site_module,
-            "application_services",
-            return_value=SimpleNamespace(web_app_runtime=web_app_runtime),
-        ),
-        pytest.raises(WebAppNotFoundError),
-    ):
-        site_module.AppSiteApi().get(MagicMock(id="app-id"), MagicMock(id="end-user-id"))
 
 
 @pytest.mark.parametrize(

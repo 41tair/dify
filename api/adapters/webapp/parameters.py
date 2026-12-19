@@ -2,7 +2,7 @@
 
 from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from services.app.parameters import AppParameterLimits
+from services.app.parameters import AppParameterLimits, WebLoginSettings
 
 
 def app_parameter_limits() -> AppParameterLimits:
@@ -17,3 +17,12 @@ def app_parameter_limits() -> AppParameterLimits:
             "workflow_file_upload_limit": dify_config.WORKFLOW_FILE_UPLOAD_LIMIT,
         },
     )
+
+
+def web_login_settings() -> WebLoginSettings:
+    """Preserve deployment prefixes when exposing the console URL to Web clients."""
+    return {
+        "allow_anonymous_end_user_auth": dify_config.END_USER_AUTH_ALLOW_ANONYMOUS,
+        "account_login_enabled": dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
+        "console_web_url": dify_config.CONSOLE_WEB_URL.rstrip("/"),
+    }

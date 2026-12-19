@@ -11,12 +11,14 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from pydantic import BaseModel, Field
 
+from services.entities.passport_entities import WebPassportResult
 from services.web_identity_service import WebIdentityError, WebIdentityService
 from services.web_login_redirect import is_web_account_origin, resolve_web_login_redirect
 from services.web_passport_service import (
     WebPassportAccountExchangeDisabledError,
     WebPassportNotFoundError,
     WebPassportRepository,
+    WebPassportService,
     WebPassportTokenGateway,
     WebPassportUnauthorizedError,
 )
@@ -90,6 +92,7 @@ class WebLoginHandoffService:
         grants: WebLoginGrantStore,
         onboarding: EndUserOnboardingStore,
         apps: WebPassportRepository,
+        passports: WebPassportService,
         identities: WebIdentityService,
         tokens: WebPassportTokenGateway,
         enabled: bool,
@@ -100,6 +103,7 @@ class WebLoginHandoffService:
         self._grants = grants
         self._onboarding = onboarding
         self._apps = apps
+        self._passports = passports
         self._identities = identities
         self._tokens = tokens
         self._enabled = enabled
@@ -214,6 +218,17 @@ class WebLoginHandoffService:
         if app is None or app.app_id != grant.app_id or app.tenant_id != grant.tenant_id:
             raise WebPassportNotFoundError()
         return self._consume_grant(key, grant)
+
+    def exchange_passport(
+        self, *, app_code: str, code: str, code_verifier: str
+    ) -> tuple[WebLoginSession, WebPassportResult]:
+        """Redeem one bound grant before checking live Account access and issuing the App Passport.
+
+        A failed issuance cannot reuse the consumed grant or return a browser login cookie.
+        """
+        session = self.redeem(app_code=app_code, code=code, code_verifier=code_verifier)
+        passport = self._passports.issue_for_account(app_code=app_code, access_token=session.access_token)
+        return session, passport
 
     def redeem_portal(self, *, code: str, code_verifier: str) -> WebLoginSession:
         """Exchange a live portal code and its S256 verifier for a Web-only Account session.

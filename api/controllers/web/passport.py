@@ -116,21 +116,14 @@ class PassportResource(Resource):
     @error_responses(ConnectionLoginRequiredError, WebLoginUnavailableHTTPError)
     @model_validate(PassportLoginPayload)
     def post(self, payload: PassportLoginPayload):
+        """Set a Web-only cookie after a successful App-bound exchange and prevent response caching."""
         app_code = request.headers.get(HEADER_NAME_APP_CODE)
         if not app_code:
             raise Unauthorized("X-App-Code header is missing.")
         with web_app_access_errors(), web_login_errors():
-            login_session = application_services().web_login_handoff.redeem(
-                app_code=app_code, code=payload.login_code, code_verifier=payload.code_verifier
-            )
             try:
-                result = application_services().web_passport.issue(
-                    WebPassportRequest(
-                        app_code=app_code,
-                        user_session_id=None,
-                        access_token=login_session.access_token,
-                        mode=LoginMode.END_USER,
-                    )
+                login_session, result = application_services().web_login_handoff.exchange_passport(
+                    app_code=app_code, code=payload.login_code, code_verifier=payload.code_verifier
                 )
             except WebPassportAccessDeniedError as exc:
                 raise WebAppAuthAccessDeniedError() from exc

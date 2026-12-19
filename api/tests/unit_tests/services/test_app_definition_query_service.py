@@ -3,8 +3,8 @@ from unittest.mock import MagicMock, create_autospec, patch
 import pytest
 
 import services.app_definition_query_service as module
+from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from core.tools.entities.common_entities import I18nObject
-from extensions.application_services.app_parameters import app_parameter_limits
 from machinery.context import AppRequestContext
 from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.app.definition_contracts import (
@@ -29,6 +29,7 @@ def _service() -> tuple[AppDefinitionQueryService, MagicMock]:
     return (
         AppDefinitionQueryService(
             parameter_limits=app_parameter_limits,
+            web_login=web_login_settings,
             definitions=definitions,
             plugin_verified=lambda *_args: False,
             plugin_readme=lambda *_args: "# Plugin documentation",

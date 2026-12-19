@@ -2,10 +2,10 @@
 
 from typing import Any
 
+from adapters.webapp.parameters import app_parameter_limits
 from controllers.common.fields import Parameters
 from controllers.openapi._input_schema import EMPTY_INPUT_SCHEMA, build_input_schema
 from controllers.openapi._models import AppDescribeInfo, AppDescribeResponse, AppListRow
-from extensions.application_services.app_parameters import app_parameter_limits
 from libs.helper import dump_response
 from models.model import AppMode
 from services.app.definition_contracts import AppParameterConfig

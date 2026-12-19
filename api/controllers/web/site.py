@@ -2,20 +2,16 @@ from typing import Any, Self
 
 from pydantic import AliasChoices, Field
 
-from configs import dify_config
 from controllers.common.schema import register_response_schema_models
 from controllers.web import web_ns
 from controllers.web.error import WebAppNotFoundError
 from controllers.web.wraps import WebApiResource
-from enums import DeploymentEdition
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
-from libs.helper import build_icon_url, dump_response
-from models.account import Tenant
-from models.model import App, AppMode, Site
-from services.entities.feature_entities import FeatureModel
+from libs.helper import dump_response
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
-from services.web_app_runtime_query_service import WebAppRuntimeUnavailableError
+from services.web_app_runtime_query_service import WebAppBootstrap, WebAppRuntimeUnavailableError
 
 
 class WebSiteResponse(ResponseModel):
@@ -78,47 +74,9 @@ class WebAppSiteResponse(ResponseModel):
     custom_config: WebAppCustomConfigResponse | None = None
 
     @classmethod
-    def from_app_site(
-        cls,
-        *,
-        tenant: Tenant,
-        app_model: App,
-        mode: AppMode,
-        site: Site,
-        end_user_id: str | None,
-        features: FeatureModel,
-        can_replace_logo: bool,
-        icon_url: str | None = None,
-    ) -> Self:
-        custom_config = None
-        if can_replace_logo:
-            replace_webapp_logo = (
-                f"{dify_config.FILES_URL}/files/workspaces/{tenant.id}/webapp-logo"
-                if tenant.custom_config_dict.get("replace_webapp_logo")
-                else None
-            )
-            custom_config = WebAppCustomConfigResponse(
-                remove_webapp_brand=tenant.custom_config_dict.get("remove_webapp_brand", False),
-                replace_webapp_logo=replace_webapp_logo,
-            )
-
-        site_response = WebSiteResponse.model_validate(site, from_attributes=True)
-        site_response.icon_url = icon_url if icon_url is not None else build_icon_url(site.icon_type, site.icon)
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and not features.webapp_copyright_enabled:
-            site_response.copyright = None
-            site_response.input_placeholder = None
-
-        return cls(
-            app_id=app_model.id,
-            mode=mode,
-            end_user_id=end_user_id,
-            enable_site=app_model.enable_site,
-            site=site_response,
-            model_config_=None,
-            plan=tenant.plan,
-            can_replace_logo=can_replace_logo,
-            custom_config=custom_config,
-        )
+    def from_bootstrap(cls, bootstrap: WebAppBootstrap, *, end_user_id: str | None) -> Self:
+        """Attach the admitted actor or leave it absent for public forms without exposing model configuration."""
+        return cls.model_validate({**bootstrap._asdict(), "end_user_id": end_user_id})
 
 
 register_response_schema_models(
@@ -142,22 +100,12 @@ class AppSiteApi(WebApiResource):
     )
     @web_ns.response(200, "Success", web_ns.models[WebAppSiteResponse.__name__])
     def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
-        """Retrieve app site info."""
+        """Load the admitted tenant and App site, attaching only the current browser actor."""
         try:
-            bootstrap = application_services().web_app_runtime.get_bootstrap(app_model.id)
+            bootstrap = application_services().web_app_runtime.get_bootstrap(
+                app_model.id, tenant_id=app_model.tenant_id
+            )
         except WebAppRuntimeUnavailableError:
             raise WebAppNotFoundError() from None
 
-        return dump_response(
-            WebAppSiteResponse,
-            {
-                "app_id": bootstrap.app_id,
-                "mode": bootstrap.mode,
-                "end_user_id": end_user.id,
-                "enable_site": bootstrap.enable_site,
-                "site": bootstrap.site,
-                "plan": bootstrap.plan,
-                "can_replace_logo": bootstrap.can_replace_logo,
-                "custom_config": bootstrap.custom_config,
-            },
-        )
+        return dump_response(WebAppSiteResponse, WebAppSiteResponse.from_bootstrap(bootstrap, end_user_id=end_user.id))

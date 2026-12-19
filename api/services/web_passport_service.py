@@ -1,5 +1,6 @@
 """Issue and revalidate passports for deployed Web applications."""
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -19,6 +20,8 @@ from services.entities.passport_entities import (
     WebPassportResult,
 )
 from services.web_identity_service import WebIdentityError, WebIdentityService
+
+logger = logging.getLogger(__name__)
 
 
 class WebAppAuthType(StrEnum):
@@ -88,6 +91,8 @@ class WebPassportRepository(Protocol):
 
 
 class WebPassportAuthGateway(Protocol):
+    def requires_permission_check(self, app_id: str) -> bool: ...
+
     def is_webapp_auth_enabled(self) -> bool: ...
 
     def get_configured_access_mode(self, *, app_id: str) -> WebAppAccessMode: ...
@@ -206,6 +211,31 @@ class WebPassportService:
             return WebAppGrant(mode, user_id, datetime.fromtimestamp(granted_at, tz=UTC))
         except (OSError, OverflowError, ValueError):
             raise WebPassportAccessDeniedError() from None
+
+    def check_permission(self, *, app_id: str, read_passport: Callable[[], str | None]) -> bool:
+        """Check the permission probe without resolving an EndUser or issuing credentials.
+
+        Only internal apps require a signed internal identity. Resolve the access
+        policy first so public and external probes never read browser credentials.
+        """
+        if not self._auth.requires_permission_check(app_id):
+            return True
+        try:
+            token = read_passport()
+            if not token:
+                raise WebPassportAuthenticationRequiredError()
+            claims = self._tokens.verify(token)
+        except WebPassportUnauthorizedError as error:
+            raise WebPassportAuthenticationRequiredError() from error
+        except WebPassportAuthenticationRequiredError:
+            raise
+        except Exception:
+            logger.exception("Unexpected error during auth verification")
+            raise
+        user_id = claims.get("user_id")
+        if claims.get("auth_type") != WebAppAuthType.INTERNAL or not user_id:
+            raise WebPassportAuthenticationRequiredError()
+        return self._auth.is_user_allowed(user_id=str(user_id), app_id=app_id)
 
     def issue(self, request: WebPassportRequest) -> WebPassportResult:
         """Authorize one live app and issue a passport only after required login and permission checks."""

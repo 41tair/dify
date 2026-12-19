@@ -17,7 +17,12 @@ from services.app.definition_contracts import (
     AppToolIconSource,
     WebAppParameterConfig,
 )
-from services.app.parameters import AppParameterLimits, AppParametersDict, get_parameters_from_feature_dict
+from services.app.parameters import (
+    AppParameterLimits,
+    AppParametersDict,
+    WebLoginSettings,
+    get_parameters_from_feature_dict,
+)
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevisions
 from services.workflow.tool_credentials import (
@@ -40,6 +45,10 @@ class WebAppParametersDict(AppParametersDict):
     connection_revision: str | None
     requires_end_user_connections: bool
     connection_requirements: tuple[WebAppConnectionRequirement, ...]
+
+
+class WebBootstrapParameters(WebAppParametersDict, WebLoginSettings):
+    """Only public Web bootstrap adds sign-in settings."""
 
 
 class AppDefinitionQuery(Protocol):
@@ -65,6 +74,7 @@ class AppDefinitionQueryService:
         *,
         definitions: AppDefinitionQuery,
         parameter_limits: Callable[[], AppParameterLimits],
+        web_login: Callable[[], WebLoginSettings],
         builtin_icon_url_prefix: str,
         connection_revisions: ConnectionRevisions,
         plugin_verified: Callable[[str, str], bool],
@@ -72,6 +82,7 @@ class AppDefinitionQueryService:
         plugin_asset: Callable[[str, str, str], bytes],
     ) -> None:
         self._parameter_limits = parameter_limits
+        self._web_login = web_login
         self._definitions = definitions
         self._connection_revisions = connection_revisions
         self._builtin_icon_url_prefix = builtin_icon_url_prefix
@@ -95,6 +106,10 @@ class AppDefinitionQueryService:
             raise AppDefinitionUnavailableError from None
 
         return self._map_parameters(config)
+
+    def get_web_bootstrap_parameters(self, app_id: str, tenant_id: str) -> WebBootstrapParameters:
+        """Resolve a published definition before adding deployment login options."""
+        return {**self.get_web_parameters(app_id, tenant_id), **self._web_login()}
 
     def get_web_parameters(self, app_id: str, tenant_id: str) -> WebAppParametersDict:
         """Read inputs and connection requirements from one published definition."""

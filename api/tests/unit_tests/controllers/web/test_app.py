@@ -15,6 +15,7 @@ from flask.testing import FlaskClient
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 
+from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from controllers.common.errors import InvalidArgumentError
 from controllers.web import app as app_controller
 from controllers.web import bp, wraps
@@ -34,7 +35,6 @@ from controllers.web.error import (
 )
 from core.plugin.impl.exc import PluginDaemonBadRequestError
 from enums import WebAppAccessMode
-from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
 from libs.passport import PassportService
@@ -55,7 +55,6 @@ from services.webapp_access_query_service import (
     WebAppAccessUnavailableError,
 )
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
-from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
 PASSPORT_SECRET = "test-secret-that-is-at-least-32-bytes"
@@ -349,6 +348,11 @@ class TestAppAccessMode:
 # AppWebAuthPermission
 # ---------------------------------------------------------------------------
 class TestAppWebAuthPermission:
+    @pytest.fixture(autouse=True)
+    def configure_signer(self, config_overrides: Callable[..., None]) -> None:
+        """Build the real Web Passport graph with the signing key used by these browser requests."""
+        config_overrides(SECRET_KEY=PASSPORT_SECRET)
+
     def test_returns_true_without_reading_passport_when_no_permission_check_required(
         self,
         real_application_services: ApplicationServices,
@@ -411,15 +415,14 @@ class TestAppWebAuthPermission:
         )
         monkeypatch.setattr(real_application_services.webapp_access, "is_user_allowed", is_user_allowed)
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            passport = PassportService().issue({"user_id": user_id, "auth_type": "internal"})
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
-            with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
-                result = AppWebAuthPermission().get()
+        passport = PassportService().issue({"user_id": user_id, "auth_type": "internal"})
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
+        with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
+            result = AppWebAuthPermission().get()
 
         assert result == {"result": allowed}
         assert permission_checks == ["app-1"]
@@ -452,16 +455,15 @@ class TestAppWebAuthPermission:
             lambda *, user_id, app_id: access_checks.append((user_id, app_id)),
         )
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            passport = PassportService().issue(decoded)
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
-            with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
-                with pytest.raises(WebAppAuthRequiredError):
-                    AppWebAuthPermission().get()
+        passport = PassportService().issue(decoded)
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
+        with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
+            with pytest.raises(WebAppAuthRequiredError):
+                AppWebAuthPermission().get()
 
         assert access_checks == []
 
@@ -492,18 +494,17 @@ class TestAppWebAuthPermission:
         )
         monkeypatch.setattr(real_application_services.webapp_access, "is_user_allowed", is_user_allowed)
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            passport = PassportService().issue({"user_id": "user-1", "auth_type": "internal"})
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
-            with (
-                app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}),
-                pytest.raises(WebAppAccessServiceUnavailableError) as raised,
-            ):
-                AppWebAuthPermission().get()
+        passport = PassportService().issue({"user_id": "user-1", "auth_type": "internal"})
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
+        with (
+            app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}),
+            pytest.raises(WebAppAccessServiceUnavailableError) as raised,
+        ):
+            AppWebAuthPermission().get()
 
         assert raised.value.data == {
             "code": "web_app_access_unavailable",
@@ -570,22 +571,21 @@ class TestAppWebAuthPermission:
             lambda *, user_id, app_id: access_checks.append((user_id, app_id)),
         )
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            if description == "Token has expired.":
-                passport = jwt.encode({"exp": 0}, PASSPORT_SECRET, algorithm="HS256")
-            elif description == "Invalid token signature.":
-                passport = jwt.encode({"user_id": "user-1"}, OTHER_PASSPORT_SECRET, algorithm="HS256")
-            else:
-                passport = "not-a-jwt"
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
+        if description == "Token has expired.":
+            passport = jwt.encode({"exp": 0}, PASSPORT_SECRET, algorithm="HS256")
+        elif description == "Invalid token signature.":
+            passport = jwt.encode({"user_id": "user-1"}, OTHER_PASSPORT_SECRET, algorithm="HS256")
+        else:
+            passport = "not-a-jwt"
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
 
-            with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
-                with pytest.raises(WebAppAuthRequiredError) as raised:
-                    AppWebAuthPermission().get()
+        with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
+            with pytest.raises(WebAppAuthRequiredError) as raised:
+                AppWebAuthPermission().get()
 
         assert raised.value.data == {
             "code": "web_sso_auth_required",
@@ -637,7 +637,6 @@ def asset_reader() -> Iterator[MagicMock]:
 @pytest.fixture
 def asset_client(
     asset_harness: OAuthHarness,
-    asset_reader: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
     application_service_graph: ApplicationServices,
 ) -> Iterator[FlaskClient]:
@@ -651,10 +650,11 @@ def asset_client(
 
     definitions = AppDefinitionQueryService(
         parameter_limits=app_parameter_limits,
+        web_login=web_login_settings,
         definitions=AppDefinitionQueryRepository(session_factory=asset_harness.base.sessions),
         plugin_verified=lambda *_args: False,
         plugin_readme=lambda *_args: "",
-        plugin_asset=asset_reader,
+        plugin_asset=application_service_graph.app_definitions._plugin_asset,
         builtin_icon_url_prefix="",
         connection_revisions=PluginConnectionRevisions(
             providers=asset_harness.providers, snapshots=asset_harness.base.repository
@@ -760,6 +760,7 @@ def test_asset_maps_package_lookup_failure(
     assert "asset missing" not in response.get_data(as_text=True)
 
 
+@pytest.mark.usefixtures("asset_reader")
 def test_guest_can_read_assets_when_personal_connection_creation_requires_login(
     asset_client: FlaskClient, asset_harness: OAuthHarness, config_overrides: Callable[..., None]
 ) -> None:

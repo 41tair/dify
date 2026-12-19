@@ -8,12 +8,14 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
 
+from adapters.webapp.form_site import form_site_bootstrap
 from controllers.web.error import WebAppNotFoundError
 from controllers.web.site import AppSiteApi, WebAppSiteResponse, WebModelConfigResponse
 from models import Tenant, TenantStatus
 from models.account import TenantCustomConfigDict
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, CustomizeTokenStrategy, EndUser, IconType, Site
+from repositories.web_passport_repository import web_passport_identity
 from services.entities.feature_entities import FeatureModel
 
 
@@ -87,10 +89,11 @@ class TestAppSiteApi:
         app_model = _create_app(db_session_with_containers, tenant.id)
         _create_site(db_session_with_containers, app_model.id)
         end_user = _end_user(tenant.id, app_model.id)
+        identity = web_passport_identity(app_model, end_user, app_code=f"code-{app_model.id[-6:]}")
         mock_features.return_value = FeatureModel(can_replace_logo=False)
 
         with app.test_request_context("/site"):
-            result = AppSiteApi().get(app_model, end_user)
+            result = AppSiteApi().get(identity.app, identity.end_user)
 
         assert result["app_id"] == app_model.id
         assert result["end_user_id"] == end_user.id
@@ -103,10 +106,11 @@ class TestAppSiteApi:
         tenant = _create_tenant(db_session_with_containers)
         app_model = _create_app(db_session_with_containers, tenant.id)
         end_user = _end_user(tenant.id, app_model.id)
+        identity = web_passport_identity(app_model, end_user, app_code=f"code-{app_model.id[-6:]}")
 
         with app.test_request_context("/site"):
             with pytest.raises(WebAppNotFoundError):
-                AppSiteApi().get(app_model, end_user)
+                AppSiteApi().get(identity.app, identity.end_user)
 
     def test_archived_tenant_raises_not_found(self, app: Flask, db_session_with_containers: Session) -> None:
         app.config["RESTX_MASK_HEADER"] = "X-Fields"
@@ -114,10 +118,11 @@ class TestAppSiteApi:
         app_model = _create_app(db_session_with_containers, tenant.id)
         _create_site(db_session_with_containers, app_model.id)
         end_user = _end_user(tenant.id, app_model.id)
+        identity = web_passport_identity(app_model, end_user, app_code=f"code-{app_model.id[-6:]}")
 
         with app.test_request_context("/site"):
             with pytest.raises(WebAppNotFoundError):
-                AppSiteApi().get(app_model, end_user)
+                AppSiteApi().get(identity.app, identity.end_user)
 
 
 def _tenant_model(*, plan: str = "basic", custom_config: TenantCustomConfigDict | None = None) -> Tenant:
@@ -142,14 +147,14 @@ class TestWebAppSiteResponse:
     def test_basic_fields(self) -> None:
         tenant = _tenant_model()
         app_model = _app_model(tenant=tenant)
-        response = WebAppSiteResponse.from_app_site(
-            tenant=tenant,
-            app_model=app_model,
-            mode=AppMode.CHAT,
-            site=_site_model(app_id=app_model.id),
+        response = WebAppSiteResponse.from_bootstrap(
+            form_site_bootstrap(
+                tenant=tenant,
+                app_model=app_model,
+                site=_site_model(app_id=app_model.id),
+                features=FeatureModel(can_replace_logo=False, webapp_copyright_enabled=True),
+            ),
             end_user_id="eu-1",
-            features=FeatureModel(can_replace_logo=False, webapp_copyright_enabled=True),
-            can_replace_logo=False,
         )
 
         assert response.app_id == app_model.id
@@ -175,14 +180,14 @@ class TestWebAppSiteResponse:
         site.copyright = None
         site.privacy_policy = None
 
-        response = WebAppSiteResponse.from_app_site(
-            tenant=tenant,
-            app_model=app_model,
-            mode=AppMode.CHAT,
-            site=site,
+        response = WebAppSiteResponse.from_bootstrap(
+            form_site_bootstrap(
+                tenant=tenant,
+                app_model=app_model,
+                site=site,
+                features=FeatureModel(can_replace_logo=False, webapp_copyright_enabled=True),
+            ),
             end_user_id=None,
-            features=FeatureModel(can_replace_logo=False, webapp_copyright_enabled=True),
-            can_replace_logo=False,
         )
 
         dumped = response.model_dump(mode="json")
@@ -196,21 +201,21 @@ class TestWebAppSiteResponse:
         assert dumped["site"]["privacy_policy"] is None
         assert dumped["site"]["custom_disclaimer"] == ""
 
-    @patch("controllers.web.site.dify_config.FILES_URL", "https://files.example.com")
+    @patch("adapters.webapp.form_site.dify_config.FILES_URL", "https://files.example.com")
     def test_can_replace_logo_sets_custom_config(self) -> None:
         tenant = _tenant_model(
             plan="pro",
             custom_config={"remove_webapp_brand": True, "replace_webapp_logo": "enabled"},
         )
         app_model = _app_model(tenant=tenant)
-        response = WebAppSiteResponse.from_app_site(
-            tenant=tenant,
-            app_model=app_model,
-            mode=AppMode.CHAT,
-            site=_site_model(app_id=app_model.id),
+        response = WebAppSiteResponse.from_bootstrap(
+            form_site_bootstrap(
+                tenant=tenant,
+                app_model=app_model,
+                site=_site_model(app_id=app_model.id),
+                features=FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True),
+            ),
             end_user_id="eu-1",
-            features=FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True),
-            can_replace_logo=True,
         )
 
         assert response.can_replace_logo is True

@@ -5,7 +5,8 @@ import contextvars
 import inspect
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
+from unittest.mock import Mock
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
@@ -22,14 +23,12 @@ from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_app import app_generator
 from core.app.apps.agent_app.app_config_manager import AgentAppConfig
-from core.app.apps.agent_app.app_generator import (
-    AgentAppGenerator,
-    AgentAppGeneratorError,
-    AgentAppNotPublishedError,
-)
+from core.app.apps.agent_app.app_generator import AgentAppGenerator
+from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import AgentAppGenerateEntity
 from core.app.entities.queue_entities import (
+    AppQueueEvent,
     QueueAnnotationReplyEvent,
     QueueLLMChunkEvent,
     QueueMessageEndEvent,
@@ -56,6 +55,10 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, Message, MessageAnnotation
+from runtime_contracts.agent_app import (
+    AgentAppGeneratorError,
+    AgentAppNotPublishedError,
+)
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
@@ -486,6 +489,7 @@ class TestAppGeneratorCases:
             queue_manager = mocker.MagicMock()
             self._call(generator, mocker, queue_manager)
             runner.run.assert_called_once()
+            assert isinstance(generator._resolve_agent_by_id, Mock)
             assert resolver_sessions == [generator._resolve_agent_by_id.call_args.kwargs["session"]]
             assert resolver_sessions[0].get_bind() is not None
             assert runner.run.call_args.kwargs["home_snapshot_id"] == "home-1"
@@ -628,11 +632,15 @@ answer, or pass through a possibly moderation-sanitized query.
 """
 
 
-class _FakeQueueManager:
+class _FakeQueueManager(AppQueueManager):
+    """Record published events in memory without opening the Redis-backed task queue."""
+
     def __init__(self) -> None:
         self.events: list[Any] = []
 
-    def publish(self, event: Any, _from: Any) -> None:
+    @override
+    def _publish(self, event: AppQueueEvent, pub_from: PublishFrom) -> None:
+        """Retain validated events for the current test only."""
         self.events.append(event)
 
 
@@ -706,14 +714,20 @@ def _patch_annotation(monkeypatch: pytest.MonkeyPatch, *, reply=None) -> None:
 
 def _answer_text(events: list[Any]) -> str:
     end = next(e for e in events if isinstance(e, QueueMessageEndEvent))
-    return end.llm_result.message.content
+    assert end.llm_result is not None
+    content = end.llm_result.message.content
+    assert isinstance(content, str)
+    return content
 
 
 def _saved_user_query(events: list[Any]) -> str:
     end = next(e for e in events if isinstance(e, QueueMessageEndEvent))
+    assert end.llm_result is not None
     prompt_messages = end.llm_result.prompt_messages
     assert len(prompt_messages) == 1
-    return prompt_messages[0].content
+    content = prompt_messages[0].content
+    assert isinstance(content, str)
+    return content
 
 
 class TestInputGuardsCases:
@@ -798,6 +812,7 @@ class TestInputGuardsCases:
             )
 
             assert handled is True
+            assert annotation_reply is not None
             assert annotation_reply.id == "anno-1"
             assert qm.events == []
 

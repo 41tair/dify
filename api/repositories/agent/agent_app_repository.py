@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from constants.app import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE
 from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
@@ -173,7 +174,7 @@ from services.entities.app_entities import (
 from services.entities.message_entities import MessageAccount
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
 from services.errors.app_model_config import AppModelConfigBrokenError
-from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
+from services.icon_configuration import is_valid_image_icon
 
 
 class AgentAppRepository:

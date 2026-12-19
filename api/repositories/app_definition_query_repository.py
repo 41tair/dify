@@ -611,22 +611,19 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
 
             return map_site_configuration(site)
 
-    def get_runtime_record(self, app_id: str) -> WebAppRuntimeRecord | None:
+    def get_runtime_record(self, app_id: str, *, tenant_id: str) -> WebAppRuntimeRecord | None:
+        """Resolve the admitted App, site and owning workspace in one read before external feature or icon lookups."""
         with self._session_factory() as session:
-            app = session.get(App, app_id)
-            if app is None:
+            row = session.execute(
+                select(App, Site, Tenant)
+                .join_from(App, Site, Site.app_id == App.id)
+                .join_from(App, Tenant, Tenant.id == App.tenant_id)
+                .where(App.id == app_id, App.tenant_id == tenant_id)
+                .limit(1)
+            ).one_or_none()
+            if row is None:
                 return None
-
-            site = session.scalar(select(Site).where(Site.app_id == app_id).limit(1))
-            if site is None:
-                return None
-
-            tenant = session.get(Tenant, app.tenant_id)
-            if tenant is None:
-                return None
-
-            app_id = app.id
-            tenant_id = app.tenant_id
+            app, site, tenant = row
             enable_site = app.enable_site
             site_configuration = map_site_configuration(site)
             plan = tenant.plan

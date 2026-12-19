@@ -12,6 +12,16 @@ from werkzeug.exceptions import NotFound
 
 from constants.languages import supported_language
 from controllers.common.account import AccountProfilePatchPayload
+from controllers.common.account_email import (
+    ChangeEmailResetPayload,
+    ChangeEmailSendPayload,
+    ChangeEmailValidityPayload,
+    CheckEmailUniquePayload,
+    check_change_email_available,
+    reset_change_email,
+    send_change_email_code,
+    verify_change_email_code,
+)
 from controllers.common.authorization_server import relayed_access_errors
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import (
@@ -70,11 +80,10 @@ from fields.member_fields import AccountProfileResponse, AccountResponse
 from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
-from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to_timestamp
-from machinery.context import AccountRequestContext, RequestContext
+from libs.helper import EmailStr, dump_response, timezone, to_timestamp
+from machinery.context import RequestContext
 from services import account_errors
 from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER
-from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
 from services.errors.file import UploadFileDeliveryNotFoundError
 from services.feature_service import FeatureService
@@ -132,28 +141,6 @@ class EducationAutocompleteQuery(BaseModel):
     keywords: str
     page: int = 0
     limit: int = 20
-
-
-class ChangeEmailSendPayload(BaseModel):
-    email: EmailStr
-    language: str | None = None
-    phase: str | None = None
-    token: str | None = None
-
-
-class ChangeEmailValidityPayload(BaseModel):
-    email: EmailStr
-    code: str
-    token: str
-
-
-class ChangeEmailResetPayload(BaseModel):
-    new_email: EmailStr
-    token: str
-
-
-class CheckEmailUniquePayload(BaseModel):
-    email: EmailStr
 
 
 register_schema_models(
@@ -680,100 +667,6 @@ class EducationAutoCompleteApi(Resource):
         return dump_response(EducationAutocompleteResponse, institutions)
 
 
-def send_change_email_code(
-    context: AccountRequestContext | RequestContext, args: ChangeEmailSendPayload
-) -> SimpleResultDataResponse:
-    """Send an admitted Account's challenge using the existing Console arguments and HTTP errors.
-
-    The caller must validate admission and payload first. Challenge creation does not
-    change the Account; service failures retain their existing Console responses.
-    """
-    ip_address = extract_remote_ip(request)
-    try:
-        token = application_services().accounts.change_email.send_code(
-            context,
-            requested_email=args.email,
-            language=args.language,
-            phase=args.phase,
-            predecessor_token=args.token,
-            ip_address=ip_address,
-        )
-    except account_errors.ChangeEmailSendIPLimitedError:
-        raise EmailSendIpLimitError() from None
-    except account_errors.ChangeEmailSendRateLimitError as error:
-        raise EmailChangeRateLimitExceededError(error.retry_after_minutes) from None
-    except account_errors.InvalidChangeEmailTokenError:
-        raise InvalidTokenError() from None
-    except account_errors.InvalidChangeEmailAddressError:
-        raise InvalidEmailError() from None
-    except account_errors.AccountNotFoundError:
-        raise AccountNotFound() from None
-    return SimpleResultDataResponse(result="success", data=token)
-
-
-def verify_change_email_code(
-    context: AccountRequestContext | RequestContext, args: ChangeEmailValidityPayload
-) -> VerificationTokenResponse:
-    """Verify an admitted Account's validated challenge using the existing Console error contract.
-
-    Success promotes the verification token without changing identity; invalid codes
-    and token state retain the service's security accounting and HTTP responses.
-    """
-    try:
-        verification = application_services().accounts.change_email.verify_code(
-            context, email=args.email, code=args.code, token=args.token
-        )
-    except account_errors.ChangeEmailVerificationLimitError:
-        raise EmailChangeLimitError() from None
-    except account_errors.InvalidChangeEmailTokenError:
-        raise InvalidTokenError() from None
-    except account_errors.InvalidChangeEmailAddressError:
-        raise InvalidEmailError() from None
-    except account_errors.InvalidChangeEmailCodeError:
-        raise EmailCodeError() from None
-    return VerificationTokenResponse(is_valid=True, email=verification.email, token=verification.token)
-
-
-def reset_change_email(
-    context: AccountRequestContext | RequestContext, args: ChangeEmailResetPayload
-) -> AccountSnapshot:
-    """Reset an admitted Account's verified email with the existing Console behavior and errors.
-
-    The caller supplies a validated payload and serializes the returned Account.
-    Rejected verification or policy checks cannot update identity.
-    """
-    try:
-        return application_services().accounts.change_email.reset(context, new_email=args.new_email, token=args.token)
-    except account_errors.AccountEmailDomainSuspendedError:
-        raise EmailDomainSuspendedError() from None
-    except account_errors.AccountEmailFrozenError:
-        raise AccountInFreezeError() from None
-    except account_errors.AccountEmailAlreadyInUseError:
-        raise EmailAlreadyInUseError() from None
-    except account_errors.InvalidChangeEmailTokenError:
-        raise InvalidTokenError() from None
-    except account_errors.AccountNotFoundError:
-        raise AccountNotFound() from None
-
-
-def check_change_email_available(
-    context: AccountRequestContext | RequestContext, args: CheckEmailUniquePayload
-) -> SimpleResultResponse:
-    """Check an admitted caller's validated address using existing Console policy and errors.
-
-    Availability checks leave Account and token state unchanged, including on failure.
-    """
-    try:
-        application_services().accounts.change_email.ensure_available(args.email, account_id=context.account_id)
-    except account_errors.AccountEmailDomainSuspendedError:
-        raise EmailDomainSuspendedError() from None
-    except account_errors.AccountEmailFrozenError:
-        raise AccountInFreezeError() from None
-    except account_errors.AccountEmailAlreadyInUseError:
-        raise EmailAlreadyInUseError() from None
-    return SimpleResultResponse(result="success")
-
-
 @console_ns.route("/account/change-email")
 class ChangeEmailSendEmailApi(Resource):
     @error_responses(
@@ -784,7 +677,9 @@ class ChangeEmailSendEmailApi(Resource):
     @console_account_admission(require_change_email_enabled=True)
     @model_validate(ChangeEmailSendPayload)
     def post(self, args: ChangeEmailSendPayload, request_context: RequestContext):
-        return send_change_email_code(request_context, args).model_dump(mode="json")
+        return send_change_email_code(application_services().accounts.change_email, request_context, args).model_dump(
+            mode="json"
+        )
 
 
 @console_ns.route("/account/change-email/validity")
@@ -795,7 +690,9 @@ class ChangeEmailCheckApi(Resource):
     @console_account_admission(require_change_email_enabled=True)
     @model_validate(ChangeEmailValidityPayload)
     def post(self, args: ChangeEmailValidityPayload, request_context: RequestContext):
-        return verify_change_email_code(request_context, args).model_dump(mode="json")
+        return verify_change_email_code(application_services().accounts.change_email, request_context, args).model_dump(
+            mode="json"
+        )
 
 
 @console_ns.route("/account/change-email/reset")
@@ -808,7 +705,7 @@ class ChangeEmailResetApi(Resource):
     @console_account_admission(require_change_email_enabled=True)
     @model_validate(ChangeEmailResetPayload)
     def post(self, args: ChangeEmailResetPayload, request_context: RequestContext):
-        updated_account = reset_change_email(request_context, args)
+        updated_account = reset_change_email(application_services().accounts.change_email, request_context, args)
         return dump_response(AccountResponse, updated_account)
 
 
@@ -820,4 +717,6 @@ class CheckEmailUnique(Resource):
     @console_account_admission()
     @model_validate(CheckEmailUniquePayload)
     def post(self, args: CheckEmailUniquePayload, request_context: RequestContext):
-        return check_change_email_available(request_context, args).model_dump(mode="json")
+        return check_change_email_available(
+            application_services().accounts.change_email, request_context, args
+        ).model_dump(mode="json")

@@ -8,15 +8,25 @@ from typing import cast
 from pydantic import JsonValue
 
 from core.agent.tool_configuration import mask_agent_tool_parameters
+from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.plugin.plugin_service import PluginService
 from core.tools.tool_manager import ToolManager
 from machinery.context import RequestContext
 from models.model import AppMode
 from models.provider_ids import GenericProviderID
+from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.app_entities import AppRecord, AppToolReference
 
 
 class AppResponseGateway:
+    @staticmethod
+    def read_plugin_asset(tenant_id: str, identifier: str, file_name: str) -> bytes:
+        """Read an authorized package asset and hide plugin-client diagnostics on lookup failure."""
+        try:
+            return PluginService.extract_asset(tenant_id, identifier, file_name)
+        except PluginDaemonClientSideError:
+            raise AppDefinitionUnavailableError() from None
+
     @staticmethod
     def find_deleted_tools(tenant_id: str, references: tuple[AppToolReference, ...]) -> list[dict[str, str]]:
         """Resolve builtin tool availability from detached references, without a database session."""

@@ -5,10 +5,6 @@ from sqlalchemy.orm import Session
 
 from models.model import IconType, UploadFile
 
-DEFAULT_ICON_TYPE = IconType.EMOJI
-DEFAULT_ICON = "🤖"
-DEFAULT_ICON_BACKGROUND = "#FFEAD5"
-
 
 def is_valid_image_icon(
     *,

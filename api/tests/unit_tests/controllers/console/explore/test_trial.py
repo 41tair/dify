@@ -35,6 +35,7 @@ import controllers.console.wraps as console_wraps
 import libs.login as login_module
 import services.file_adapters as file_adapters_module
 from adapters.files import remote_fetcher
+from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
 from controllers.console import api as console_api
@@ -59,7 +60,6 @@ from core.tools.errors import ToolSSRFError
 from core.tools.tool_manager import ToolManager
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
-from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.application_services.files import build_remote_file_service
 from extensions.ext_application_services import ApplicationServices, build_application_services
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
@@ -2525,6 +2525,7 @@ class TestTrialPreviewCases:
             ),
             app_definitions=AppDefinitionQueryService(
                 parameter_limits=app_parameter_limits,
+                web_login=web_login_settings,
                 definitions=AppDefinitionQueryRepository(session_factory=factory),
                 plugin_verified=lambda *_args: False,
                 plugin_readme=lambda *_args: "",

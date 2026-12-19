@@ -8,8 +8,8 @@ from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.webapp.parameters import app_parameter_limits
 from core.tools.entities.tool_entities import ApiProviderSchemaType
-from extensions.application_services.app_parameters import app_parameter_limits
 from machinery.context import AppRequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import (
@@ -643,7 +643,8 @@ def test_get_runtime_record_maps_app_tenant_site_and_compatible_mode(
 
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_runtime_record(_APP_ID) == WebAppRuntimeRecord(
+    assert repository.get_runtime_record(_APP_ID, tenant_id="another-tenant") is None
+    assert repository.get_runtime_record(_APP_ID, tenant_id=_TENANT_ID) == WebAppRuntimeRecord(
         app_id=_APP_ID,
         tenant_id=_TENANT_ID,
         mode=expected_mode,
@@ -676,7 +677,7 @@ def test_get_runtime_record_returns_none_for_missing_app(
 ) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_runtime_record(_APP_ID) is None
+    assert repository.get_runtime_record(_APP_ID, tenant_id=_TENANT_ID) is None
 
 
 def _tool(provider_type: str, provider_id: str, tool_name: str) -> dict[str, object]:

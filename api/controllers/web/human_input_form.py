@@ -11,6 +11,7 @@ from flask_restx import Resource
 from sqlalchemy import select
 from werkzeug.exceptions import Forbidden
 
+from adapters.webapp.form_site import form_site_bootstrap
 from configs import dify_config
 from controllers.common.errors import NotFoundError
 from controllers.common.human_input import HumanInputFormSubmitPayload, stringify_form_default_values
@@ -27,7 +28,7 @@ from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
 from models.account import Tenant, TenantStatus
 from models.human_input import RecipientType
-from models.model import App, AppMode, Site
+from models.model import App, Site
 from services.feature_service import FeatureService
 from services.human_input_service import (
     Form,
@@ -197,14 +198,9 @@ class HumanInputFormApi(Resource):
             HumanInputFormDefinitionResponse.from_form(
                 form,
                 inputs=inputs,
-                site=WebAppSiteResponse.from_app_site(
-                    tenant=tenant,
-                    app_model=app_model,
-                    mode=AppMode.value_of(app_model.mode),
-                    site=site,
+                site=WebAppSiteResponse.from_bootstrap(
+                    form_site_bootstrap(tenant=tenant, app_model=app_model, site=site, features=features),
                     end_user_id=None,
-                    features=features,
-                    can_replace_logo=features.can_replace_logo,
                 ),
             ),
         )

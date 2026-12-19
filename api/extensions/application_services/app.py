@@ -6,10 +6,11 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.plugin.plugin_service import PluginService
-from extensions.application_services.app_parameters import app_parameter_limits
+from enums import DeploymentEdition
 from extensions.application_services.rbac import rbac_admission
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
@@ -62,13 +63,17 @@ from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
+from services.feature_service_gateway import FeatureServiceGateway
+from services.file_service import FileService
 from services.oauth_server_service import OAuthServerService
 from services.plugin.catalog_service import PluginContent
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.resource_access_token_service import ResourceAccessTokenService
+from services.system_feature_service import SystemFeatureService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
+from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.workflow.dsl_import import DslImportService
 from services.workflow_test_credential_adapters import (
     BuilderToolCredentialQuery,
@@ -245,6 +250,7 @@ def build_app_definitions(
     """Bind the shared app reader and WebApp plugin callbacks without running any queries."""
     return AppDefinitionQueryService(
         parameter_limits=app_parameter_limits,
+        web_login=web_login_settings,
         definitions=definitions,
         plugin_verified=PluginService.is_plugin_verified,
         plugin_readme=content.fetch_plugin_readme,
@@ -265,4 +271,23 @@ def build_app_scoped_end_users(*, database_client: sessionmaker[Session]) -> App
     return AppScopedEndUserServices(
         commands=AppScopedEndUserService(end_users=end_users),
         queries=AppScopedEndUserQueryService(end_users=end_users),
+    )
+
+
+def build_web_app_runtime(
+    *,
+    definitions: AppDefinitionQueryRepository,
+    files: FileService,
+    features: FeatureServiceGateway,
+    deployment_edition: DeploymentEdition,
+) -> WebAppRuntimeQueryService:
+    """Compose public site reads using the existing definition repository and deployment capability."""
+    return WebAppRuntimeQueryService(
+        runtime=definitions,
+        file_service=files,
+        workspace_features=features.get_workspace_features,
+        files_url=dify_config.FILES_URL,
+        require_copyright_entitlement=SystemFeatureService.requires_webapp_copyright_entitlement(
+            deployment_edition=deployment_edition
+        ),
     )
