@@ -71,9 +71,9 @@ class WebAppRuntimeQueryService:
         self._require_copyright_entitlement = require_copyright_entitlement
 
     def get_bootstrap(self, app_id: str, *, tenant_id: str) -> WebAppBootstrap:
-        """Reject missing or archived sites before loading workspace features or signing an icon."""
+        """Reject missing, disabled or archived sites before loading workspace features or signing an icon."""
         record = self._runtime.get_runtime_record(app_id, tenant_id=tenant_id)
-        if record is None or record.tenant_status == _ARCHIVED_TENANT_STATUS:
+        if record is None or not record.enable_site or record.tenant_status == _ARCHIVED_TENANT_STATUS:
             raise WebAppRuntimeUnavailableError("Site not found")
 
         features = self._workspace_features(record.tenant_id)

@@ -76,7 +76,7 @@ def _runtime_record(
 
 
 def _service(
-    runtime: MagicMock,
+    runtime: WebAppRuntimeQuery,
     *,
     deployment_edition: DeploymentEdition = DeploymentEdition.COMMUNITY,
     file_service: FileService,
@@ -96,15 +96,21 @@ def _service(
     )
 
 
-@pytest.mark.parametrize("record", [None, _runtime_record(tenant_status="archive")])
+@pytest.mark.parametrize(
+    "record", [None, _runtime_record(tenant_status="archive"), _runtime_record()._replace(enable_site=False)]
+)
 def test_get_bootstrap_rejects_unavailable_runtime(
-    record: WebAppRuntimeRecord | None, file_service: FileService
+    record: WebAppRuntimeRecord | None, file_service: FileService, workspace_features: MagicMock
 ) -> None:
-    runtime: MagicMock = create_autospec(WebAppRuntimeQuery, instance=True, spec_set=True)
-    runtime.get_runtime_record.return_value = record
+    class Runtime:
+        def get_runtime_record(self, app_id: str, *, tenant_id: str) -> WebAppRuntimeRecord | None:
+            assert (app_id, tenant_id) == ("app-1", "tenant-1")
+            return record
 
+    service = _service(Runtime(), file_service=file_service, workspace_features=workspace_features)
     with pytest.raises(WebAppRuntimeUnavailableError, match="Site not found"):
-        _service(runtime, file_service=file_service).get_bootstrap("app-1", tenant_id="tenant-1")
+        service.get_bootstrap("app-1", tenant_id="tenant-1")
+    workspace_features.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -206,16 +212,18 @@ def test_get_bootstrap_falls_back_when_site_icon_is_unavailable(
 
 
 @pytest.mark.parametrize("has_icon", [True, False])
+@pytest.mark.parametrize("enable_site", [True, False])
 def test_form_bootstrap_uses_stored_mode_and_nullable_fields_without_another_app_lookup(
     workspace_features: MagicMock,
     file_service: FileService,
     mocker: MockerFixture,
     has_icon: bool,
+    enable_site: bool,
 ) -> None:
     runtime = create_autospec(WebAppRuntimeQuery, instance=True, spec_set=True)
     workspace_features.return_value = FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True)
     sign = mocker.patch("libs.helper.file_helpers.get_signed_file_url", return_value="https://icon")
-    record = _runtime_record(mode="chat")
+    record = _runtime_record(mode="chat")._replace(enable_site=enable_site)
     if not has_icon:
         record = record._replace(
             site=record.site._replace(
@@ -233,6 +241,7 @@ def test_form_bootstrap_uses_stored_mode_and_nullable_fields_without_another_app
     )
     assert bootstrap.app_id == record.app_id
     assert bootstrap.mode == "chat"
+    assert bootstrap.enable_site is enable_site
     assert bootstrap.plan == "pro"
     assert bootstrap.site == {**record.site._asdict(), "icon_url": "https://icon" if has_icon else None}
     assert bootstrap.custom_config == {
