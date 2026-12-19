@@ -13,10 +13,6 @@ from typing import Any, TypedDict
 import json_repair
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.workflow.generator.prompts.builder_prompts import (
-    CODE_FAILURE_POLICY_RULES,
-    TOOL_PARAMETER_SEMANTICS_RULES,
-)
 from domain.dify_builder.errors import ProposalWouldRunWrongError
 from domain.dify_builder.models import MutationIntent, NodeOutput, Run
 from graphon.enums import BUILT_IN_NODE_TYPES
@@ -33,6 +29,10 @@ from services.dify_builder.plan import (
 )
 from services.workflow.node_defaults import generated_node_defaults
 from services.workflow_generation.graph_normalizers import declared_branch_handles
+from services.workflow_generation.prompts.builder_prompts import (
+    CODE_FAILURE_POLICY_RULES,
+    TOOL_PARAMETER_SEMANTICS_RULES,
+)
 
 _ALLOWED_NODE_TYPES: set[str] = set(BUILT_IN_NODE_TYPES)
 

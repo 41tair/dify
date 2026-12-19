@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.workflow as workflow_module
 import services.app_task_service as app_task_module
+from adapters.app.generation import AppGenerateService
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
@@ -22,7 +23,6 @@ from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskControlService
 from services.errors.llm import InvokeRateLimitError
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime

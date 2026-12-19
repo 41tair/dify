@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 import pytest
 
-from core.app.app_config.entities import ModelConfig
-from core.workflow.generator.types import WorkflowGraphMode
 from domain.dify_builder.models import BuildNodesResult, Graph, MutationIntent
+from runtime_contracts.instructions import ModelConfig
+from runtime_contracts.workflow_generation import WorkflowGraphMode
 from services.dify_builder.agent import build, resources
 
 
@@ -53,7 +53,7 @@ _GEN_GRAPH: Graph = {
 
 
 def _fake_mc(provider: str, name: str) -> ModelConfig:
-    from core.app.app_config.entities import ModelConfig
+    from runtime_contracts.instructions import ModelConfig
 
     return ModelConfig.model_validate({"provider": provider, "name": name, "mode": "chat", "completion_params": {}})
 

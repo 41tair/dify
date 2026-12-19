@@ -36,9 +36,14 @@ class ConsoleAppAdmission:
 
         Visibility precedes mode restrictions. No request transaction or mutable model escapes the lookup.
         """
+        self.require_mode(context, app_id, modes=modes)
+        return AppRequestContext(tenant_id=context.active_workspace_id, app_id=app_id)
+
+    def require_mode(self, context: RequestContext, app_id: str, *, modes: Collection[AppMode] | None) -> AppMode:
+        """Return the admitted mode for mode-sensitive operations without loading the App twice."""
         workspace = context.active_workspace_id
         mode = self.apps.find_console_mode(workspace_id=workspace, app_id=app_id)
         if mode is None:
             raise ConsoleAppNotFoundError("App not found.")
         require_app_mode(mode, modes)
-        return AppRequestContext(tenant_id=workspace, app_id=app_id)
+        return mode

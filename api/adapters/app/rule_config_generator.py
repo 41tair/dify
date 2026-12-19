@@ -1,9 +1,9 @@
-from core.llm_generator.output_parser.errors import OutputParserError
-from core.llm_generator.prompts import (
+from adapters.app.instruction_prompts import (
     RULE_CONFIG_PARAMETER_GENERATE_TEMPLATE,
     RULE_CONFIG_PROMPT_GENERATE_TEMPLATE,
     RULE_CONFIG_STATEMENT_GENERATE_TEMPLATE,
 )
+from core.llm_generator.output_parser.errors import OutputParserError
 from libs.json_in_md_parser import parse_and_check_json_markdown
 
 

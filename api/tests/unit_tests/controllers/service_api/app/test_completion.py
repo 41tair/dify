@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 
 import services
+from adapters.app.generation import AppGenerateService
 from controllers.service_api import bp
 from controllers.service_api.app.completion import (
     ChatApi,
@@ -55,7 +56,6 @@ from models.base import TypeBase
 from models.enums import ConversationFromSource, EndUserType
 from models.model import App, AppMode, Conversation, EndUser, IconType, Message
 from runtime_contracts.agent_app import AgentAppNotPublishedError
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskService
 from services.billing_service import BillingService
 from services.conversation_service import ConversationService
@@ -427,7 +427,7 @@ class TestCompletionControllerLogic:
         return app
 
     @patch("controllers.service_api.app.completion.service_api_ns")
-    @patch("services.app_generate_service.AppGenerateService.generate")
+    @patch("adapters.app.generation.AppGenerateService.generate")
     def test_completion_api_post_success(
         self,
         mock_generate_service,
@@ -469,7 +469,7 @@ class TestCompletionControllerLogic:
                 unwrap(CompletionApi().post)(CompletionApi(), orm_session, app_model, end_user)
 
     @patch("controllers.service_api.app.completion.service_api_ns")
-    @patch("services.app_generate_service.AppGenerateService.generate")
+    @patch("adapters.app.generation.AppGenerateService.generate")
     def test_chat_api_post_success(
         self,
         mock_generate_service,

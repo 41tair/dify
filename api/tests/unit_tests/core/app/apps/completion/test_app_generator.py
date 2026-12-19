@@ -468,7 +468,7 @@ class TestCompletionAppGenerator:
         mocker.patch.object(generator, "_get_app_model_config", return_value=app_model_config)
 
         override_config = {"model": {"provider": "override"}}
-        mocker.patch.object(module, "validate_model_config", return_value=override_config)
+        mocker.patch("adapters.app.debug_config.validate_model_config", return_value=override_config)
 
         app_config = _build_app_config()
         # Leave the mode unset so the converter has to derive it from the model schema, and carry a

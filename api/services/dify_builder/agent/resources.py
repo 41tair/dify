@@ -26,14 +26,14 @@ from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from configs import dify_config
-from core.workflow.generator.tool_catalogue import (
+from adapters.tools.tool_catalogue import (
     ToolCatalogueEntry,
     build_tool_catalogue,
     format_tool_builder_context,
     tool_capability_text,
     tool_entry_identifier,
 )
+from configs import dify_config
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey

@@ -17,6 +17,7 @@ from redis import Redis
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
@@ -116,7 +117,6 @@ from services.app.console_gateway import AppTransferGateway, EnterpriseConsoleAp
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
-from services.app_generate_service import AppGenerateService
 from services.app_preview_query_service import AppPreviewRef, AppPreviewUnavailableError
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService

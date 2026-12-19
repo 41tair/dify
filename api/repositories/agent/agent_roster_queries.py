@@ -53,14 +53,17 @@ def find_agent_draft(
     draft_type: AgentConfigDraftType,
     account_id: str | None,
     for_update: bool = False,
+    draft_id: str | None = None,
 ) -> AgentConfigDraft | None:
-    """Load the latest owner-scoped draft. A locking read refreshes cached state without flushing it."""
+    """Load the exact or latest owner-scoped draft. Locking refreshes cached state without flushing."""
     stmt = select(AgentConfigDraft).where(
         AgentConfigDraft.tenant_id == tenant_id,
         AgentConfigDraft.agent_id == agent_id,
         AgentConfigDraft.draft_type == draft_type,
         AgentConfigDraft.account_id == (account_id if draft_type == AgentConfigDraftType.DEBUG_BUILD else None),
     )
+    if draft_id is not None:
+        stmt = stmt.where(AgentConfigDraft.id == draft_id)
     if for_update:
         stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
     return session.scalar(stmt.order_by(AgentConfigDraft.updated_at.desc()).limit(1))

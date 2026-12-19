@@ -11,6 +11,7 @@ from typing import cast
 from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from adapters.trigger.client import PluginTriggerClient
 from adapters.webapp.parameters import app_parameter_limits
 from configs import dify_config
@@ -77,6 +78,7 @@ from extensions.application_services.files import (
     build_upload_file_delivery,
     upload_limits,
 )
+from extensions.application_services.generation import build_console_generation, build_instructions
 from extensions.application_services.human_input_channels import build_human_input_channels
 from extensions.application_services.human_input_contacts import HumanInputContacts, build_human_input_contacts
 from extensions.application_services.human_input_forms import HumanInputForms, build_human_input_forms
@@ -201,11 +203,12 @@ from services.api_based_extension_adapters import APIBasedExtensionPingProbe, Wo
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
+from services.app.console_generation import ConsoleGeneration
+from services.app.instructions import ConsoleInstructions
 from services.app.mcp_server_service import AppMCPServerService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
 from services.app_definition_query_service import AppDefinitionQueryService
-from services.app_generate_service import AppGenerateService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_details_service import AppPreviewDetails
 from services.app_preview_query_service import AppPreviewQueryService
@@ -414,6 +417,8 @@ class ApplicationServices:
     draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
+    console_generation: ConsoleGeneration
+    instructions: ConsoleInstructions
     workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
     agent_difyctl_pat: AgentDifyctlPatService
@@ -892,6 +897,14 @@ def build_application_services(
         features=feature_gateway,
         deployment_edition=deployment_edition,
     )
+    agent_apps = build_agent_app_services(
+        database_client=database_client,
+        rbac_members=rbac.members,
+        apps=agent_app_repository,
+        roster=agent_roster_repository,
+        config_files=file_grant_repository,
+        workspace_skills=workspace_skills,
+    )
     return ApplicationServices(
         skill_reads=build_skill_reads(database_client=database_client),
         consumer=build_consumer_service(
@@ -999,15 +1012,15 @@ def build_application_services(
         workflow_test_credentials=build_workflow_test_credentials(
             definitions=app_definition_repository, queries=credential_queries
         ),
-        agent_apps=build_agent_app_services(
+        agent_apps=agent_apps,
+        console_generation=build_console_generation(
             database_client=database_client,
-            rbac_members=rbac.members,
-            apps=agent_app_repository,
-            roster=agent_roster_repository,
-            app_generation=app_generation,
-            config_files=file_grant_repository,
-            workspace_skills=workspace_skills,
+            engine=app_generation,
+            tasks=app_tasks,
+            admission=apps.admission,
+            agents=agent_apps.access,
         ),
+        instructions=build_instructions(database_client),
         agent_resource_collection=build_agent_resource_collection_service(store=agent_resource_store),
         workflow_agent_retirement=workflow_agent_retirement,
         agent_versions=build_agent_version_service(database_client=database_client),

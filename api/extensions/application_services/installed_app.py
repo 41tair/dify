@@ -4,13 +4,13 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from clients.plugin.auth import PluginCredentialAuthClient
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.installed_app_connection_repository import SQLAlchemyInstalledConnectionRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from runtime_contracts.generation import InvokeFrom
 from services.app_definition_query_service import AppDefinitionQueryService
-from services.app_generate_service import AppGenerateService
 from services.conversation_command_service import ConversationCommandService
 from services.conversation_name_service import ConversationNameService
 from services.conversation_query_service import ConversationQueryService

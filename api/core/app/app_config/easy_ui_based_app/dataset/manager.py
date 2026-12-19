@@ -6,11 +6,11 @@ from sqlalchemy.orm import Session
 from core.app.app_config.entities import (
     DatasetEntity,
     DatasetRetrieveConfigEntity,
-    ModelConfig,
 )
 from enums.agent import PlanningStrategy
 from models.model import AppMode, AppModelConfigDict
 from repositories.knowledge.dataset_read_repository import get_dataset_for_tenant
+from runtime_contracts.instructions import ModelConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
 

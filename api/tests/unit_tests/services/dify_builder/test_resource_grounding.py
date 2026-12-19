@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import JsonValue
 
-from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+from adapters.tools.tool_catalogue import ToolCatalogueEntry
 from domain.dify_builder.models import Graph
 from services.dify_builder.agent import resources
 from services.dify_builder.agent.resources import TenantResources

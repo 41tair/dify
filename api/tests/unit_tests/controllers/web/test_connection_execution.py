@@ -9,6 +9,7 @@ from flask.testing import FlaskClient
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from clients.plugin.auth_entities import CredentialCheckResult
 from controllers.common import session as controller_session
 from controllers.web import bp, wraps
@@ -23,7 +24,6 @@ from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import WorkflowRun
 from repositories.web_passport_repository import web_passport_identity
 from runtime_contracts.generation import InvokeFrom
-from services.app_generate_service import AppGenerateService
 from services.end_user_connection_oauth_adapters import PluginConnectionOAuthGateway
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
@@ -164,7 +164,7 @@ def real_execution_gate(
     application_service_graph: ApplicationServices,
 ) -> None:
     workflow_service = WorkflowService(session_maker=harness.sessions)
-    monkeypatch.setattr("services.app_generate_service.WorkflowService", lambda: workflow_service)
+    monkeypatch.setattr("adapters.app.generation.WorkflowService", lambda: workflow_service)
     providers = TestProviders(harness.auth, plugin_provider(harness.context.tenant_id))
     requirements = PublishedPreflightRequirements(
         workflows=harness.repository,
@@ -198,7 +198,7 @@ def real_execution_gate(
         ),
     )
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, PUBSUB_REDIS_CHANNEL_TYPE="streams")
-    rate_limit = mocker.patch("services.app_generate_service.RateLimit")
+    rate_limit = mocker.patch("adapters.app.generation.RateLimit")
     rate_limit.gen_request_key.return_value = "request"
     rate_limit.return_value.enter.return_value = "request"
     rate_limit.return_value.generate.side_effect = lambda response, *_args, **_kwargs: response
@@ -270,9 +270,9 @@ def test_real_gate_rejects_before_run_creation_or_enqueue(
         payload["connections"] = choices
     params = mocker.spy(AppExecutionParams, "new")
     subscribe = mocker.spy(AppGenerateService, "_build_streaming_task_on_subscribe")
-    enqueue = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-    workflow = mocker.patch("services.app_generate_service.WorkflowAppGenerator.generate")
-    chat = mocker.patch("services.app_generate_service.AdvancedChatAppGenerator.generate")
+    enqueue = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
+    workflow = mocker.patch("adapters.app.generation.WorkflowAppGenerator.generate")
+    chat = mocker.patch("adapters.app.generation.AdvancedChatAppGenerator.generate")
     http, path = client
     response = http.post(path, json=payload)
     assert response.status_code == status
@@ -292,10 +292,8 @@ def test_ready_selection_is_checked_before_serializing_the_queued_context(
 ) -> None:
     connection = harness.service.create_api_key(harness.context, harness.command())
     harness.auth.calls.clear()
-    enqueue = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
-    retrieve = mocker.patch(
-        "services.app_generate_service.MessageBasedAppGenerator.retrieve_events", return_value=iter(())
-    )
+    enqueue = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
+    retrieve = mocker.patch("adapters.app.generation.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
     http, path = client
     response = http.post(
         path,
@@ -341,8 +339,8 @@ def test_only_chatflow_omission_restores_last_conversation_choices(
         session.flush()
         conversation_id = conversation.id
     params = mocker.spy(AppExecutionParams, "new")
-    mocker.patch("services.app_generate_service.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
-    enqueue = mocker.patch("services.app_generate_service.workflow_based_app_execution_task.delay")
+    mocker.patch("adapters.app.generation.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
+    enqueue = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
     http, path = client
     payload: dict[str, object] = {
         "inputs": {},
@@ -390,8 +388,8 @@ def test_blocking_run_does_not_write_app_configuration(
 ) -> None:
     _, path = client
     generator = "AdvancedChatAppGenerator" if path == "/api/chat-messages" else "WorkflowAppGenerator"
-    mocker.patch(f"services.app_generate_service.{generator}.generate", return_value={"answer": "done"})
-    mocker.patch(f"services.app_generate_service.{generator}.convert_to_event_stream", side_effect=lambda value: value)
+    mocker.patch(f"adapters.app.generation.{generator}.generate", return_value={"answer": "done"})
+    mocker.patch(f"adapters.app.generation.{generator}.convert_to_event_stream", side_effect=lambda value: value)
     connection = harness.service.create_api_key(harness.context, harness.command())
     with harness.sessions() as session:
         app = session.get(App, harness.context.app_id)

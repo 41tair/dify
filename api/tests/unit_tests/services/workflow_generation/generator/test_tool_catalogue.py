@@ -5,6 +5,21 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.tools.tool_catalogue import (
+    MAX_ROUTED_TOOL_CANDIDATES,
+    MAX_ROUTED_TOOLS_PER_PROVIDER,
+    ToolCapabilityQuery,
+    ToolCatalogueEntry,
+    _i18n_text,
+    _tool_description,
+    build_tool_catalogue,
+    find_tool_entry,
+    format_tool_builder_context,
+    format_tool_catalogue,
+    installed_tool_keys,
+    select_fallback_tools,
+    select_tool_candidates,
+)
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
@@ -23,22 +38,6 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
-from core.workflow.generator.tool_catalogue import (
-    MAX_ROUTED_TOOL_CANDIDATES,
-    MAX_ROUTED_TOOLS_PER_PROVIDER,
-    ToolCapabilityQuery,
-    ToolCatalogueEntry,
-    _i18n_text,
-    _tool_description,
-    build_tool_catalogue,
-    find_tool_entry,
-    format_tool_builder_context,
-    format_tool_catalogue,
-    installed_tool_keys,
-    select_legacy_fallback_selection,
-    select_legacy_fallback_tools,
-    select_tool_candidates,
-)
 
 
 def _entry(
@@ -218,7 +217,7 @@ class TestSelectToolCandidates:
         assert selection.entries == [entries[1]]
         assert selection.pinned_count == 1
 
-    def test_reports_unmatched_capability_for_legacy_fallback(self) -> None:
+    def test_reports_unmatched_capability_for_fallback(self) -> None:
         selection = select_tool_candidates(
             [_entry("records", "list", description="List stored database records.")],
             [ToolCapabilityQuery(capability="synthesize quantum music", keywords=["qubits", "melody"])],
@@ -276,13 +275,13 @@ class TestSelectToolCandidates:
         assert len(selection.entries) == 15
         assert len(selection.entries) <= MAX_ROUTED_TOOL_CANDIDATES
 
-    def test_legacy_fallback_keeps_explicit_tool_beyond_first_80(self) -> None:
+    def test_fallback_keeps_explicit_tool_beyond_first_80(self) -> None:
         entries = [_entry("provider", f"tool_{index:03d}") for index in range(100)]
 
-        selected = select_legacy_fallback_tools(
+        selected = select_fallback_tools(
             entries,
             explicit_text="Use provider/tool_099 exactly.",
-        )
+        ).entries
 
         assert len(selected) == 80
         assert selected[0]["tool_name"] == "tool_099"
@@ -290,11 +289,11 @@ class TestSelectToolCandidates:
         assert all(entry["tool_name"] != "tool_079" for entry in selected)
 
 
-class TestLegacyFallbackSelection:
+class TestFallbackSelection:
     def test_returns_selected_and_omitted_tools(self) -> None:
         entries = [_entry("provider", f"tool_{index:03d}") for index in range(100)]
 
-        selection = select_legacy_fallback_selection(entries)
+        selection = select_fallback_tools(entries)
 
         assert selection.entries == entries[:80]
         assert selection.omitted_entries == entries[80:]
@@ -302,16 +301,11 @@ class TestLegacyFallbackSelection:
         assert selection.limit == 80
         assert selection.overflow_count == 0
 
-    def test_keeps_legacy_fallback_tools_compatible(self) -> None:
-        entries = [_entry("provider", f"tool_{index:03d}") for index in range(100)]
-
-        assert select_legacy_fallback_tools(entries) == select_legacy_fallback_selection(entries).entries
-
     def test_reports_pinned_overflow_without_fabricated_omissions(self) -> None:
         entries = [_entry("provider", f"tool_{index:03d}") for index in range(85)]
         explicit_text = "Use " + ", ".join(f"provider/{entry['tool_name']}" for entry in entries) + " exactly."
 
-        selection = select_legacy_fallback_selection(entries, explicit_text=explicit_text)
+        selection = select_fallback_tools(entries, explicit_text=explicit_text)
 
         assert selection.entries == entries
         assert selection.omitted_entries == []
@@ -320,7 +314,7 @@ class TestLegacyFallbackSelection:
         assert selection.overflow_count == 5
 
     def test_empty_catalogue_has_no_omissions_or_overflow(self) -> None:
-        selection = select_legacy_fallback_selection([])
+        selection = select_fallback_tools([])
 
         assert selection.entries == []
         assert selection.omitted_entries == []

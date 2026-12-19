@@ -40,7 +40,6 @@ from core.app.entities.task_entities import (
     ChatbotAppStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.helper.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
 from core.prompt.utils.get_thread_messages_length import get_thread_messages_length
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
@@ -50,6 +49,7 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.runtime import RuntimeState
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from libs.flask_utils import preserve_flask_contexts
+from libs.trace_id_helper import extract_external_trace_id_from_args, extract_trace_session_id_from_args
 from models import Account, App, Conversation, EndUser, Message, Workflow, WorkflowNodeExecutionTriggeredFrom
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.workflow.factory import WorkflowRepositoryFactory

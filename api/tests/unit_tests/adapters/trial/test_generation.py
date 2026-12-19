@@ -8,6 +8,7 @@ from sqlalchemy import Engine, inspect, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from adapters.app.generation import AppGenerateService
 from adapters.trial.generation import AppGenerateServiceRuntime
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from models import Account, App, AppMode, Conversation
@@ -17,7 +18,6 @@ from repositories.trial_app_repository import TrialAppRepository
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
-from services.app_generate_service import AppGenerateService
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.trial_app_access_service import TrialAppRef

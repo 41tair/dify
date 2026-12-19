@@ -5,25 +5,25 @@ import re
 
 import pytest
 
-from core.workflow.generator.prompts.builder_prompts import _NODE_SNIPPETS
-from core.workflow.generator.prompts.node_builder_prompts import (
+from services.dify_builder.preflight import validate_node_config
+from services.workflow_generation.prompts.builder_prompts import _NODE_SNIPPETS
+from services.workflow_generation.prompts.node_builder_prompts import (
     format_mode_section,
     format_parallel_plan,
     format_start_inputs_section,
     get_node_builder_system_prompt,
 )
-from core.workflow.generator.prompts.node_builder_prompts import (
+from services.workflow_generation.prompts.node_builder_prompts import (
     format_tool_catalogue_section as format_node_tool_catalogue_section,
 )
-from core.workflow.generator.prompts.planner_prompts import (
+from services.workflow_generation.prompts.planner_prompts import (
     PLANNER_SYSTEM_PROMPT,
     format_existing_graph_section,
     format_ideal_output_section,
 )
-from core.workflow.generator.prompts.planner_prompts import (
+from services.workflow_generation.prompts.planner_prompts import (
     format_tool_catalogue_section as format_planner_tool_catalogue_section,
 )
-from services.dify_builder.preflight import validate_node_config
 
 
 class TestPlannerSystemPrompt:

@@ -58,7 +58,7 @@ class TestBasePluginClientImpl:
         client = BasePluginClient()
         config_overrides(ENABLE_OTEL=True)
         trace_header = "00-abc-xyz-01"
-        mocker.patch("core.helper.trace_id_helper.generate_traceparent_header", return_value=trace_header)
+        mocker.patch("libs.trace_id_helper.generate_traceparent_header", return_value=trace_header)
 
         headers = {}
         client._inject_trace_headers(headers)

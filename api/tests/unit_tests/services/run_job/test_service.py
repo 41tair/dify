@@ -8,13 +8,13 @@ from typing import override
 
 import pytest
 
+from adapters.app.generation import AppGenerateService
 from configs import dify_config
 from core.app.entities.task_entities import StreamEvent
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import CreatorUserRole
 from models.model import AppMode
 from repositories.run_job_store import RedisRunJobStore
-from services.app_generate_service import AppGenerateService
 from services.run_job.contracts import JobEnding, JobFailure, JobIds, JobOwner, JobRecord, JobStatus, RunPlan
 from services.run_job.service import (
     ANSWER_SAVE_GRACE,

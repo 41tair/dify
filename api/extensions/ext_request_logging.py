@@ -8,7 +8,7 @@ from flask import Flask, g
 from flask.signals import request_finished, request_started
 
 from configs import dify_config
-from core.helper.trace_id_helper import get_trace_id_from_otel_context
+from libs.trace_id_helper import get_trace_id_from_otel_context
 
 logger = logging.getLogger(__name__)
 

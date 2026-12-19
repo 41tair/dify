@@ -8,9 +8,9 @@ the Builder cognition policy service.
 
 from typing import Any
 
-from core.app.app_config.entities import ModelConfig
 from core.model_manager import ModelInstance, ModelManager
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.instructions import ModelConfig
 
 
 def normalize_completion_params(completion_params: dict[str, Any]) -> tuple[dict[str, Any], list[str] | None]:

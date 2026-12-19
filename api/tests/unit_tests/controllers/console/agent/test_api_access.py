@@ -26,6 +26,7 @@ from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
 from yarl import URL
 
+from adapters.app.console_runtime import ConsoleRuntime
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
@@ -89,7 +90,6 @@ from controllers.console.app.agent_config_inspector import (
 )
 from controllers.console.app.app import AppApiStatus, AppNameApi, AppSiteStatus
 from controllers.console.app.completion import (
-    _BUILD_CHAT_FINALIZATION_QUERY,
     AgentBuildChatFinalizeApi,
     AgentChatMessageApi,
     AgentChatMessageStopApi,
@@ -163,8 +163,8 @@ from repositories.agent.agent_knowledge_repository import AgentKnowledgeReposito
 from runtime_contracts.generation import InvokeFrom
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
-from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.observability_contracts import AgentLogExportFilters
+from services.app.console_generation import BUILD_CHAT_FINALIZATION_QUERY
 from services.app_task_service import AppTaskControlService
 from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService
@@ -3146,13 +3146,15 @@ def agent_generator(harness: Harness) -> _AgentGenerator:
                 assert binding.status == AgentWorkingResourceStatus.RETIRED
         generator.collected_bindings.append((tenant_id, binding_ids))
 
-    runtime = AgentConsoleRuntime(
+    runtime = ConsoleRuntime(
         session_factory=harness.sessions,
         preview_enabled=FeatureService.is_agent_preview_enabled,
         generate=generator,
         collect_resources=collect_resources,
     )
-    app.extensions["application_services"] = replace(services, agent_apps=replace(services.agent_apps, runtime=runtime))
+    app.extensions["application_services"] = replace(
+        services, console_generation=replace(services.console_generation, runtime=runtime)
+    )
     return generator
 
 
@@ -3376,7 +3378,7 @@ def test_agent_build_finalize_reuses_build_conversation_and_drains_message(
         app_id=app_id,
         account_id=harness.account_id,
         args={
-            "query": _BUILD_CHAT_FINALIZATION_QUERY,
+            "query": BUILD_CHAT_FINALIZATION_QUERY,
             "inputs": {},
             "response_mode": "streaming",
             "draft_type": "debug_build",
@@ -3701,7 +3703,10 @@ def test_agent_chat_stop_requires_an_agent_before_setting_the_accounts_stop_flag
     app = harness.client.application
     with app.app_context():
         services = application_services()
-    app.extensions["application_services"] = replace(services, app_tasks=AppTaskControlService(redis_client=redis))
+    app.extensions["application_services"] = replace(
+        services,
+        console_generation=replace(services.console_generation, tasks=AppTaskControlService(redis_client=redis)),
+    )
     try:
         response = harness.client.post(
             f"/console/api/agent/{agent_id}/chat-messages/{task_id}/stop", headers=harness.headers

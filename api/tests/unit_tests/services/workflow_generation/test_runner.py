@@ -20,12 +20,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from jinja2 import Template
 
-from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
-from core.workflow.generator.types import GraphDict, WorkflowGenerateResultDict
+from adapters.tools.tool_catalogue import ToolCatalogueEntry
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.reasoning import split_reasoning
+from runtime_contracts.workflow_generation import GraphDict, WorkflowGenerateResultDict
 from services.workflow_generation.runner import (
     WorkflowGenerator,
     _find_planned_tool_entry,

@@ -7,11 +7,6 @@ from typing import TypedDict
 import pytest
 from pydantic import TypeAdapter
 
-from core.workflow.generator.prompts.node_builder_prompts import (
-    format_node_outputs_section,
-    get_node_builder_system_prompt,
-)
-from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from graphon.engine_events.node import NodeRunSucceededEvent, NodeRunVariableUpdatedEvent
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from graphon.nodes.container_effects import LoopFrameRequest
@@ -20,6 +15,11 @@ from graphon.nodes.loop.loop_node import LoopNode
 from graphon.nodes.variable_assigner.v2.entities import VariableAssignerNodeData
 from graphon.nodes.variable_assigner.v2.node import VariableAssignerNode
 from graphon.runtime import InitParams, RuntimeState, VariablePool
+from services.workflow_generation.prompts.node_builder_prompts import (
+    format_node_outputs_section,
+    get_node_builder_system_prompt,
+)
+from services.workflow_generation.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from services.workflow_generation.runner import WorkflowGenerator, _parse_node_outputs
 
 

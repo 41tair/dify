@@ -3,15 +3,14 @@ import logging
 import threading
 import uuid
 from collections.abc import Generator, Mapping
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, current_app
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from adapters.app.debug_config import debugger_override
 from adapters.app.features.file_upload import FileUploadConfigManager
-from adapters.app.model_config import validate_model_config
 from configs import dify_config
 from constants import UUID_NIL
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
@@ -24,12 +23,12 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import extract_trace_session_id_from_args
 from enums.app import AppMode
 from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from libs.flask_utils import preserve_flask_contexts
+from libs.trace_id_helper import extract_trace_session_id_from_args
 from models import Account, App, EndUser
 from models.model import load_annotation_reply_config
 from runtime_contracts.generation import InvokeFrom
@@ -139,22 +138,13 @@ class AgentChatAppGenerator(MessageBasedAppGenerator):
             session=session,
         )
 
-        # validate override model config
-        override_model_config_dict = None
-        if args.get("model_config"):
-            if invoke_from != InvokeFrom.DEBUGGER:
-                raise ValueError("Only in App debug mode can override model config")
-
-            # validate config
-            override_model_config_dict = validate_model_config(
-                app_mode=AppMode.AGENT_CHAT,
-                tenant_id=app_model.tenant_id,
-                config=args["model_config"],
-                session_scope=lambda: nullcontext(session),
-            )
-
-            # always enable retriever resource in debugger mode
-            override_model_config_dict["retriever_resource"] = {"enabled": True}
+        override_model_config_dict = debugger_override(
+            session=session,
+            tenant_id=app_model.tenant_id,
+            app_mode=AppMode.AGENT_CHAT,
+            invoke_from=invoke_from,
+            config=args.get("model_config"),
+        )
 
         if override_model_config_dict:
             annotation_reply = None

@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.console_runtime import ConsoleRuntime
 from models.agent import (
     AgentConfigDraftType,
     AgentConfigVersionKind,
@@ -13,7 +14,6 @@ from models.agent import (
     AgentWorkspaceOwnerType,
 )
 from models.model import AppMode, Conversation
-from services.agent.console_runtime import AgentConsoleRuntime
 from tests.helpers.unit.agent_model_factories import (
     make_test_agent,
     make_test_agent_account,
@@ -23,7 +23,7 @@ from tests.helpers.unit.agent_model_factories import (
 
 
 @pytest.mark.parametrize("draft_type", [AgentConfigDraftType.DRAFT, AgentConfigDraftType.DEBUG_BUILD])
-def test_generate_chat_for_app_uses_distinct_backing_app_for_debug_mapping(
+def test_prepare_agent_chat_uses_distinct_backing_app_for_debug_mapping(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], draft_type: AgentConfigDraftType
 ) -> None:
     """Commit the backing App's debug conversation before generating against the admitted App."""
@@ -59,13 +59,13 @@ def test_generate_chat_for_app_uses_distinct_backing_app_for_debug_mapping(
     def collect_resources(**_kwargs: object) -> None:
         pytest.fail("A new debug conversation has no prior binding to collect")
 
-    runtime = AgentConsoleRuntime(
+    runtime = ConsoleRuntime(
         session_factory=sqlite_session_factory,
         preview_enabled=lambda: True,
         generate=generate,
         collect_resources=collect_resources,
     )
-    response = runtime.generate_chat_for_app(
+    response = runtime._prepare_agent_chat(
         session=session,
         app_model=app,
         user=account,
@@ -133,13 +133,13 @@ class TestAgentPreviewRotation:
             events.append("generate")
             return {"generated": True}
 
-        runtime = AgentConsoleRuntime(
+        runtime = ConsoleRuntime(
             session_factory=sqlite_session_factory,
             preview_enabled=lambda: True,
             generate=generate,
             collect_resources=collect_resources,
         )
-        response = runtime.generate_chat_for_app(
+        response = runtime._prepare_agent_chat(
             session=session,
             app_model=make_test_agent_app(mode=AppMode.AGENT),
             user=make_test_agent_account(),
@@ -175,14 +175,14 @@ class TestAgentPreviewRotation:
         def generate(**_kwargs: object) -> dict[str, object]:
             pytest.fail("Generation must not start after a failed Preview commit")
 
-        runtime = AgentConsoleRuntime(
+        runtime = ConsoleRuntime(
             session_factory=sqlite_session_factory,
             preview_enabled=lambda: True,
             generate=generate,
             collect_resources=collect_resources,
         )
         with pytest.raises(RuntimeError, match="commit failed"):
-            runtime.generate_chat_for_app(
+            runtime._prepare_agent_chat(
                 session=session,
                 app_model=make_test_agent_app(mode=AppMode.AGENT),
                 user=make_test_agent_account(),

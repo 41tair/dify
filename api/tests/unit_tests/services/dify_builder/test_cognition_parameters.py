@@ -142,7 +142,7 @@ def test_actual_planner_fallback_drops_primary_parameters_and_stop(
     monkeypatch: pytest.MonkeyPatch,
     administrator: dict[str, object],
 ) -> None:
-    from tests.unit_tests.core.workflow.generator.test_planner_token_budget import _model
+    from tests.unit_tests.services.workflow_generation.generator.test_planner_token_budget import _model
 
     native = _model(monkeypatch, 8192)
     requests: list[dict[str, object]] = []
@@ -192,7 +192,7 @@ def test_actual_tool_router_keeps_lower_budget_under_administrator_cap(monkeypat
 
 
 def test_ordinary_native_planner_keeps_existing_explicit_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.unit_tests.core.workflow.generator.test_planner_token_budget import _model
+    from tests.unit_tests.services.workflow_generation.generator.test_planner_token_budget import _model
 
     native = _model(monkeypatch, 8192)
     requests: list[dict[str, object]] = []

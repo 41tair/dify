@@ -1,13 +1,14 @@
-"""Adapt Console Agent chat to the existing generation engine."""
+"""Adapt Console debug messages to the existing generation engine."""
 
 from collections.abc import Callable, Iterable, Mapping
-from typing import Protocol
+from typing import Protocol, cast
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.agent import AgentConfigDraftType
+from enums.app import AppMode
 from machinery.context import RequestContext
 from models.account import Account
-from models.agent import AgentConfigDraftType
 from models.model import App
 from repositories.agent.agent_app_queries import get_app_backing_agent
 from repositories.agent.agent_debug_conversations import (
@@ -16,24 +17,19 @@ from repositories.agent.agent_debug_conversations import (
     stage_agent_preview_rotation,
 )
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
-from repositories.app.console_repository import console_app_actor
+from repositories.app.console_repository import console_app_actor, require_console_app
 from runtime_contracts.generation import InvokeFrom
 from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.app.console_admission import require_app_mode
+from services.app.console_generation import (
+    AgentConsoleBlockingUnsupportedError,
+    AgentConsoleConversationMissingError,
+    AgentConsolePreviewDisabledError,
+    DebugResponse,
+)
 
 
-class AgentConsoleConversationMissingError(Exception):
-    """The supplied conversation does not identify the account's selected debug session."""
-
-
-class AgentConsolePreviewDisabledError(Exception):
-    """The deployment does not allow Agent preview runs."""
-
-
-class AgentConsoleBlockingUnsupportedError(Exception):
-    """Agent App generation does not support explicitly requested blocking responses."""
-
-
-class _GenerateAgentChat(Protocol):
+class _GenerateDebugMessage(Protocol):
     def __call__(
         self,
         *,
@@ -54,7 +50,7 @@ class _CollectRetiredBindings(Protocol):
         ...
 
 
-class AgentConsoleRuntime:
+class ConsoleRuntime:
     """Own the ORM compatibility boundary for Console Agent chat generation."""
 
     def __init__(
@@ -62,7 +58,7 @@ class AgentConsoleRuntime:
         *,
         session_factory: sessionmaker[Session],
         preview_enabled: Callable[[], bool],
-        generate: _GenerateAgentChat,
+        generate: _GenerateDebugMessage,
         collect_resources: _CollectRetiredBindings,
     ) -> None:
         """Use the supplied sessions, deployment policy, and generation engine for debug runs."""
@@ -109,7 +105,48 @@ class AgentConsoleRuntime:
             session.commit()
         return response
 
-    def generate_chat_for_app(
+    def generate_for_app(
+        self,
+        context: RequestContext,
+        app_id: str,
+        *,
+        modes: tuple[AppMode, ...],
+        args: Mapping[str, object],
+        blocking_requested: bool,
+    ) -> DebugResponse:
+        """Revalidate the active workspace and mode, then commit preparation before handing off a stream.
+
+        Agent preview policy and binding lookup precede blocking rejection on the App-ID route.
+        Other modes preserve the requested response mode. Failure rolls back uncommitted generation state.
+        """
+        with self._sessions(expire_on_commit=False) as session:
+            app = require_console_app(session, context, app_id)
+            require_app_mode(app.mode, modes)
+            account = console_app_actor(session, context)
+            agent_mode = app.mode == AppMode.AGENT
+            if agent_mode:
+                response = self._prepare_agent_chat(
+                    session=session,
+                    app_model=app,
+                    user=account,
+                    args={**args, "response_mode": "streaming"},
+                    draft_type=AgentConfigDraftType(args["draft_type"]),
+                    conversation_id=cast(str | None, args.get("conversation_id")),
+                    blocking_requested=blocking_requested,
+                )
+            else:
+                response = self._generate(
+                    session=session,
+                    app_model=app,
+                    user=account,
+                    args=args,
+                    invoke_from=InvokeFrom.DEBUGGER,
+                    streaming=args["response_mode"] != "blocking",
+                )
+            session.commit()
+        return DebugResponse(response, agent_mode)
+
+    def _prepare_agent_chat(
         self,
         *,
         session: Session,
@@ -120,19 +157,7 @@ class AgentConsoleRuntime:
         conversation_id: str | None,
         blocking_requested: bool,
     ) -> Mapping[str, object] | Iterable[str]:
-        """Run the legacy, App-ID console route in its admitted caller's session.
-
-        The caller has already checked App ownership, mode, account and edit/run
-        permissions. Keep the admitted App as the generation target and retain
-        the backing Agent's App for debug mappings, even if their IDs differ.
-        Build/Preview preparation commits before generation; the caller owns
-        the generation transaction. Reject an explicit blocking response before
-        creating or rotating a conversation, while retaining preview policy
-        precedence over lookup and response-mode errors.
-
-        Remove this caller-session entry point when the shared legacy console
-        chat route migrates to detached admission and generation.
-        """
+        """Resolve preview or build mappings before running against the admitted App."""
         self._require_preview_enabled(draft_type)
         tenant_id = app_model.tenant_id
         agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_model.id)

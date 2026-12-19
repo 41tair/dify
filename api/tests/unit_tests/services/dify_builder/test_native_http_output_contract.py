@@ -6,10 +6,10 @@ from copy import deepcopy
 
 import pytest
 
-from core.workflow.generator.types import GraphDict
 from domain.dify_builder.models import Graph, MutationIntent
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
+from runtime_contracts.workflow_generation import GraphDict
 from services.dify_builder.native_http_output_contract import (
     aliased_http_output,
     declares_http_output,

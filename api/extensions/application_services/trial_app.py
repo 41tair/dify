@@ -2,9 +2,9 @@
 
 from dataclasses import dataclass
 
+from adapters.app.generation import AppGenerateService
 from adapters.trial.generation import AppGenerateServiceRuntime
 from repositories.trial_app_repository import TrialAppRepository
-from services.app_generate_service import AppGenerateService
 from services.trial_app_access_service import TrialAppAccessService
 from services.trial_app_generation_service import TrialAppGenerationService
 from services.trial_app_usage import TrialAppUsage

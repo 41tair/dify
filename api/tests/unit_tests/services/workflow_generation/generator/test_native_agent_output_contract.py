@@ -246,9 +246,9 @@ def test_invalid_native_declarations_exhaust_existing_two_attempt_budget_without
 def test_agent_system_schema_example_validates_with_native_owners() -> None:
     import json
 
-    from core.workflow.generator.prompts.builder_prompts import get_node_config_snippet
-    from core.workflow.generator.prompts.node_builder_prompts import get_node_builder_system_prompt
     from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
+    from services.workflow_generation.prompts.builder_prompts import get_node_config_snippet
+    from services.workflow_generation.prompts.node_builder_prompts import get_node_builder_system_prompt
 
     snippet = get_node_config_snippet("agent")
     assert snippet

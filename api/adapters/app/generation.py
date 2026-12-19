@@ -19,13 +19,14 @@ from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
-from enums import DeploymentEdition, QuotaType
+from enums import QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.workflow_execution import ContainerNodeRunArgs
+from services.app.generation_limits import active_request_limit, dispatch_generation
 from services.app.service_api_admission import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
 from services.conversation_service import ConversationService
@@ -43,7 +44,7 @@ from services.errors.app import (
 )
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.quota_service import QuotaService, unlimited
+from services.quota_service import QuotaService
 from services.web_generation_adapters import web_generation_models
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
@@ -237,31 +238,21 @@ class AppGenerateService:
         streaming: bool,
         action: Callable[[RateLimit, str], Any],
     ):
-        quota_charge = unlimited()
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            try:
-                quota_charge = QuotaService.reserve(QuotaType.WORKFLOW, app_model.tenant_id)
-            except QuotaExceededError as caught_error:
-                raise InvokeRateLimitError(
-                    f"Workflow execution quota limit reached for tenant {app_model.tenant_id}"
-                ) from caught_error
-
-        # app level rate limiter
-        max_active_request = cls.get_max_active_requests(app_model)
-        rate_limit = RateLimit(app_model.id, max_active_request)
-        request_id = RateLimit.gen_request_key()
+        """Reserve workflow usage before entering the App queue. The quota owner handles edition policy."""
         try:
-            request_id = rate_limit.enter(request_id)
-            quota_charge.commit()
-            return action(rate_limit, request_id)
-        except Exception:
-            quota_charge.refund()
-            if streaming:
-                rate_limit.exit(request_id)
-            raise
-        finally:
-            if not streaming:
-                rate_limit.exit(request_id)
+            quota_charge = QuotaService.reserve(QuotaType.WORKFLOW, app_model.tenant_id)
+        except QuotaExceededError as caught_error:
+            raise InvokeRateLimitError(
+                f"Workflow execution quota limit reached for tenant {app_model.tenant_id}"
+            ) from caught_error
+
+        return dispatch_generation(
+            charge=quota_charge,
+            slots=RateLimit(app_model.id, cls.get_max_active_requests(app_model)),
+            request_id=RateLimit.gen_request_key(),
+            streaming=streaming,
+            action=action,
+        )
 
     def _dispatch_generate(
         self,
@@ -559,21 +550,11 @@ class AppGenerateService:
         Postcondition: returns the strictest positive App/global limit, or zero
         when both limits are unlimited; no state is changed.
         """
-        app_limit = app.max_active_requests or dify_config.APP_DEFAULT_ACTIVE_REQUESTS
-        config_limit = dify_config.APP_MAX_ACTIVE_REQUESTS
-
-        # Filter out infinite (0) values and return the minimum, or 0 if both are infinite
-        limits = [limit for limit in [app_limit, config_limit] if limit > 0]
-        return min(limits) if limits else 0
-
-    @staticmethod
-    def _get_max_active_requests(app: App) -> int:
-        """Preserve the private compatibility entry point for existing callers.
-
-        Precondition: ``app`` satisfies :meth:`get_max_active_requests`.
-        Postcondition: returns the same limit as the public helper without side effects.
-        """
-        return AppGenerateService.get_max_active_requests(app)
+        return active_request_limit(
+            app.max_active_requests,
+            default=dify_config.APP_DEFAULT_ACTIVE_REQUESTS,
+            maximum=dify_config.APP_MAX_ACTIVE_REQUESTS,
+        )
 
     def generate_single_iteration(
         self,

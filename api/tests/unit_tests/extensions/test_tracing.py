@@ -5,7 +5,6 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
 from flask import Flask
 
-from core.helper.trace_id_helper import ParentTraceContext
 from extensions.tracing import (
     ApplicationTracingHooks,
     ExecutionTraceScopes,
@@ -15,6 +14,7 @@ from extensions.tracing import (
     create_trace_scope,
     create_trace_scope_for_app,
 )
+from libs.trace_id_helper import ParentTraceContext
 
 if TYPE_CHECKING:
     from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeBuildContext

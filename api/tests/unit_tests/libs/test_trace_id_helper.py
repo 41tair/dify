@@ -5,7 +5,7 @@ import pytest
 from opentelemetry.trace import NonRecordingSpan, SpanContext, use_span
 from werkzeug.exceptions import BadRequest
 
-from core.helper.trace_id_helper import (
+from libs.trace_id_helper import (
     ParentTraceContext,
     extract_external_trace_id_from_args,
     extract_parent_trace_context_from_args,
@@ -318,14 +318,14 @@ class TestTraceIdHelper:
 
 class TestGetSpanIdFromOtelContext:
     def test_returns_none_without_span(self) -> None:
-        from core.helper.trace_id_helper import get_span_id_from_otel_context
+        from libs.trace_id_helper import get_span_id_from_otel_context
 
         with mock.patch("opentelemetry.trace.get_current_span", return_value=None, autospec=True):
             result = get_span_id_from_otel_context()
             assert result is None
 
     def test_returns_span_id_when_available(self) -> None:
-        from core.helper.trace_id_helper import get_span_id_from_otel_context
+        from libs.trace_id_helper import get_span_id_from_otel_context
 
         span = NonRecordingSpan(SpanContext(trace_id=1, span_id=0x051581BF3BB55C45, is_remote=False))
         with use_span(span):
@@ -333,7 +333,7 @@ class TestGetSpanIdFromOtelContext:
             assert result == "051581bf3bb55c45"
 
     def test_returns_none_on_exception(self) -> None:
-        from core.helper.trace_id_helper import get_span_id_from_otel_context
+        from libs.trace_id_helper import get_span_id_from_otel_context
 
         with mock.patch("opentelemetry.trace.get_current_span", side_effect=Exception("Test error"), autospec=True):
             result = get_span_id_from_otel_context()
@@ -342,7 +342,7 @@ class TestGetSpanIdFromOtelContext:
 
 class TestGenerateTraceparentHeader:
     def test_generates_valid_format(self) -> None:
-        from core.helper.trace_id_helper import generate_traceparent_header
+        from libs.trace_id_helper import generate_traceparent_header
 
         with mock.patch("opentelemetry.trace.get_current_span", return_value=None, autospec=True):
             result = generate_traceparent_header()
@@ -357,7 +357,7 @@ class TestGenerateTraceparentHeader:
             assert parts[3] == "01"  # flags
 
     def test_uses_otel_context_when_available(self) -> None:
-        from core.helper.trace_id_helper import generate_traceparent_header
+        from libs.trace_id_helper import generate_traceparent_header
 
         span = NonRecordingSpan(
             SpanContext(
@@ -371,7 +371,7 @@ class TestGenerateTraceparentHeader:
             assert result == "00-5b8aa5a2d2c872e8321cf37308d69df2-051581bf3bb55c45-01"
 
     def test_generates_hex_only_values(self) -> None:
-        from core.helper.trace_id_helper import generate_traceparent_header
+        from libs.trace_id_helper import generate_traceparent_header
 
         with mock.patch("opentelemetry.trace.get_current_span", return_value=None, autospec=True):
             result = generate_traceparent_header()
@@ -385,7 +385,7 @@ class TestGenerateTraceparentHeader:
 
 class TestParseTraceparentHeader:
     def test_parses_valid_traceparent(self) -> None:
-        from core.helper.trace_id_helper import parse_traceparent_header
+        from libs.trace_id_helper import parse_traceparent_header
 
         traceparent = "00-5b8aa5a2d2c872e8321cf37308d69df2-051581bf3bb55c45-01"
         result = parse_traceparent_header(traceparent)
@@ -393,7 +393,7 @@ class TestParseTraceparentHeader:
         assert result == "5b8aa5a2d2c872e8321cf37308d69df2"
 
     def test_returns_none_for_invalid_format(self) -> None:
-        from core.helper.trace_id_helper import parse_traceparent_header
+        from libs.trace_id_helper import parse_traceparent_header
 
         # Wrong number of parts
         assert parse_traceparent_header("00-abc-def") is None
@@ -401,7 +401,7 @@ class TestParseTraceparentHeader:
         assert parse_traceparent_header("00-abc-def-01") is None
 
     def test_returns_none_for_empty_string(self) -> None:
-        from core.helper.trace_id_helper import parse_traceparent_header
+        from libs.trace_id_helper import parse_traceparent_header
 
         assert parse_traceparent_header("") is None
 
@@ -425,12 +425,12 @@ class TestParseTraceparentHeader:
         ],
     )
     def test_returns_none_for_traceparent_the_spec_rejects(self, traceparent: str) -> None:
-        from core.helper.trace_id_helper import parse_traceparent_header
+        from libs.trace_id_helper import parse_traceparent_header
 
         assert parse_traceparent_header(traceparent) is None
 
     def test_accepts_an_upper_bound_flags_byte(self) -> None:
-        from core.helper.trace_id_helper import parse_traceparent_header
+        from libs.trace_id_helper import parse_traceparent_header
 
         traceparent = "00-5b8aa5a2d2c872e8321cf37308d69df2-051581bf3bb55c45-ff"
 

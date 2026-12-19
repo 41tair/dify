@@ -164,7 +164,6 @@ ignore_imports =
     core.app.apps.advanced_chat.app_generator -> services.conversation_service
     core.app.apps.advanced_chat.app_generator -> services.errors.conversation
     core.app.apps.advanced_chat.app_generator -> services.workflow_draft_variable_service
-    core.app.apps.agent_app.app_generator -> services.agent.composer_service
     core.app.apps.agent_app.app_generator -> services.conversation_service
     # KnowledgeFS agent glue lives in services; agent runners only project its config and citations.
     core.app.apps.agent_app.app_runner -> services.agent.knowledge_citations
@@ -243,6 +242,8 @@ type = forbidden
 source_modules =
     runtime_contracts.generation
     runtime_contracts.workflow_execution
+    runtime_contracts.workflow_generation
+    runtime_contracts.instructions
 forbidden_modules =
     adapters
     celery
@@ -2029,7 +2030,7 @@ forbidden_modules =
     flask
     models
     repositories
-    services.app_generate_service
+    adapters.app.generation
     sqlalchemy
     werkzeug
 
@@ -2052,12 +2053,12 @@ ignore_imports =
     services.app_preview_query_service -> services.agent.app_composer_store
 
 [importlinter:contract:app-preview-repository-composer-boundary]
-name = App preview persistence does not call the legacy Agent Composer service
+name = App preview persistence does not call debugger configuration adapters
 type = forbidden
 source_modules =
     repositories.app_preview_query_repository
 forbidden_modules =
-    services.agent.composer_service
+    adapters.app.debug_config
 allow_indirect_imports = True
 
 [importlinter:contract:message-suggested-questions-boundary]
@@ -2075,7 +2076,7 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:message-suggested-questions-legacy-boundary]
-name = Suggested questions do not return to the legacy generation service
+name = Suggested questions do not call the App execution adapter
 type = forbidden
 source_modules =
     services.message_suggested_questions_service
@@ -2083,7 +2084,7 @@ source_modules =
     services.message_suggested_questions_generator
     repositories.message_repository
 forbidden_modules =
-    services.app_generate_service
+    adapters.app.generation
 allow_indirect_imports = True
 
 [importlinter:contract:message-suggested-questions-persistence-boundary]
@@ -2748,8 +2749,8 @@ forbidden_modules =
     services.agent.agent_app_service
     services.agent.app_composer
     services.agent.build_session_service
-    services.agent.composer_service
-    services.agent.console_runtime
+    adapters.app.debug_config
+    adapters.app.console_runtime
     services.agent.dsl_service
     services.agent.knowledge_gateway
     services.agent.knowledge_spaces
@@ -2833,15 +2834,46 @@ forbidden_modules =
     services.app.audio.provider_gateway
 allow_indirect_imports = True
 
+[importlinter:contract:console-generation-use-cases]
+name = Console generation and instruction policies use only detached identities and execution ports
+type = forbidden
+source_modules =
+    services.app.console_generation
+    services.app.instructions
+    services.app.generation_limits
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:console-agent-runtime-controller-boundary]
-name = Console Agent chat handlers do not import repositories directly
+name = Console debugger and generation controllers use admitted identities and composed services
 type = forbidden
 source_modules =
     controllers.console.app.completion
+    controllers.console.app.generator
 forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    libs.login
+    models
     repositories
-# The file still hosts App handlers. Agent routes reach the runtime
-# through the composition root, which imports concrete repositories.
+    services.app_task_service
+    services.workflow_service
+    sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:account-lifecycle-boundary]
@@ -3760,7 +3792,7 @@ forbidden_modules =
     models.agent
     models.model
     repositories
-    services.agent.composer_service
+    adapters.app.debug_config
     sqlalchemy
     tasks
 allow_indirect_imports = True
@@ -4089,7 +4121,7 @@ forbidden_modules =
     models.workflow
     repositories
     services.agent.errors
-    services.agent.composer_service
+    adapters.app.debug_config
     services.agent.composer_tools
     sqlalchemy
     tasks
@@ -4112,7 +4144,7 @@ forbidden_modules =
     models
     repositories
     services.agent.app_composer
-    services.agent.composer_service
+    adapters.app.debug_config
     services.agent.workflow_composer
     services.enterprise
     services.rbac.agent_list_visibility
@@ -4147,7 +4179,7 @@ source_modules =
     repositories.agent.workflow_composer_roster
 forbidden_modules =
     controllers
-    services.agent.composer_service
+    adapters.app.debug_config
     services.agent.knowledge_spaces
     services.agent.workflow_composer
     services.app_service

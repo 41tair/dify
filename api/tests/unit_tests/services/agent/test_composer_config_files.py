@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
+from adapters.app.debug_config import resolve_debug_draft
 from extensions.application_services.agent import build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from models.agent import (
@@ -28,7 +29,6 @@ from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
 from services.agent.agent_config_contracts import AgentConfigVersionKind
-from services.agent.composer_service import AgentComposerService
 from services.agent.config_service import (
     AgentConfigService,
     ConfigPushFileItem,
@@ -331,11 +331,12 @@ def test_locking_the_latest_draft_keeps_pending_agent_profile_edits(
         assert agent is not None
         agent.name = "Renamed in this transaction"
         assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
-        draft = AgentComposerService.get_or_create_normal_agent_draft(
+        draft = resolve_debug_draft(
             session=session,
             tenant_id=target.tenant_id,
             agent=agent,
-            created_by=target.account_id,
+            draft_type=None,
+            account_id=None,
         )
         assert agent.name == "Renamed in this transaction"
         assert [item.file_id for item in draft.config_snapshot.config_files] == [target.upload_ids[0]]

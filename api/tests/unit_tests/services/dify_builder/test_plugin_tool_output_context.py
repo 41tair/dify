@@ -5,12 +5,12 @@ from copy import deepcopy
 
 import pytest
 
-from core.workflow.generator.prompts.node_builder_prompts import get_node_builder_system_prompt
-from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
-from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+from adapters.tools.tool_catalogue import ToolCatalogueEntry
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from graphon.nodes.tool.tool_node import ToolNode, _ToolMessageState
 from services.dify_builder import api_tool_output_context
+from services.workflow_generation.prompts.node_builder_prompts import get_node_builder_system_prompt
+from services.workflow_generation.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from services.workflow_generation.runner import WorkflowGenerator
 
 

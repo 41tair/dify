@@ -11,7 +11,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy import event, inspect, update
 from sqlalchemy.orm import Session, sessionmaker
 
-import services.app_generate_service as generation_module
+import adapters.app.generation as generation_module
 from core.app.apps import message_based_app_generator
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from enums import DeploymentEdition

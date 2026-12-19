@@ -111,7 +111,7 @@ class ToolCandidateSelection:
 
 
 @dataclass(frozen=True)
-class LegacyToolFallbackSelection:
+class ToolFallbackSelection:
     entries: list[ToolCatalogueEntry]
     omitted_entries: list[ToolCatalogueEntry]
     pinned_count: int
@@ -154,66 +154,7 @@ def build_tool_catalogue(
         logger.exception("Workflow generator: failed to list plugin tool providers; keeping built-in tools only")
 
     for provider in providers:
-        provider_name = provider.entity.identity.name
-        plugin_id = ""
-        # The tool-provider domain distinguishes hardcoded providers from
-        # plugin providers ("builtin" vs "plugin"), while workflow tool nodes
-        # deliberately group BOTH under provider_type="builtin". This mirrors
-        # ToolTransformService.builtin_provider_to_user_provider and the web
-        # CollectionType contract; leaking "plugin" here makes generated nodes
-        # invisible to the canvas' installed-tool collection.
-        provider_type = "builtin"
-        plugin_unique_identifier = ""
-        if isinstance(provider, PluginToolProviderController):
-            plugin_id = provider.plugin_id or ""
-            plugin_unique_identifier = provider.plugin_unique_identifier or ""
-        elif not isinstance(provider, BuiltinToolProviderController):
-            # Unknown provider class — skip rather than guess.
-            continue
-
-        try:
-            needs_credentials = provider.need_credentials
-            tools = list(provider.get_tools())
-            provider_label, provider_description, provider_tags = _provider_capability(provider)
-        except Exception:
-            if on_source_error is not None:
-                on_source_error("tool_provider")
-            logger.exception(
-                "Workflow generator: failed to list tools for provider %s",
-                provider_name,
-            )
-            continue
-
-        for tool in tools:
-            try:
-                tool_name = tool.entity.identity.name
-                tool_label = _i18n_text(tool.entity.identity.label)
-                description = _tool_description(tool.entity.description)
-                entries.append(
-                    ToolCatalogueEntry(
-                        provider_name=provider_name,
-                        provider_type=provider_type,
-                        plugin_id=plugin_id,
-                        plugin_unique_identifier=plugin_unique_identifier,
-                        tool_name=tool_name,
-                        tool_label=tool_label,
-                        description=description,
-                        needs_credentials=needs_credentials,
-                        provider_label=provider_label,
-                        provider_description=provider_description,
-                        provider_tags=provider_tags,
-                        parameters=[parameter.model_dump(mode="json") for parameter in tool.entity.parameters],
-                        output_schema=dict(tool.entity.output_schema),
-                    )
-                )
-            except Exception:
-                if on_source_error is not None:
-                    on_source_error("tool_schema")
-                logger.exception(
-                    "Workflow generator: failed to describe a tool in provider %s",
-                    provider_name,
-                )
-                continue
+        _add_provider_tools(entries, provider, on_source_error)
 
     try:
         entries.extend(list_api_tool_metadata(tenant_id))
@@ -231,6 +172,73 @@ def build_tool_catalogue(
 
     entries.sort(key=itemgetter("provider_name", "tool_name"))
     return entries
+
+
+def _add_provider_tools(
+    entries: list[ToolCatalogueEntry],
+    provider: BuiltinToolProviderController | PluginToolProviderController,
+    on_source_error: Callable[[str], None] | None,
+) -> None:
+    """Append valid tool declarations, isolating provider and schema errors from other installed tools."""
+    provider_name = provider.entity.identity.name
+    plugin_id = ""
+    # The tool-provider domain distinguishes hardcoded providers from
+    # plugin providers ("builtin" vs "plugin"), while workflow tool nodes
+    # deliberately group BOTH under provider_type="builtin". This mirrors
+    # ToolTransformService.builtin_provider_to_user_provider and the web
+    # CollectionType contract; leaking "plugin" here makes generated nodes
+    # invisible to the canvas' installed-tool collection.
+    provider_type = "builtin"
+    plugin_unique_identifier = ""
+    if isinstance(provider, PluginToolProviderController):
+        plugin_id = provider.plugin_id or ""
+        plugin_unique_identifier = provider.plugin_unique_identifier or ""
+    elif not isinstance(provider, BuiltinToolProviderController):
+        # Unknown provider class — skip rather than guess.
+        return
+
+    try:
+        needs_credentials = provider.need_credentials
+        tools = list(provider.get_tools())
+        provider_label, provider_description, provider_tags = _provider_capability(provider)
+    except Exception:
+        if on_source_error is not None:
+            on_source_error("tool_provider")
+        logger.exception(
+            "Workflow generator: failed to list tools for provider %s",
+            provider_name,
+        )
+        return
+
+    for tool in tools:
+        try:
+            tool_name = tool.entity.identity.name
+            tool_label = _i18n_text(tool.entity.identity.label)
+            description = _tool_description(tool.entity.description)
+            entries.append(
+                ToolCatalogueEntry(
+                    provider_name=provider_name,
+                    provider_type=provider_type,
+                    plugin_id=plugin_id,
+                    plugin_unique_identifier=plugin_unique_identifier,
+                    tool_name=tool_name,
+                    tool_label=tool_label,
+                    description=description,
+                    needs_credentials=needs_credentials,
+                    provider_label=provider_label,
+                    provider_description=provider_description,
+                    provider_tags=provider_tags,
+                    parameters=[parameter.model_dump(mode="json") for parameter in tool.entity.parameters],
+                    output_schema=dict(tool.entity.output_schema),
+                )
+            )
+        except Exception:
+            if on_source_error is not None:
+                on_source_error("tool_schema")
+            logger.exception(
+                "Workflow generator: failed to describe a tool in provider %s",
+                provider_name,
+            )
 
 
 def installed_tool_keys(entries: list[ToolCatalogueEntry]) -> set[tuple[str, str]]:
@@ -401,7 +409,6 @@ def select_tool_candidates(
             capability = str(query.get("capability") or "").strip()
             if capability:
                 unmatched_queries.append(capability)
-            continue
         for score, entry in confident[:MAX_ROUTED_TOOLS_PER_QUERY]:
             key = _tool_entry_key(entry)
             candidate_scores[key] = max(score, candidate_scores.get(key, 0.0))
@@ -413,15 +420,14 @@ def select_tool_candidates(
     provider_counts: dict[str, int] = {}
     routed: list[ToolCatalogueEntry] = []
     for key in ranked_keys:
-        if key in pinned_keys:
-            continue
         provider_name = key[0]
-        if provider_counts.get(provider_name, 0) >= MAX_ROUTED_TOOLS_PER_PROVIDER:
-            continue
-        routed.append(entries_by_key[key])
-        provider_counts[provider_name] = provider_counts.get(provider_name, 0) + 1
-        if len(routed) >= MAX_ROUTED_TOOL_CANDIDATES:
-            break
+        if (
+            key not in pinned_keys
+            and provider_counts.get(provider_name, 0) < MAX_ROUTED_TOOLS_PER_PROVIDER
+            and len(routed) < MAX_ROUTED_TOOL_CANDIDATES
+        ):
+            routed.append(entries_by_key[key])
+            provider_counts[provider_name] = provider_counts.get(provider_name, 0) + 1
 
     return ToolCandidateSelection(
         entries=[*pinned, *routed],
@@ -430,12 +436,12 @@ def select_tool_candidates(
     )
 
 
-def select_legacy_fallback_selection(
+def select_fallback_tools(
     entries: list[ToolCatalogueEntry],
     *,
     explicit_text: str = "",
     current_graph: dict[str, Any] | None = None,
-) -> LegacyToolFallbackSelection:
+) -> ToolFallbackSelection:
     """Keep pinned tools and expose the tools omitted by the legacy fallback."""
     pinned = select_tool_candidates(
         entries,
@@ -446,26 +452,12 @@ def select_legacy_fallback_selection(
     pinned_keys = {_tool_entry_key(entry) for entry in pinned}
     regular_limit = max(0, _MAX_PROMPT_TOOLS - len(pinned))
     regular = [entry for entry in entries if _tool_entry_key(entry) not in pinned_keys]
-    return LegacyToolFallbackSelection(
+    return ToolFallbackSelection(
         entries=[*pinned, *regular[:regular_limit]],
         omitted_entries=regular[regular_limit:],
         pinned_count=len(pinned),
         limit=_MAX_PROMPT_TOOLS,
     )
-
-
-def select_legacy_fallback_tools(
-    entries: list[ToolCatalogueEntry],
-    *,
-    explicit_text: str = "",
-    current_graph: dict[str, Any] | None = None,
-) -> list[ToolCatalogueEntry]:
-    """Keep pinned tools while reproducing the legacy bounded prompt fallback."""
-    return select_legacy_fallback_selection(
-        entries,
-        explicit_text=explicit_text,
-        current_graph=current_graph,
-    ).entries
 
 
 def _find_explicit_tool_keys(
@@ -490,18 +482,15 @@ def _find_current_graph_tool_keys(
     installed = {_tool_entry_key(entry) for entry in entries}
     keys: set[tuple[str, str, str]] = set()
     for node in current_graph.get("nodes") or []:
-        if not isinstance(node, dict):
-            continue
-        data = node.get("data")
-        if not isinstance(data, dict) or data.get("type") != "tool":
-            continue
-        key = (
-            str(data.get("provider_id") or data.get("provider_name") or "").strip(),
-            str(data.get("tool_name") or "").strip(),
-            str(data.get("provider_type") or "builtin"),
-        )
-        if key in installed:
-            keys.add(key)
+        data = node.get("data") if isinstance(node, dict) else None
+        if isinstance(data, dict) and data.get("type") == "tool":
+            key = (
+                str(data.get("provider_id") or data.get("provider_name") or "").strip(),
+                str(data.get("tool_name") or "").strip(),
+                str(data.get("provider_type") or "builtin"),
+            )
+            if key in installed:
+                keys.add(key)
     return keys
 
 
@@ -654,25 +643,24 @@ def format_tool_builder_context(entry: ToolCatalogueEntry) -> str:
         )
         for parameter in parameters:
             name = str(parameter.get("name") or "").strip()
-            if not name:
-                continue
-            form = str(parameter.get("form") or "llm")
-            type_ = str(parameter.get("type") or "string")
-            requirement = "required" if parameter.get("required") else "optional"
-            detail = str(parameter.get("llm_description") or "").replace("\n", " ").strip()
-            options = parameter.get("options") or []
-            option_values = [str(option.get("value")) for option in options if isinstance(option, dict)]
-            suffixes = []
-            if option_values:
-                suffixes.append("options=" + json.dumps(option_values, ensure_ascii=False, separators=(",", ":")))
-            if parameter.get("default") is not None:
-                suffixes.append(
-                    "default=" + json.dumps(parameter["default"], ensure_ascii=False, separators=(",", ":"))
-                )
-            if detail:
-                suffixes.append(detail[:160])
-            suffix = " — " + "; ".join(suffixes) if suffixes else ""
-            lines.append(f"- {name}: {type_}, form={form}, {requirement}{suffix}")
+            if name:
+                form = str(parameter.get("form") or "llm")
+                type_ = str(parameter.get("type") or "string")
+                requirement = "required" if parameter.get("required") else "optional"
+                detail = str(parameter.get("llm_description") or "").replace("\n", " ").strip()
+                options = parameter.get("options") or []
+                option_values = [str(option.get("value")) for option in options if isinstance(option, dict)]
+                suffixes = []
+                if option_values:
+                    suffixes.append("options=" + json.dumps(option_values, ensure_ascii=False, separators=(",", ":")))
+                if parameter.get("default") is not None:
+                    suffixes.append(
+                        "default=" + json.dumps(parameter["default"], ensure_ascii=False, separators=(",", ":"))
+                    )
+                if detail:
+                    suffixes.append(detail[:160])
+                suffix = " — " + "; ".join(suffixes) if suffixes else ""
+                lines.append(f"- {name}: {type_}, form={form}, {requirement}{suffix}")
 
     if "input_schema" in entry:
         lines.extend(["", "Declared MCP input schema:", json.dumps(entry["input_schema"], ensure_ascii=False)])

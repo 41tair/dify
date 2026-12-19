@@ -234,7 +234,7 @@ class BasePluginClient:
 
         # Inject traceparent - works as fallback when OTEL instrumentation doesn't cover this call
         with contextlib.suppress(Exception):
-            from core.helper.trace_id_helper import generate_traceparent_header
+            from libs.trace_id_helper import generate_traceparent_header
 
             traceparent = generate_traceparent_header()
             if traceparent:

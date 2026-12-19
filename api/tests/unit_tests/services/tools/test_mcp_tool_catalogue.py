@@ -15,18 +15,18 @@ import pytest
 from sqlalchemy import delete, insert, update
 from sqlalchemy.engine import Engine
 
-from core.tools.tool_manager import ToolManager
-from core.workflow.generator.tool_catalogue import (
+from adapters.tools.tool_catalogue import (
     ToolCatalogueEntry,
     build_tool_catalogue,
     find_tool_entry,
     format_tool_builder_context,
     format_tool_catalogue,
 )
-from core.workflow.generator.types import GraphDict
+from core.tools.tool_manager import ToolManager
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.tools import MCPToolProvider
+from runtime_contracts.workflow_generation import GraphDict
 from services.dify_builder.agent import resources
 from services.dify_builder.resource_grounding import (
     ResourceBindingError,
@@ -384,7 +384,7 @@ def test_empty_or_malformed_mcp_cache_never_fabricates_tools(inventory: Engine, 
 def test_mcp_inventory_failure_is_reported_without_losing_other_tool_sources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import core.workflow.generator.tool_catalogue as catalogue_module
+    import adapters.tools.tool_catalogue as catalogue_module
 
     def unavailable(_tenant: str) -> NoReturn:
         raise RuntimeError("controlled metadata source failure")
@@ -515,7 +515,7 @@ def test_native_identity_collision_keeps_selected_mcp_binding_and_provider(nativ
 
 
 def test_colliding_untyped_lookup_refuses_and_routed_catalogue_retains_native_types(native_inventory: Engine) -> None:
-    from core.workflow.generator.tool_catalogue import select_tool_candidates
+    from adapters.tools.tool_catalogue import select_tool_candidates
     from services.workflow_generation.runner import _find_planned_tool_entry
 
     declaration = definition()
@@ -561,7 +561,7 @@ def test_valid_mcp_sibling_reaches_native_resolver_with_boolean_property_schema(
 
 
 def test_collision_namespaced_pinning_and_explicit_type_remain_authoritative(native_inventory: Engine) -> None:
-    from core.workflow.generator.tool_catalogue import resolve_tool_entry, select_tool_candidates
+    from adapters.tools.tool_catalogue import resolve_tool_entry, select_tool_candidates
     from services.dify_builder.api_tool_output_context import format_plugin_tool_output_context
 
     declaration = definition()

@@ -35,7 +35,6 @@ from controllers.service_api.schema import (
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
 from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
@@ -47,6 +46,7 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty
+from libs.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
 from models.model import App, AppMode, EndUser
 from runtime_contracts.agent_app import AgentAppNotPublishedError
 from runtime_contracts.generation import InvokeFrom

@@ -1,27 +1,34 @@
 """Exercise the actual Console account and App gates ahead of the Classic log, preflight and model config handlers."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from unittest.mock import create_autospec
 from uuid import UUID
 
 import pytest
-from flask import Flask
+from flask import Flask, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, UnprocessableEntity
 from werkzeug.local import LocalProxy
 
+from adapters.app.console_runtime import ConsoleRuntime
 from controllers.common.rbac import locators
-from controllers.console.app import admission, agent, model_config, test_credentials
+from controllers.console.app import admission, agent, completion, model_config, test_credentials
 from controllers.console.app.error import AppNotFoundError
 from controllers.console.workspace.error import AccountNotInitializedError
 from enums import DeploymentEdition
 from enums.account import AccountStatus, TenantAccountRole
 from enums.app import AppMode
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from libs import login
 from machinery.context import AppRequestContext, RequestContext
-from models.account import Account
+from models.account import Account, TenantAccountJoin
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from runtime_contracts.generation import InvokeFrom
+from services.app.console_generation import CHAT_MODES, COMPLETION_MODES, DebugTasks
+from services.errors.app import ConsoleAppNotFoundError
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -48,7 +55,7 @@ def member(
     )
     monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
-    for module in (admission, agent, locators, model_config, test_credentials):
+    for module in (admission, agent, completion, locators, model_config, test_credentials):
         monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
     return account
 
@@ -174,3 +181,137 @@ def test_model_config_rejects_workflow_before_payload_validation(app: Flask, sql
     post: Callable[..., object] = model_config.ModelConfigResource().post
     with app.test_request_context("/model-config", method="POST"), pytest.raises(AppNotFoundError):
         post(app_id=APP_ID)
+
+
+# spec: workspace-rbac/legacy-workspace-roles-govern-access-when-rbac-is-disabled
+def test_debugger_chat_needs_editor_but_completion_checks_app_for_viewer(app: Flask, member: Account) -> None:
+    """Chat requires edit first. Completion keeps its separate admission without an editor requirement."""
+    member.role = TenantAccountRole.NORMAL
+    chat: Callable[..., object] = completion.ChatMessageApi().post
+    complete: Callable[..., object] = completion.CompletionMessageApi().post
+    with app.test_request_context("/chat", method="POST"), pytest.raises(Forbidden):
+        chat(app_id=APP_ID)
+    with app.test_request_context("/completion", method="POST"), pytest.raises(AppNotFoundError):
+        complete(app_id=APP_ID)
+
+
+# spec: workspace-rbac/ee-resource-owners-bypass-explicit-rbac-checks-while-other-members-require-permission
+@pytest.mark.parametrize("chat", [True, False])
+@pytest.mark.usefixtures("member")
+def test_debugger_permission_precedes_app_and_payload(
+    app: Flask, config_overrides: Callable[..., None], rbac_domain: RBACDomain, chat: bool
+) -> None:
+    """Both admitted routes require the run scene before app and payload validation."""
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    post: Callable[..., object] = completion.ChatMessageApi().post if chat else completion.CompletionMessageApi().post
+    with app.test_request_context("/debug", method="POST"), pytest.raises(Forbidden):
+        post(app_id=APP_ID)
+    assert [r.json for r in rbac_domain.transport.requests] == [
+        {
+            "tenant_id": CONTEXT.active_workspace_id,
+            "account_id": CONTEXT.account_id,
+            "scene": "app_test_and_run",
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ]
+
+
+@pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.COMPLETION])
+@pytest.mark.parametrize("streaming", [False, True])
+def test_debug_generation_uses_workspace_actor_and_releases_session_before_stream(
+    app: Flask,
+    member: Account,
+    sqlite_session: Session,
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: AppMode,
+    streaming: bool,
+) -> None:
+    """Run the admitted route with the real App and account, replacing only the model execution."""
+    sqlite_session.add_all(
+        [
+            member,
+            make_tenant(),
+            make_app(app_id=str(APP_ID), mode=mode),
+            TenantAccountJoin(
+                tenant_id=CONTEXT.active_workspace_id, account_id=member.id, role=TenantAccountRole.EDITOR
+            ),
+        ]
+    )
+    sqlite_session.commit()
+
+    def generate(**kwargs: object) -> dict[str, str] | Iterator[str]:
+        assert kwargs["invoke_from"] == InvokeFrom.DEBUGGER
+        assert kwargs["streaming"] is streaming
+        user = kwargs["user"]
+        assert isinstance(user, Account)
+        assert (user.id, user.current_tenant_id) == (CONTEXT.account_id, CONTEXT.active_workspace_id)
+        args = kwargs["args"]
+        assert isinstance(args, dict)
+        assert args["auto_generate_name"] is False
+        assert args["model_config"] == {"key": "value"}
+        assert "files" not in args
+
+        def frames() -> Iterator[str]:
+            session = kwargs["session"]
+            assert isinstance(session, Session)
+            assert not session.in_transaction()
+            assert user not in session
+            yield "data: done\n\n"
+
+        return frames() if streaming else {"answer": "done"}
+
+    runtime = application_service_graph.console_generation.runtime
+    assert isinstance(runtime, ConsoleRuntime)
+    monkeypatch.setattr(runtime, "_generate", generate)
+    post: Callable[..., object] = (
+        completion.CompletionMessageApi().post if mode == AppMode.COMPLETION else completion.ChatMessageApi().post
+    )
+    with app.test_request_context(
+        "/debug",
+        method="POST",
+        json={
+            "query": "hello",
+            "inputs": {},
+            "model_config": {"key": "value"},
+            "response_mode": "streaming" if streaming else "blocking",
+        },
+    ):
+        response = post(app_id=APP_ID)
+        assert isinstance(response, Response)
+        assert response.status_code == 200
+        if streaming:
+            assert response.mimetype == "text/event-stream"
+            assert response.get_data(as_text=True) == "data: done\n\n"
+        else:
+            assert response.get_json() == {"answer": "done"}
+
+
+@pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.COMPLETION, AppMode.ADVANCED_CHAT])
+def test_stop_debug_task_checks_visibility_and_persisted_chatflow_owner(
+    sqlite_session: Session, application_service_graph: ApplicationServices, mode: AppMode
+) -> None:
+    """Only the admitted App may address its debugger task or account-owned workflow."""
+    tasks = create_autospec(DebugTasks, instance=True)
+    service = replace(application_service_graph.console_generation, tasks=tasks)
+    modes = COMPLETION_MODES if mode == AppMode.COMPLETION else (*CHAT_MODES, AppMode.ADVANCED_CHAT)
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=mode))
+    sqlite_session.commit()
+    with pytest.raises(ConsoleAppNotFoundError):
+        service.stop_app(CONTEXT._replace(active_workspace_id="foreign"), str(APP_ID), "task", modes=modes)
+    assert not tasks.mock_calls
+    service.stop_app(CONTEXT, str(APP_ID), "task", modes=modes)
+    if mode == AppMode.ADVANCED_CHAT:
+        tasks.stop_task.assert_not_called()
+        tasks.stop_workflow_task.assert_called_once_with(
+            tenant_id=CONTEXT.active_workspace_id,
+            app_id=str(APP_ID),
+            task_id="task",
+            app_mode=mode,
+            owner=(CreatorUserRole.ACCOUNT, CONTEXT.account_id),
+        )
+    else:
+        tasks.stop_workflow_task.assert_not_called()
+        tasks.stop_task.assert_called_once_with("task", InvokeFrom.DEBUGGER, CONTEXT.account_id)

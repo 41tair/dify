@@ -10,7 +10,7 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
-from core.workflow.generator.prompts.builder_prompts import (
+from services.workflow_generation.prompts.builder_prompts import (
     TOOL_OUTPUT_SEMANTICS_RULES,
     TOOL_PARAMETER_SEMANTICS_RULES,
     VARIABLE_AGGREGATOR_OUTPUT_RULES,
@@ -166,11 +166,10 @@ def format_start_inputs_section(start_inputs: list[dict[str, Any]]) -> str:
     lines = ["# Start inputs (copy each entry verbatim into start.data.variables)", ""]
     for input_ in start_inputs:
         variable = str(input_.get("variable") or "").strip()
-        if not variable:
-            continue
-        label = str(input_.get("label") or "").strip()
-        type_ = str(input_.get("type") or "paragraph").strip()
-        lines.append(f"- variable={variable!r}  label={label!r}  type={type_!r}")
+        if variable:
+            label = str(input_.get("label") or "").strip()
+            type_ = str(input_.get("type") or "paragraph").strip()
+            lines.append(f"- variable={variable!r}  label={label!r}  type={type_!r}")
     lines.append("")
     return "\n".join(lines) + "\n"
 

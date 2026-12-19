@@ -7,10 +7,11 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
-from core.app.app_config.entities import MetadataFilteringCondition, ModelConfig
+from core.app.app_config.entities import MetadataFilteringCondition
 from enums.agent import PlanningStrategy
 from models.dataset import Dataset
 from models.model import AppMode, AppModelConfigDict
+from runtime_contracts.instructions import ModelConfig
 
 
 def _app_model_config(config: Mapping[str, object]) -> AppModelConfigDict:

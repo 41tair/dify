@@ -12,10 +12,8 @@ from copy import deepcopy
 
 import pytest
 
+from adapters.tools.tool_catalogue import ToolCatalogueEntry
 from core.model_manager import ModelInstance
-from core.workflow.generator.prompts.node_builder_prompts import get_node_builder_system_prompt
-from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
-from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
 from domain.dify_builder.models import Diagnosis, Graph
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
@@ -24,6 +22,8 @@ from graphon.nodes.tool_runtime_entities import ToolRuntimeParameter
 from graphon.runtime import VariablePool
 from services.dify_builder import graph_ops
 from services.dify_builder.agent import edit, fix
+from services.workflow_generation.prompts.node_builder_prompts import get_node_builder_system_prompt
+from services.workflow_generation.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from services.workflow_generation.runner import WorkflowGenerator
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.services.dify_builder.installed_tool_inventory import forbid_secret_and_business_calls

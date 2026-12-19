@@ -8,14 +8,14 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import Session as OrmSession
 
-from core.app.app_config.entities import ModelConfig
+from adapters.app.workflow_generator import ModelManager
 from domain.dify_builder.models import BuildNodesResult, Graph
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.enums import PermissionEnum
+from runtime_contracts.instructions import ModelConfig
 from services.dify_builder.agent import build
 from services.dify_builder.agent.llm_agent import LlmBuilderAgent
-from services.workflow_generator_service import ModelManager
 from tests.unit_tests.services.dify_builder.draft_tool_inventory import (
     AUTH_PROVIDER,
     DraftToolInventory,

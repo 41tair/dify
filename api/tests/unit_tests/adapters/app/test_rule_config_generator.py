@@ -1,12 +1,12 @@
 import pytest
 
-from core.llm_generator.output_parser.errors import OutputParserError
-from core.llm_generator.output_parser.rule_config_generator import RuleConfigGeneratorOutputParser
-from core.llm_generator.prompts import (
+from adapters.app.instruction_prompts import (
     RULE_CONFIG_PARAMETER_GENERATE_TEMPLATE,
     RULE_CONFIG_PROMPT_GENERATE_TEMPLATE,
     RULE_CONFIG_STATEMENT_GENERATE_TEMPLATE,
 )
+from adapters.app.rule_config_generator import RuleConfigGeneratorOutputParser
+from core.llm_generator.output_parser.errors import OutputParserError
 
 
 class TestRuleConfigGeneratorOutputParser:

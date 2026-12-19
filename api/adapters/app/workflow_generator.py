@@ -1,33 +1,22 @@
-"""
-Workflow generator service.
-
-Facade over ``services.workflow_generation.runner.WorkflowGenerator`` that owns
-model-manager / model-instance plumbing. Controllers call this facade; the
-injected runner coordinates graph generation and source qualification.
-
-Pattern mirrors ``LLMGenerator.generate_rule_config`` — see
-``core/llm_generator/llm_generator.py`` — but lives in ``services/`` because
-the generator output is consumed at the application layer (sync_draft_workflow,
-createApp) rather than from inside another workflow.
-"""
+"""Resolve models and tools for the workflow generation runner."""
 
 import logging
 from collections.abc import Iterator
 from typing import Any
 
-from core.app.app_config.entities import ModelConfig
-from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
-from core.model_manager import ModelInstance, ModelManager
-from core.workflow.generator.tool_catalogue import (
+from adapters.tools.tool_catalogue import (
     ToolCatalogueEntry,
     build_tool_catalogue,
     installed_tool_keys,
 )
-from core.workflow.generator.types import (
+from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
+from core.model_manager import ModelInstance, ModelManager
+from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.instructions import ModelConfig
+from runtime_contracts.workflow_generation import (
     WorkflowGenerateResultDict,
     WorkflowGenerationModeRequest,
 )
-from graphon.model_runtime.entities.model_entities import ModelType
 from services.workflow_generation.runner import WorkflowGenerator
 
 logger = logging.getLogger(__name__)

@@ -3,15 +3,14 @@ import logging
 import threading
 import uuid
 from collections.abc import Generator, Mapping
-from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, copy_current_request_context, current_app
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.debug_config import debugger_override
 from adapters.app.features.file_upload import FileUploadConfigManager
-from adapters.app.model_config import validate_model_config
 from configs import dify_config
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
@@ -24,12 +23,12 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import extract_trace_session_id_from_args
 from enums.app import AppMode
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
 from factories import file_factory
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
+from libs.trace_id_helper import extract_trace_session_id_from_args
 from models import Account, App, Conversation, EndUser, Message
 from models.model import load_annotation_reply_config
 from runtime_contracts.generation import InvokeFrom
@@ -116,19 +115,13 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
             session=session,
         )
 
-        # validate override model config
-        override_model_config_dict = None
-        if args.get("model_config"):
-            if invoke_from != InvokeFrom.DEBUGGER:
-                raise ValueError("Only in App debug mode can override model config")
-
-            # validate config
-            override_model_config_dict = validate_model_config(
-                app_mode=AppMode.COMPLETION,
-                tenant_id=app_model.tenant_id,
-                config=args.get("model_config", {}),
-                session_scope=lambda: nullcontext(session),
-            )
+        override_model_config_dict = debugger_override(
+            session=session,
+            tenant_id=app_model.tenant_id,
+            app_mode=AppMode.COMPLETION,
+            invoke_from=invoke_from,
+            config=args.get("model_config"),
+        )
 
         if override_model_config_dict:
             annotation_reply = None

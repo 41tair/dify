@@ -56,7 +56,6 @@ from controllers.console.wraps import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
@@ -86,6 +85,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
 from libs.helper import TimestampField, dump_response, uuid_value
 from libs.login import login_required
+from libs.trace_id_helper import get_external_trace_id
 from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
