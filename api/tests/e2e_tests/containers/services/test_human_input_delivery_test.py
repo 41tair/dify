@@ -11,14 +11,9 @@ from sqlalchemy.orm import Session
 
 import services.remote_file_service as remote_file_service_module
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
-from core.workflow.nodes.human_input.entities import FileInputConfig, HumanInputNodeData
-from domain.human_input.delivery import (
-    EmailDeliveryConfig,
-    EmailDeliveryMethod,
-    EmailRecipients,
-    ExternalRecipient,
-)
+from domain.human_input.delivery import EmailDeliveryConfig, EmailDeliveryMethod, EmailRecipients, ExternalRecipient
 from domain.human_input.enums import HumanInputFormKind
+from domain.human_input.node import FileInputConfig, HumanInputNodeData
 from graphon.enums import BuiltinNodeTypes
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.human_input import HumanInputForm, HumanInputFormRecipient, HumanInputFormUploadFile

@@ -25,7 +25,6 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLA
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
-from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from domain.human_input.delivery import (
     EmailDeliveryConfig,
@@ -34,6 +33,7 @@ from domain.human_input.delivery import (
     ExternalRecipient,
     MemberRecipient,
 )
+from domain.human_input.node import HumanInputNodeData
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents

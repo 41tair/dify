@@ -4,7 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import assert_never
 
-from core.workflow.nodes.human_input.entities import (
+from domain.human_input.enums import ValueSourceType
+from domain.human_input.node import (
     FileInputConfig,
     FileListInputConfig,
     FormInputConfig,
@@ -14,7 +15,6 @@ from core.workflow.nodes.human_input.entities import (
     StringSource,
     UserActionConfig,
 )
-from domain.human_input.enums import ValueSourceType
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,

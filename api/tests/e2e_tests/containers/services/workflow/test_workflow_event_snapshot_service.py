@@ -12,14 +12,9 @@ from adapters.workflow_replay import _build_paused_snapshot_events
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
-from core.workflow.nodes.human_input.entities import (
-    FormDefinition,
-    SelectInputConfig,
-    StringListSource,
-    UserActionConfig,
-)
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import FormDefinition, SelectInputConfig, StringListSource, UserActionConfig
 from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.

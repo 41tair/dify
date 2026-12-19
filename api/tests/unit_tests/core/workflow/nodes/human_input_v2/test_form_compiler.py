@@ -4,7 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from core.workflow.nodes.human_input.entities import (
+from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
+from domain.human_input.enums import ButtonStyle, ValueSourceType
+from domain.human_input.node import (
     FileInputConfig,
     FileListInputConfig,
     FormInputConfig,
@@ -14,9 +16,7 @@ from core.workflow.nodes.human_input.entities import (
     StringSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input_v2.entities import DebugModeConfig, HumanInputNodeData, MessageTemplateConfig
-from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
-from domain.human_input.enums import ButtonStyle, ValueSourceType
+from domain.human_input_v2.node import DebugModeConfig, HumanInputNodeData, MessageTemplateConfig
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,

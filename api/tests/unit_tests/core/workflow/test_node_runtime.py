@@ -53,7 +53,6 @@ from core.workflow.node_runtime import (
     build_dify_llm_file_saver,
     resolve_dify_run_context,
 )
-from core.workflow.nodes.human_input.entities import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from core.workflow.system_variables import build_system_variables
 from domain.human_input.delivery import (
     BoundRecipient,
@@ -64,6 +63,7 @@ from domain.human_input.delivery import (
     WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
 )
+from domain.human_input.node import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from enums.tool import ToolProviderType as CoreToolProviderType
 from extensions.ext_database import db
 from graphon.enums import WorkflowNodeExecutionStatus

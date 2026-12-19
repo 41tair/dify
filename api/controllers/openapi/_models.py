@@ -25,7 +25,7 @@ from controllers.common.human_input import HumanInputFormSubmitPayload
 from controllers.openapi._i18n import localized
 from controllers.openapi._upload import UploadPart, UploadParts
 from core.plugin.entities.plugin import PluginCategory
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from domain.human_input.node import FormInputConfig, UserActionConfig
 from enums import DeploymentEdition, WebAppAccessMode
 from enums.tool import ApiProviderSchemaType, ToolProviderType
 from fields.workflow_run_fields import WorkflowRunPaginationResponse

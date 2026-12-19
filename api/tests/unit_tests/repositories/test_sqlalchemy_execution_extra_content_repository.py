@@ -7,12 +7,8 @@ from typing import cast
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.human_input.entities import (
-    FormDefinition,
-    ParagraphInputConfig,
-    UserActionConfig,
-)
 from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input.node import FormDefinition, ParagraphInputConfig, UserActionConfig
 from libs.datetime_utils import naive_utc_now
 from models.execution_extra_content import HumanInputContent as HumanInputContentModel
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType

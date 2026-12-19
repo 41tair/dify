@@ -1,31 +1,29 @@
-import inspect
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime
 from http import HTTPStatus
 from importlib import import_module
 from inspect import unwrap
 from pathlib import Path
 from typing import Never
-from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 from werkzeug.local import LocalProxy
 
 from controllers.console.human_input_v2.contact import NodeDataMigrationAPI
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.form_compiler import compile_resolved_form
-from core.workflow.nodes.human_input_v2.migration import (
+from domain.human_input.enums import FormInputType, ValueSourceType
+from domain.human_input.node import HumanInputNodeDataFull
+from domain.human_input_v2.migration import (
     MemberContactSnapshot,
     MigrationBlockerCode,
     convert_legacy_human_input_node_data,
 )
-from domain.human_input.enums import FormInputType, ValueSourceType
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
@@ -33,12 +31,13 @@ from domain.human_input_v2.resolved_form import (
     ParagraphInput,
     SelectInput,
 )
-from domain.human_input_v2.values import ContactId, TenantId
+from domain.human_input_v2.values import AccountId, ContactId, TenantId
+from extensions.ext_application_services import ApplicationServices
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.runtime import VariablePool
 from graphon.variables import ArrayStringSegment
 from models.account import Account, TenantAccountRole
-from services.human_input_v2.contact_contracts import Contact, ContactRepository, ContactType
+from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.node_data_migration import (
     HumanInputNodeDataMigrationService,
     MigratedNode,
@@ -51,22 +50,31 @@ from services.human_input_v2.node_data_migration import (
 _CONTROLLER_MODULE = import_module("controllers.console.human_input_v2.contact")
 
 
-def _migration_service() -> HumanInputNodeDataMigrationService:
-    repository = create_autospec(ContactRepository, instance=True)
-    repository.get_contacts_by_account_ids.side_effect = lambda _tenant_id, account_ids: {
-        account_id: Contact(
-            id=ContactId(f"contact-{account_id}"),
-            type=ContactType.WORKSPACE,
-            name=account_id,
-            email=f"{account_id}@example.com",
-            avatar_file_id=None,
-            created_at=datetime(2026, 11, 16),
-        )
-        for account_id in account_ids
-    }
-    return HumanInputNodeDataMigrationService(
-        session_factory=Session,
-        contact_repository_factory=lambda _session: repository,
+@pytest.fixture(autouse=True)
+def _bind_migration(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use the real application composition with a deterministic account lookup."""
+
+    def lookup(_tenant_id: TenantId, account_ids: Sequence[AccountId]) -> dict[AccountId, Contact]:
+        return {
+            account_id: Contact(
+                id=ContactId(f"contact-{account_id}"),
+                type=ContactType.WORKSPACE,
+                name=account_id,
+                email=f"{account_id}@example.com",
+                avatar_file_id=None,
+                created_at=datetime(2026, 11, 16),
+            )
+            for account_id in account_ids
+        }
+
+    contacts = replace(
+        application_service_graph.human_input_contacts,
+        migration=HumanInputNodeDataMigrationService(find_member_contacts=lookup),
+    )
+    monkeypatch.setitem(
+        app.extensions, "application_services", replace(application_service_graph, human_input_contacts=contacts)
     )
 
 
@@ -94,7 +102,7 @@ def test_controller_returns_typed_ordered_success_data(app: Flask, monkeypatch: 
             assert [(node.node_id, node.node_data.title) for node in nodes] == [("node-1", "Approval")]
             return NodeDataMigrationSuccess((MigratedNode("node-1", migrated_node_data),))
 
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", Service)
+    monkeypatch.setattr(HumanInputNodeDataMigrationService, "migrate", Service.migrate)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -125,9 +133,7 @@ def test_controller_returns_typed_ordered_success_data(app: Flask, monkeypatch: 
     }
 
 
-def test_migrated_current_v1_inputs_preserve_authoring_configuration_and_rendered_form(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_migrated_current_v1_inputs_preserve_authoring_configuration_and_rendered_form(app: Flask) -> None:
     inputs: list[dict[str, object]] = [
         {
             "type": "paragraph",
@@ -182,8 +188,6 @@ def test_migrated_current_v1_inputs_preserve_authoring_configuration_and_rendere
             "user_actions": [{"id": "submit", "title": "B" * 21}],
         }
     )
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -249,14 +253,11 @@ def test_migrated_current_v1_inputs_preserve_authoring_configuration_and_rendere
 )
 def test_controller_maps_invalid_delivery_method_ids_to_typed_failure_without_partial_data(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
     method_id: object,
     expected_method_id: str | None,
 ) -> None:
     invalid_method: dict[str, object] = {"type": "webapp", "config": {}}
     invalid_method["id"] = method_id
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -289,11 +290,8 @@ def test_controller_maps_invalid_delivery_method_ids_to_typed_failure_without_pa
 
 def test_controller_preserves_historically_accepted_action_id_with_trailing_line_feed(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     historical_action_id = f"{'a' * 19}\n"
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -326,10 +324,7 @@ def test_controller_preserves_historically_accepted_action_id_with_trailing_line
 
 def test_controller_normalizes_compatibility_member_id_before_service(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -365,10 +360,7 @@ def test_controller_normalizes_compatibility_member_id_before_service(
 
 def test_controller_maps_unsupported_methods_to_ordered_blockers_regardless_of_enabled_state(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -415,10 +407,7 @@ def test_controller_maps_unsupported_methods_to_ordered_blockers_regardless_of_e
 
 def test_controller_rejects_disabled_unknown_method_with_empty_config_without_partial_data(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -460,10 +449,7 @@ def test_controller_rejects_disabled_unknown_method_with_empty_config_without_pa
 
 def test_controller_maps_invalid_default_value_to_typed_all_or_error_response(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -523,7 +509,7 @@ def test_controller_maps_blocked_batch_without_partial_data(app: Flask, monkeypa
             del tenant_id, nodes
             return NodeDataMigrationFailure((blocker,))
 
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", Service)
+    monkeypatch.setattr(HumanInputNodeDataMigrationService, "migrate", Service.migrate)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with app.test_request_context(
@@ -550,11 +536,11 @@ def test_controller_maps_blocked_batch_without_partial_data(app: Flask, monkeypa
     assert "data" not in body
 
 
-def test_controller_validates_request_before_building_service(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_controller_validates_request_before_accessing_service(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         _CONTROLLER_MODULE,
-        "build_human_input_node_data_migration_service",
-        lambda: (_ for _ in ()).throw(AssertionError("service must not be built")),
+        "application_services",
+        lambda: (_ for _ in ()).throw(AssertionError("service must not be accessed")),
     )
     handler = unwrap(NodeDataMigrationAPI.post)
 
@@ -568,7 +554,7 @@ def test_controller_does_not_disguise_unexpected_service_errors(app: Flask, monk
             del tenant_id, nodes
             raise RuntimeError("unexpected")
 
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", Service)
+    monkeypatch.setattr(HumanInputNodeDataMigrationService, "migrate", Service.migrate)
     handler = unwrap(NodeDataMigrationAPI.post)
 
     with (
@@ -581,24 +567,14 @@ def test_controller_does_not_disguise_unexpected_service_errors(app: Flask, monk
         handler(NodeDataMigrationAPI(), "workspace-1")
 
 
-def test_endpoint_preserves_auth_scope_decorators_and_rejects_before_service(
+def test_endpoint_rejects_viewer_before_service(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    endpoint_source = inspect.getsource(NodeDataMigrationAPI)
-    for decorator_name in (
-        "setup_required",
-        "login_required",
-        "account_initialization_required",
-        "edit_permission_required",
-        "with_current_tenant_id",
-    ):
-        assert f"@{decorator_name}" in endpoint_source
-
     monkeypatch.setattr(
         _CONTROLLER_MODULE,
-        "build_human_input_node_data_migration_service",
-        lambda: (_ for _ in ()).throw(AssertionError("service must not be built")),
+        "application_services",
+        lambda: (_ for _ in ()).throw(AssertionError("service must not be accessed")),
     )
     account = Account(name="Viewer", email="viewer@example.com")
     account.role = TenantAccountRole.NORMAL
@@ -618,19 +594,6 @@ def test_endpoint_preserves_auth_scope_decorators_and_rejects_before_service(
         edit_wrapped_handler(NodeDataMigrationAPI())
 
 
-def test_controller_class_has_no_persistence_or_contact_dependencies() -> None:
-    endpoint_source = inspect.getsource(NodeDataMigrationAPI).lower()
-
-    for forbidden_dependency in (
-        "sqlalchemy",
-        "repositories.",
-        "models.",
-        "contact_repository",
-        "contact_lookup",
-    ):
-        assert forbidden_dependency not in endpoint_source
-
-
 @pytest.mark.parametrize(
     "input_config",
     [
@@ -642,7 +605,6 @@ def test_controller_class_has_no_persistence_or_contact_dependencies() -> None:
 )
 def test_http_migration_accepts_unserialized_v1_defaults(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
     input_config: dict[str, object],
 ) -> None:
     raw_v1 = {"delivery_methods": [{"type": "webapp"}], "inputs": [input_config]}
@@ -651,8 +613,6 @@ def test_http_migration_accepts_unserialized_v1_defaults(
     assert HumanInputNodeDataFull.model_validate_json(v1.model_dump_json()).model_dump(mode="json") == v1.model_dump(
         mode="json"
     )
-    service = _migration_service()
-    monkeypatch.setattr(_CONTROLLER_MODULE, "build_human_input_node_data_migration_service", lambda: service)
     with app.test_request_context(method="POST", json={"nodes": [{"node_id": "defaults", "node_data": raw_v1}]}):
         response = unwrap(NodeDataMigrationAPI.post)(NodeDataMigrationAPI(), "workspace-1")
     assert isinstance(response, dict)

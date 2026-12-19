@@ -18,11 +18,6 @@ from core.repositories.human_input_repository import (
     _HumanInputFormRecipientEntityImpl,
     _WorkspaceMemberInfo,
 )
-from core.workflow.nodes.human_input.entities import (
-    FormDefinition,
-    HumanInputNodeData,
-    UserActionConfig,
-)
 from domain.human_input.delivery import (
     DeliveryMethodType,
     EmailDeliveryConfig,
@@ -39,6 +34,7 @@ from domain.human_input.delivery import (
     WebAppDeliveryMethod,
 )
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.node import FormDefinition, HumanInputNodeData, UserActionConfig
 from libs.datetime_utils import naive_utc_now
 from models import Account as _human_input_form_repository_impl_Account
 from models import TenantAccountJoin as _human_input_form_repository_impl_TenantAccountJoin

@@ -12,22 +12,20 @@ from sqlalchemy.orm import Session
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.db.session_factory import session_factory
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime, PreparedForm
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from domain.human_input_v2.delivery import HumanInputDeliveryError
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.values import AccountId, TenantId
 from extensions.application_services.human_input_delivery import compose_delivery_service
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from libs.datetime_utils import ensure_naive_utc
 from models.workflow import WorkflowRun
-from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 
 from .delivery_service import HumanInputDeliveryService
 from .email_client import build_email_client
 from .form_service import AccountInitiator, EndUserInitiator, FormExecutionContext, HumanInputFormService
-from .node_data_migration import HumanInputNodeDataMigrationService
 from .runtime import DifyHumanInputRuntime
 
 
@@ -37,15 +35,6 @@ def build_human_input_delivery_service(
     return compose_delivery_service(
         session_factory=session_factory,
         email_client=build_email_client(tenant_id=tenant_id, session_factory=session_factory),
-    )
-
-
-def build_human_input_node_data_migration_service() -> HumanInputNodeDataMigrationService:
-    """Compose the read-only migration service for one Console request."""
-
-    return HumanInputNodeDataMigrationService(
-        session_factory=session_factory.create_session,
-        contact_repository_factory=SQLAlchemyContactRepository,
     )
 
 

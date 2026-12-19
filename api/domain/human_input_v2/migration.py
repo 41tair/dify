@@ -10,13 +10,6 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.entities import (
-    HUMAN_INPUT_NODE_TYPE,
-    DebugModeConfig,
-    HumanInputNodeData,
-    MessageTemplateConfig,
-)
 from domain.human_input.delivery import (
     DeliveryChannelConfig,
     EmailDeliveryConfig,
@@ -25,7 +18,9 @@ from domain.human_input.delivery import (
     MemberRecipient,
     WebAppDeliveryMethod,
 )
+from domain.human_input.node import HumanInputNodeDataFull
 from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.node import HUMAN_INPUT_NODE_TYPE, DebugModeConfig, HumanInputNodeData, MessageTemplateConfig
 from domain.human_input_v2.recipients import AllWorkspaceContacts, Contact, Initiator, OnetimeEmail, RecipientConfig
 from domain.human_input_v2.values import ContactId, NormalizedEmail
 
@@ -120,14 +115,6 @@ def _invalid_template_field(config: EmailDeliveryConfig) -> str | None:
     return None
 
 
-def _validated_email_template(config: EmailDeliveryConfig) -> tuple[str, str] | None:
-    if not config.subject.strip():
-        return None
-    if not config.body.strip():
-        return None
-    return config.subject, config.body
-
-
 def _convert_email_recipient(
     source: ExternalRecipient | MemberRecipient,
     member_contacts: MemberContactSnapshot,
@@ -177,8 +164,7 @@ def convert_legacy_human_input_node_data(
     has_workspace_marker = False
     email_debug_enabled = False
     email_template: tuple[str, str] | None = None
-    # TODO(QuantumGhost): the template validation should be removed. It does not enforce
-    # any invariant.
+    # A single v2 message template must represent all enabled v1 email methods.
     conflicting_template: tuple[str, int] | None = None
     for method_index, method in enumerate(legacy_node_data.delivery_methods):
         method_id = str(method.id)
@@ -192,13 +178,11 @@ def convert_legacy_human_input_node_data(
                         method_index=method_index,
                     )
                 )
-            continue
-        if isinstance(method, WebAppDeliveryMethod):
+        elif isinstance(method, WebAppDeliveryMethod):
             if not has_initiator:
                 recipients.append(Initiator())
                 has_initiator = True
-            continue
-        if not isinstance(method, EmailDeliveryMethod):
+        elif not isinstance(method, EmailDeliveryMethod):
             blockers.append(
                 NodeMigrationBlocker(
                     MigrationBlockerCode.UNSUPPORTED_DELIVERY_METHOD,
@@ -207,38 +191,39 @@ def convert_legacy_human_input_node_data(
                     method_index=method_index,
                 )
             )
-            continue
-        current_template = _validated_email_template(method.config)
-        if current_template is None:
-            blockers.append(
-                NodeMigrationBlocker(
-                    MigrationBlockerCode.INVALID_EMAIL_CONFIGURATION,
-                    method_id,
-                    _invalid_template_field(method.config),
-                    method_index=method_index,
-                )
-            )
         else:
-            if email_template is None:
-                email_template = current_template
-            elif current_template != email_template and conflicting_template is None:
-                conflicting_template = method_id, method_index
-        email_debug_enabled = email_debug_enabled or method.config.debug_mode
-        email_recipients = method.config.recipients
-        for recipient_index, source in enumerate(email_recipients.items):
-            converted = _convert_email_recipient(source, member_contacts, method_id, method_index, recipient_index)
-            if isinstance(converted, NodeMigrationBlocker):
-                blockers.append(converted)
-            elif isinstance(converted, Contact):
-                if converted.contact_id not in seen_contact_ids:
+            invalid_field = _invalid_template_field(method.config)
+            if invalid_field is not None:
+                blockers.append(
+                    NodeMigrationBlocker(
+                        MigrationBlockerCode.INVALID_EMAIL_CONFIGURATION,
+                        method_id,
+                        invalid_field,
+                        method_index=method_index,
+                    )
+                )
+            else:
+                current_template = method.config.subject, method.config.body
+                if email_template is None:
+                    email_template = current_template
+                elif current_template != email_template and conflicting_template is None:
+                    conflicting_template = method_id, method_index
+            email_debug_enabled = email_debug_enabled or method.config.debug_mode
+            email_recipients = method.config.recipients
+            for recipient_index, source in enumerate(email_recipients.items):
+                converted = _convert_email_recipient(source, member_contacts, method_id, method_index, recipient_index)
+                if isinstance(converted, NodeMigrationBlocker):
+                    blockers.append(converted)
+                elif isinstance(converted, Contact):
+                    if converted.contact_id not in seen_contact_ids:
+                        recipients.append(converted)
+                        seen_contact_ids.add(converted.contact_id)
+                elif converted.email not in seen_emails:
                     recipients.append(converted)
-                    seen_contact_ids.add(converted.contact_id)
-            elif converted.email not in seen_emails:
-                recipients.append(converted)
-                seen_emails.add(converted.email)
-        if email_recipients.include_bound_group and not has_workspace_marker:
-            recipients.append(AllWorkspaceContacts())
-            has_workspace_marker = True
+                    seen_emails.add(converted.email)
+            if email_recipients.include_bound_group and not has_workspace_marker:
+                recipients.append(AllWorkspaceContacts())
+                has_workspace_marker = True
 
     if conflicting_template is not None:
         conflicting_template_method_id, conflicting_template_method_index = conflicting_template

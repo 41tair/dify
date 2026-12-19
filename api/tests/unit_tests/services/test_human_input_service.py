@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
-from core.workflow.nodes.human_input.entities import (
+from domain.human_input.delivery import DeliveryMethodType
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import (
     FileInputConfig,
     FileListInputConfig,
     FormDefinition,
@@ -24,8 +26,6 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from domain.human_input.delivery import DeliveryMethodType
-from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from domain.human_input.submission import HumanInputSubmissionValidationError
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool

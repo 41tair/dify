@@ -4,12 +4,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from domain.human_input.delivery import (
-    DeliveryMethodType,
-    EmailDeliveryConfig,
-    EmailDeliveryMethod,
-    EmailRecipients,
-)
+from domain.human_input.delivery import DeliveryMethodType, EmailDeliveryConfig, EmailDeliveryMethod, EmailRecipients
 from graphon.runtime import VariablePool
 from models.human_input import (
     EmailExternalRecipientPayload,

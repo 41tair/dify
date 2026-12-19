@@ -6,9 +6,9 @@ from urllib.parse import urlsplit
 import pytest
 import sqlalchemy as sa
 
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.delivery import DeliveryStatus, IMMessageType, IMUserTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.recipients import Contact
 from extensions.application_services.human_input_delivery import compose_delivery_service
 from extensions.application_services.human_input_forms import build_submission_service

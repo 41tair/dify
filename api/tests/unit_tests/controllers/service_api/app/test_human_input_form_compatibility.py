@@ -24,8 +24,8 @@ from werkzeug.test import TestResponse
 
 from adapters.files import remote_fetcher
 from controllers.service_api.app import human_input_form as controller
-from core.workflow.nodes.human_input.entities import FormDefinition
 from domain.human_input.enums import ButtonStyle, HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import FormDefinition
 from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
 from domain.human_input_v2.recipients import EndUserRecipientSubject, Initiator, RecipientCreateParams
 from domain.human_input_v2.resolved_form import (
@@ -347,8 +347,8 @@ def test_get_without_user_returns_the_existing_form_definition(
 
 @pytest.mark.parametrize("approval", ["2"], indirect=True)
 def test_get_preserves_frozen_effective_defaults_and_dynamic_options(approval: Approval) -> None:
-    from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
     from core.workflow.nodes.human_input_v2.form_compiler import compile_resolved_form
+    from domain.human_input_v2.node import HumanInputNodeData
     from graphon.runtime import VariablePool
     from graphon.variables.segments import ArrayStringSegment, StringSegment
 
@@ -476,7 +476,7 @@ def test_paragraph_submission_resumes_the_node(approval: Approval, note: JsonVal
     from core.repositories.human_input_repository import HumanInputFormRepositoryImpl
     from core.workflow.nodes.human_input.callback import DifyHITLCallback
     from core.workflow.nodes.human_input.constants import OUTPUT_FIELD_RENDERED_CONTENT
-    from core.workflow.nodes.human_input.entities import HumanInputNodeData
+    from domain.human_input.node import HumanInputNodeData
     from graphon.engine_events import NodeRunSucceededEvent
     from graphon.enums import WorkflowNodeExecutionStatus
     from graphon.nodes.human_input.entities import HumanInputNodeData as GraphHumanInputNodeData
@@ -488,9 +488,9 @@ def test_paragraph_submission_resumes_the_node(approval: Approval, note: JsonVal
     assert response.status_code == 200, response.json
     if approval.version == "2":
         from core.app.entities.app_invoke_entities import DifyRunContext
-        from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as V2NodeData
         from core.workflow.nodes.human_input_v2.node import HumanInputNode as V2Node
         from core.workflow.system_variables import SystemVariableKey, system_variable_selector
+        from domain.human_input_v2.node import HumanInputNodeData as V2NodeData
         from graphon.variables.segments import StringSegment
         from runtime_contracts.generation import InvokeFrom, UserFrom
         from services.human_input_v2.composition import WorkflowHumanInputRuntime

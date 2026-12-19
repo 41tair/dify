@@ -95,7 +95,7 @@ def _validate_human_input_node_data(node_data: dict[str, Any]) -> None:
     Raises:
         ValueError: If the node data format is invalid
     """
-    from core.workflow.nodes.human_input.entities import HumanInputNodeData
+    from domain.human_input.node import HumanInputNodeData
 
     try:
         HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_data))

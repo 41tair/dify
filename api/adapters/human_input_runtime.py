@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.workflow.nodes.human_input.entities import FormInputConfig, SelectInputConfig
 from core.workflow.nodes.human_input.pause_reason import (
     DifyHITLEventType,
     HumanInputRequired,
     PauseReason,
 )
 from domain.human_input.enums import ValueSourceType
+from domain.human_input.node import FormInputConfig, SelectInputConfig
 from domain.human_input.recipients import FormDisposition
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables import ArrayStringSegment

@@ -2,32 +2,31 @@ from collections.abc import Mapping, Sequence
 from dataclasses import FrozenInstanceError
 from datetime import datetime
 from typing import Never, override
-from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.common import human_input_v2_migration as migration_boundary
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.migration import (
+from domain.human_input.node import HumanInputNodeDataFull
+from domain.human_input_v2.migration import (
     LegacyDeliveryParseIssue,
     MemberContactSnapshot,
     MigrationBlockerCode,
     NodeMigrationConversion,
     convert_legacy_human_input_node_data,
 )
+from domain.human_input_v2.migration_preflight import parse_legacy_node_data
 from domain.human_input_v2.values import AccountId, ContactId, TenantId
+from extensions.application_services.human_input_contacts import build_human_input_contacts
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.human_input_v2 import (
     ContactSubjectType,
     HumanInputContactIdentity,
     HumanInputPlatformContactWorkspaceEntry,
 )
-from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
-from services.human_input_v2.composition import build_human_input_node_data_migration_service
-from services.human_input_v2.contact_contracts import Contact, ContactRepository, ContactType
+from repositories.human_input_v2.contact_transactions import SQLAlchemyContactTransactions
+from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.node_data_migration import (
     HumanInputNodeDataMigrationService,
     MigrationNode,
@@ -55,7 +54,7 @@ def test_migration_preserves_member_contact_identity_and_same_email_external_rec
         identity.id = contact_id
         session.add(identity)
 
-    transport = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "delivery_methods": [
                 {
@@ -76,8 +75,8 @@ def test_migration_preserves_member_contact_identity_and_same_email_external_rec
             ]
         }
     )
-    node_data = migration_boundary.preflight_legacy_human_input_node_data(transport).node_data
-    service = build_human_input_node_data_migration_service()
+    node_data = preflight.node_data
+    service = build_human_input_contacts(sqlite_session_factory).migration
 
     first = service.migrate(tenant_id=tenant_id, nodes=(MigrationNode("approval", node_data),))
     repeated = service.migrate(tenant_id=tenant_id, nodes=(MigrationNode("approval", node_data),))
@@ -139,13 +138,7 @@ def _migration_service(
     lookup: _LookupSpy,
     converter: NodeDataConverter = convert_legacy_human_input_node_data,
 ) -> HumanInputNodeDataMigrationService:
-    repository = create_autospec(ContactRepository, instance=True)
-    repository.get_contacts_by_account_ids.side_effect = lookup.find_member_contacts
-    return HumanInputNodeDataMigrationService(
-        session_factory=Session,
-        contact_repository_factory=lambda _session: repository,
-        converter=converter,
-    )
+    return HumanInputNodeDataMigrationService(find_member_contacts=lookup.find_member_contacts, converter=converter)
 
 
 class _ReadOnlyBoundarySpy(_LookupSpy):
@@ -310,7 +303,7 @@ def test_service_preserves_method_order_when_merging_preflight_and_conversion_bl
 
 
 def test_service_preserves_recipient_source_order_across_preflight_and_converter_blockers() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -337,11 +330,7 @@ def test_service_preserves_recipient_source_order_across_preflight_and_converter
 
     outcome = service.migrate(
         tenant_id=TenantId("workspace-1"),
-        nodes=(
-            MigrationNode.from_preflight(
-                "node-1", migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-            ),
-        ),
+        nodes=(MigrationNode.from_preflight("node-1", preflight),),
     )
 
     assert isinstance(outcome, NodeDataMigrationFailure)
@@ -353,7 +342,7 @@ def test_service_preserves_recipient_source_order_across_preflight_and_converter
 
 
 def test_service_preserves_adversarial_preflight_and_conversion_order_without_partial_data() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "default_value": [{"key": "fallback", "type": "object", "value": False}],
@@ -377,11 +366,7 @@ def test_service_preserves_adversarial_preflight_and_conversion_order_without_pa
 
     outcome = service.migrate(
         tenant_id=TenantId("workspace-1"),
-        nodes=(
-            MigrationNode.from_preflight(
-                "node-1", migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-            ),
-        ),
+        nodes=(MigrationNode.from_preflight("node-1", preflight),),
     )
 
     assert isinstance(outcome, NodeDataMigrationFailure)
@@ -395,7 +380,7 @@ def test_service_preserves_adversarial_preflight_and_conversion_order_without_pa
 
 
 def test_service_orders_invalid_delivery_ids_without_partial_data_or_persistence_writes() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -411,11 +396,7 @@ def test_service_orders_invalid_delivery_ids_without_partial_data_or_persistence
 
     outcome = service.migrate(
         tenant_id=TenantId("workspace-1"),
-        nodes=(
-            MigrationNode.from_preflight(
-                "node-1", migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-            ),
-        ),
+        nodes=(MigrationNode.from_preflight("node-1", preflight),),
     )
 
     assert lookup.calls == []
@@ -429,7 +410,7 @@ def test_service_orders_invalid_delivery_ids_without_partial_data_or_persistence
 
 
 def test_service_source_orders_disabled_unknown_methods_as_unsupported_without_partial_data() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -452,11 +433,7 @@ def test_service_source_orders_disabled_unknown_methods_as_unsupported_without_p
 
     outcome = service.migrate(
         tenant_id=TenantId("workspace-1"),
-        nodes=(
-            MigrationNode.from_preflight(
-                "node-1", migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-            ),
-        ),
+        nodes=(MigrationNode.from_preflight("node-1", preflight),),
     )
 
     assert isinstance(outcome, NodeDataMigrationFailure)
@@ -742,7 +719,7 @@ def test_migration_resolves_only_current_workspace_member_identities_without_wri
     _TrackingReadSession.flush_count = 0
     engine = sqlite_session_factory.kw["bind"]
     assert isinstance(engine, Engine)
-    read_factory = sessionmaker(bind=engine, class_=_TrackingReadSession, expire_on_commit=False)
+    read_factory = sessionmaker[Session](bind=engine, class_=_TrackingReadSession, expire_on_commit=False)
     writes: list[str] = []
 
     def capture_writes(
@@ -756,9 +733,14 @@ def test_migration_resolves_only_current_workspace_member_identities_without_wri
         if statement.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")):
             writes.append(statement)
 
+    def convert_after_read(node: HumanInputNodeDataFull, snapshot: MemberContactSnapshot) -> NodeMigrationConversion:
+        """Verify even blocked conversions run after the workspace lookup has released its session."""
+        assert _TrackingReadSession.close_count == 1
+        return convert_legacy_human_input_node_data(node, snapshot)
+
+    transactions = SQLAlchemyContactTransactions(read_factory, lambda *_: pytest.fail("unexpected IM lookup"))
     service = HumanInputNodeDataMigrationService(
-        session_factory=read_factory,
-        contact_repository_factory=SQLAlchemyContactRepository,
+        find_member_contacts=transactions.find_member_contacts, converter=convert_after_read
     )
     requested_id = str(uuid4()) if member_state == "missing-account" else account_id
     event.listen(engine, "before_cursor_execute", capture_writes)

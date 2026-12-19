@@ -12,11 +12,11 @@ from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from adapters.workflow.node_registry import resolve_workflow_node_class
-from core.workflow.nodes.human_input.entities import HumanInputNodeData
-from core.workflow.nodes.human_input_v2.entities import HUMAN_INPUT_V2_VERSION, DebugModeConfig, MessageTemplateConfig
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HumanInputV2NodeData
 from domain.human_input.delivery import DeliveryChannelConfig, EmailDeliveryConfig
+from domain.human_input.node import HumanInputNodeData
 from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.node import HUMAN_INPUT_V2_VERSION, DebugModeConfig, MessageTemplateConfig
+from domain.human_input_v2.node import HumanInputNodeData as HumanInputV2NodeData
 from domain.human_input_v2.recipients import RecipientConfig
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node

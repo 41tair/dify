@@ -5505,6 +5505,7 @@ type = forbidden
 source_modules =
     services.human_input_v2.contact_contracts
     services.human_input_v2.contact_service
+    services.human_input_v2.node_data_migration
     services.human_input_v2.workspace_contacts
     services.human_input_v2.binding_contracts
     services.human_input_v2.identity_contracts
@@ -5543,6 +5544,7 @@ forbidden_modules =
     extensions.ext_database
     models
     repositories
+    services.human_input_v2.composition
     services.human_input_v2.im_contact_sync.composition
     services.human_input_v2.submission_service
     services.human_input_v2.email_otp_service
@@ -6106,6 +6108,43 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:hitl-node-contracts]
+name = Human Input schema and migration rules are independent of runtime and persistence
+type = forbidden
+source_modules =
+    domain.human_input.delivery
+    domain.human_input.errors
+    domain.human_input.node
+    domain.human_input_v2.migration
+    domain.human_input_v2.migration_preflight
+    domain.human_input_v2.node
+    domain.workflow.node_payload
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:hitl-wire-contracts]
+name = Human Input request and OpenAPI models use domain contracts without loading workflow implementations
+type = forbidden
+source_modules =
+    controllers.common.human_input_v2_contracts
+    controllers.common.human_input_v2_migration
+    controllers.openapi._models
+forbidden_modules =
+    core.workflow
+allow_indirect_imports = True
+
 [importlinter:contract:hitl-form-controllers]
 name = Form routes use application queries for token ownership, recipient access and workflow snapshots
 type = forbidden
@@ -6133,6 +6172,7 @@ forbidden_modules =
     services.human_input_v2.submission_contracts
     services.human_input_v2.otp_contracts
     core.repositories.human_input_repository
+    core.workflow
     extensions.ext_database
     models.human_input
     models.human_input_v2

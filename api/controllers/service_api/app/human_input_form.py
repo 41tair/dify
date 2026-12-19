@@ -26,7 +26,7 @@ from controllers.service_api.wraps import (
     WhereisUserArg,
     service_api_resource_admission,
 )
-from core.workflow.nodes.human_input.entities import (
+from domain.human_input.node import (
     FileInputConfig,
     FileListInputConfig,
     FormInputConfig,

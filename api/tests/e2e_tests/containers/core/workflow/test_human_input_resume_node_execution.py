@@ -15,9 +15,9 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLA
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
 )
-from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.system_variables import build_system_variables
 from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input.node import HumanInputNodeData, UserActionConfig
 from enums.creator import CreatorUserRole
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel

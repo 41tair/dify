@@ -11,7 +11,8 @@ from adapters.files.access import DatabaseFileAccessController
 from adapters.human_input_runtime import resolve_variable_select_input_options
 from configs import dify_config
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-from core.workflow.nodes.human_input.entities import (
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import (
     FileInputConfig,
     FileListInputConfig,
     FormDefinition,
@@ -20,7 +21,6 @@ from core.workflow.nodes.human_input.entities import (
     SelectInputConfig,
     UserActionConfig,
 )
-from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from domain.human_input.submission import (
     HumanInputSubmissionValidationError,
     validate_human_input_submission,

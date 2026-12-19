@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.helper import encrypter
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
 from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.delivery import SubmissionAuthType
+from domain.human_input_v2.node import HumanInputNodeData
 from enums import DeploymentEdition
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool

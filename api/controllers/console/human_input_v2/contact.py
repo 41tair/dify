@@ -52,7 +52,6 @@ from controllers.common.human_input_v2_contracts import (
     SetContactIMOverrideRequest,
     SetContactIMOverrideResponse,
 )
-from controllers.common.human_input_v2_migration import preflight_legacy_human_input_node_data
 from controllers.common.schema import (
     query_params_from_model,
     query_params_from_request,
@@ -85,7 +84,6 @@ from extensions.ext_application_services import application_services
 from libs.helper import build_avatar_url, dump_response
 from libs.login import login_required
 from services.feature_service import FeatureService
-from services.human_input_v2.composition import build_human_input_node_data_migration_service
 from services.human_input_v2.contact_contracts import (
     CandidateId,
     Contact,
@@ -883,15 +881,9 @@ class NodeDataMigrationAPI(Resource):
     @with_current_tenant_id
     def post(self, tenant_id: str):
         request_body = NodeDataMigrationPayload.model_validate(console_ns.payload or {})
-        outcome = build_human_input_node_data_migration_service().migrate(
+        outcome = application_services().human_input_contacts.migration.migrate(
             tenant_id=TenantId(tenant_id),
-            nodes=tuple(
-                MigrationNode.from_preflight(
-                    node.node_id,
-                    preflight_legacy_human_input_node_data(node.node_data),
-                )
-                for node in request_body.nodes
-            ),
+            nodes=tuple(MigrationNode.from_preflight(node.node_id, node.node_data.root) for node in request_body.nodes),
         )
         if isinstance(outcome, NodeDataMigrationFailure):
             return (

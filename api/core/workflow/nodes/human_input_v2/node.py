@@ -10,15 +10,15 @@ from collections.abc import Generator, Mapping, Sequence
 from typing import assert_never, override
 
 from core.workflow.nodes.human_input.session_binding import default_session_binding
-from core.workflow.nodes.human_input_v2.entities import (
+from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import HumanInputDeliveryError
+from domain.human_input_v2.node import (
     HUMAN_INPUT_V2_VERSION,
     DebugModeConfig,
     HumanInputNodeData,
     MessageTemplateConfig,
 )
-from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime
-from domain.human_input.enums import HumanInputFormStatus
-from domain.human_input_v2.delivery import HumanInputDeliveryError
 from domain.human_input_v2.recipients import DynamicEmail
 from factories.human_input_v2_form_presentation import render_filled_content
 from graphon.engine_events import NodeEvent

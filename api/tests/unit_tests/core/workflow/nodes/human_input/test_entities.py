@@ -1,5 +1,5 @@
 """
-Unit tests for human input node entities.
+Runtime and event tests for workflow Human Input nodes.
 """
 
 from __future__ import annotations
@@ -8,9 +8,8 @@ import datetime as _human_input_form_filled_event_datetime
 import json
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, timedelta
-from datetime import datetime as _dify_owned_contracts_datetime
 from datetime import datetime as _entities_datetime
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -49,20 +48,8 @@ from core.repositories.human_input_repository import (
     HumanInputFormRepository,
 )
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime
-from core.workflow.nodes.human_input._exc import ExtensionsNotSetErrorValueError
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
-from core.workflow.nodes.human_input.entities import (
-    FileInputConfig,
-    FileListInputConfig,
-    FormDefinition,
-    HumanInputNodeData,
-    ParagraphInputConfig,
-    SelectInputConfig,
-    StringListSource,
-    StringSource,
-    UserActionConfig,
-)
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import SessionBinding
 from core.workflow.system_variables import build_system_variables
@@ -78,12 +65,17 @@ from domain.human_input.delivery import (
     WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
 )
-from domain.human_input.enums import (
-    ButtonStyle,
-    FormInputType,
-    HumanInputFormStatus,
-    TimeoutUnit,
-    ValueSourceType,
+from domain.human_input.enums import ButtonStyle, FormInputType, HumanInputFormStatus, TimeoutUnit, ValueSourceType
+from domain.human_input.node import (
+    FileInputConfig,
+    FileListInputConfig,
+    FormDefinition,
+    HumanInputNodeData,
+    ParagraphInputConfig,
+    SelectInputConfig,
+    StringListSource,
+    StringSource,
+    UserActionConfig,
 )
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
@@ -130,55 +122,6 @@ def test_session_binding_identity_mapping() -> None:
     assert binding.resolve_form_id_from_session_id(session_id="form-1") == ("1", "form-1")
 
 
-def test_human_input_node_contracts_accept_legacy_json_payload() -> None:
-    payload = {
-        "form_content": "Please confirm",
-        "inputs": [
-            {
-                "type": "paragraph",
-                "output_variable_name": "name",
-                "default": {
-                    "type": "constant",
-                    "selector": [],
-                    "value": "Alice",
-                },
-            },
-            {
-                "type": "select",
-                "output_variable_name": "decision",
-                "option_source": {
-                    "type": "constant",
-                    "selector": [],
-                    "value": ["approve", "reject"],
-                },
-            },
-        ],
-        "user_actions": [
-            {
-                "id": "approve",
-                "title": "Approve",
-                "button_style": "primary",
-            }
-        ],
-        "rendered_content": "Please confirm",
-        "expiration_time": "2024-01-01T00:00:00Z",
-        "default_values": {"name": "Alice"},
-        "node_title": "Human Input",
-        "display_in_ui": True,
-    }
-
-    restored = TypeAdapter(FormDefinition).validate_json(json.dumps(payload))
-
-    assert isinstance(restored.inputs[0], ParagraphInputConfig)
-    assert isinstance(restored.inputs[1], SelectInputConfig)
-    assert restored.inputs[0].default is not None
-    assert restored.inputs[0].default.type == ValueSourceType.CONSTANT
-    assert restored.inputs[0].default.value == "Alice"
-    assert restored.inputs[1].option_source.type == ValueSourceType.CONSTANT
-    assert restored.inputs[1].option_source.value == ["approve", "reject"]
-    assert restored.user_actions == [UserActionConfig(id="approve", title="Approve", button_style=ButtonStyle.PRIMARY)]
-
-
 def test_human_input_required_pause_reason_keeps_legacy_payload_shape() -> None:
     payload = {
         "TYPE": "human_input_required",
@@ -212,34 +155,6 @@ def test_human_input_required_pause_reason_keeps_legacy_payload_shape() -> None:
     assert restored.TYPE.value == "human_input_required"
     assert restored.actions[0].button_style == ButtonStyle.PRIMARY
     assert restored.model_dump(mode="json")["TYPE"] == "human_input_required"
-
-
-def test_form_definition_dump_keeps_public_json_shape() -> None:
-    definition = FormDefinition(
-        form_content="Please confirm",
-        inputs=[ParagraphInputConfig(type=FormInputType.PARAGRAPH, output_variable_name="name")],
-        user_actions=[UserActionConfig(id="approve", title="Approve")],
-        rendered_content="rendered",
-        expiration_time=_dify_owned_contracts_datetime(2024, 1, 1, tzinfo=UTC),
-        default_values={"name": "Alice"},
-        node_title="Ask Name",
-        display_in_ui=True,
-    )
-
-    payload = definition.model_dump(mode="json")
-
-    assert payload["expiration_time"] == "2024-01-01T00:00:00Z"
-    assert payload["user_actions"][0]["id"] == "approve"
-    assert payload["inputs"][0]["type"] == "paragraph"
-
-
-def test_custom_file_input_requires_extensions() -> None:
-    with pytest.raises(ExtensionsNotSetErrorValueError):
-        FileInputConfig(
-            output_variable_name="attachment",
-            allowed_file_types=[FileType.CUSTOM],
-            allowed_file_extensions=[],
-        )
 
 
 @dataclass
@@ -879,37 +794,6 @@ class TestHumanInputNodeVariableResolution:
         recipient = method.config.recipients.items[0]
         assert isinstance(recipient, MemberRecipient)
         assert recipient.reference_id == "user-123"
-
-
-class TestValidation:
-    """Test validation scenarios."""
-
-    def test_invalid_form_input_type(self):
-        """Test validation with invalid form input type."""
-        with pytest.raises(ValidationError):
-            ParagraphInputConfig.model_validate(
-                {
-                    "type": "invalid-type",
-                    "output_variable_name": "test",
-                }
-            )
-
-    def test_invalid_button_style(self):
-        """Test validation with invalid button style."""
-        with pytest.raises(ValidationError):
-            UserActionConfig(
-                id="test",
-                title="Test",
-                button_style="invalid-style",  # Invalid style
-            )
-
-    def test_invalid_timeout_unit(self):
-        """Test validation with invalid timeout unit."""
-        with pytest.raises(ValidationError):
-            HumanInputNodeData(
-                title="Test",
-                timeout_unit="invalid-unit",  # Invalid unit
-            )
 
 
 class TestHumanInputNodeRenderedContent:

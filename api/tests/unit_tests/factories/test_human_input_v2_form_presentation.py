@@ -5,8 +5,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import pytest
 
 from adapters.files.signature import sign_tool_file
-from core.workflow.nodes.human_input.entities import ParagraphInputConfig
 from domain.human_input.enums import ValueSourceType
+from domain.human_input.node import ParagraphInputConfig
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,

@@ -38,7 +38,7 @@ from controllers.openapi.human_input_form import (
 )
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from core.app.entities.task_entities import HumanInputRequiredResponse
-from core.workflow.nodes.human_input import FormInputConfig, ParagraphInputConfig, UserActionConfig
+from domain.human_input.node import FormInputConfig, ParagraphInputConfig, UserActionConfig
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from models.human_input import RecipientType

@@ -1,4 +1,4 @@
-from core.workflow.nodes.human_input.entities import ParagraphInputConfig, UserActionConfig
+from domain.human_input.node import ParagraphInputConfig, UserActionConfig
 from enums.invocation import ExecutionContentType
 from runtime_contracts.execution_extra_content import (
     ExecutionExtraContentDomainModel,

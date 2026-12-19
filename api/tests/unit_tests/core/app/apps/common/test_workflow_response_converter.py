@@ -33,15 +33,10 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
 )
 from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowPauseStreamResponse
-from core.workflow.nodes.human_input.entities import (
-    ParagraphInputConfig,
-    SelectInputConfig,
-    StringListSource,
-    UserActionConfig,
-)
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from domain.human_input.enums import ValueSourceType
+from domain.human_input.node import ParagraphInputConfig, SelectInputConfig, StringListSource, UserActionConfig
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
 from graphon.entities.pause_reason import HitlRequired

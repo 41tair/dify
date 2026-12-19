@@ -18,11 +18,11 @@ from sqlalchemy.orm import Session
 from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from dify_app import DifyApp
 from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.delivery import DeliveryCreateParams, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.recipients import ContactRecipientSubject
 from domain.human_input_v2.values import AccountId, ContactId, IMChannelId, IMIdentityId, TenantId
 from extensions import ext_blueprints

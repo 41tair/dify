@@ -12,6 +12,14 @@ from core.repositories.human_input_repository import FormCreateParams, HumanInpu
 from core.workflow.node_runtime import DifyFileReferenceFactory
 from domain.human_input.delivery import DeliveryChannelConfig
 from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input.node import (
+    FileInputConfig,
+    FileListInputConfig,
+    FormInputConfig,
+    HumanInputNodeData,
+    ParagraphInputConfig,
+    SelectInputConfig,
+)
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, HITLDecision, PauseRequested
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.factory import build_segment
@@ -20,14 +28,6 @@ from graphon.variables.template_resolution import convert_template
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 
 from .constants import OUTPUT_FIELD_ACTION_ID, OUTPUT_FIELD_ACTION_VALUE, OUTPUT_FIELD_RENDERED_CONTENT, TIMEOUT_HANDLE
-from .entities import (
-    FileInputConfig,
-    FileListInputConfig,
-    FormInputConfig,
-    HumanInputNodeData,
-    ParagraphInputConfig,
-    SelectInputConfig,
-)
 from .session_binding import default_session_binding
 
 logger = logging.getLogger(__name__)

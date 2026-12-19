@@ -24,7 +24,7 @@ from sqlalchemy.engine import Engine as _advanced_chat_app_generator_Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.advanced_chat.app_generator as app_generator_module
-import core.workflow.nodes.human_input.entities  # noqa: F401
+import domain.human_input.node  # noqa: F401
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from adapters.human_input_v2.submissions import grant_submitted_file_access

@@ -5,7 +5,7 @@ from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from domain.human_input.node import FormInputConfig, UserActionConfig
 from enums.invocation import ExecutionContentType
 
 

@@ -16,13 +16,8 @@ from werkzeug.exceptions import Forbidden
 import controllers.web.human_input_form as human_input_module
 from controllers.common.errors import NotFoundError
 from controllers.web.error import WebFormRateLimitExceededError
-from core.workflow.nodes.human_input.entities import (
-    FormDefinition,
-    ParagraphInputConfig,
-    SelectInputConfig,
-    StringListSource,
-)
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import FormDefinition, ParagraphInputConfig, SelectInputConfig, StringListSource
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext
 from models import Tenant

@@ -33,12 +33,6 @@ from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
-from core.workflow.nodes.human_input.entities import (
-    FileInputConfig,
-    FileListInputConfig,
-    FormInputConfig,
-    HumanInputNodeData,
-)
 from domain.human_input.delivery import (
     BoundRecipient,
     DeliveryChannelConfig,
@@ -48,6 +42,7 @@ from domain.human_input.delivery import (
     is_human_input_webapp_enabled,
     parse_human_input_delivery_methods,
 )
+from domain.human_input.node import FileInputConfig, FileListInputConfig, FormInputConfig, HumanInputNodeData
 from enums.tool import ToolProviderType as CoreToolProviderType
 from extensions.ext_database import db
 from factories import file_factory

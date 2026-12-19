@@ -1,7 +1,7 @@
 import pytest
 
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.migration import (
+from domain.human_input.node import HumanInputNodeDataFull
+from domain.human_input_v2.migration import (
     MemberContactSnapshot,
     ResolvedMemberContact,
     convert_legacy_human_input_node_data,

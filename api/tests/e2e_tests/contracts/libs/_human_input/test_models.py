@@ -6,12 +6,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from core.workflow.nodes.human_input.entities import (
-    ParagraphInputConfig,
-)
 from domain.human_input.enums import (
     TimeoutUnit,
 )
+from domain.human_input.node import ParagraphInputConfig
 from libs.datetime_utils import naive_utc_now
 from tests.helpers.unit.libs._human_input.support import (
     FormSubmissionData,

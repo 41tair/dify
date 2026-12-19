@@ -3,10 +3,10 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
 from domain.human_input.delivery import EmailDeliveryMethod, parse_human_input_delivery_methods
+from domain.human_input.node import HumanInputNodeData
 from domain.workflow.node_payload import adapt_node_config_for_graph
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes

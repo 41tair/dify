@@ -45,7 +45,7 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from domain.human_input.node import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from factories import file_factory

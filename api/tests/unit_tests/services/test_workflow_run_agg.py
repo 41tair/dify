@@ -26,8 +26,8 @@ from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.workflow.nodes.human_input.entities import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.node import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
 from domain.human_input_v2.form import Form
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
@@ -1113,8 +1113,8 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
 
     from pydantic import SecretStr
 
-    from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as V2NodeData
     from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+    from domain.human_input_v2.node import HumanInputNodeData as V2NodeData
     from domain.human_input_v2.values import TenantId
     from models.workflow import WorkflowPauseReason
 

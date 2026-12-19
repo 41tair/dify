@@ -8,7 +8,6 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
-from core.workflow.nodes.human_input.entities import FormDefinition, HumanInputNodeData, UserActionConfig
 from domain.human_input.delivery import (
     DeliveryChannelConfig,
     EmailDeliveryConfig,
@@ -18,6 +17,7 @@ from domain.human_input.delivery import (
     MemberRecipient,
     WebAppDeliveryMethod,
 )
+from domain.human_input.node import FormDefinition, HumanInputNodeData, UserActionConfig
 from models.account import (
     Account,
     AccountStatus,

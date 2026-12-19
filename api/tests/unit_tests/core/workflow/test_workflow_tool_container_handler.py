@@ -43,7 +43,6 @@ from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
-from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
 from core.workflow.workflow_entry import WorkflowEntry
 from core.workflow.workflow_tool_container_handler import (
@@ -53,6 +52,7 @@ from core.workflow.workflow_tool_container_handler import (
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
 from dify_app import DifyApp
+from domain.human_input.node import HumanInputNodeData, UserActionConfig
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from enums import WorkflowKind
 from extensions.storage.storage_type import StorageType

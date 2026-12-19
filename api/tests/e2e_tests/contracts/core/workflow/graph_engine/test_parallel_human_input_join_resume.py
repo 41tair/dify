@@ -14,7 +14,9 @@ from core.workflow.node_runtime import DifyFileReferenceFactory
 from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
 )
-from core.workflow.nodes.human_input.entities import (
+from core.workflow.system_variables import build_system_variables
+from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import (
     FileInputConfig,
     FileListInputConfig,
     HumanInputNodeData,
@@ -22,8 +24,6 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.system_variables import build_system_variables
-from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import (

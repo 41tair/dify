@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.human_input.node import HumanInputNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.nodes.list_operator.entities import FilterOperator
 from graphon.runtime import VariablePool

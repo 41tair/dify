@@ -22,16 +22,16 @@ from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
 
 from core.workflow.node_runtime import build_knowledge_index_files
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
-from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input.node import HumanInputNodeDataFull
 from domain.human_input_v2.delivery import HumanInputDeliveryError, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.email_channel import ResendCandidate, ResendCredentials
 from domain.human_input_v2.entities import EmailProviderType, IMProvider
 from domain.human_input_v2.form import Form
 from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, StaticCardIntent
+from domain.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.recipients import (
     Contact,
     ContactRecipientSubject,
@@ -43,6 +43,7 @@ from domain.human_input_v2.recipients import (
 from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.application_services.human_input_contacts import build_human_input_contacts
 from extensions.application_services.human_input_delivery import build_card_service, compose_delivery_service
 from extensions.application_services.human_input_otp import compose_email_proof
 from graphon.enums import WorkflowExecutionStatus
@@ -80,7 +81,6 @@ from services.human_input_v2.form_service import (
     HumanInputFormService,
 )
 from services.human_input_v2.node_data_migration import (
-    HumanInputNodeDataMigrationService,
     MigrationNode,
     NodeDataMigrationSuccess,
 )
@@ -247,10 +247,9 @@ def test_migrated_member_creates_contact_recipient_separately_from_same_email_ta
             "user_actions": [{"id": "approve", "title": "Approve"}],
         }
     )
-    migration = HumanInputNodeDataMigrationService(
-        session_factory=context.sessions,
-        contact_repository_factory=SQLAlchemyContactRepository,
-    ).migrate(tenant_id=_TENANT, nodes=(MigrationNode("approval", legacy),))
+    migration = build_human_input_contacts(context.sessions).migration.migrate(
+        tenant_id=_TENANT, nodes=(MigrationNode("approval", legacy),)
+    )
     assert isinstance(migration, NodeDataMigrationSuccess)
 
     created = context.prepare(migration.data[0].node_data)
@@ -1118,8 +1117,8 @@ def test_delivery_is_independent_of_form_and_workflow_state(
 def test_debug_mode_uses_only_editor_and_selected_test_channels(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from core.workflow.nodes.human_input_v2.entities import DebugModeConfig
     from domain.human_input_v2.entities import DebugChannel
+    from domain.human_input_v2.node import DebugModeConfig
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.runtime import DifyHumanInputRuntime
 
@@ -1146,8 +1145,8 @@ def test_debug_mode_uses_only_editor_and_selected_test_channels(
 
 
 def test_production_invocation_does_not_activate_node_debug_mode(context: Context) -> None:
-    from core.workflow.nodes.human_input_v2.entities import DebugModeConfig
     from domain.human_input_v2.entities import DebugChannel
+    from domain.human_input_v2.node import DebugModeConfig
 
     node = _node(OnetimeEmail(email="production@example.com")).model_copy(
         update={
@@ -1690,8 +1689,8 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         WorkflowPauseStreamResponse,
     )
     from core.db.session_factory import session_factory
-    from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
+    from domain.human_input.node import FormDefinition
     from domain.human_input.recipients import HumanInputSurface
     from graphon.entities import WorkflowStartReason
     from graphon.runtime import RuntimeState
@@ -1819,9 +1818,9 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-    from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
+    from domain.human_input.node import FormDefinition
     from graphon.entities.pause_reason import HitlRequired, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as FormV1
@@ -1902,8 +1901,8 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     context: Context, monkeypatch: pytest.MonkeyPatch, initiator: bool
 ) -> None:
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-    from core.workflow.nodes.human_input.entities import FormDefinition
     from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+    from domain.human_input.node import FormDefinition
     from domain.human_input.recipients import RecipientType
     from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState

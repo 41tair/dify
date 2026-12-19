@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy.orm import Session
-
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
-from core.workflow.nodes.human_input_v2.migration import (
+from domain.human_input.delivery import EmailDeliveryMethod, MemberRecipient
+from domain.human_input.node import HumanInputNodeDataFull
+from domain.human_input_v2.migration import (
     LegacyDeliveryParseIssue,
     LegacyNodeDataPreflight,
     MemberContactSnapshot,
@@ -18,9 +16,9 @@ from core.workflow.nodes.human_input_v2.migration import (
     ResolvedMemberContact,
     convert_legacy_human_input_node_data,
 )
-from domain.human_input.delivery import EmailDeliveryMethod, MemberRecipient
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.values import AccountId, TenantId
-from services.human_input_v2.contact_contracts import ContactRepository, ContactType
+from services.human_input_v2.contact_contracts import Contact, ContactType
 
 type NodeDataConverter = Callable[
     [HumanInputNodeDataFull, MemberContactSnapshot],
@@ -90,18 +88,17 @@ class HumanInputNodeDataMigrationService:
     def __init__(
         self,
         *,
-        session_factory: Callable[[], Session],
-        contact_repository_factory: Callable[[Session], ContactRepository],
+        find_member_contacts: Callable[[TenantId, Sequence[AccountId]], Mapping[AccountId, Contact]],
         converter: NodeDataConverter = convert_legacy_human_input_node_data,
     ) -> None:
-        self._session_factory = session_factory
-        self._contact_repository_factory = contact_repository_factory
+        """Retain the workspace-scoped account lookup and pure converter without reading contacts."""
+        self._find_member_contacts = find_member_contacts
         self._converter = converter
 
     def migrate(self, *, tenant_id: TenantId, nodes: Sequence[MigrationNode]) -> NodeDataMigrationOutcome:
         """Convert validated nodes using one current workspace Contact snapshot.
 
-        Own the read Session and close it before conversion. Return the complete
+        Finish the read before conversion. Return the complete
         ordered batch or all blockers; never write workflow or Contact state.
         """
         member_ids = self._collect_member_ids(nodes)
@@ -123,10 +120,7 @@ class HumanInputNodeDataMigrationService:
         """Read existing workspace member identities once; never provision them."""
         if not member_ids:
             return MemberContactSnapshot()
-        with self._session_factory() as session, session.no_autoflush:
-            contacts = self._contact_repository_factory(session).get_contacts_by_account_ids(
-                tenant_id, tuple(AccountId(member_id) for member_id in member_ids)
-            )
+        contacts = self._find_member_contacts(tenant_id, tuple(AccountId(member_id) for member_id in member_ids))
         return MemberContactSnapshot(
             tuple(
                 ResolvedMemberContact(member_id, contact.id)
@@ -203,15 +197,13 @@ class HumanInputNodeDataMigrationService:
 
     @staticmethod
     def _collect_member_ids(nodes: Sequence[MigrationNode]) -> tuple[str, ...]:
-        member_ids: list[str] = []
-        seen_member_ids: set[str] = set()
-        for node in nodes:
-            for method in node.node_data.delivery_methods:
-                if not method.enabled or not isinstance(method, EmailDeliveryMethod):
-                    continue
-                for source in method.config.recipients.items:
-                    if not isinstance(source, MemberRecipient) or source.reference_id in seen_member_ids:
-                        continue
-                    member_ids.append(source.reference_id)
-                    seen_member_ids.add(source.reference_id)
-        return tuple(member_ids)
+        """Collect enabled member targets in first-seen order across the validated batch."""
+        member_ids = (
+            source.reference_id
+            for node in nodes
+            for method in node.node_data.delivery_methods
+            if method.enabled and isinstance(method, EmailDeliveryMethod)
+            for source in method.config.recipients.items
+            if isinstance(source, MemberRecipient)
+        )
+        return tuple(dict.fromkeys(member_ids))

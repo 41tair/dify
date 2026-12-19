@@ -17,8 +17,8 @@ from controllers.common.human_input_v2_contracts import (
     NodeDataMigrationPayload,
     NodeDataMigrationResponse,
 )
-from controllers.common.human_input_v2_migration import preflight_legacy_human_input_node_data
 from domain.human_input.delivery import BoundRecipient, EmailDeliveryMethod
+from domain.human_input.node import HumanInputNodeDataFull
 from domain.human_input_v2.recipients import RecipientConfig
 
 
@@ -59,6 +59,10 @@ def test_external_contact_avatar_is_optional() -> None:
     assert request_body.avatar is None
 
 
+def test_migration_request_documents_the_v1_node_without_internal_preflight_fields() -> None:
+    assert contracts.LegacyHITLv1NodeData.model_json_schema() == HumanInputNodeDataFull.model_json_schema()
+
+
 def test_node_data_migration_contract_matches_frontend_adapter_boundary() -> None:
     request_body = NodeDataMigrationPayload.model_validate(
         {
@@ -77,7 +81,7 @@ def test_node_data_migration_contract_matches_frontend_adapter_boundary() -> Non
         }
     )
 
-    node_data = preflight_legacy_human_input_node_data(request_body.nodes[0].node_data).node_data
+    node_data = request_body.nodes[0].node_data.root.node_data
     assert node_data.version == "1"
     assert node_data.model_extra == {"future_legacy_field": "ignored"}
     assert set(NodeDataMigrationResponse.model_json_schema()["properties"]) == {"data"}
@@ -101,17 +105,12 @@ def test_node_data_migration_contract_matches_frontend_adapter_boundary() -> Non
 
     assert failure.blockers[0].code == "unresolved-member"
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as error:
         NodeDataMigrationPayload.model_validate(
-            {
-                "nodes": [
-                    {
-                        "node_id": "node-1",
-                        "node_data": {"title": "Approval", "version": "2"},
-                    }
-                ]
-            }
+            {"nodes": [{"node_id": "node-1", "node_data": {"title": "Approval", "version": "2"}}]}
         )
+    assert error.value.errors()[0]["type"] == "unsupported_version"
+    assert error.value.errors()[0]["loc"] == ("nodes", 0, "node_data")
 
     with pytest.raises(ValidationError):
         NodeDataMigrationPayload.model_validate(
@@ -150,7 +149,7 @@ def test_node_data_migration_transport_refines_invalid_delivery_methods_into_pre
         }
     )
 
-    preflight = preflight_legacy_human_input_node_data(request_body.nodes[0].node_data)
+    preflight = request_body.nodes[0].node_data.root
     assert [(issue.code, issue.value) for issue in preflight.issues] == [
         ("unsupported-delivery-method", "sms"),
         ("invalid-email-configuration", "body"),
@@ -189,7 +188,7 @@ def test_node_data_migration_transport_normalizes_real_and_compatibility_member_
         }
     )
 
-    preflight = preflight_legacy_human_input_node_data(request_body.nodes[0].node_data)
+    preflight = request_body.nodes[0].node_data.root
     assert preflight.issues == ()
     method = preflight.node_data.delivery_methods[0]
     assert isinstance(method, EmailDeliveryMethod)
@@ -237,7 +236,7 @@ def test_node_data_migration_transport_reports_configured_unsupported_delivery_m
         }
     )
 
-    preflight = preflight_legacy_human_input_node_data(request_body.nodes[0].node_data)
+    preflight = request_body.nodes[0].node_data.root
     assert [(issue.code, issue.value) for issue in preflight.issues] == [
         ("unsupported-delivery-method", "im"),
         ("unsupported-delivery-method", "future-channel"),
@@ -257,7 +256,7 @@ def test_node_data_migration_defaults_missing_version_and_requires_non_empty_bat
         {"nodes": [{"node_id": "node-1", "node_data": {"title": "Approval"}}]}
     )
 
-    assert preflight_legacy_human_input_node_data(request_body.nodes[0].node_data).node_data.version == "1"
+    assert request_body.nodes[0].node_data.root.node_data.version == "1"
     with pytest.raises(ValidationError):
         NodeDataMigrationPayload.model_validate({"nodes": []})
 

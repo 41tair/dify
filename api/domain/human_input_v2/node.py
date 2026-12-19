@@ -4,9 +4,9 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from core.workflow.nodes.human_input.entities import (
+from domain.human_input.enums import TimeoutUnit
+from domain.human_input.node import (
     FormInputConfig,
-    TimeoutUnit,
     UserActionConfig,
     extract_output_variable_names,
     validate_unique_action_ids,

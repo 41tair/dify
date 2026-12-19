@@ -14,20 +14,15 @@ from core.app.entities.queue_entities import (
     QueueHumanInputFormTimeoutEvent,
     QueueNodeSucceededEvent,
 )
-from core.workflow.nodes.human_input.entities import (
-    ParagraphInputConfig,
-    SelectInputConfig,
-    StringListSource,
-    StringSource,
-)
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
 from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
 from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime, PreparedForm
 from core.workflow.workflow_entry import WorkflowEntry
 from domain.human_input.enums import ButtonStyle, HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import ParagraphInputConfig, SelectInputConfig, StringListSource, StringSource
 from domain.human_input_v2.delivery import HumanInputDeliveryError
 from domain.human_input_v2.form import Form, FormSubmission
+from domain.human_input_v2.node import HumanInputNodeData, MessageTemplateConfig
 from domain.human_input_v2.recipients import DynamicEmail, Initiator
 from domain.human_input_v2.resolved_form import (
     FileInput,

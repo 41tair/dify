@@ -6,7 +6,8 @@ from collections.abc import Mapping
 from typing import assert_never
 
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from core.workflow.nodes.human_input.entities import (
+from domain.human_input.enums import ValueSourceType
+from domain.human_input.node import (
     OUTPUT_VARIABLE_PATTERN,
     FileInputConfig,
     FileListInputConfig,
@@ -16,7 +17,7 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     StringSource,
 )
-from domain.human_input.enums import ValueSourceType
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
@@ -31,8 +32,6 @@ from domain.human_input_v2.resolved_form import (
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.segments import Segment
 from graphon.variables.template_resolution import convert_template
-
-from .entities import HumanInputNodeData
 
 
 class MissingResolvedInputError(ValueError):

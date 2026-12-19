@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from adapters.human_input_v2.email_credential_codec import load_email_credentials
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
 from domain.human_input.delivery import EmailDeliveryConfig
 from domain.human_input_v2.delivery import EmailTargetSnapshot, IMMessageType, IMUserTargetSnapshot
 from domain.human_input_v2.directory import ProviderUserId
@@ -19,6 +18,7 @@ from domain.human_input_v2.email_channel import ResendCandidate
 from domain.human_input_v2.entities import DebugChannel
 from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.im_provider import MessageSendingError
+from domain.human_input_v2.node import HumanInputNodeData, MessageTemplateConfig
 from domain.human_input_v2.values import AccountId, IMBindingId, TenantId
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool

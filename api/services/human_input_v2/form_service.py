@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
@@ -36,6 +35,7 @@ from domain.human_input_v2.delivery import (
 )
 from domain.human_input_v2.entities import DebugChannel
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.recipients import (
     AllWorkspaceContacts,
     Contact,

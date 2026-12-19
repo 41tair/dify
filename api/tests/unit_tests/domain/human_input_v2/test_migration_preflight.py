@@ -1,37 +1,26 @@
-from importlib.util import find_spec
 from uuid import UUID
 
 import pytest
 
-from controllers.common import human_input_v2_migration as migration_boundary
 from domain.human_input.delivery import EmailDeliveryMethod, MemberRecipient, WebAppDeliveryMethod
+from domain.human_input_v2.migration_preflight import parse_legacy_node_data
 
 _EMAIL_METHOD_ID = "11111111-1111-4111-8111-111111111111"
 _WEBAPP_METHOD_ID = "22222222-2222-4222-8222-222222222222"
 
 
-def test_migration_compatibility_preflight_has_an_explicit_transport_module() -> None:
-    assert find_spec("controllers.common.human_input_v2_migration") is not None
-
-
-def test_migration_transport_exposes_typed_preflight_api() -> None:
-    assert {"LegacyHITLv1NodeData", "preflight_legacy_human_input_node_data"} <= set(dir(migration_boundary))
-
-
-def test_migration_transport_accepts_formal_v1_title_default() -> None:
-    transport = migration_boundary.LegacyHITLv1NodeData.model_validate({"delivery_methods": []})
-    assert migration_boundary.preflight_legacy_human_input_node_data(transport).node_data.title == ""
+def test_preflight_accepts_formal_v1_title_default() -> None:
+    preflight = parse_legacy_node_data({"delivery_methods": []})
+    assert preflight.node_data.title == ""
 
 
 def test_preflight_preserves_valid_persisted_delivery_method_id() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [{"id": _WEBAPP_METHOD_ID, "type": "webapp", "config": {}}],
         }
     )
-
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
 
     assert preflight.issues == ()
     assert preflight.method_positions == (0,)
@@ -42,7 +31,7 @@ def test_preflight_preserves_valid_persisted_delivery_method_id() -> None:
 
 
 def test_preflight_applies_omitted_ids_and_rejects_null_or_invalid_delivery_ids() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -56,8 +45,6 @@ def test_preflight_applies_omitted_ids_and_rejects_null_or_invalid_delivery_ids(
             ],
         }
     )
-
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
 
     assert preflight.method_positions == (0, 6)
     assert len(preflight.node_data.delivery_methods) == 2
@@ -85,7 +72,7 @@ def test_preflight_applies_omitted_ids_and_rejects_null_or_invalid_delivery_ids(
 def test_preflight_ignores_disabled_email_with_only_default_empty_configuration(
     empty_config: dict[str, object],
 ) -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -94,8 +81,6 @@ def test_preflight_ignores_disabled_email_with_only_default_empty_configuration(
             ],
         }
     )
-
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
 
     assert preflight.issues == ()
     assert preflight.method_positions == (1,)
@@ -128,7 +113,7 @@ def test_preflight_blocks_explicit_malformed_falsy_disabled_delivery_config(
     method_type: str,
     malformed_config: object,
 ) -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -142,8 +127,6 @@ def test_preflight_blocks_explicit_malformed_falsy_disabled_delivery_config(
             ],
         }
     )
-
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
 
     assert preflight.method_positions == (1,)
     assert [(issue.code, issue.method_position, issue.value) for issue in preflight.issues] == [
@@ -160,7 +143,7 @@ def test_preflight_rejects_disabled_unknown_method_before_empty_config_exemption
     }
     if include_config:
         unknown_method["config"] = dict[str, object]()
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -169,8 +152,6 @@ def test_preflight_rejects_disabled_unknown_method_before_empty_config_exemption
             ],
         }
     )
-
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
 
     assert preflight.method_positions == (1,)
     assert [(issue.code, issue.method_position, issue.method_id, issue.value) for issue in preflight.issues] == [
@@ -193,15 +174,13 @@ def test_preflight_rejects_disabled_unknown_method_before_empty_config_exemption
 def test_preflight_types_invalid_historical_default_values_without_constructing_invalid_canonical_state(
     invalid_default: dict[str, object],
 ) -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "default_value": [invalid_default],
             "delivery_methods": [{"id": _WEBAPP_METHOD_ID, "type": "webapp", "config": {}}],
         }
     )
-
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
 
     assert preflight.node_data.default_value is None
     assert [(issue.code, issue.method_position, issue.method_id, issue.value) for issue in preflight.issues] == [
@@ -210,7 +189,7 @@ def test_preflight_types_invalid_historical_default_values_without_constructing_
 
 
 def test_preflight_normalizes_compatibility_aliases_before_constructing_canonical_v1() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -230,8 +209,6 @@ def test_preflight_normalizes_compatibility_aliases_before_constructing_canonica
         }
     )
 
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-
     assert preflight.issues == ()
     assert preflight.method_positions == (0,)
     method = preflight.node_data.delivery_methods[0]
@@ -245,7 +222,7 @@ def test_preflight_normalizes_compatibility_aliases_before_constructing_canonica
 
 
 def test_preflight_returns_ordered_typed_issues_without_constructing_invalid_methods() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -274,8 +251,6 @@ def test_preflight_returns_ordered_typed_issues_without_constructing_invalid_met
         }
     )
 
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-
     assert preflight.method_positions == (3,)
     assert len(preflight.node_data.delivery_methods) == 1
     assert isinstance(preflight.node_data.delivery_methods[0], WebAppDeliveryMethod)
@@ -288,7 +263,7 @@ def test_preflight_returns_ordered_typed_issues_without_constructing_invalid_met
 
 
 def test_preflight_types_malformed_recipients_without_discarding_valid_recipient_state() -> None:
-    transport_node_data = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Approval",
             "delivery_methods": [
@@ -311,8 +286,6 @@ def test_preflight_types_malformed_recipients_without_discarding_valid_recipient
         }
     )
 
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport_node_data)
-
     assert [(issue.code, issue.method_id, issue.value) for issue in preflight.issues] == [
         ("invalid-email", _EMAIL_METHOD_ID, None),
         ("unresolved-member", _EMAIL_METHOD_ID, None),
@@ -329,17 +302,16 @@ def test_preflight_types_malformed_recipients_without_discarding_valid_recipient
 @pytest.mark.parametrize("input_type", ["text_input", "paragraph"])
 @pytest.mark.parametrize("default_type", ["constant", "variable"])
 def test_historical_paragraph_alias_preserves_both_default_sources(input_type: str, default_type: str) -> None:
-    from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
+    from domain.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
 
     default = {"type": default_type, "selector": ["start", "reason"], "value": "  Previous value  "}
-    transport = migration_boundary.LegacyHITLv1NodeData.model_validate(
+    preflight = parse_legacy_node_data(
         {
             "title": "Historical paragraph",
             "delivery_methods": [{"id": _WEBAPP_METHOD_ID, "type": "webapp", "config": {}}],
             "inputs": [{"type": input_type, "output_variable_name": "reason", "default": default}],
         }
     )
-    preflight = migration_boundary.preflight_legacy_human_input_node_data(transport)
     converted = convert_legacy_human_input_node_data(preflight.node_data, MemberContactSnapshot())
     assert converted.node_data is not None
     assert converted.node_data.model_dump(mode="json")["inputs"] == [

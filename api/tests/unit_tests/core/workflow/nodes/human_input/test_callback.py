@@ -13,15 +13,15 @@ from core.repositories.human_input_repository import (
     HumanInputFormRepositoryImpl,
 )
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
-from core.workflow.nodes.human_input.entities import (
+from core.workflow.nodes.human_input.session_binding import SessionBinding
+from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
+from domain.human_input.node import (
     HumanInputNodeData,
     ParagraphInputConfig,
     SelectInputConfig,
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.session_binding import SessionBinding
-from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, PauseRequested
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
