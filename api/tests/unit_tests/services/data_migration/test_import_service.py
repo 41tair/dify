@@ -648,14 +648,7 @@ def test_workflow_tool_skip_records_id_mapping(database: Database) -> None:
     )
     id_mapping: dict[str, str] = {source_app_id: target_app_id}
 
-    class SkipImportService(MigrationImportService):
-        @override
-        def _ensure_workflow_app_is_published(
-            self, target: ImportTarget, account: Account, app_id: str, *, session: Session
-        ) -> None:
-            del target, account, app_id, session
-
-    SkipImportService()._import_workflow_tools(
+    MigrationImportService()._import_workflow_tools(
         MigrationPackage.from_mapping(
             {
                 "metadata": {"version": "1", "source_scope": "single"},
@@ -1210,3 +1203,18 @@ def test_import_package_imports_workflow_tool_provider_apps_before_consumers(dat
         ("workflow_tool", "workflow-tool"),
         ("workflow", "consumer-app"),
     ]
+
+
+@pytest.mark.parametrize("collision", ["name", "id", "split"])
+def test_workflow_tool_import_cannot_target_a_different_app(database: Database, collision: str) -> None:
+    if collision == "split":
+        _persist_workflow_provider(database.session, provider_id="correct", app_id="intended", name="previous")
+    other = _persist_workflow_provider(
+        database.session, provider_id="00000000-0000-0000-0000-000000000043", app_id="unrelated", name="another"
+    )
+    lookup_id = other.id if collision == "id" else None
+    name = "renamed" if collision == "id" else other.name
+    with pytest.raises(MigrationDataError, match="different app"):
+        MigrationImportService()._find_existing_workflow_tool(
+            "tenant-1", lookup_id, name, "intended", session=database.session
+        )

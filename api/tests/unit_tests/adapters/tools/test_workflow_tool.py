@@ -10,7 +10,7 @@ from unittest.mock import create_autospec, patch
 import pytest
 from flask import Flask
 from sqlalchemy import Engine, inspect, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools.workflow_tool import WorkflowTool
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -27,6 +27,7 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowRun, WorkflowType
+from repositories.tools.workflow_invocation import read_workflow_tool_invocation
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.tools.parameters import ToolParameter
@@ -194,6 +195,12 @@ def _persist_workflow(db: SqliteToolDb, *, version: str, workflow_id: str | None
     return workflow
 
 
+def _stub_invocation(monkeypatch: pytest.MonkeyPatch, user: Account | None) -> None:
+    monkeypatch.setattr(
+        "adapters.tools.workflow_tool.read_workflow_tool_invocation", lambda *_args, **_kwargs: (None, None, user)
+    )
+
+
 def _build_tool(*, tenant_id: str = "test_tool", workflow_app_id: str = "app-1", version: str = "1") -> WorkflowTool:
     entity = ToolEntity(
         identity=ToolIdentity(author="test", name="test tool", label=I18nObject(en_US="test tool"), provider="test"),
@@ -292,12 +299,8 @@ def test_workflow_tool_should_raise_tool_invoke_error_when_result_has_error_fiel
     """
     tool = _build_tool()
 
-    # needs to patch those methods to avoid database access.
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     # replace `WorkflowAppGenerator.generate` 's return value.
     monkeypatch.setattr(
@@ -327,9 +330,7 @@ def test_workflow_tool_rejects_paused_generator_result(
         }
     )
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
 
     with pytest.raises(ToolInvokeError, match="requires Engine-managed container execution"):
@@ -344,11 +345,8 @@ def test_legacy_tool_disables_human_input(
 ) -> None:
     tool = _build_tool()
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -371,11 +369,8 @@ def test_workflow_tool_passes_parent_trace_context_from_runtime(
         parent_node_execution_id="outer-node-execution-1",
     )
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -405,11 +400,8 @@ def test_workflow_tool_passes_parent_trace_session_id(
     ]
     tool.set_trace_session_id("session-1")
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -446,11 +438,8 @@ def test_workflow_tool_keeps_user_inputs_named_like_trace_runtime_keys(
         parent_node_execution_id="outer-node-execution-1",
     )
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -487,11 +476,8 @@ def test_workflow_tool_can_clear_parent_trace_context(
     )
     tool.clear_parent_trace_context()
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -511,11 +497,8 @@ def test_workflow_tool_can_clear_trace_session_id(
     tool.set_trace_session_id("session-1")
     tool.clear_trace_session_id()
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -544,11 +527,8 @@ def test_workflow_tool_omits_parent_trace_context_when_runtime_is_incomplete(
     tool = _build_tool()
     tool.runtime.runtime_parameters = runtime_parameters
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -569,12 +549,8 @@ def test_workflow_tool_should_generate_variable_messages_for_outputs(
     # Mock workflow outputs
     mock_outputs = {"result": "success", "count": 42, "data": {"key": "value"}}
 
-    # needs to patch those methods to avoid database access.
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     # replace `WorkflowAppGenerator.generate` 's return value.
     monkeypatch.setattr(
@@ -613,12 +589,8 @@ def test_workflow_tool_should_handle_empty_outputs(
     """Test that WorkflowTool should handle empty outputs correctly"""
     tool = _build_tool()
 
-    # needs to patch those methods to avoid database access.
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     # replace `WorkflowAppGenerator.generate` 's return value.
     monkeypatch.setattr(
@@ -684,8 +656,22 @@ def test_create_file_message_should_include_file_marker() -> None:
     assert message.meta == {"file": file_obj}
 
 
-def test_resolve_user_from_database_falls_back_to_end_user(sqlite_tool_db: SqliteToolDb) -> None:
-    """Ensure worker context can resolve EndUser when Account is missing."""
+def _invocation(
+    db: SqliteToolDb, workflow: Workflow, *, user_id: str = ACCOUNT_ID, app_id: str = APP_ID
+) -> tuple[App, Workflow, Account | EndUser | None]:
+    return read_workflow_tool_invocation(
+        sessionmaker(bind=db.caller_session.get_bind()),
+        tenant_id=TENANT_ID,
+        app_id=app_id,
+        workflow_id=workflow.id,
+        version=workflow.version,
+        user_id=user_id,
+    )
+
+
+def test_invocation_resolves_only_workspace_end_users(sqlite_tool_db: SqliteToolDb) -> None:
+    _persist_app(sqlite_tool_db)
+    workflow = _persist_workflow(sqlite_tool_db, version="1")
     _persist_tenant(sqlite_tool_db)
     end_user = _persist_end_user(sqlite_tool_db)
     other_tenant_end_user = _persist_end_user(
@@ -694,27 +680,21 @@ def test_resolve_user_from_database_falls_back_to_end_user(sqlite_tool_db: Sqlit
         tenant_id=OTHER_TENANT_ID,
     )
 
-    tool = _build_tool(tenant_id=TENANT_ID)
-    tool.runtime.invoke_from = InvokeFrom.SERVICE_API
-
-    resolved_user = tool._resolve_user_from_database(user_id=end_user.id)
-
+    _, _, resolved_user = _invocation(sqlite_tool_db, workflow, user_id=end_user.id)
     assert isinstance(resolved_user, EndUser)
     assert resolved_user.id == end_user.id
     assert resolved_user.tenant_id == TENANT_ID
     assert inspect(resolved_user).detached is True
-    assert tool._resolve_user_from_database(user_id=other_tenant_end_user.id) is None
+    assert _invocation(sqlite_tool_db, workflow, user_id=other_tenant_end_user.id)[2] is None
 
 
-@pytest.mark.usefixtures("sqlite_tool_db")
-def test_resolve_user_from_database_returns_none_when_no_tenant() -> None:
-    """Return None if tenant cannot be found in worker context."""
-    tool = _build_tool(tenant_id=OTHER_TENANT_ID)
-    tool.runtime.invoke_from = InvokeFrom.SERVICE_API
-
-    resolved_user = tool._resolve_user_from_database(user_id="any")
-
-    assert resolved_user is None
+def test_invocation_requires_tenant_membership(sqlite_tool_db: SqliteToolDb) -> None:
+    _persist_app(sqlite_tool_db)
+    workflow = _persist_workflow(sqlite_tool_db, version="1")
+    account = _persist_account(sqlite_tool_db, tenant_id=OTHER_TENANT_ID)
+    assert _invocation(sqlite_tool_db, workflow, user_id=account.id)[2] is None
+    _persist_tenant(sqlite_tool_db)
+    assert _invocation(sqlite_tool_db, workflow, user_id=account.id)[2] is None
 
 
 def test_workflow_tool_provider_type_and_fork_runtime() -> None:
@@ -769,39 +749,26 @@ def test_invoke_raises_when_user_not_found(
 ) -> None:
     """Raise ToolInvokeError when user resolution fails."""
     tool = _build_tool()
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: None)
+    _stub_invocation(monkeypatch, None)
 
     with pytest.raises(ToolInvokeError, match="User not found"):
         list(tool.invoke(sqlite_session, "missing", {}))
 
 
-def test_resolve_user_from_database_returns_account(sqlite_tool_db: SqliteToolDb) -> None:
-    """Resolve Account and set tenant in worker context."""
+def test_invocation_loads_detached_member_and_exact_publication(sqlite_tool_db: SqliteToolDb) -> None:
+    app = _persist_app(sqlite_tool_db)
     tenant = _persist_tenant(sqlite_tool_db)
     account = _persist_account(sqlite_tool_db)
-    tool = _build_tool(tenant_id=TENANT_ID)
+    specific_workflow = _persist_workflow(sqlite_tool_db, version="1")
+    latest_workflow = _persist_workflow(sqlite_tool_db, version="2")
+    _persist_workflow(sqlite_tool_db, version=Workflow.VERSION_DRAFT)
+    resolved_app, specific, resolved = _invocation(sqlite_tool_db, specific_workflow)
+    _, latest, _ = _invocation(sqlite_tool_db, latest_workflow)
 
-    resolved = tool._resolve_user_from_database(user_id=account.id)
     assert isinstance(resolved, Account)
     assert resolved.id == account.id
     assert resolved.current_tenant_id == tenant.id
     assert inspect(resolved).detached is True
-
-
-def test_get_workflow_and_get_app_db_branches(sqlite_tool_db: SqliteToolDb) -> None:
-    """Cover workflow/app retrieval branches and error cases."""
-    app = _persist_app(sqlite_tool_db)
-    specific_workflow = _persist_workflow(sqlite_tool_db, version="1")
-    latest_workflow = _persist_workflow(sqlite_tool_db, version="2")
-    _persist_workflow(sqlite_tool_db, version=Workflow.VERSION_DRAFT)
-    tool = _build_tool(tenant_id=TENANT_ID, workflow_app_id=APP_ID)
-
-    latest = tool._get_workflow(APP_ID, "")
-    specific = tool._get_workflow(APP_ID, "1")
-    resolved_app = tool._get_app(APP_ID)
-
     assert latest.id == latest_workflow.id
     assert specific.id == specific_workflow.id
     assert resolved_app.id == app.id
@@ -809,10 +776,8 @@ def test_get_workflow_and_get_app_db_branches(sqlite_tool_db: SqliteToolDb) -> N
     assert inspect(specific).detached is True
     assert inspect(resolved_app).detached is True
 
-    with pytest.raises(ValueError, match="workflow not found"):
-        tool._get_workflow(APP_ID, "missing")
     with pytest.raises(ValueError, match="app not found"):
-        tool._get_app("00000000-0000-0000-0000-000000000099")
+        _invocation(sqlite_tool_db, specific_workflow, app_id="00000000-0000-0000-0000-000000000099")
 
 
 def _setup_transform_args_tool(monkeypatch: pytest.MonkeyPatch) -> WorkflowTool:
@@ -943,10 +908,8 @@ def test_workflow_tool_invocation_normalizes_optional_files_parameter(
     images_param.form = ToolParameter.ToolParameterForm.FORM
     tool.entity.parameters = [images_param]
 
-    monkeypatch.setattr(tool, "_get_app", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(tool, "_get_workflow", lambda *_args, **_kwargs: None)
     user = make_account(account_id="test_user")
-    monkeypatch.setattr(tool, "_resolve_user", lambda *_args, **_kwargs: user)
+    _stub_invocation(monkeypatch, user)
 
     generate, generate_calls = _record_calls(return_value={"data": {}})
     monkeypatch.setattr("core.app.apps.workflow.app_generator.WorkflowAppGenerator.generate", generate)
@@ -1003,3 +966,18 @@ def test_update_file_mapping() -> None:
     assert tool_file["tool_file_id"] == "tool-1"
     local_file = tool._update_file_mapping({"transfer_method": "local_file", "related_id": "upload-1"})
     assert local_file["upload_file_id"] == "upload-1"
+
+
+@pytest.mark.parametrize("mismatch", ["workspace", "workflow_id", "version", "draft"])
+def test_invocation_refuses_a_different_or_unpublished_definition(sqlite_tool_db: SqliteToolDb, mismatch: str) -> None:
+    _persist_app(sqlite_tool_db)
+    version = Workflow.VERSION_DRAFT if mismatch == "draft" else "1"
+    workflow = _persist_workflow(sqlite_tool_db, version=version)
+    tenant_id = OTHER_TENANT_ID if mismatch == "workspace" else TENANT_ID
+    tool = _build_tool(tenant_id=tenant_id, workflow_app_id=APP_ID, version=version)
+    tool.workflow_id = str(uuid.uuid4()) if mismatch == "workflow_id" else workflow.id
+    if mismatch == "version":
+        tool.version = "missing"
+    tool.execution_driver = None
+    with pytest.raises(ValueError, match="not found"):
+        list(tool._invoke(session=sqlite_tool_db.caller_session, user_id="user", tool_parameters={}))
