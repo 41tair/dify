@@ -700,6 +700,7 @@ def test_webhook_node_run_case_insensitive_headers() -> None:
         headers=[
             WebhookParameter(name="Content-Type", required=True),
             WebhookParameter(name="X-API-KEY", required=True),
+            WebhookParameter(name="X-Request_ID", required=True),
             WebhookParameter(name="authorization", required=True),
         ],
     )
@@ -710,6 +711,7 @@ def test_webhook_node_run_case_insensitive_headers() -> None:
                 "headers": {
                     "content-type": "application/json",  # lowercase
                     "x-api-key": "key123",  # lowercase
+                    "X-Request-Id": "abc",
                     "Authorization": "Bearer token",  # different case
                 },
                 "query_params": {},
@@ -725,6 +727,7 @@ def test_webhook_node_run_case_insensitive_headers() -> None:
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs["Content_Type"] == "application/json"
     assert result.outputs["X_API_KEY"] == "key123"
+    assert result.outputs["X_Request_ID"] == "abc"
     assert result.outputs["authorization"] == "Bearer token"
 
 

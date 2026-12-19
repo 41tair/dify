@@ -9,6 +9,7 @@ from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.workflow.file_reference import resolve_file_record_id
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.webhook import ContentType, Method, WebhookBodyParameter, WebhookData, WebhookParameter
+from domain.workflow.webhook_inputs import webhook_header_key
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod
 from graphon.node_events import NodeRunResult
@@ -276,30 +277,11 @@ class TriggerWebhookNode(Node[WebhookData]):
         # Get the raw webhook data (should be injected by Celery task)
         webhook_data = webhook_inputs.get("webhook_data", {})
 
-        def _to_sanitized(name: str) -> str:
-            return name.replace("-", "_")
-
-        def _get_normalized(mapping: dict[str, Any], key: str) -> Any:
-            if not isinstance(mapping, dict):
-                return None
-            if key in mapping:
-                return mapping[key]
-            alternate = key.replace("-", "_") if "-" in key else key.replace("_", "-")
-            if alternate in mapping:
-                return mapping[alternate]
-            return None
-
-        # Extract configured headers (case-insensitive)
-        webhook_headers = webhook_data.get("headers", {})
-        webhook_headers_lower = {k.lower(): v for k, v in webhook_headers.items()}
-
+        headers = webhook_data.get("headers", {})
+        normalized = {webhook_header_key(key): value for key, value in headers.items()}
         for header in self.node_data.headers:
-            header_name = header.name
-            value = _get_normalized(webhook_headers, header_name)
-            if value is None:
-                value = _get_normalized(webhook_headers_lower, header_name.lower())
-            sanitized_name = _to_sanitized(header_name)
-            outputs[sanitized_name] = value
+            output_name = header.name.replace("-", "_")
+            outputs[output_name] = headers.get(header.name, normalized.get(webhook_header_key(header.name)))
 
         # Extract configured query parameters
         for param in self.node_data.params:

@@ -5,10 +5,11 @@ import logging
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from domain.workflow.webhook import WebhookData
+from domain.workflow.webhook import ContentType, WebhookData
 from domain.workflow.webhook_inputs import RawWebhookDataDict, validate_webhook_inputs
 from enums import QuotaType
 from graphon.file import File
+from graphon.variables.types import SegmentType
 from services.async_workflow_service import TriggerWorkflowDispatcher
 from services.errors.app import QuotaExceededError
 from services.trigger.debug_events import WebhookDebugEvent
@@ -19,6 +20,7 @@ from services.trigger.webhook_contracts import (
     WebhookContext,
     WebhookNotFoundError,
     WebhookReceipt,
+    WebhookUpload,
     build_webhook_workflow_inputs,
 )
 from services.trigger.workflow_dispatch_service import TriggerEndUserProvisioner
@@ -162,8 +164,8 @@ class WebhookRequestService:
     def handle(self, *, webhook_id: str, debug: bool, read: ReadWebhook) -> WebhookReceipt:
         """Admit the identifier before reading. Only successful delivery earns a receipt.
 
-        Uploads need an actor during extraction, even on draft requests. Otherwise
-        only a validated production request provisions an actor or reserves quota.
+        Validate all fields before provisioning an actor or persisting any uploads.
+        Only published requests reserve quota.
         """
         context = self._webhooks.prepare(webhook_id=webhook_id, debug=debug)
         actor: TriggerActor | None = None
@@ -175,20 +177,43 @@ class WebhookRequestService:
                 actor = self._webhooks.resolve_actor(context=context)
             return actor
 
-        def store_file(content: bytes, mimetype: str) -> File:
-            """Persist an extracted part under the admitted tenant and trigger actor."""
-            return self._files.create(
-                tenant_id=context.tenant_id, user_id=resolve_actor().id, content=content, mimetype=mimetype
-            )
-
-        raw = read(store_file, self._body_limit())
+        raw = read(self._body_limit())
         node = WebhookData.model_validate(context.node_config["data"], from_attributes=True)
         data = validate_webhook_inputs(raw, node)
+        if node.content_type in (ContentType.BINARY, ContentType.FORM_DATA):
+            self._store_uploads(data, node, context.tenant_id, resolve_actor)
         if debug:
             self._deliver_debug(context, data)
         else:
             self._webhooks.execute(context=context, data=data, actor=resolve_actor())
         return _receipt(node)
+
+    def _store_uploads(
+        self, data: RawWebhookDataDict, node: WebhookData, tenant_id: str, resolve_actor: Callable[[], TriggerActor]
+    ) -> None:
+        """Replace pending uploads with detached references, tolerating only optional file failures."""
+        binary = node.content_type == ContentType.BINARY
+        parts = data["body"] if binary else data["files"]
+        required = {
+            "raw" if binary else field.name
+            for field in node.body
+            if field.required and (binary or field.type == SegmentType.FILE)
+        }
+        for name, part in tuple(parts.items()):
+            if isinstance(part, WebhookUpload):
+                try:
+                    file = self._files.create(
+                        tenant_id=tenant_id, user_id=resolve_actor().id, content=part.content, mimetype=part.mimetype
+                    )
+                    parts[name] = file.to_dict()
+                except Exception:
+                    if name in required:
+                        raise
+                    logger.exception("Failed to store optional webhook file %s", name)
+                    if binary:
+                        parts[name] = None
+                    else:
+                        del parts[name]
 
     def _deliver_debug(self, context: WebhookContext, data: RawWebhookDataDict) -> None:
         """Deliver validated draft inputs only to matching listeners or report the published target."""

@@ -122,18 +122,28 @@ def test_form_fields_use_primitive_conversions(kind: ContentType, flag: str) -> 
         validate_webhook_inputs(data, node)
 
 
-def test_multipart_files_are_separate_from_form_fields_even_when_absent() -> None:
+@pytest.mark.parametrize("required", [False, True])
+# spec: trigger-webhooks/form-urlencoded-and-multipart-requests-convert-primitives-and-extract-files
+def test_multipart_files_are_separate_from_form_fields(required: bool) -> None:
     node = WebhookData.model_validate(
         {
             "method": "POST",
             "content_type": ContentType.FORM_DATA,
-            "body": [{"name": "upload", "type": "file", "required": True}],
+            "body": [{"name": "upload", "type": "file", "required": required}],
         }
     )
     data = _request()
     data["headers"]["Content-Type"] = "multipart/form-data; boundary=abc"
     data["body"]["upload"] = "ignored"
-    assert validate_webhook_inputs(data, node)["body"] == {}
+    if required:
+        with pytest.raises(WebhookRequestValidationError, match="Required body parameter missing: upload"):
+            validate_webhook_inputs(data, node)
+    else:
+        assert validate_webhook_inputs(data, node)["body"] == {}
+    data["files"]["upload"] = {"id": "file"}
+    validated = validate_webhook_inputs(data, node)
+    assert validated["body"] == {}
+    assert validated["files"] == {"upload": {"id": "file"}}
 
 
 @pytest.mark.parametrize(("kind", "raw"), [(ContentType.TEXT, "hello"), (ContentType.BINARY, {"id": "file"})])

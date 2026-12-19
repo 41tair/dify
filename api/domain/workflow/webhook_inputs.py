@@ -20,6 +20,11 @@ class RawWebhookDataDict(TypedDict):
     files: dict[str, Any]
 
 
+def webhook_header_key(name: str) -> str:
+    """Normalize header names identically for admission and node output lookup."""
+    return name.replace("-", "_").lower()
+
+
 def webhook_content_type(headers: Mapping[str, str]) -> str:
     """Return the main media type for request headers, defaulting omitted types to JSON."""
     value = headers.get("Content-Type") or headers.get("content-type", "application/json")
@@ -30,7 +35,7 @@ def validate_webhook_inputs(raw: RawWebhookDataDict, node: WebhookData) -> RawWe
     """Given extracted data and a valid node, return typed inputs or raise the first caller error.
 
     Metadata precedes required headers, query parameters and body fields. Uploaded
-    file references are already resolved and remain separate from form fields.
+    parts remain separate from form fields until validation succeeds.
     """
     method = raw["method"].upper()
     expected = node.method.value.upper()
@@ -41,9 +46,9 @@ def validate_webhook_inputs(raw: RawWebhookDataDict, node: WebhookData) -> RawWe
     if node.content_type != content_type:
         raise WebhookRequestValidationError(f"Content-type mismatch. Expected {node.content_type}, got {content_type}")
 
-    names = {name.replace("-", "_").lower() for name in raw["headers"]}
+    names = {webhook_header_key(name) for name in raw["headers"]}
     for header in node.headers:
-        if header.required and header.name.replace("-", "_").lower() not in names:
+        if header.required and webhook_header_key(header.name) not in names:
             raise WebhookRequestValidationError(f"Required header missing: {header.name}")
 
     data = raw.copy()
@@ -52,7 +57,7 @@ def validate_webhook_inputs(raw: RawWebhookDataDict, node: WebhookData) -> RawWe
         if any(field.required for field in node.body) and not raw["body"].get("raw"):
             raise WebhookRequestValidationError(f"Required body content missing for {node.content_type} request")
     else:
-        data["body"] = _parameters(raw["body"], node.body, content_type=node.content_type)
+        data["body"] = _parameters(raw["body"], node.body, content_type=node.content_type, files=raw["files"])
     return data
 
 
@@ -61,13 +66,17 @@ def _parameters(
     fields: Sequence[WebhookParameter | WebhookBodyParameter],
     *,
     content_type: ContentType | None,
+    files: Mapping[str, object] | None = None,
 ) -> dict[str, Any]:
     """Validate query (no media type) or structured body fields, retaining unconfigured values."""
     result: dict[str, Any] = {}
     configured = {field.name for field in fields}
     for field in fields:
         name = field.name
-        if not (field.type == SegmentType.FILE and content_type == ContentType.FORM_DATA):
+        if field.type == SegmentType.FILE and content_type == ContentType.FORM_DATA:
+            if field.required and (files is None or files.get(name) is None):
+                raise WebhookRequestValidationError(f"Required body parameter missing: {name}")
+        else:
             if field.required and name not in values:
                 label = "parameter" if content_type is None else "body parameter"
                 raise WebhookRequestValidationError(f"Required {label} missing: {name}")

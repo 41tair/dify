@@ -5,12 +5,11 @@ from collections.abc import Iterator
 from contextvars import Context
 from dataclasses import dataclass, field, replace
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
-from threading import Thread
-from typing import override
+from typing import Never
 from uuid import uuid4
 
+import httpx
 import pytest
 from celery import Celery
 from kombu.simple import SimpleQueue
@@ -30,6 +29,7 @@ from models.tools import ToolFile
 from models.trigger import AppTrigger, WorkflowTriggerLog, WorkflowWebhookTrigger
 from models.utils.trigger_endpoint import generate_webhook_trigger_endpoint
 from models.workflow import Workflow
+from services.billing_client import transport
 from services.trigger.debug_events import WebhookDebugEvent
 from services.trigger.webhook_service import WebhookRequestService
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox
@@ -156,15 +156,16 @@ class _Billing:
 
 
 @pytest.fixture
-def billing(sqlite_engine: Engine) -> Iterator[_Billing]:
+def billing(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Billing]:
     billing = _Billing()
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            self.respond(
-                {
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                HTTPStatus.OK,
+                json={
                     "enabled": True,
                     "subscription": {
                         "plan": "sandbox",
@@ -186,51 +187,34 @@ def billing(sqlite_engine: Engine) -> Iterator[_Billing]:
                     "knowledge_pipeline_publish_enabled": False,
                     "next_credit_reset_date": 0,
                     "workflow_max_tree_depth": 30,
-                }
+                },
             )
+        assert request.method == "POST"
+        payload = json.loads(request.content)
+        path = request.url.path
+        billing.requests.append((path, payload))
+        billing.open_connections.append(pool.checkedout())
+        if path == "/quota/reserve":
+            exhausted = payload["feature_key"] == billing.exhausted_feature
+            return httpx.Response(
+                HTTPStatus.OK,
+                json={
+                    "reservation_id": "" if exhausted else str(uuid4()),
+                    "available": 0 if exhausted else 10,
+                    "reserved": 0 if exhausted else 1,
+                },
+            )
+        if path == "/quota/commit":
+            return httpx.Response(HTTPStatus.OK, json={"available": 9, "reserved": 0, "refunded": 0})
+        assert path == "/quota/release"
+        return httpx.Response(HTTPStatus.OK, json={"available": 10, "reserved": 0, "released": 1})
 
-        def do_POST(self) -> None:
-            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            billing.requests.append((self.path, payload))
-            billing.open_connections.append(pool.checkedout())
-            if self.path == "/quota/reserve":
-                exhausted = payload["feature_key"] == billing.exhausted_feature
-                self.respond(
-                    {
-                        "reservation_id": "" if exhausted else str(uuid4()),
-                        "available": 0 if exhausted else 10,
-                        "reserved": 0 if exhausted else 1,
-                    }
-                )
-            elif self.path == "/quota/commit":
-                self.respond({"available": 9, "reserved": 0, "refunded": 0})
-            else:
-                assert self.path == "/quota/release"
-                self.respond({"available": 10, "reserved": 0, "released": 1})
-
-        def respond(self, data: dict[str, object]) -> None:
-            body = json.dumps(data).encode()
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        @override
-        def log_message(self, format: str, *args: object) -> None:
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
-    thread.start()
-    try:
-        url = f"http://127.0.0.1:{server.server_port}"
-        with config_overrides_context(BILLING_API_URL=url, BILLING_QUOTA_API_URL=url):
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        monkeypatch.setattr(transport, "_http_client", client)
+        with config_overrides_context(
+            BILLING_API_URL="https://billing.test", BILLING_QUOTA_API_URL="https://quota.test"
+        ):
             yield billing
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 def test_success_publishes_actual_workflow_task_and_preserves_actor_and_inputs(
@@ -297,7 +281,9 @@ def test_configured_response_preserves_status_and_json_shape(
 
 
 @pytest.mark.parametrize("debug", [False, True])
-@pytest.mark.parametrize("problem", ["method", "json", "required"])
+@pytest.mark.parametrize(
+    "problem", ["method", "json", "required", "json-array", "missing-file", "wrong-media", "missing-query"]
+)
 def test_request_errors_are_400_before_execution(
     harness: _Harness, webhook: _Webhook, debug: bool, problem: str
 ) -> None:
@@ -306,6 +292,28 @@ def test_request_errors_are_400_before_execution(
         response = Context().run(harness.client.get, url)
     elif problem == "json":
         response = Context().run(harness.client.post, url, data="{bad", content_type="application/json")
+    elif problem == "json-array":
+        response = Context().run(harness.client.post, url, json=[])
+    elif problem == "missing-file":
+        _configure(
+            harness,
+            webhook,
+            content_type="multipart/form-data",
+            body=[{"name": "upload", "type": "file", "required": True}],
+        )
+        response = Context().run(harness.client.post, url, data={"upload": "text"}, content_type="multipart/form-data")
+    elif problem == "wrong-media":
+        response = Context().run(
+            harness.client.post, url, data=b"unexpected upload", content_type="application/octet-stream"
+        )
+    elif problem == "missing-query":
+        _configure(
+            harness,
+            webhook,
+            content_type="multipart/form-data",
+            params=[{"name": "key", "type": "string", "required": True}],
+        )
+        response = Context().run(harness.client.post, url, data={"upload": (BytesIO(b"unexpected"), "sample.txt")})
     else:
         _configure(harness, webhook, body=[{"name": "required", "type": "string", "required": True}])
         response = Context().run(harness.client.post, url, json={})
@@ -315,6 +323,7 @@ def test_request_errors_are_400_before_execution(
     with harness.session_factory() as session:
         assert session.scalar(select(WorkflowTriggerLog)) is None
         assert session.scalar(select(EndUser)) is None
+        assert session.scalar(select(ToolFile)) is None
 
 
 @pytest.mark.parametrize("debug", [False, True])
@@ -523,7 +532,7 @@ def test_corrupt_stored_workflow_returns_500_instead_of_client_validation_error(
 def test_uploaded_files_use_real_tool_file_storage_and_detached_workflow_inputs(
     harness: _Harness, webhook: _Webhook, broker: SimpleQueue, content_type: str
 ) -> None:
-    _configure(harness, webhook, content_type=content_type)
+    _configure(harness, webhook, content_type=content_type, body=[{"name": "upload", "type": "file", "required": True}])
     content = b"webhook upload bytes"
     data = (
         {"upload": (BytesIO(content), "sample.txt"), "caption": "incoming"}
@@ -561,6 +570,56 @@ def test_uploaded_files_use_real_tool_file_storage_and_detached_workflow_inputs(
         assert saved_file["size"] == len(content)
         assert saved_file["mime_type"] == tool_file.mimetype
     assert storage.load_once(file_key) == content
+
+
+@pytest.mark.parametrize("required", [False, True])
+@pytest.mark.parametrize("content_type", ["multipart/form-data", "application/octet-stream"])
+def test_storage_failure_blocks_only_required_uploads(
+    harness: _Harness, webhook: _Webhook, broker: SimpleQueue, required: bool, content_type: str
+) -> None:
+    _configure(
+        harness, webhook, content_type=content_type, body=[{"name": "upload", "type": "file", "required": required}]
+    )
+    attempted: list[bytes] = []
+
+    class UnavailableFiles:
+        def create(self, *, tenant_id: str, user_id: str, content: bytes, mimetype: str) -> Never:
+            attempted.append(content)
+            raise OSError("private storage error")
+
+    def reject_debug(**_kwargs: object) -> Never:
+        pytest.fail("Unexpected draft delivery")
+
+    with harness.app.app_context():
+        services = application_services()
+        handler = WebhookRequestService(
+            webhooks=services.triggers.webhooks,
+            files=UnavailableFiles(),
+            dispatch_debug=reject_debug,
+            execution_url=generate_webhook_trigger_endpoint,
+            body_limit=lambda: 1024,
+            now=lambda: 1234.5,
+        )
+        harness.app.extensions["application_services"] = replace(services, webhook_requests=handler)
+
+    content = b"incoming bytes"
+    data = {"upload": (BytesIO(content), "sample.txt")} if content_type == "multipart/form-data" else content
+    response = Context().run(harness.client.post, webhook.url, data=data, content_type=content_type)
+    assert attempted == [content]
+    with harness.session_factory() as session:
+        log = session.scalar(select(WorkflowTriggerLog))
+        if required:
+            assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+            assert b"private storage error" not in response.data
+            assert broker.qsize() == 0
+            assert log is None
+        else:
+            assert response.status_code == HTTPStatus.OK
+            assert broker.qsize() == 1
+            assert log is not None
+            inputs = json.loads(log.inputs)["webhook_data"]
+            assert inputs["files"] == {}
+            assert inputs["body"] == ({} if content_type == "multipart/form-data" else {"raw": None})
 
 
 @pytest.mark.parametrize("listening", [False, True])

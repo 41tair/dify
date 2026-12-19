@@ -12,7 +12,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.wsgi import get_input_stream
 
 from domain.workflow.webhook_inputs import RawWebhookDataDict, WebhookRequestValidationError, webhook_content_type
-from services.trigger.webhook_contracts import StoreWebhookFile
+from services.trigger.webhook_contracts import WebhookUpload
 
 try:
     import magic
@@ -27,7 +27,7 @@ class WebhookRequestParser:
         """Bind the current request without consuming any part of its body."""
         self._request = request
 
-    def read(self, store_file: StoreWebhookFile, max_body_size: int) -> RawWebhookDataDict:
+    def read(self, max_body_size: int) -> RawWebhookDataDict:
         """Read the admitted request once, rejecting oversized or malformed JSON bodies.
 
         File parts are processed in request order. A failed upload remains absent
@@ -50,8 +50,8 @@ class WebhookRequestParser:
         extractors: dict[str, Callable[[], tuple[dict[str, Any], dict[str, Any]]]] = {
             "application/json": self._extract_json_body,
             "application/x-www-form-urlencoded": self._extract_form_body,
-            "multipart/form-data": lambda: self._extract_multipart_body(store_file),
-            "application/octet-stream": lambda: self._extract_octet_stream_body(store_file),
+            "multipart/form-data": self._extract_multipart_body,
+            "application/octet-stream": self._extract_octet_stream_body,
             "text/plain": self._extract_text_body,
         }
 
@@ -93,16 +93,7 @@ class WebhookRequestParser:
             )
 
     def _extract_json_body(self) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Extract JSON body from self._request.
-
-        Returns:
-            tuple: (body_data, files_data) where:
-                - body_data: Parsed JSON content
-                - files_data: Empty dict (JSON requests don't contain files)
-
-        Raises:
-            ValueError: If JSON parsing fails
-        """
+        """Treat empty input as an empty object and reject other non-object JSON."""
         raw_body = self._request.get_data(cache=True)
         if not raw_body or raw_body.strip() == b"":
             return {}, {}
@@ -113,6 +104,8 @@ class WebhookRequestParser:
             logger.warning("Failed to parse JSON body: %s", exc)
             message = f"{exc.msg}: line {exc.lineno} column {exc.colno} (char {exc.pos})"
             raise WebhookRequestValidationError(f"Invalid JSON body: {message}") from exc
+        if not isinstance(body, dict):
+            raise WebhookRequestValidationError("Invalid JSON body: expected an object")
         return body, {}
 
     def _extract_form_body(self) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -125,43 +118,15 @@ class WebhookRequestParser:
         """
         return dict(self._request.form), {}
 
-    def _extract_multipart_body(self, store_file: StoreWebhookFile) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Extract multipart/form-data body and files from self._request.
+    def _extract_multipart_body(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Keep files separate from form values, including fields with the same name."""
+        return dict(self._request.form), self._process_file_uploads(self._request.files)
 
-        Args:
-            store_file: Store each part under the admitted actor
-
-        Returns:
-            tuple: (body_data, files_data) where:
-                - body_data: Form data as key-value pairs
-                - files_data: Processed file objects indexed by field name
-        """
-        body = dict(self._request.form)
-        files = self._process_file_uploads(self._request.files, store_file) if self._request.files else {}
-        return body, files
-
-    def _extract_octet_stream_body(self, store_file: StoreWebhookFile) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Extract binary data as file from self._request.
-
-        Args:
-            store_file: Store each part under the admitted actor
-
-        Returns:
-            tuple: (body_data, files_data) where:
-                - body_data: Dict with 'raw' key containing file object or None
-                - files_data: Empty dict
-        """
-        try:
-            file_content = self._request.get_data()
-            if file_content:
-                mimetype = self._detect_binary_mimetype(file_content)
-                file_obj = store_file(file_content, mimetype)
-                return {"raw": file_obj.to_dict()}, {}
-            else:
-                return {"raw": None}, {}
-        except Exception:
-            logger.exception("Failed to process octet-stream data")
-            return {"raw": None}, {}
+    def _extract_octet_stream_body(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Defer persistence until the request matches the node's input schema."""
+        content = self._request.get_data()
+        upload = WebhookUpload(content, self._detect_binary_mimetype(content)) if content else None
+        return {"raw": upload}, {}
 
     def _extract_text_body(self) -> tuple[dict[str, Any], dict[str, Any]]:
         """Extract text/plain body from self._request.
@@ -190,16 +155,9 @@ class WebhookRequestParser:
                 logger.debug("python-magic detection failed for octet-stream payload")
         return "application/octet-stream"
 
-    def _process_file_uploads(self, files: Mapping[str, FileStorage], store_file: StoreWebhookFile) -> dict[str, Any]:
-        """Process file uploads using the admitted file writer.
-
-        Args:
-            files: Flask request files object containing uploaded files
-            store_file: Store a part under the admitted actor
-
-        Returns:
-            dict[str, Any]: Processed file objects indexed by field name
-        """
+    @staticmethod
+    def _process_file_uploads(files: Mapping[str, FileStorage]) -> dict[str, WebhookUpload]:
+        """Extract readable file parts without provisioning users or storing files."""
         processed_files = {}
 
         for name, file in files.items():
@@ -207,8 +165,7 @@ class WebhookRequestParser:
                 try:
                     file_content = file.stream.read()
                     mimetype = file.content_type or mimetypes.guess_type(file.filename)[0] or "application/octet-stream"
-                    file_obj = store_file(file_content, mimetype)
-                    processed_files[name] = file_obj.to_dict()
+                    processed_files[name] = WebhookUpload(file_content, mimetype)
                 except Exception:
                     logger.exception("Failed to process file upload '%s'", name)
                     # Continue processing other files
