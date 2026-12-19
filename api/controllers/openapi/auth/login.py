@@ -20,6 +20,11 @@ class Login:
     user: Caller
 
     @property
+    def interface_language(self) -> str | None:
+        """Read the UI language already loaded with a workspace account."""
+        return self.user.interface_language if isinstance(self.user, Account) else None
+
+    @property
     def caller_id(self) -> str:
         """Read the detached account or end-user ID without accessing relationships."""
         return self.user.id

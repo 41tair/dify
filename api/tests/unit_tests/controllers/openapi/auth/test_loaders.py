@@ -134,7 +134,9 @@ class TestLoadWorkspaceRole:
         the workspace has to be there already — loading the caller first would
         leave the account mounted with no current tenant, silently.
         """
-        persist(sqlite_session, make_app(), make_tenant(), make_account(), make_membership())
+        persist(
+            sqlite_session, make_app(), make_tenant(), make_account(interface_language="zh-Hans"), make_membership()
+        )
         ctx = Admission(account_subject(), {"app_id": APP_ID}, grant_scopes=frozenset())
 
         load_workspace_role(ctx)
@@ -142,6 +144,7 @@ class TestLoadWorkspaceRole:
         caller = loaders.load_caller(ctx).user
         assert isinstance(caller, Account)
         assert caller.current_tenant_id == TENANT_ID
+        assert ctx.request_context.interface_language == "zh-Hans"
 
 
 class TestAccountResolveCaller:

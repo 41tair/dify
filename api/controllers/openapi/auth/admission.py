@@ -99,7 +99,8 @@ class Admission:
     @property
     def request_context(self) -> RequestContext:
         """Require a resolved workspace and return its stable request identity."""
-        return self.identity.caller_identity.in_workspace(self.workspace.id)
+        identity = self.identity.caller_identity.in_workspace(self.workspace.id)
+        return identity._replace(interface_language=self._caller.interface_language) if self._caller else identity
 
     @property
     def app(self) -> ServiceApiAppRecord:

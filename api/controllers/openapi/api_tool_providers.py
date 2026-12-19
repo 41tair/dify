@@ -25,10 +25,10 @@ from controllers.openapi._models import (
     ApiToolProviderRow,
     ToolEmojiIcon,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
 from services.tools.api_contracts import ApiToolProviderNotFoundError
 from services.tools.api_tools_manage_service import ApiProviderMissingError, ApiToolManageService
 
@@ -55,10 +55,9 @@ def _api_tool_errors() -> Generator[None]:
         raise BadRequest(str(error)) from error
 
 
-def _describe(ctx: Context, provider_name: str) -> ApiToolProviderResponse:
-    identity = ctx.request_context
+def _describe(ctx: RequestContext, provider_name: str) -> ApiToolProviderResponse:
     with _api_tool_errors():
-        provider = _api_tools().get_api_tool_provider(identity.account_id, identity.active_workspace_id, provider_name)
+        provider = _api_tools().get_api_tool_provider(ctx.account_id, ctx.active_workspace_id, provider_name)
     return ApiToolProviderResponse(
         name=provider_name,
         icon=ToolEmojiIcon.model_validate(provider["icon"]),
@@ -86,6 +85,7 @@ def _row(provider: ToolProviderApiEntity) -> ApiToolProviderRow:
 @openapi_ns.route(_COLLECTION)
 class ApiToolProvidersApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.api_tool_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
@@ -95,17 +95,17 @@ class ApiToolProvidersApi(Resource):
         query=ApiToolProviderListQuery,
         returns=(HTTPStatus.OK, ApiToolProviderListResponse, "API tool providers"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: ApiToolProviderListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: ApiToolProviderListQuery):
         """List the workspace's API tool providers, one page at a time.
 
         Every entry carries the provider name, icon, description, labels, and
         the names of the tools its schema defines — never credential values.
         """
-        identity = ctx.request_context
-        rows = [_row(provider) for provider in _api_tools().list_api_tools(identity.active_workspace_id)]
+        rows = [_row(provider) for provider in _api_tools().list_api_tools(ctx.active_workspace_id)]
         return ApiToolProviderListResponse.page_of(rows, query=query)
 
     @endpoint(
+        context="workspace",
         op="create.api_tool_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -126,7 +126,7 @@ class ApiToolProvidersApi(Resource):
         body=ApiToolProviderPayload,
         returns=(HTTPStatus.CREATED, ApiToolProviderResponse, "Provider created"),
     )
-    def post(self, ctx: Context, workspace_id: str, *, body: ApiToolProviderPayload):
+    def post(self, ctx: RequestContext, workspace_id: str, *, body: ApiToolProviderPayload):
         """Add an API tool provider.
 
         `schema` is an OpenAPI schema of `schema_type` that defines the
@@ -134,11 +134,10 @@ class ApiToolProvidersApi(Resource):
         Answers 400 for a duplicate name, an invalid schema, or invalid
         credentials. The response masks credential values.
         """
-        identity = ctx.request_context
         with _api_tool_errors():
             _api_tools().create_api_tool_provider(
-                identity.account_id,
-                identity.active_workspace_id,
+                ctx.account_id,
+                ctx.active_workspace_id,
                 body.name,
                 body.icon.model_dump(mode="json"),
                 body.credentials,
@@ -154,6 +153,7 @@ class ApiToolProvidersApi(Resource):
 @openapi_ns.route(_ITEM)
 class ApiToolProviderApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.api_tool_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -162,7 +162,7 @@ class ApiToolProviderApi(Resource):
         requirements=WORKSPACE_READ_GUARDS,
         returns=(HTTPStatus.OK, ApiToolProviderResponse, "API tool provider"),
     )
-    def get(self, ctx: Context, workspace_id: str, provider_name: str):
+    def get(self, ctx: RequestContext, workspace_id: str, provider_name: str):
         """Read one API tool provider.
 
         `credentials` echoes back with secret values masked. Answers 404 when
@@ -171,6 +171,7 @@ class ApiToolProviderApi(Resource):
         return _describe(ctx, provider_name)
 
     @endpoint(
+        context="workspace",
         op="set.api_tool_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -192,7 +193,7 @@ class ApiToolProviderApi(Resource):
         body=ApiToolProviderPayload,
         returns=(HTTPStatus.OK, ApiToolProviderResponse, "Provider replaced"),
     )
-    def put(self, ctx: Context, workspace_id: str, provider_name: str, *, body: ApiToolProviderPayload):
+    def put(self, ctx: RequestContext, workspace_id: str, provider_name: str, *, body: ApiToolProviderPayload):
         """Replace an API tool provider.
 
         Full replace: the stored icon, schema, credentials, disclaimer, and
@@ -200,11 +201,10 @@ class ApiToolProviderApi(Resource):
         `provider_name` renames the provider. Answers 404 when `provider_name`
         names no provider and 400 for invalid input.
         """
-        identity = ctx.request_context
         with _api_tool_errors():
             _api_tools().update_api_tool_provider(
-                identity.account_id,
-                identity.active_workspace_id,
+                ctx.account_id,
+                ctx.active_workspace_id,
                 body.name,
                 provider_name,
                 body.icon.model_dump(mode="json"),
@@ -218,6 +218,7 @@ class ApiToolProviderApi(Resource):
         return _describe(ctx, body.name)
 
     @endpoint(
+        context="workspace",
         op="delete.api_tool_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -227,13 +228,12 @@ class ApiToolProviderApi(Resource):
         requirements=_MANAGE,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Provider deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, provider_name: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, provider_name: str):
         """Delete an API tool provider.
 
         Apps that used the provider's tools lose them; the credential is gone
         for good. Answers 404 when `provider_name` names no provider.
         """
-        identity = ctx.request_context
         with _api_tool_errors():
-            _api_tools().delete_api_tool_provider(identity.account_id, identity.active_workspace_id, provider_name)
+            _api_tools().delete_api_tool_provider(ctx.account_id, ctx.active_workspace_id, provider_name)
         return SimpleResultResponse(result="success")

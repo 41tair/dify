@@ -1,12 +1,9 @@
-import uuid
 from collections.abc import Callable
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import (
@@ -16,16 +13,13 @@ from controllers.openapi._models import (
     ApiToolProviderResponse,
 )
 from controllers.openapi.api_tool_providers import ApiToolProviderApi, ApiToolProvidersApi
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
+from machinery.context import RequestContext
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiToolProviderDetail, ApiToolProviderNotFoundError
 from services.tools.api_tools_manage_service import ApiProviderMissingError, ApiToolManageService
-from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _NAME = "weather"
 _ICON = {"background": "#252525", "content": "\U0001f324"}
@@ -46,22 +40,7 @@ def _handler(view: Callable[..., object]) -> Callable[..., object]:
     return handler
 
 
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
+_IDENTITY = RequestContext("request", None, "account-1", "ws")
 
 
 def _payload(name: str = _NAME) -> ApiToolProviderPayload:
@@ -114,7 +93,7 @@ def _entity(name: str = _NAME) -> ToolProviderApiEntity:
     )
 
 
-def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     entity = _entity()
     entity.tools = [
         ToolApiEntity(
@@ -128,7 +107,7 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
 
     api = ApiToolProvidersApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/api-tool-providers"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", query=ApiToolProviderListQuery())
+        response = _handler(api.get)(api, _IDENTITY, "ws", query=ApiToolProviderListQuery())
 
     assert isinstance(response, ApiToolProviderListResponse)
     assert (response.page, response.limit, response.total, response.has_more) == (1, 20, 1, False)
@@ -136,7 +115,7 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
     assert (row.name, row.tools, row.labels) == (_NAME, ["forecast"], ["utilities"])
 
 
-def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         ApiToolManageService,
         "get_api_tool_provider",
@@ -145,7 +124,7 @@ def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch,
 
     api = ApiToolProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", _NAME)
+        response = _handler(api.get)(api, _IDENTITY, "ws", _NAME)
 
     assert isinstance(response, ApiToolProviderResponse)
     assert response.credentials["api_key_value"] == "****abc"
@@ -153,9 +132,7 @@ def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch,
     assert (response.tools, response.name) == (["forecast", "current", "default_tool"], _NAME)
 
 
-def test_describe_answers_404_for_an_unknown_provider(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_describe_answers_404_for_an_unknown_provider(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     def missing(*_args: object) -> None:
         raise ApiProviderMissingError("missing")
 
@@ -166,19 +143,17 @@ def test_describe_answers_404_for_an_unknown_provider(
         app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}"),
         pytest.raises(ProviderNotFound),
     ):
-        _handler(api.get)(api, _context(sqlite_session), "ws", _NAME)
+        _handler(api.get)(api, _IDENTITY, "ws", _NAME)
 
 
-def test_create_calls_the_service_and_answers_201(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_calls_the_service_and_answers_201(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     created: list[tuple[object, ...]] = []
     monkeypatch.setattr(ApiToolManageService, "create_api_tool_provider", lambda _self, *a: created.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
     api = ApiToolProvidersApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/api-tool-providers", method="POST"):
-        created_result = _handler(api.post)(api, _context(sqlite_session), "ws", body=_payload())
+        created_result = _handler(api.post)(api, _IDENTITY, "ws", body=_payload())
 
     assert isinstance(created_result, tuple)
     response, status = created_result
@@ -189,16 +164,14 @@ def test_create_calls_the_service_and_answers_201(
     assert isinstance(response, ApiToolProviderResponse)
 
 
-def test_set_renames_through_the_path_name(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_set_renames_through_the_path_name(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     updated: list[tuple[object, ...]] = []
     monkeypatch.setattr(ApiToolManageService, "update_api_tool_provider", lambda _self, *a: updated.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
     api = ApiToolProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}", method="PUT"):
-        response = _handler(api.put)(api, _context(sqlite_session), "ws", _NAME, body=_payload("weather-v2"))
+        response = _handler(api.put)(api, _IDENTITY, "ws", _NAME, body=_payload("weather-v2"))
 
     (_user_id, tenant_id, new_name, original, *_rest) = updated[0]
     assert (tenant_id, new_name, original) == ("ws", "weather-v2", _NAME)
@@ -206,22 +179,20 @@ def test_set_renames_through_the_path_name(
     assert response.name == "weather-v2"
 
 
-def test_delete_calls_the_service(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_delete_calls_the_service(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     deleted: list[tuple[object, ...]] = []
     monkeypatch.setattr(ApiToolManageService, "delete_api_tool_provider", lambda _self, *a: deleted.append(a))
 
     api = ApiToolProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}", method="DELETE"):
-        result = _handler(api.delete)(api, _context(sqlite_session), "ws", _NAME)
+        result = _handler(api.delete)(api, _IDENTITY, "ws", _NAME)
 
     assert result == SimpleResultResponse(result="success")
     (_user_id, tenant_id, name) = deleted[0]
     assert (tenant_id, name) == ("ws", _NAME)
 
 
-def test_set_answers_404_for_an_unknown_provider(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_set_answers_404_for_an_unknown_provider(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     def missing(*_a: object) -> None:
         raise ApiToolProviderNotFoundError(provider_name=_NAME, tenant_id="ws")
 
@@ -232,7 +203,7 @@ def test_set_answers_404_for_an_unknown_provider(
         app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}", method="PUT"),
         pytest.raises(ProviderNotFound),
     ):
-        _handler(api.put)(api, _context(sqlite_session), "ws", _NAME, body=_payload())
+        _handler(api.put)(api, _IDENTITY, "ws", _NAME, body=_payload())
 
 
 def test_a_payload_rejects_extra_fields_and_a_bad_schema_type() -> None:
