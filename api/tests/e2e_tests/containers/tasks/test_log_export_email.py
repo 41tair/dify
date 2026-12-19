@@ -13,8 +13,8 @@ from services.retention.log_export_email import (
     _CLAIM_EMAIL_DELIVERY,
     _RESTORE_EMAIL_REQUEST,
     LogExportEmailNotifications,
-    LogExportEmailState,
 )
+from services.retention.log_export_preferences import LogExportEmailState
 from services.retention.log_export_task import LogExportKind, LogExportStatus, LogExportTask, LogExportTaskNotFoundError
 from services.retention.log_export_task_cache import RedisLogExportTasks
 

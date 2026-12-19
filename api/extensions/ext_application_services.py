@@ -115,6 +115,7 @@ from extensions.application_services.plugin_bridge import PluginBridge, build_pl
 from extensions.application_services.public_generation import build_public_generation
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
+from extensions.application_services.retention import build_retention_services
 from extensions.application_services.skills import build_skill_assistant, build_skill_reads, build_skill_writes
 from extensions.application_services.system import (
     build_code_based_extension_service,
@@ -184,7 +185,6 @@ from repositories.webapp_access_query_repository import WebAppAccessQueryReposit
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
-from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.account.forgot_password_adapters import RedisForgotPasswordSecurityGateway
@@ -326,28 +326,13 @@ from services.recommended_app_package_service import RecommendedAppPackageServic
 from services.recommended_app_query_service import RecommendedAppQueryService
 from services.remote_file_service import RemoteFileService
 from services.resource_access_token_service import ResourceAccessTokenService
-from services.retention.agent.log_export_csv import AgentLogCsvWriter
-from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
+from services.retention.log_export_access import LogExportAccess
 from services.retention.log_export_command import LogExportCommandService
 from services.retention.log_export_email import LogExportEmailNotifications
-from services.retention.log_export_storage import open_log_export_csv, store_console_log_export_csv
-from services.retention.log_export_task import (
-    AgentLogExportTask,
-    ConversationLogExportTask,
-    LogExportKind,
-    LogExportResults,
-    LogExportTaskService,
-    WorkflowLogExportTask,
-)
-from services.retention.log_export_task_cache import RedisLogExportResults, RedisLogExportTasks
-from services.retention.workflow_run.archive_download_adapters import (
-    dispatch_workflow_run_archive_deletion_task,
-    dispatch_workflow_run_archive_download_task,
-    sign_workflow_run_archive_download_url,
-)
-from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
+from services.retention.log_export_preferences import LogExportPreferences
+from services.retention.log_export_results import LogExportResultService
+from services.retention.log_export_task import LogExportTaskService
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
-from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
 from services.run_job import RunJobService
 from services.run_job.generation import OpenApiRunService
 from services.saved_message_service import SavedMessageService
@@ -402,9 +387,7 @@ from tasks.annotation.disable_annotation_reply_task import disable_annotation_re
 from tasks.annotation.enable_annotation_reply_task import enable_annotation_reply_task
 from tasks.annotation.update_annotation_to_index_task import update_annotation_to_index_task
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
-from tasks.log_export_tasks import dispatch_log_export_head
 from tasks.mail_inner_task import enqueue_inner_mail
-from tasks.mail_log_export_task import dispatch_log_export_email
 
 _EXTENSION_KEY = "application_services"
 
@@ -488,7 +471,9 @@ class ApplicationServices:
     log_export_command: LogExportCommandService
     log_export_email_notifications: LogExportEmailNotifications
     log_export_email_repository: LogExportEmailRepository
-    log_export_results: LogExportResults
+    log_export_access: LogExportAccess
+    log_export_preferences: LogExportPreferences
+    log_export_results: LogExportResultService
     data_sources: DataSourceServices
     knowledge: KnowledgeServices
     knowledge_fs: KnowledgeFSServices
@@ -885,22 +870,18 @@ def build_application_services(
         ),
     )
     agent_observability, agent_log_commands = build_agent_observability(database_client=database_client)
-    agent_log_csv = AgentLogCsvWriter(logs=agent_observability)
     personal_access_tokens = build_personal_access_token_service(
         database_client=database_client, apps=apps.console, datasets=knowledge.datasets
     )
-    workflow_log_csv = WorkflowLogCsvWriter(logs=workflow_app_logs)
-    conversation_log_csv = ConversationLogCsvWriter(logs=conversations)
-    conversation_log_exports = LogExportTaskService(
-        task_type=ConversationLogExportTask,
-        tasks=RedisLogExportTasks(
-            redis=redis, task_type=ConversationLogExportTask, export_kind=LogExportKind.CONVERSATION
-        ),
-        dispatch=partial(dispatch_log_export_head, redis=redis),
-        storage_prefix="conversation-log-exports",
-        store_csv=store_console_log_export_csv,
-        write_csv=conversation_log_csv.write_csv,
-        open_csv=open_log_export_csv,
+    retention = build_retention_services(
+        database_client=database_client,
+        redis=redis,
+        resources=rbac.queries,
+        apps=console_apps,
+        conversations=conversations,
+        queries=conversation_queries,
+        workflow_logs=workflow_app_logs,
+        agent_logs=agent_observability,
     )
 
     external_agents = build_external_agent_services(
@@ -961,16 +942,13 @@ def build_application_services(
         conversation_names=conversation_names,
         conversation_commands=conversation_commands,
         conversation_queries=conversation_queries,
-        conversation_log_exports=conversation_log_exports,
-        log_export_command=LogExportCommandService(
-            apps=console_apps,
-            conversations=conversation_log_csv,
-            write_workflow_csv=workflow_log_csv.write_scoped_csv,
-            agents=agent_log_csv,
-        ),
-        log_export_email_notifications=LogExportEmailNotifications(redis=redis, dispatch=dispatch_log_export_email),
-        log_export_email_repository=LogExportEmailRepository(session_factory=database_client),
-        log_export_results=RedisLogExportResults(redis=redis),
+        conversation_log_exports=retention.conversations,
+        log_export_command=retention.command,
+        log_export_access=retention.access,
+        log_export_preferences=retention.preferences,
+        log_export_email_notifications=retention.email,
+        log_export_email_repository=retention.recipients,
+        log_export_results=retention.results,
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
@@ -1049,15 +1027,7 @@ def build_application_services(
         ),
         agent_observability=agent_observability,
         agent_log_commands=agent_log_commands,
-        agent_log_exports=LogExportTaskService(
-            task_type=AgentLogExportTask,
-            tasks=RedisLogExportTasks(redis=redis, task_type=AgentLogExportTask, export_kind=LogExportKind.AGENT),
-            dispatch=partial(dispatch_log_export_head, redis=redis),
-            storage_prefix="agent-log-exports",
-            store_csv=store_console_log_export_csv,
-            write_csv=agent_log_csv.write_csv,
-            open_csv=open_log_export_csv,
-        ),
+        agent_log_exports=retention.agents,
         advanced_prompt_templates=AdvancedPromptTemplateService(),
         app_definitions=app_definitions,
         app_mcp_servers=app_mcp_servers,
@@ -1256,13 +1226,7 @@ def build_application_services(
             trial_apps=trial_apps,
             runtime=explore_generation,
         ),
-        workflow_run_archives=WorkflowRunArchiveService(
-            bundles=WorkflowRunArchiveBundleQueryRepository(session_factory=database_client),
-            tasks=WorkflowRunArchiveDownloadTaskCache(redis=redis),
-            dispatcher=dispatch_workflow_run_archive_download_task,
-            sign_download_url=sign_workflow_run_archive_download_url,
-            deletion_dispatcher=dispatch_workflow_run_archive_deletion_task,
-        ),
+        workflow_run_archives=retention.archives,
         workflow_versions=build_workflow_versions(
             database_client, workflow_run_query_repository, workflow_agent_retirement
         ),
@@ -1277,15 +1241,7 @@ def build_application_services(
         triggers=triggers,
         webhook_requests=build_webhook_requests(triggers),
         workflow_app_logs=workflow_app_logs,
-        workflow_log_exports=LogExportTaskService(
-            task_type=WorkflowLogExportTask,
-            tasks=RedisLogExportTasks(redis=redis, task_type=WorkflowLogExportTask, export_kind=LogExportKind.WORKFLOW),
-            dispatch=partial(dispatch_log_export_head, redis=redis),
-            storage_prefix="workflow-log-exports",
-            store_csv=store_console_log_export_csv,
-            write_csv=workflow_log_csv.write_csv,
-            open_csv=open_log_export_csv,
-        ),
+        workflow_log_exports=retention.workflows,
         workflow_drafts=build_workflow_drafts(
             database_client=database_client, redis=redis, retirement=workflow_agent_retirement
         ),

@@ -4,7 +4,7 @@ import json
 from datetime import UTC
 from typing import TextIO
 
-from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
+from domain.workflow.draft_variables import DraftVariableGroup
 from libs.datetime_utils import ensure_naive_utc
 from machinery.context import RequestContext
 from services.retention.log_export_csv import CsvRowProgress, write_log_export_csv
@@ -26,7 +26,7 @@ _LOG_CSV_COLUMNS = (
     "status",
     "trigger_by",
 )
-_SYSTEM_INPUT_PREFIX = f"{SYSTEM_VARIABLE_NODE_ID}."
+_SYSTEM_INPUT_PREFIX = f"{DraftVariableGroup.SYSTEM.value}."
 
 
 def _format_user_inputs_cell(value: str | None) -> str | None:

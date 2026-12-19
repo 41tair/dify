@@ -22,7 +22,6 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
-from core.helper.csv_sanitizer import CSVSanitizer
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.annotation_fields import (
@@ -35,6 +34,7 @@ from fields.annotation_fields import (
     AnnotationList,
 )
 from fields.base import ResponseModel
+from libs.csv_sanitizer import CSVSanitizer
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
 from machinery.context import RequestContext

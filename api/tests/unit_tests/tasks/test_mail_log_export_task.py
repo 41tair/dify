@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
-from controllers.console.app.log_export_response import _log_export_email_is_available
+from extensions.application_services.retention import export_mail_available
 from libs.email_i18n import EmailType
 from services.retention.log_export_task import LogExportKind
 from tasks import mail_log_export_task
@@ -277,12 +277,12 @@ def test_dispatch_log_export_email_publishes_to_mail_queue_with_expiry() -> None
 def test_email_availability_requires_console_web_url() -> None:
     with (
         config_overrides_context(CONSOLE_WEB_URL="", CONSOLE_API_URL="https://api.example.com"),
-        patch("controllers.console.app.log_export_response.is_mail_enabled", return_value=True),
+        patch("extensions.application_services.retention.is_mail_enabled", return_value=True),
     ):
-        assert not _log_export_email_is_available()
+        assert not export_mail_available()
 
     with (
         config_overrides_context(CONSOLE_WEB_URL="https://console.example.com", CONSOLE_API_URL=""),
-        patch("controllers.console.app.log_export_response.is_mail_enabled", return_value=True),
+        patch("extensions.application_services.retention.is_mail_enabled", return_value=True),
     ):
-        assert _log_export_email_is_available()
+        assert export_mail_available()

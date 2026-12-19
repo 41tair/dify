@@ -12,15 +12,14 @@ from controllers.console import console_ns
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
-    cloud_edition_billing_paid_plan_required,
     model_validate,
 )
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.retention.workflow_run.archive_deletion_task import WorkflowRunArchiveDeletionStatus
 from services.retention.workflow_run.archive_download_task import (
     WorkflowRunArchiveDownloadStatus,
@@ -115,9 +114,9 @@ class WorkflowRunArchivesApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[WorkflowRunArchiveListResponse.__name__])
     @console_account_admission(
         capability=SystemFeatureService.supports_workflow_run_archives,
+        require_paid_plan=True,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
-    @cloud_edition_billing_paid_plan_required
     def get(self, request_context: RequestContext):
         archives = application_services().workflow_run_archives.list_archives(request_context)
         return dump_response(WorkflowRunArchiveListResponse, archives)
@@ -141,10 +140,10 @@ class WorkflowRunArchiveMonthApi(Resource):
     )
     @console_account_admission(
         capability=SystemFeatureService.supports_workflow_run_archives,
+        require_paid_plan=True,
         # shortcut: allowed_roles only applies with RBAC disabled; add RBAC checks here when enabling it.
         allowed_roles=frozenset({TenantAccountRole.OWNER}),
     )
-    @cloud_edition_billing_paid_plan_required
     def delete(self, request_context: RequestContext, year: int, month: int):
         try:
             archive_month = WorkflowRunArchiveDownloadPayload(year=year, month=month)
@@ -169,9 +168,9 @@ class WorkflowRunArchiveDownloadsApi(Resource):
     )
     @console_account_admission(
         capability=SystemFeatureService.supports_workflow_run_archives,
+        require_paid_plan=True,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
-    @cloud_edition_billing_paid_plan_required
     @model_validate(WorkflowRunArchiveDownloadPayload)
     def post(self, req_data: WorkflowRunArchiveDownloadPayload, request_context: RequestContext):
         task = application_services().workflow_run_archives.create_download(
@@ -190,9 +189,9 @@ class WorkflowRunArchiveDownloadApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[WorkflowRunArchiveDownloadTaskResponse.__name__])
     @console_account_admission(
         capability=SystemFeatureService.supports_workflow_run_archives,
+        require_paid_plan=True,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
-    @cloud_edition_billing_paid_plan_required
     def get(self, request_context: RequestContext, download_id: str):
         task = application_services().workflow_run_archives.get_download(
             request_context,
@@ -214,9 +213,9 @@ class WorkflowRunArchiveDownloadFileApi(Resource):
     @console_ns.response(409, "Download task is not ready")
     @console_account_admission(
         capability=SystemFeatureService.supports_workflow_run_archives,
+        require_paid_plan=True,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
-    @cloud_edition_billing_paid_plan_required
     def get(self, request_context: RequestContext, download_id: str):
         presigned_url = application_services().workflow_run_archives.get_download_url(
             request_context,

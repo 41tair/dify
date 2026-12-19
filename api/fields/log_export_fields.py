@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from fields.base import ResponseModel
-from services.retention.log_export_email import LogExportEmailState
+from services.retention.log_export_preferences import LogExportEmailState
 from services.retention.log_export_task import LogExportStage
 
 MAX_LOG_FILTER_IDS = 100

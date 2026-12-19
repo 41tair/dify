@@ -2,11 +2,11 @@
 
 import logging
 from datetime import datetime
-from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 from urllib.parse import quote
 from uuid import uuid4
 
+from services.retention.log_export_preferences import LogExportEmailState
 from services.retention.log_export_task import LogExportKind, LogExportTaskNotFoundError
 from services.retention.log_export_task_cache import log_export_email_key, log_export_task_key
 
@@ -22,14 +22,6 @@ def log_export_download_url(
     """Link directly to a saved export, using a relative path when no Console URL is configured."""
     scope = "/".join(quote(value, safe="") for value in (tenant_id, export_kind.value, app_id, task_id))
     return f"{console_url.rstrip('/')}/log-exports/{scope}"
-
-
-class LogExportEmailState(StrEnum):
-    """The public opt-in state for a task with a live download."""
-
-    OFF = "off"
-    WAITING = "waiting"
-    QUEUED = "queued"
 
 
 class DispatchLogExportEmail(Protocol):

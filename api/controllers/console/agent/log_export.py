@@ -18,13 +18,15 @@ from controllers.console.agent.roster import agent_log_query_values
 from controllers.console.app.error import LogExportLimitReachedHTTPError, LogExportTaskNotCancelableHTTPError
 from controllers.console.app.log_export_response import (
     LogExportFileQuery,
+    export_role,
+    log_export_errors,
     log_export_file_admission,
     log_export_file_response,
     log_export_status_email_preference,
     update_log_export_email_preference,
 )
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import RBACPermission, is_cloud_edition_billing_paid_plan, model_validate
+from controllers.console.wraps import RBACPermission, model_validate
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -40,7 +42,6 @@ from fields.log_export_fields import (
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
 from services.agent.errors import AgentNotFoundError
 from services.agent.observability_contracts import (
@@ -49,8 +50,7 @@ from services.agent.observability_contracts import (
     AgentObservabilityNotFoundError,
     normalize_agent_log_export_source,
 )
-from services.feature_service import FeatureService
-from services.retention.log_export_email import LogExportEmailState
+from services.retention.log_export_preferences import LogExportEmailState
 from services.retention.log_export_task import (
     AgentLogExportTask,
     LogExportFileNotFoundError,
@@ -169,32 +169,14 @@ register_response_schema_models(
 )
 
 
-def _require_agent_log_export_access(context: RequestContext, *, role: TenantAccountRole | None = None) -> None:
-    """Require a workspace Owner or Admin with the Cloud log export entitlement when applicable."""
-    if not TenantAccountRole.is_privileged_role(
-        role if role is not None else current_account_with_tenant().account.role
-    ):
-        raise ForbiddenError()
-    if FeatureService.requires_paid_plan_for_log_export() and not is_cloud_edition_billing_paid_plan(
-        context.active_workspace_id
-    ):
-        raise PaidPlanRequiredError()
-
-
 def _require_agent_log_export_scope(
     context: RequestContext, agent_id: UUID, *, role: TenantAccountRole | None = None
 ) -> None:
-    """Require export access and an existing runtime App within the caller's workspace."""
-    _require_agent_log_export_access(context, role=role)
-    get_agent_log_export_name(context, agent_id)
-
-
-def get_agent_log_export_name(context: RequestContext, agent_id: UUID) -> str:
-    """Resolve the Agent target after workspace and RBAC admission."""
-    try:
-        return application_services().agent_observability.get_log_export_target_name(context, str(agent_id))
-    except AgentObservabilityNotFoundError as exc:
-        raise AgentNotFoundError from exc
+    """Check role and plan before resolving an existing runtime App for a saved Agent task."""
+    services = application_services()
+    with log_export_errors():
+        services.log_export_access.require_access(context, export_role(role))
+        services.agent_observability.get_log_export_target_name(context, str(agent_id))
 
 
 @console_ns.route("/agent/<uuid:agent_id>/log-exports/preview")
@@ -206,7 +188,8 @@ class AgentLogExportPreviewApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
     def get(self, context: RequestContext, agent_id: UUID) -> dict[str, object]:
         """Return filtered export counts for the admitted Agent, workspace role, and plan."""
-        _require_agent_log_export_access(context)
+        with log_export_errors():
+            application_services().log_export_access.require_access(context, export_role())
         try:
             query = AgentLogExportPreviewQuery.model_validate(
                 {
@@ -245,7 +228,8 @@ class AgentLogExportApi(Resource):
     @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.AGENT_LOG_MANAGE, AgentId())])
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, object], HTTPStatus]:
         """Admit the caller and return the Agent's task ID after the normalized filters are saved."""
-        _require_agent_log_export_access(context)
+        with log_export_errors():
+            application_services().log_export_access.require_access(context, export_role())
         try:
             payload = AgentLogExportCreatePayload.model_validate(request.get_json(silent=True))
             services = application_services()

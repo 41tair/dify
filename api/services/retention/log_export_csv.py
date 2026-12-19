@@ -4,7 +4,7 @@ import csv
 from collections.abc import Callable, Iterable, Mapping
 from typing import TextIO
 
-from core.helper.csv_sanitizer import CSVSanitizer
+from libs.csv_sanitizer import CSVSanitizer
 
 type CsvRowProgress = Callable[[int], None]
 

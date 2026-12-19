@@ -27,7 +27,6 @@ from werkzeug.test import TestResponse
 from yarl import URL
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, HEADER_NAME_CSRF_TOKEN
-from controllers.console.agent import log_export as log_export_controller
 from controllers.console.agent.api_access import AgentApiAccessApi, AgentApiStatusApi
 from controllers.console.agent.audio import (
     AgentChatMessageAudioApi,
@@ -501,7 +500,7 @@ def test_log_export_preview_is_scoped_and_requires_export_entitlement(
     response = harness.client.get(f"/console/api/agent/{foreign_id}/log-exports/preview", headers=harness.headers)
     assert response.status_code == HTTPStatus.NOT_FOUND
 
-    monkeypatch.setattr(log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _tenant_id: False)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _tenant_id: False)
     with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD):
         response = harness.client.get(path, headers=harness.headers)
         create = harness.client.post(path.removesuffix("/preview"), headers=harness.headers, json={})
@@ -792,7 +791,7 @@ def test_agent_log_export_file_downloads_from_a_browser_session(
     task_key = f"agent_log_export:{{{harness.tenant_id}}}:{agent_id}:{task.task_id}"
     cache = harness.redis.cache
     cache[task_key] = task.model_dump_json()
-    monkeypatch.setattr(log_export_controller, "is_cloud_edition_billing_paid_plan", lambda _tenant_id: True)
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda _tenant_id: True)
     storage = log_export_storage
     archive_storage = LogExportArchiveStorageIo()
     monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
@@ -911,9 +910,7 @@ def test_agent_log_export_file_checks_the_requested_workspace_without_switching(
             "expires_at": utc_now() + timedelta(minutes=2),
         }
     ).model_dump_json()
-    monkeypatch.setattr(
-        log_export_controller, "is_cloud_edition_billing_paid_plan", lambda tenant_id: tenant_id == target.id and paid
-    )
+    monkeypatch.setattr(FeatureService, "is_paid_cloud_workspace", lambda tenant_id: tenant_id == target.id and paid)
     archive_storage = LogExportArchiveStorageIo()
     monkeypatch.setattr(log_export_storage_module, "get_export_storage", lambda: archive_storage)
     url = f"https://storage.example.test/archive-exports/{storage_key}?signature=signed"

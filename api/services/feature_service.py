@@ -128,6 +128,11 @@ class FeatureService:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
 
     @classmethod
+    def can_export_logs(cls, tenant_id: str) -> bool:
+        """Check the admitted export workspace only on Cloud, propagating billing failures."""
+        return not cls.requires_paid_plan_for_log_export() or cls.is_paid_cloud_workspace(tenant_id)
+
+    @classmethod
     def can_import_premium_site_settings(cls, tenant_id: str) -> bool:
         """Keep Cloud-only Web app customization out of free workspace imports."""
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:

@@ -1,6 +1,6 @@
 """Unit tests for CSV sanitizer."""
 
-from core.helper.csv_sanitizer import CSVSanitizer
+from libs.csv_sanitizer import CSVSanitizer
 
 
 class TestCSVSanitizer:
@@ -71,50 +71,6 @@ class TestCSVSanitizer:
         """Test handling of boolean types."""
         assert CSVSanitizer.sanitize_value(True) == "True"
         assert CSVSanitizer.sanitize_value(False) == "False"
-
-    def test_sanitize_dict_with_specific_fields(self) -> None:
-        """Test sanitizing specific fields in a dictionary."""
-        data = {
-            "question": "=1+1",
-            "answer": "+cmd|'/c calc",
-            "safe_field": "Normal text",
-            "id": "12345",
-        }
-        sanitized = CSVSanitizer.sanitize_dict(data, ["question", "answer"])
-
-        assert sanitized["question"] == "'=1+1"
-        assert sanitized["answer"] == "'+cmd|'/c calc"
-        assert sanitized["safe_field"] == "Normal text"
-        assert sanitized["id"] == "12345"
-
-    def test_sanitize_dict_all_string_fields(self) -> None:
-        """Test sanitizing all string fields when no field list provided."""
-        data = {
-            "question": "=1+1",
-            "answer": "+calc",
-            "id": 123,  # Not a string, should be ignored
-        }
-        sanitized = CSVSanitizer.sanitize_dict(data, None)
-
-        assert sanitized["question"] == "'=1+1"
-        assert sanitized["answer"] == "'+calc"
-        assert sanitized["id"] == 123  # Unchanged
-
-    def test_sanitize_dict_with_missing_fields(self) -> None:
-        """Test that missing fields in dict don't cause errors."""
-        data = {"question": "=1+1"}
-        sanitized = CSVSanitizer.sanitize_dict(data, ["question", "nonexistent_field"])
-
-        assert sanitized["question"] == "'=1+1"
-        assert "nonexistent_field" not in sanitized
-
-    def test_sanitize_dict_creates_copy(self) -> None:
-        """Test that sanitize_dict creates a copy and doesn't modify original."""
-        original = {"question": "=1+1", "answer": "Normal"}
-        sanitized = CSVSanitizer.sanitize_dict(original, ["question"])
-
-        assert original["question"] == "=1+1"  # Original unchanged
-        assert sanitized["question"] == "'=1+1"  # Copy sanitized
 
     def test_real_world_csv_injection_payloads(self) -> None:
         """Test against real-world CSV injection attack payloads."""
