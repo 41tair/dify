@@ -5,7 +5,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
-from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
@@ -122,42 +121,3 @@ class ToolProviderApiEntity(BaseModel):
     def optional_field(self, key: str, value: Any):
         """Return dict with key-value if value is truthy, empty dict otherwise."""
         return {key: value} if value else {}
-
-
-class ToolProviderCredentialApiEntity(BaseModel):
-    id: str = Field(description="The unique id of the credential")
-    name: str = Field(description="The name of the credential")
-    provider: str = Field(description="The provider of the credential")
-    credential_type: CredentialType = Field(description="The type of the credential")
-    is_default: bool = Field(
-        default=False, description="Whether the credential is the default credential for the provider in the workspace"
-    )
-    credentials: Mapping[str, object] = Field(description="The credentials of the provider", default_factory=dict)
-    visibility: str = Field(
-        default="all_team_members",
-        description="Credential visibility: only_me, all_team_members, or partial_members",
-    )
-    created_by: str = Field(default="", description="User ID of the credential creator")
-    partial_member_list: list[str] = Field(
-        default_factory=list,
-        description="List of user IDs allowed when visibility is partial_members",
-    )
-    from_other_member: bool = Field(
-        default=False,
-        description=(
-            "True when this credential is being returned only because a workflow/agent node still "
-            "references it but it would normally be hidden from this user by the visibility filter "
-            "(another member's only_me credential). The frontend renders it as 'borrowed' — "
-            "selectable until the node switches away, but not editable/deletable."
-        ),
-    )
-
-
-class ToolProviderCredentialInfoApiEntity(BaseModel):
-    supported_credential_types: list[CredentialType] = Field(
-        description="The supported credential types of the provider"
-    )
-    is_oauth_custom_client_enabled: bool = Field(
-        default=False, description="Whether the OAuth custom client is enabled for the provider"
-    )
-    credentials: list[ToolProviderCredentialApiEntity] = Field(description="The credentials of the provider")

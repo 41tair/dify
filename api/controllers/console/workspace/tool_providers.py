@@ -52,12 +52,10 @@ from core.mcp.entities import AuthResult, OAuthCallbackState
 from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from core.mcp.mcp_client import MCPClient
 from core.mcp.types import OAuthTokens
-from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthAuthorizationUrlResponse
+from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.api_entities import (
     ToolApiEntity,
-    ToolProviderCredentialApiEntity,
-    ToolProviderCredentialInfoApiEntity,
     ToolProviderTypeApiLiteral,
 )
 from core.tools.entities.common_entities import I18nObject
@@ -69,6 +67,7 @@ from core.tools.entities.tool_entities import (
     WorkflowToolParameterConfiguration,
 )
 from enums import DeploymentEdition
+from enums.credentials import CredentialType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -81,6 +80,7 @@ from models.provider_ids import ToolProviderID
 # from models.provider_ids import ToolProviderID
 from services.plugin.oauth_service import OAuthProxyService
 from services.tools.api_tools_manage_service import ApiToolManageService, ApiToolPreviewResult
+from services.tools.builtin_contracts import ToolProviderCredentialApiEntity, ToolProviderCredentialInfoApiEntity
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthDataType
 from services.tools.tool_labels_service import ToolLabelsService
@@ -540,7 +540,7 @@ class ToolBuiltinProviderListToolsApi(Resource):
     def get(self, tenant_id: str, provider: str):
         return dump_response(
             ToolApiListResponse,
-            BuiltinToolManageService.list_builtin_tool_provider_tools(
+            application_services().builtin_tools.catalog.list_builtin_tool_provider_tools(
                 tenant_id,
                 provider,
             ),
@@ -560,7 +560,7 @@ class ToolBuiltinProviderInfoApi(Resource):
     @with_current_tenant_id
     def get(self, tenant_id: str, provider: str):
         return _dump_tool_provider_payload(
-            BuiltinToolManageService.get_builtin_tool_provider_info(tenant_id, provider).to_dict()
+            application_services().builtin_tools.catalog.get_builtin_tool_provider_info(tenant_id, provider).to_dict()
         )
 
 
@@ -582,7 +582,7 @@ class ToolBuiltinProviderDeleteApi(Resource):
     def post(self, req_data: BuiltinToolCredentialDeletePayload, tenant_id: str, provider: str):
         return dump_response(
             SimpleResultResponse,
-            BuiltinToolManageService.delete_builtin_tool_provider(
+            application_services().builtin_tools.credentials.delete_builtin_tool_provider(
                 tenant_id,
                 provider,
                 req_data.credential_id,
@@ -615,7 +615,7 @@ class ToolBuiltinProviderAddApi(Resource):
         """
         return dump_response(
             BuiltinToolProviderCreateResponse,
-            BuiltinToolManageService.add_builtin_tool_provider(
+            application_services().builtin_tools.credentials.add_builtin_tool_provider(
                 user_id=user.id,
                 tenant_id=tenant_id,
                 provider=provider,
@@ -644,7 +644,7 @@ class ToolBuiltinProviderUpdateApi(Resource):
     @with_current_tenant_id
     @model_validate(BuiltinToolUpdatePayload)
     def post(self, req_data: BuiltinToolUpdatePayload, tenant_id: str, user: Account, provider: str):
-        result = BuiltinToolManageService.update_builtin_tool_provider(
+        result = application_services().builtin_tools.credentials.update_builtin_tool_provider(
             user_id=user.id,
             tenant_id=tenant_id,
             provider=provider,
@@ -678,12 +678,11 @@ class ToolBuiltinProviderGetCredentialsApi(Resource):
 
         return dump_response(
             ToolProviderCredentialListResponse,
-            BuiltinToolManageService.get_builtin_tool_provider_credentials(
+            application_services().builtin_tools.credentials.get_builtin_tool_provider_credentials(
                 tenant_id=tenant_id,
                 provider_name=provider,
-                user=user,
+                user_id=user.id,
                 include_credential_ids=query.include_credential_ids or None,
-                credential_query=application_services().credential_queries,
             ),
         )
 
@@ -693,7 +692,7 @@ class ToolBuiltinProviderIconApi(Resource):
     @console_ns.response(200, "Builtin provider icon")
     @setup_required
     def get(self, provider: str):
-        icon_bytes, mimetype = BuiltinToolManageService.get_builtin_tool_provider_icon(provider)
+        icon_bytes, mimetype = application_services().builtin_tools.catalog.get_builtin_tool_provider_icon(provider)
         icon_cache_max_age = dify_config.TOOL_ICON_CACHE_MAX_AGE
         # response-contract:ignore binary send_file response
         return send_file(io.BytesIO(icon_bytes), mimetype=mimetype, max_age=icon_cache_max_age)
@@ -871,7 +870,7 @@ class ToolBuiltinProviderCredentialsSchemaApi(Resource):
     def get(self, tenant_id: str, provider, credential_type):
         return dump_response(
             ProviderConfigListResponse,
-            BuiltinToolManageService.list_builtin_provider_credentials_schema(
+            application_services().builtin_tools.catalog.list_builtin_provider_credentials_schema(
                 provider, CredentialType.of(credential_type), tenant_id
             ),
         )
@@ -1075,7 +1074,7 @@ class ToolBuiltinListApi(Resource):
         return _dump_tool_provider_payload_list(
             [
                 provider.to_dict()
-                for provider in BuiltinToolManageService.list_builtin_tools(
+                for provider in application_services().builtin_tools.catalog.list_builtin_tools(
                     user.id,
                     tenant_id,
                 )
@@ -1280,7 +1279,7 @@ class ToolOAuthCallback(Resource):
             visibility = PermissionEnum.ONLY_ME
         if visibility not in (PermissionEnum.ONLY_ME, PermissionEnum.ALL_TEAM):
             visibility = PermissionEnum.ONLY_ME
-        connection = BuiltinToolManageService.add_builtin_tool_provider(
+        connection = application_services().builtin_tools.credentials.add_builtin_tool_provider(
             user_id=user_id,
             tenant_id=tenant_id,
             provider=provider,
@@ -1307,7 +1306,7 @@ class ToolBuiltinProviderSetDefaultApi(Resource):
     def post(self, req_data: BuiltinProviderDefaultCredentialPayload, current_tenant_id: str, provider: str):
         return dump_response(
             SimpleResultResponse,
-            BuiltinToolManageService.set_default_provider(
+            application_services().builtin_tools.credentials.set_default_provider(
                 tenant_id=current_tenant_id, provider=provider, id=req_data.id
             ),
         )
@@ -1409,12 +1408,11 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
 
         return dump_response(
             ToolProviderCredentialInfoApiEntity,
-            BuiltinToolManageService.get_builtin_tool_provider_credential_info(
+            application_services().builtin_tools.credentials.get_builtin_tool_provider_credential_info(
                 tenant_id=tenant_id,
                 provider=provider,
-                user=user,
+                user_id=user.id,
                 include_credential_ids=query.include_credential_ids or None,
-                credential_query=application_services().credential_queries,
             ),
         )
 

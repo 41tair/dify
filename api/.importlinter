@@ -4404,3 +4404,44 @@ forbidden_modules =
     services.workspace.resource_cleanup_service
     tasks
 allow_indirect_imports = True
+
+[importlinter:contract:builtin-tool-credential-application]
+name = Built-in tool credential policy is independent of plugin, HTTP and storage adapters
+type = forbidden
+source_modules =
+    services.tools.builtin_contracts
+    services.tools.builtin_credentials
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.tools.builtin_tools_manage_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:builtin-tool-controllers]
+name = Tool provider handlers use composed built-in credential operations
+type = forbidden
+source_modules =
+    controllers.console.workspace.tool_providers
+    controllers.openapi.tool_providers
+forbidden_modules =
+    core.helper.provider_cache
+    core.helper.provider_encryption
+    core.tools.builtin_tool
+    core.tools.plugin_tool
+    core.tools.tool_manager
+    core.tools.utils.encryption
+    extensions.ext_database
+    extensions.ext_redis
+    models.tools
+    repositories
+    services.credentials.query
+    services.credentials.tool_cache
+allow_indirect_imports = True

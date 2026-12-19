@@ -1,5 +1,4 @@
 import logging
-import mimetypes
 from collections.abc import Generator, Mapping
 from os import listdir, path
 from threading import Lock
@@ -485,32 +484,6 @@ class ToolManager:
 
         tool_runtime.runtime.runtime_parameters.update(runtime_parameters)
         return tool_runtime
-
-    @classmethod
-    def get_hardcoded_provider_icon(cls, provider: str) -> tuple[str, str]:
-        """
-        get the absolute path of the icon of the hardcoded provider
-
-        :param provider: the name of the provider
-        :return: the absolute path of the icon, the mime type of the icon
-        """
-        # get provider
-        provider_controller = cls.get_hardcoded_provider(provider)
-
-        absolute_path = path.join(
-            provider_controller.provider_directory,
-            "_assets",
-            provider_controller.entity.identity.icon,
-        )
-        # check if the icon exists
-        if not path.exists(absolute_path):
-            raise ToolProviderNotFoundError(f"builtin provider {provider} icon not found")
-
-        # get the mime type
-        mime_type, _ = mimetypes.guess_type(absolute_path)
-        mime_type = mime_type or "application/octet-stream"
-
-        return absolute_path, mime_type
 
     @classmethod
     def list_hardcoded_providers(cls):

@@ -895,26 +895,6 @@ def test_get_agent_runtime_raises_when_runtime_missing():
                     )
 
 
-def test_hardcoded_provider_icon_success():
-    provider = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(icon="icon.svg")))
-    provider.provider_directory = "/providers/time"
-    with patch.object(ToolManager, "get_hardcoded_provider", return_value=provider):
-        with patch("core.tools.tool_manager.path.exists", return_value=True):
-            with patch("core.tools.tool_manager.mimetypes.guess_type", return_value=("image/svg+xml", None)):
-                icon_path, mime = ToolManager.get_hardcoded_provider_icon("time")
-    assert icon_path.endswith("icon.svg")
-    assert mime == "image/svg+xml"
-
-
-def test_hardcoded_provider_icon_missing_raises():
-    provider = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(icon="icon.svg")))
-    provider.provider_directory = "/providers/time"
-    with patch.object(ToolManager, "get_hardcoded_provider", return_value=provider):
-        with patch("core.tools.tool_manager.path.exists", return_value=False):
-            with pytest.raises(ToolProviderNotFoundError, match="icon not found"):
-                ToolManager.get_hardcoded_provider_icon("time")
-
-
 def test_list_hardcoded_providers_cache_hit():
     ToolManager._hardcoded_providers = {"p": Mock()}
     ToolManager._builtin_providers_loaded = True
