@@ -2662,7 +2662,9 @@ Submit human input form preview for advanced chat workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [MessageTemplateTestResponse](#messagetemplatetestresponse)<br> |
+| 400 | Bad Request | **application/json**: [MessageTemplateTestInvalidError](#messagetemplatetestinvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [MessageTemplateTestSendFailedError](#messagetemplatetestsendfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/advanced-chat/workflows/draft/iteration/nodes/{node_id}/run
@@ -5893,7 +5895,9 @@ Submit human input form preview for workflow
 | Code | Description | Schema |
 | ---- | ----------- | ------ |
 | 200 | Success | **application/json**: [MessageTemplateTestResponse](#messagetemplatetestresponse)<br> |
+| 400 | Bad Request | **application/json**: [MessageTemplateTestInvalidError](#messagetemplatetestinvaliderror)<br>[ErrorResponse](#errorresponse)<br> |
 | 404 | Not Found | **application/json**: [AppNotFoundError](#appnotfounderror)<br>[ErrorResponse](#errorresponse)<br> |
+| 502 | Bad Gateway | **application/json**: [MessageTemplateTestSendFailedError](#messagetemplatetestsendfailederror)<br>[ErrorResponse](#errorresponse)<br> |
 | default | Error | **application/json**: [ErrorResponse](#errorresponse)<br> |
 
 ### [POST] /apps/{app_id}/workflows/draft/iteration/nodes/{node_id}/run
@@ -38170,6 +38174,12 @@ The message was not found for this account and app.
 | body | string |  | Yes |
 | subject | string |  | Yes |
 
+#### MessageTemplateTestInvalidError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| MessageTemplateTestInvalidError |  |  |  |
+
 #### MessageTemplateTestRequest
 
 Request body for sending one message-template test notification.
@@ -38185,6 +38195,12 @@ Response body returned after one message-template test send.
 
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
+
+#### MessageTemplateTestSendFailedError
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| MessageTemplateTestSendFailedError |  |  |  |
 
 #### Meta
 
