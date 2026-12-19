@@ -26,7 +26,7 @@ from services.agent.difyctl_pat_store import (
     DifyctlPatAgentNotFoundError,
 )
 from services.agent.errors import AgentArchivedError, AgentNotFoundError
-from services.personal_access_token_service import PersonalAccessTokenSigningKeyUnavailableError
+from services.auth.personal_access_token_contracts import PersonalAccessTokenSigningKeyUnavailableError
 
 _EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 

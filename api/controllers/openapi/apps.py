@@ -209,5 +209,6 @@ class AppListApi(Resource):
 
 def _app_list_login(ctx: Context) -> AppListLogin:
     """The caller's identity, with the workspace the request addressed or the one the login is bound to."""
-    workspace_id = str(ctx.workspace.id) if route_has_workspace(ctx) else ctx.subject.bound_workspace_id(ctx)
+    scoped = route_has_workspace(ctx) or isinstance(ctx.subject, ResourceAccessSubject)
+    workspace_id = str(ctx.workspace.id) if scoped else None
     return AppListLogin(kind=ctx.subject.subject_type, caller=ctx.caller_identity, workspace_id=workspace_id)

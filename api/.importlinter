@@ -3311,6 +3311,69 @@ forbidden_modules =
 # so only direct imports are checked here.
 allow_indirect_imports = True
 
+[importlinter:contract:openapi-identity-application-boundary]
+name = Verified OpenAPI identities and bearer dispatch are independent of transport and persistence
+type = forbidden
+source_modules =
+    services.openapi.identity
+    services.openapi.authentication
+    services.auth.personal_access_token_contracts
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:openapi-credential-owners]
+name = Personal and resource token services take external dependencies through their composition roots
+type = forbidden
+source_modules =
+    services.personal_access_token_service
+    services.resource_access_token_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:openapi-subjects-boundary]
+name = OpenAPI subjects and request identity publication cannot resolve callers or open sessions
+type = forbidden
+source_modules =
+    controllers.openapi.auth.data
+    controllers.openapi.auth.subjects
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.openapi.auth.context
+    controllers.openapi.auth.loaders
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:openapi-admission-transport-boundary]
 name = OpenAPI catalog and bearer admission stay independent of configuration and persistence
 type = forbidden

@@ -516,10 +516,7 @@ def test_skills_off_is_503_before_membership_and_permission_checks(
     subject = account_subject()
     with pytest.raises(SkillsDisabled):
         Pipeline().run(
-            subject=subject,
-            auth=subject.auth,
             spec=cast(Endpoint[object], view).__spec__,
             ctx=make_ctx(sqlite_session, subject=subject, workspace_id=TENANT_ID),
-            session=sqlite_session,
             call=never_reached,
         )

@@ -48,7 +48,7 @@ from controllers.openapi._errors import (
 )
 from controllers.openapi._models import ServiceApiPatch
 from controllers.openapi.app_info import AgentServiceApiApi, ServiceApiApi
-from controllers.openapi.auth import subjects
+from controllers.openapi.auth import loaders
 from controllers.openapi.auth.context import RouteContractError
 from controllers.openapi.auth.requirements import (
     SET_AGENT_WEBAPP_ACCESS_OP,
@@ -97,7 +97,6 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.openapi.auth._world import (
     APP_ID,
     CLIENT_ID,
-    GRANT_ACCESS_SERVICES,
     TOKEN_ID,
     account_subject,
     make_account,
@@ -110,7 +109,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     persist,
     sso_subject,
     system_features,
-    verifying_with,
+    use_verifier,
     webapp_settings,
 )
 
@@ -2606,7 +2605,7 @@ def _run_case(
         DeploymentEdition.ENTERPRISE if Trait.ENTERPRISE_ONLY in route.traits else DeploymentEdition.COMMUNITY
     )
     apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=edition, RBAC_ENABLED=scenario.rbac_enabled)
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
+    use_verifier(monkeypatch, openapi_verifier(sessions))
     if scenario.narrow_scopes:
         # No shipped token can fail `CheckScope`: `dfoa_` carries `Scope.FULL` and
         # `dfoe_` exactly the scopes its routes ask for. Scopes are a constant of
@@ -2645,7 +2644,7 @@ def _run_case(
                 return_value={"data": [], "total": 0, "hasMore": False},
             )
         )
-        services = subjects.application_services()
+        services = loaders.application_services()
         stack.enter_context(
             patch.object(
                 services.app_scoped_end_users.commands,

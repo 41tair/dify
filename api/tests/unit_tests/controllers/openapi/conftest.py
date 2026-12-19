@@ -23,11 +23,10 @@ from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
 from tests.helpers.unit.controllers.openapi.auth._world import (
-    GRANT_ACCESS_SERVICES,
     MOUNT,
     admit_for_real,
     openapi_verifier,
-    verifying_with,
+    use_verifier,
 )
 
 # The bearer `admitted_bearer` seeds, fixed so tests that build their own Authorization header can name it.
@@ -61,7 +60,7 @@ def openapi_endpoint_spec(view: Callable[..., object]) -> EndpointSpec:
 @pytest.fixture
 def openapi_app(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]) -> Flask:
     # the real factory: flask-restx wire behaviour (404 route suggestions) is app config
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sqlite_session_factory)))
+    use_verifier(monkeypatch, openapi_verifier(sqlite_session_factory))
     app = create_flask_app_with_configs()
     app.config["TESTING"] = True
     app.register_blueprint(openapi_bp)
@@ -162,13 +161,12 @@ def admitted_bearer(
 @pytest.fixture(autouse=True)
 def _account_services(monkeypatch: pytest.MonkeyPatch, account_application_services: ApplicationServices) -> None:
     from controllers.openapi import workspaces
-    from controllers.openapi.auth import bearer, loaders, requirements, subjects
+    from controllers.openapi.auth import bearer, loaders, requirements
 
     for module in (
         workspaces,
         bearer,
         loaders,
         requirements,
-        subjects,
     ):
         monkeypatch.setattr(module, "application_services", lambda: account_application_services)

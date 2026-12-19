@@ -31,7 +31,7 @@ from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.engine import db
 from models.model import App, AppMode
 from models.personal_access_token import PersonalAccessToken
-from services.personal_access_token_service import PersonalAccessTokenSigningKeyUnavailableError
+from services.auth.personal_access_token_contracts import PersonalAccessTokenSigningKeyUnavailableError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.log_export_fixtures import LogExportRedisIo
 from tests.helpers.unit.rbac_fakes import RBACDomain

@@ -1,26 +1,23 @@
 from collections.abc import Callable, Generator
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from flask import Flask
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
+from controllers.openapi.auth.bearer import admit_bearer
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject
-from controllers.openapi.auth.resource_access import authenticate_resource_token
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
-from core.db.session_factory import get_session_maker
 from enums.creator import CreatorUserRole
-from extensions.application_services.app import AppServices
-from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_application_services import ApplicationServices
 from models.account import Tenant, TenantStatus
 from models.enums import EndUserType
@@ -30,80 +27,26 @@ from models.resource_access_token import (
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
-from services.resource_access_token_service import ResourceAccessTokenService
 
 pytestmark = pytest.mark.parametrize(
     "sqlite_session",
-    [(Tenant, App, AppStar, ResourceAccessToken, ResourceAccessTokenRelation)],
+    [(Tenant, App, AppStar, EndUser, ResourceAccessToken, ResourceAccessTokenRelation)],
     indirect=True,
 )
-
-
-class _WorkspaceLookup:
-    """The workspace reads admission and the app list make, over the test database."""
-
-    def __init__(self, session: Session) -> None:
-        self._session = session
-
-    def get_workspace(self, workspace_id: str) -> Tenant | None:
-        return self._session.get(Tenant, workspace_id)
-
-    def get(self, workspace_id: str) -> Tenant | None:
-        return self._session.get(Tenant, workspace_id)
-
-
-@dataclass(frozen=True)
-class _Workspaces:
-    identity: _WorkspaceLookup
-    management: _WorkspaceLookup
-
-
-@dataclass(frozen=True)
-class _AdmissionServices:
-    resource_access_tokens: ResourceAccessTokenService
-    workspaces: _Workspaces
-
-
-@dataclass(frozen=True)
-class _AppListServices:
-    apps: AppServices
-    workspaces: _Workspaces
-
-
-@dataclass
-class _EndUsers:
-    """Hands out one machine end user and records what each request asked for."""
-
-    end_user: EndUser
-    calls: list[dict[str, object]] = field(default_factory=list)
-
-    def get_or_create_end_user_by_type(self, end_user_type: EndUserType, **kwargs: object) -> EndUser:
-        self.calls.append({"type": end_user_type, **kwargs})
-        return self.end_user
-
-
-@dataclass(frozen=True)
-class _EndUserCommands:
-    commands: _EndUsers
-
-
-@dataclass(frozen=True)
-class _CallerServices:
-    app_scoped_end_users: _EndUserCommands
 
 
 def _skipped(*_args: object, **_kwargs: object) -> None:
     return None
 
 
-ResourceFixture = tuple[Flask, str, str, str, _EndUsers]
+ResourceFixture = tuple[Flask, str, str, str]
 
 
 @pytest.fixture
 def resource_fixture(
     sqlite_session: Session,
     config_overrides: Callable[..., None],
-    app_services: AppServices,
+    account_application_services: ApplicationServices,
 ) -> Generator[ResourceFixture]:
     config_overrides(ENABLE_OAUTH_BEARER=True)
     tenant = Tenant(name="Token workspace")
@@ -120,28 +63,13 @@ def resource_fixture(
     sqlite_session.add_all([tenant, app, token, relation])
     sqlite_session.commit()
     flask_app = Flask(__name__)
-    lookup = _WorkspaceLookup(sqlite_session)
-    workspaces = _Workspaces(identity=lookup, management=lookup)
-    end_users = _EndUsers(EndUser(id="machine-user", tenant_id=tenant.id, app_id=app.id, type=EndUserType.OPENAPI))
-    admission = _AdmissionServices(
-        resource_access_tokens=build_resource_access_token_service(database_client=get_session_maker()),
-        workspaces=workspaces,
-    )
+    flask_app.extensions["application_services"] = account_application_services
     with (
-        patch("controllers.openapi.auth.resource_access.application_services", lambda: admission),
         patch("controllers.openapi.auth.bearer.enforce_bearer_rate_limit", _skipped),
-        patch(
-            "controllers.openapi.auth.subjects.application_services",
-            lambda: _CallerServices(app_scoped_end_users=_EndUserCommands(commands=end_users)),
-        ),
         patch("controllers.openapi.auth.pipelines._mount_flask_login", _skipped),
         patch("controllers.openapi.auth.requirements.emit_wrong_surface", _skipped),
-        patch(
-            "controllers.openapi.apps.application_services",
-            lambda: _AppListServices(apps=app_services, workspaces=workspaces),
-        ),
     ):
-        yield flask_app, app.id, token.id, tenant.id, end_users
+        yield flask_app, app.id, token.id, tenant.id
 
 
 def call(
@@ -176,33 +104,36 @@ def call(
         return view()
 
 
+# spec: openapi-auth/run-an-app-inside-the-bindings
 def test_bound_app_uses_machine_end_user_without_account(resource_fixture: ResourceFixture) -> None:
-    flask_app, app_id, token_id, tenant_id, end_users = resource_fixture
+    flask_app, app_id, token_id, tenant_id = resource_fixture
     data = call(flask_app, app_id)
     assert data.subject.caller_role == CreatorUserRole.END_USER
     assert data.subject.account_id is None
     assert data.app.id == app_id
-    [asked] = end_users.calls
-    assert asked["type"] is EndUserType.OPENAPI
-    assert asked["user_id"] == f"resource-token:{token_id}"
-    assert asked["tenant_id"] == tenant_id
+    assert data.end_user.type == EndUserType.OPENAPI
+    assert data.end_user.external_user_id == f"resource-token:{token_id}"
+    assert data.end_user.tenant_id == tenant_id
+    assert data.end_user.app_id == app_id
 
 
-def test_rejects_unbound_app_before_creating_caller(resource_fixture: ResourceFixture) -> None:
-    flask_app, _, _, _, end_users = resource_fixture
+# spec: openapi-auth/app-outside-the-bindings-or-not-runnable
+def test_rejects_unbound_app_before_creating_caller(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
+    flask_app, _, _, _ = resource_fixture
     with pytest.raises(Forbidden, match="resource_not_authorized"):
         call(flask_app, str(uuid4()))
-    assert end_users.calls == []
+    assert sqlite_session.scalar(select(EndUser.id)) is None
 
 
 def test_rejects_other_workspace(resource_fixture: ResourceFixture) -> None:
-    flask_app, _, _, _, _ = resource_fixture
+    flask_app, _, _, _ = resource_fixture
     with pytest.raises(Forbidden, match="resource_not_authorized"):
         call(flask_app, workspace_id=str(uuid4()), scope=Scope.APPS_READ)
 
 
+# spec: openapi-auth/revoked-binding-takes-effect-immediately
 def test_binding_revocation_is_immediate(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
-    flask_app, app_id, token_id, _, _ = resource_fixture
+    flask_app, app_id, token_id, _ = resource_fixture
     call(flask_app, app_id)
     sqlite_session.execute(delete(ResourceAccessTokenRelation).where(ResourceAccessTokenRelation.token_id == token_id))
     sqlite_session.commit()
@@ -211,7 +142,7 @@ def test_binding_revocation_is_immediate(resource_fixture: ResourceFixture, sqli
 
 
 def test_token_revocation_is_immediate(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
-    flask_app, app_id, token_id, _, _ = resource_fixture
+    flask_app, app_id, token_id, _ = resource_fixture
     call(flask_app, app_id)
     sqlite_session.execute(delete(ResourceAccessToken).where(ResourceAccessToken.id == token_id))
     sqlite_session.commit()
@@ -220,7 +151,7 @@ def test_token_revocation_is_immediate(resource_fixture: ResourceFixture, sqlite
 
 
 def test_disabled_app_is_rejected(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
-    flask_app, app_id, _, _, _ = resource_fixture
+    flask_app, app_id, _, _ = resource_fixture
     app = sqlite_session.get(App, app_id)
     assert app is not None
     app.enable_api = False
@@ -232,28 +163,23 @@ def test_disabled_app_is_rejected(resource_fixture: ResourceFixture, sqlite_sess
 def test_app_discovery_rejects_token_with_no_remaining_bindings(
     resource_fixture: ResourceFixture, sqlite_session: Session
 ) -> None:
-    flask_app, _, token_id, tenant_id, _ = resource_fixture
+    flask_app, _, token_id, tenant_id = resource_fixture
     sqlite_session.execute(delete(ResourceAccessTokenRelation).where(ResourceAccessTokenRelation.token_id == token_id))
     sqlite_session.commit()
     with pytest.raises(Forbidden, match="resource_not_authorized"):
         call(flask_app, workspace_id=tenant_id, scope=Scope.APPS_READ)
 
 
+# spec: openapi-auth/account-only-operation
 def test_account_only_routes_reject_resource_token(resource_fixture: ResourceFixture) -> None:
-    flask_app, _, _, _, _ = resource_fixture
+    flask_app, _, _, _ = resource_fixture
     with pytest.raises(Forbidden, match="unsupported_token_type"):
         call(flask_app, scope=Scope.WORKSPACE_WRITE, allowed=frozenset({TokenType.OAUTH_ACCOUNT}))
 
 
-def test_invalid_token_is_unauthorized(resource_fixture: ResourceFixture) -> None:
-    flask_app, _, _, _, _ = resource_fixture
-    with flask_app.test_request_context("/"):
-        with pytest.raises(Unauthorized):
-            authenticate_resource_token("sk-invalid")
-
-
+# spec: openapi-auth/bound-workspace-unavailable
 def test_archived_workspace_is_rejected(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
-    flask_app, app_id, _, tenant_id, _ = resource_fixture
+    flask_app, app_id, _, tenant_id = resource_fixture
     tenant = sqlite_session.get(Tenant, tenant_id)
     assert tenant is not None
     tenant.status = TenantStatus.ARCHIVE
@@ -262,10 +188,11 @@ def test_archived_workspace_is_rejected(resource_fixture: ResourceFixture, sqlit
         call(flask_app, app_id)
 
 
+# spec: openapi-auth/credential-kinds-are-fixed-by-prefix
 def test_resource_token_has_workspace_read_scope(resource_fixture: ResourceFixture) -> None:
-    flask_app, _, _, tenant_id, _ = resource_fixture
-    with flask_app.test_request_context("/"):
-        identity = authenticate_resource_token("sk-test")
+    flask_app, _, _, tenant_id = resource_fixture
+    with flask_app.test_request_context("/", headers={"Authorization": "Bearer sk-test"}):
+        identity = admit_bearer()
     assert identity.scopes == frozenset({Scope.WORKSPACE_READ, Scope.APPS_READ, Scope.APPS_RUN})
     assert call(flask_app, scope=Scope.WORKSPACE_READ).workspace.id == tenant_id
 
@@ -273,7 +200,7 @@ def test_resource_token_has_workspace_read_scope(resource_fixture: ResourceFixtu
 def test_workspace_list_returns_only_token_tenant(resource_fixture: ResourceFixture, sqlite_session: Session) -> None:
     from controllers.openapi.workspaces import WorkspacesApi
 
-    flask_app, _, _, tenant_id, _ = resource_fixture
+    flask_app, _, _, tenant_id = resource_fixture
     other_tenant = Tenant(name="Other workspace")
     other_tenant.id = str(uuid4())
     sqlite_session.add(other_tenant)
@@ -296,7 +223,7 @@ def test_workspace_list_returns_only_token_tenant(resource_fixture: ResourceFixt
 def test_other_workspace_endpoints_reject_resource_token(resource_fixture: ResourceFixture, endpoint: str) -> None:
     from controllers.openapi.workspaces import WorkspaceByIdApi, WorkspaceMembersApi
 
-    flask_app, _, _, tenant_id, _ = resource_fixture
+    flask_app, _, _, tenant_id = resource_fixture
     methods = {
         "detail": WorkspaceByIdApi().get,
         "members": WorkspaceMembersApi().get,
@@ -317,7 +244,7 @@ def test_stop_task_rejects_other_token_owner(
 
     from controllers.openapi.app_run import AppTaskStopApi
 
-    flask_app, app_id, _, _, _ = resource_fixture
+    flask_app, app_id, _, _ = resource_fixture
     data = call(flask_app, app_id)
     from services.app_task_service import AppTaskControlService
     from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
@@ -328,25 +255,25 @@ def test_stop_task_rejects_other_token_owner(
         with pytest.raises(NotFound):
             inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), data, app_id, "task")
         assert redis.operations == []
-        redis.values["generate_task_belong:task"] = b"end-user-machine-user"
+        redis.values["generate_task_belong:task"] = f"end-user-{data.end_user.id}".encode()
         inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), data, app_id, "task")
         assert redis.values["generate_task_stopped:task"] == b"1"
 
 
-@pytest.mark.parametrize("search", ["list", "bound", "unbound"])
+@pytest.mark.parametrize("search", ["implicit", "list", "bound", "unbound"])
 def test_app_list_filters_unbound_apps_before_pagination(
     resource_fixture: ResourceFixture, sqlite_session: Session, search: str
 ) -> None:
     from controllers.openapi.apps import AppListApi
 
-    flask_app, app_id, _, tenant_id, _ = resource_fixture
+    flask_app, app_id, _, tenant_id = resource_fixture
     unbound = App(
         id=str(uuid4()), tenant_id=tenant_id, name="Unbound app", mode=AppMode.CHAT, enable_api=True, enable_site=False
     )
     sqlite_session.add(unbound)
     sqlite_session.commit()
-    query = {"workspace_id": tenant_id}
-    if search != "list":
+    query = {} if search == "implicit" else {"workspace_id": tenant_id}
+    if search in {"bound", "unbound"}:
         query["name"] = app_id if search == "bound" else unbound.id
     with flask_app.test_request_context(
         "/apps",

@@ -4,12 +4,13 @@ import uuid
 from enum import StrEnum
 
 from flask import request
-from werkzeug.exceptions import Forbidden, NotFound
+from werkzeug.exceptions import Forbidden, NotFound, Unauthorized
 
 from controllers.openapi.auth.context import Caller, Context, RouteContractError
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
 from extensions.ext_application_services import application_services
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
-from models.enums import AppStatus
+from models.enums import AppStatus, EndUserType
 from models.model import App, EndUser
 from services.app_service import AppService
 
@@ -58,9 +59,47 @@ def load_workspace(ctx: Context) -> Tenant:
 
 
 def load_caller(ctx: Context) -> Caller:
+    """Resolve the admitted caller once, caching only successful identity lookups or app user creation."""
     if ctx._caller is None:
-        ctx._caller = ctx.subject.resolve_caller(ctx, ctx.session)
+        ctx._caller = _fetch_caller(ctx)
     return ctx._caller
+
+
+def _fetch_caller(ctx: Context) -> Caller:
+    """Materialize a verified subject on demand, preserving the owner chain selected by admission.
+
+    Accounts bind only a previously loaded workspace. External callers resolve the addressed app.
+    Machine callers must use the resources already validated by the live token grant.
+    """
+    subject = ctx.subject
+    if isinstance(subject, AccountSubject):
+        account = application_services().accounts.identity.get_account_by_id(str(subject.account_id))
+        if account is None:
+            raise Unauthorized("account not found")
+        if ctx._workspace is not None:
+            account.set_current_tenant_with_session(ctx._workspace, session=ctx.session)
+        return account
+
+    user_id = subject.auth.end_user_key
+    if user_id is None:
+        raise Unauthorized("missing context for external user resolution")
+    if isinstance(subject, ExternalSsoSubject):
+        workspace, app = load_workspace(ctx), load_app(ctx)
+    else:
+        workspace, app = ctx.workspace, ctx.app
+    return application_services().app_scoped_end_users.commands.get_or_create_end_user_by_type(
+        EndUserType.OPENAPI, tenant_id=workspace.id, app_id=app.id, user_id=user_id
+    )
+
+
+def webapp_user_id(subject: Subject) -> str | None:
+    """Return the private-app account ID or None. Only an asserted SSO email triggers an exact lookup."""
+    if isinstance(subject, AccountSubject):
+        return str(subject.account_id) if subject.account_id is not None else None
+    if isinstance(subject, ExternalSsoSubject) and subject.auth.subject_email:
+        account = application_services().accounts.identity.get_account_by_email(subject.auth.subject_email)
+        return account.id if account is not None else None
+    return None
 
 
 def load_account(ctx: Context) -> Account:

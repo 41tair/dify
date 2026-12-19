@@ -48,6 +48,7 @@ from controllers.openapi.auth.loaders import (
     load_workspace_role,
     route_has_app,
     route_has_workspace,
+    webapp_user_id,
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from domain.plugins.permissions import PluginAction, TenantPluginInstallPermission
@@ -392,7 +393,7 @@ class CheckAppAccess(Requirement):
         if SystemFeatureService.get_public_system_features().webapp_auth.enabled:
             self._assert_mode_allowed(subject, access_mode)
         if access_mode == WebAppAccessMode.PRIVATE:
-            self._assert_private_app_permission(subject, ctx, session)
+            self._assert_private_app_permission(subject, ctx)
 
     def _access_mode(self, app_id: str) -> WebAppAccessMode | None:
         try:
@@ -409,8 +410,9 @@ class CheckAppAccess(Requirement):
         if access_mode not in subject.webapp_modes:
             raise Forbidden("subject_not_allowed_for_access_mode")
 
-    def _assert_private_app_permission(self, subject: Subject, ctx: Context, session: Session) -> None:
-        user_id = subject.webapp_user_id(session)
+    def _assert_private_app_permission(self, subject: Subject, ctx: Context) -> None:
+        """Require an identifiable account with private access before provisioning an app user."""
+        user_id = webapp_user_id(subject)
         if user_id is None:
             raise Forbidden("cannot resolve user for private app check")
         app_id = load_app(ctx).id
@@ -421,7 +423,8 @@ class CheckAppAccess(Requirement):
 class ResolveCaller(Requirement):
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if not subject.mounts_caller(ctx):
+        """Resolve callers only for applicable routes, after earlier admission requirements have passed."""
+        if not subject.mounts_caller(app_scoped=route_has_app(ctx)):
             return
         load_caller(ctx)
 

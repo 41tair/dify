@@ -24,7 +24,7 @@ from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from services.authorization_server.contracts import BearerVerifier, VerifiedBearer
 from services.enterprise.enterprise_service import EnterpriseService
-from tests.helpers.unit.controllers.openapi.auth._world import GRANT_ACCESS_SERVICES, verifying_with
+from tests.helpers.unit.controllers.openapi.auth._world import use_verifier
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 MCP_PATH = "/openapi/v1/mcp"
@@ -329,7 +329,7 @@ def test_each_request_authenticates_exactly_once(
     admitted_bearer: AdmittedWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     counter = _CountingVerifier(grant_access_module.application_services().authorization_server.verifier)
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(counter))
+    use_verifier(monkeypatch, counter)
     call = _rpc("tools/call", {"name": "dify_read", "arguments": {"op": "get.workspace", "input": {}}})
 
     for message in (_initialize(), _rpc("tools/list"), call):

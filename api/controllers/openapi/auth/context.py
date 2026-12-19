@@ -4,30 +4,26 @@ properties hand handlers the non-optional value, and raise when no requirement
 on the route loaded it, so a handler can never fetch its way past a missing
 declaration.
 
-A subject resolves its caller through the loaders, so the import of `Subject`
-here is type-only: a runtime one would close the cycle
-`context` -> `subjects` -> `loaders` -> `context`.
+The subject is a detached view of the verified credential. Only the loaders
+materialize its caller when a requirement needs one.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
+from controllers.openapi.auth.subjects import Subject
 from core.logging.context import get_request_id, get_trace_id
 from machinery.context import CallerIdentity, RequestContext
 from machinery.scope import UNRESTRICTED, IdScope
 from models.account import Account, Tenant, TenantAccountRole
 from models.model import App, EndUser
 from services.run_job import RunPlan
-
-if TYPE_CHECKING:
-    from controllers.openapi.auth.subjects import Subject
 
 type Caller = Account | EndUser
 

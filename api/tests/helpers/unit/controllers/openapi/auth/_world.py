@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import timedelta
 from typing import Final, NoReturn, override
-from unittest.mock import patch
 
 import pytest
 from flask import Flask
@@ -21,6 +20,7 @@ from werkzeug.test import TestResponse
 
 from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, SubjectType, TokenType
 from controllers.common import bearer_rate_limit
+from controllers.openapi.auth import bearer, grant_access
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.router import subject_router
@@ -36,7 +36,6 @@ from models.enums import AppStatus
 from models.model import AppMode, IconType
 from repositories.oauth.access_token_repository import SQLAlchemyOAuthAccessTokenRepository
 from services.authorization_server.contracts import (
-    AuthorizationUrlSettings,
     BearerVerifier,
     StoredGrant,
     VerifiedBearer,
@@ -65,8 +64,6 @@ SSO_EMAIL = "user@sso.com"
 SSO_ISSUER = "https://idp.example"
 GRANT_ID = "00000000-0000-0000-0000-000000000007"
 
-# Where openapi admission looks up the shared bearer check and the public URLs.
-GRANT_ACCESS_SERVICES: Final = "controllers.openapi.auth.grant_access.application_services"
 MOUNT: Final = "controllers.openapi.auth.pipelines._mount_flask_login"
 
 
@@ -175,22 +172,18 @@ def unlimited_bearers(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@dataclass(frozen=True)
-class _BearerCheck:
-    verifier: BearerVerifier
-    urls: AuthorizationUrlSettings
-
-
-@dataclass(frozen=True)
-class AdmissionServices:
-    """The application services openapi admission reads."""
-
-    authorization_server: _BearerCheck
-
-
-def verifying_with(verifier: BearerVerifier) -> AdmissionServices:
-    """Admission over ``verifier``, with the public URLs as currently configured."""
-    return AdmissionServices(authorization_server=_BearerCheck(verifier=verifier, urls=authorization_url_settings()))
+def use_verifier(monkeypatch: pytest.MonkeyPatch, verifier: BearerVerifier) -> None:
+    """Replace the OAuth port in the test composition while retaining the real PAT and resource services."""
+    services = bearer.application_services()
+    bound = replace(
+        services,
+        openapi_authentication=replace(services.openapi_authentication, oauth=verifier),
+        authorization_server=replace(
+            services.authorization_server, verifier=verifier, urls=authorization_url_settings()
+        ),
+    )
+    monkeypatch.setattr(bearer, "application_services", lambda: bound)
+    monkeypatch.setattr(grant_access, "application_services", lambda: bound)
 
 
 def openapi_verifier(sessions: sessionmaker[Session]) -> BearerVerifier:
@@ -235,7 +228,7 @@ def admit_for_real(
 ) -> str:
     """Seed a row for ``auth`` and point openapi admission at the real bearer check; returns the bearer."""
     unlimited_bearers(monkeypatch)
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
+    use_verifier(monkeypatch, openapi_verifier(sessions))
     return seed_token(sessions, auth, token=token)
 
 
@@ -286,7 +279,8 @@ def mount_probe(app: Flask) -> None:
 
 def call_route(app: Flask, *, auth: AuthContext, method: str, path: str) -> TestResponse:
     """``method`` on ``path`` with a bearer that admission verifies as ``auth``."""
-    with patch(GRANT_ACCESS_SERVICES, lambda: verifying_with(AdmittingVerifier(auth))):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        use_verifier(monkeypatch, AdmittingVerifier(auth))
         return app.test_client().open(
             path, method=method, headers={"Authorization": f"Bearer {auth.token_type.prefix}admitted"}
         )

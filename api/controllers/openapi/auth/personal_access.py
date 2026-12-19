@@ -1,43 +1,22 @@
 """Translate personal PAT policies to the existing Account admission pipeline."""
 
-import uuid
 from typing import override
 
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, ServiceUnavailable, Unauthorized
+from werkzeug.exceptions import Forbidden, Unauthorized
 
 from constants.oauth_bearer import TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenAccessDeniedError,
     PersonalAccessTokenInvalidError,
     PersonalAccessTokenNotFoundError,
-    PersonalAccessTokenSigningKeyUnavailableError,
 )
-
-
-def authenticate_personal_token(secret: str) -> AuthContext:
-    try:
-        record = application_services().personal_access_tokens.authenticate(secret)
-    except PersonalAccessTokenInvalidError:
-        raise Unauthorized("invalid bearer") from None
-    except PersonalAccessTokenSigningKeyUnavailableError:
-        raise ServiceUnavailable("Personal access token signing key is unavailable.") from None
-    return AuthContext(
-        token_type=TokenType.PERSONAL_ACCESS,
-        account_id=uuid.UUID(record.account_id),
-        token_id=uuid.UUID(record.summary.id),
-        expires_at=record.summary.expires_at,
-        subject_email=None,
-        subject_issuer=None,
-        client_id=None,
-    )
 
 
 class CheckPersonalAccess(Requirement):

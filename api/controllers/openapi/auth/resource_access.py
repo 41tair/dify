@@ -1,39 +1,19 @@
-"""Adapt machine credential authentication and authorization to OpenAPI admission."""
+"""Adapt machine credential authorization to OpenAPI admission."""
 
-import uuid
 from typing import override
 
 from flask import request
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, Unauthorized
+from werkzeug.exceptions import Forbidden
 
-from constants.oauth_bearer import TokenType
 from controllers.common.resource_access_token_errors import resource_access_token_errors
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
 from models.account import TenantStatus
 from models.enums import AppStatus
 from services.app_service import AppService
-from services.auth.resource_access_token_contracts import ResourceAccessTokenInvalidError
-
-
-def authenticate_resource_token(token: str) -> AuthContext:
-    try:
-        access = application_services().resource_access_tokens.authenticate(token)
-    except ResourceAccessTokenInvalidError as error:
-        raise Unauthorized("invalid_bearer") from error
-    return AuthContext(
-        subject_email=None,
-        subject_issuer=None,
-        account_id=None,
-        client_id=None,
-        token_id=uuid.UUID(access.token_id),
-        token_type=TokenType.RESOURCE_ACCESS,
-        expires_at=None,
-    )
 
 
 class CheckResourceAccess(Requirement):
