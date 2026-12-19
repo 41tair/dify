@@ -1,0 +1,76 @@
+"""Check the plugin runtime transaction around framing, before deferred message consumption."""
+
+from typing import override
+
+import pytest
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
+
+from core.tools.__base.tool import Tool
+from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
+from core.tools.tool_manager import ToolManager
+from extensions.ext_application_services import ApplicationServices
+from models.model import EndUser
+from tests.helpers.unit.model_factories import make_end_user
+
+
+class _WritingTool(Tool):
+    @override
+    def tool_provider_type(self) -> ToolProviderType:
+        return ToolProviderType.BUILT_IN
+
+    @override
+    def _invoke(
+        self,
+        session: Session,
+        user_id: str,
+        tool_parameters: dict[str, object],
+        conversation_id: str | None = None,
+        app_id: str | None = None,
+        message_id: str | None = None,
+    ) -> ToolInvokeMessage:
+        session.add(make_end_user(end_user_id=user_id))
+        session.flush()
+        return self.create_text_message("ok")
+
+
+@pytest.mark.parametrize("fail_framing", [True, False])
+def test_tool_transaction_ends_before_stream(
+    application_service_graph: ApplicationServices,
+    sqlite_engine: Engine,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_framing: bool,
+) -> None:
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    identity = ToolIdentity(author="author", name="write", label=I18nObject(en_US="write"), provider="local")
+    tool = _WritingTool(entity=ToolEntity(identity=identity), runtime=ToolRuntime(tenant_id="tenant-1"))
+
+    def runtime(*_args: object, **_kwargs: object) -> Tool:
+        assert pool.checkedout() == 0
+        return tool
+
+    monkeypatch.setattr(ToolManager, "get_tool_runtime_from_plugin", runtime)
+    invocation = application_service_graph.plugin_tools.invoke_tool(
+        tenant_id="tenant-1",
+        user_id="end-user",
+        tool_type=ToolProviderType.BUILT_IN,
+        provider="local",
+        tool_name="write",
+        tool_parameters={},
+    )
+    if fail_framing:
+        with pytest.raises(RuntimeError, match="framing"), invocation:
+            raise RuntimeError("framing")
+        assert pool.checkedout() == 0
+        assert sqlite_session.scalar(select(EndUser)) is None
+    else:
+        with invocation as messages:
+            assert pool.checkedout() == 1
+        assert pool.checkedout() == 0
+        assert list(messages) == [tool.create_text_message("ok")]
+        assert sqlite_session.scalar(select(EndUser.id)) == "end-user"

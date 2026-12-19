@@ -1,10 +1,8 @@
 import re
 
 from flask_restx import Resource
-from sqlalchemy.orm import Session
 
 from configs import dify_config
-from controllers.console.app.wraps import with_session
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.plugin.wraps import get_user_tenant, plugin_data
@@ -36,7 +34,6 @@ from core.plugin.entities.request import (
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from graphon.model_runtime.errors.invoke import (
     InvokeConnectionError,
     InvokeRateLimitError,
@@ -44,9 +41,6 @@ from graphon.model_runtime.errors.invoke import (
 )
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import length_prefixed_response
-from models import Account, Tenant
-from models.model import EndUser
-from services.file_request_service import FileRequestService
 from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
 
 
@@ -107,9 +101,9 @@ class PluginInvokeLLMApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeLLM):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeLLM):
         def generator():
-            response = PluginModelBackwardsInvocation.invoke_llm(user_model.id, tenant_model, payload)
+            response = PluginModelBackwardsInvocation.invoke_llm(user_id, tenant_id, payload)
             return PluginModelBackwardsInvocation.convert_to_event_stream(response)
 
         return length_prefixed_response(0xF, generator())
@@ -130,11 +124,9 @@ class PluginInvokeLLMWithStructuredOutputApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeLLMWithStructuredOutput):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeLLMWithStructuredOutput):
         def generator():
-            response = PluginModelBackwardsInvocation.invoke_llm_with_structured_output(
-                user_model.id, tenant_model, payload
-            )
+            response = PluginModelBackwardsInvocation.invoke_llm_with_structured_output(user_id, tenant_id, payload)
             return PluginModelBackwardsInvocation.convert_to_event_stream(response)
 
         return length_prefixed_response(0xF, generator())
@@ -155,13 +147,13 @@ class PluginInvokeTextEmbeddingApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeTextEmbedding):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeTextEmbedding):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=PluginModelBackwardsInvocation.invoke_text_embedding(
-                        user_id=user_model.id,
-                        tenant=tenant_model,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
                         payload=payload,
                     )
                 )
@@ -185,13 +177,13 @@ class PluginInvokeMultimodalEmbeddingApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeMultimodalEmbedding):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeMultimodalEmbedding):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=PluginModelBackwardsInvocation.invoke_multimodal_embedding(
-                        user_id=user_model.id,
-                        tenant=tenant_model,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
                         payload=payload,
                     )
                 )
@@ -211,13 +203,13 @@ class PluginInvokeRerankApi(Resource):
     @inner_api_ns.doc(
         responses={200: "Rerank successful", 401: "Unauthorized - invalid API key", 404: "Service not available"}
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeRerank):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeRerank):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=PluginModelBackwardsInvocation.invoke_rerank(
-                        user_id=user_model.id,
-                        tenant=tenant_model,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
                         payload=payload,
                     )
                 )
@@ -241,13 +233,13 @@ class PluginModelCatalogApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestListModels):
+    def post(self, user_id: str, tenant_id: str, payload: RequestListModels):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=PluginModelBackwardsInvocation.list_models(
-                        tenant_id=tenant_model.id,
-                        user_id=user_model.id,
+                        tenant_id=tenant_id,
+                        user_id=user_id,
                         payload=payload,
                     )
                 )
@@ -275,13 +267,13 @@ class PluginInvokeDatasourceApi(Resource):
     )
     def post(
         self,
-        user_model: Account | EndUser,
-        tenant_model: Tenant,
+        user_id: str,
+        tenant_id: str,
         payload: RequestInvokeDatasource,
     ):
         response = PluginDatasourceBackwardsInvocation.invoke(
-            user_id=user_model.id,
-            tenant=tenant_model,
+            user_id=user_id,
+            tenant_id=tenant_id,
             payload=payload,
         )
         return length_prefixed_response(
@@ -305,11 +297,11 @@ class PluginInvokeTTSApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeTTS):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeTTS):
         def generator():
             response = PluginModelBackwardsInvocation.invoke_tts(
-                user_id=user_model.id,
-                tenant=tenant_model,
+                user_id=user_id,
+                tenant_id=tenant_id,
                 payload=payload,
             )
             return PluginModelBackwardsInvocation.convert_to_event_stream(response)
@@ -328,13 +320,13 @@ class PluginInvokeSpeech2TextApi(Resource):
     @inner_api_ns.doc(
         responses={200: "Speech2Text successful", 401: "Unauthorized - invalid API key", 404: "Service not available"}
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeSpeech2Text):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeSpeech2Text):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=PluginModelBackwardsInvocation.invoke_speech2text(
-                        user_id=user_model.id,
-                        tenant=tenant_model,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
                         payload=payload,
                     )
                 )
@@ -354,13 +346,13 @@ class PluginInvokeModerationApi(Resource):
     @inner_api_ns.doc(
         responses={200: "Moderation successful", 401: "Unauthorized - invalid API key", 404: "Service not available"}
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeModeration):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeModeration):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=PluginModelBackwardsInvocation.invoke_moderation(
-                        user_id=user_model.id,
-                        tenant=tenant_model,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
                         payload=payload,
                     )
                 )
@@ -384,23 +376,18 @@ class PluginInvokeToolApi(Resource):
             404: "Service not available",
         }
     )
-    @with_session
-    def post(self, session: Session, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeTool):
-        def generator():
-            return BaseBackwardsInvocation.convert_to_event_stream(
-                application_services().plugin_tools.invoke_tool(
-                    session=session,
-                    tenant_id=tenant_model.id,
-                    user_id=user_model.id,
-                    tool_type=ToolProviderType.value_of(payload.tool_type),
-                    provider=payload.provider,
-                    tool_name=payload.tool,
-                    tool_parameters=payload.tool_parameters,
-                    credential_id=payload.credential_id,
-                ),
-            )
-
-        return length_prefixed_response(0xF, generator())
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeTool):
+        # Frame the response before committing, without retaining the transaction during streaming.
+        with application_services().plugin_tools.invoke_tool(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            tool_type=ToolProviderType.value_of(payload.tool_type),
+            provider=payload.provider,
+            tool_name=payload.tool,
+            tool_parameters=payload.tool_parameters,
+            credential_id=payload.credential_id,
+        ) as response:
+            return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
 
 
 @inner_api_ns.route("/invoke/parameter-extractor")
@@ -418,13 +405,13 @@ class PluginInvokeParameterExtractorNodeApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeParameterExtractorNode):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeParameterExtractorNode):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=application_services().plugin_nodes.invoke_parameter_extractor(
-                        tenant_id=tenant_model.id,
-                        user_id=user_model.id,
+                        tenant_id=tenant_id,
+                        user_id=user_id,
                         parameters=payload.parameters,
                         model_config=payload.model,
                         instruction=payload.instruction,
@@ -451,13 +438,13 @@ class PluginInvokeQuestionClassifierNodeApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeQuestionClassifierNode):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeQuestionClassifierNode):
         try:
             return jsonable_encoder(
                 BaseBackwardsInvocationResponse(
                     data=application_services().plugin_nodes.invoke_question_classifier(
-                        tenant_id=tenant_model.id,
-                        user_id=user_model.id,
+                        tenant_id=tenant_id,
+                        user_id=user_id,
                         query=payload.query,
                         model_config=payload.model,
                         classes=payload.classes,
@@ -484,22 +471,19 @@ class PluginInvokeAppApi(Resource):
             404: "Service not available",
         }
     )
-    @with_session
-    def post(self, session: Session, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeApp):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeApp):
         """Invoke an app after the invocation owner verifies tenant ownership before model work."""
-        response = application_services().plugin_apps.invoke_app(
-            session=session,
+        with application_services().plugin_apps.invoke_app(
             app_id=payload.app_id,
-            user_id=user_model.id,
-            tenant_id=tenant_model.id,
+            user_id=user_id,
+            tenant_id=tenant_id,
             conversation_id=payload.conversation_id,
             query=payload.query,
             stream=payload.response_mode == "streaming",
             inputs=payload.inputs,
             files=payload.files,
-        )
-
-        return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
+        ) as response:
+            return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
 
 
 @inner_api_ns.route("/invoke/encrypt")
@@ -517,14 +501,12 @@ class PluginInvokeEncryptApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeEncrypt):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeEncrypt):
         """
         encrypt or decrypt data
         """
         try:
-            return BaseBackwardsInvocationResponse(
-                data=PluginEncrypter.invoke_encrypt(tenant_model, payload)
-            ).model_dump()
+            return BaseBackwardsInvocationResponse(data=PluginEncrypter.invoke_encrypt(tenant_id, payload)).model_dump()
         except Exception as e:
             return BaseBackwardsInvocationResponse(error=str(e)).model_dump()
 
@@ -544,13 +526,13 @@ class PluginInvokeSummaryApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestInvokeSummary):
+    def post(self, user_id: str, tenant_id: str, payload: RequestInvokeSummary):
         try:
             return BaseBackwardsInvocationResponse(
                 data={
                     "summary": PluginModelBackwardsInvocation.invoke_summary(
-                        user_id=user_model.id,
-                        tenant=tenant_model,
+                        user_id=user_id,
+                        tenant_id=tenant_id,
                         payload=payload,
                     )
                 }
@@ -574,13 +556,13 @@ class PluginUploadFileRequestApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestRequestUploadFile):
+    def post(self, user_id: str, tenant_id: str, payload: RequestRequestUploadFile):
         # generate signed url
         uri = get_signed_file_uri_for_plugin(
             filename=payload.filename,
             mimetype=payload.mimetype,
-            tenant_id=tenant_model.id,
-            user_id=user_model.id,
+            tenant_id=tenant_id,
+            user_id=user_id,
             conversation_id=payload.conversation_id,
         )
         url = bind_file_uri(uri, dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
@@ -609,12 +591,10 @@ class PluginDownloadFileRequestApi(Resource):
         the Plugin-selected external or internal files base URL, then returns
         the existing backward-invocation envelope.
         """
-        tenant_model = db.session.get(Tenant, payload.tenant_id)
-        if tenant_model is None:
-            raise ValueError("tenant not found")
-
-        result = FileRequestService().request_download(
-            tenant_id=tenant_model.id,
+        services = application_services()
+        tenant_id = services.inner_admission.require_tenant(payload.tenant_id)
+        result = services.file_requests.request_download(
+            tenant_id=tenant_id,
             user_id=payload.user_id,
             user_from=payload.user_from,
             invoke_from=payload.invoke_from,
@@ -648,7 +628,7 @@ class PluginFetchAppInfoApi(Resource):
             404: "Service not available",
         }
     )
-    def post(self, user_model: Account | EndUser, tenant_model: Tenant, payload: RequestFetchAppInfo):
+    def post(self, user_id: str, tenant_id: str, payload: RequestFetchAppInfo):
         return BaseBackwardsInvocationResponse(
-            data=application_services().plugin_apps.fetch_app_info(payload.app_id, tenant_model.id)
+            data=application_services().plugin_apps.fetch_app_info(payload.app_id, tenant_id)
         ).model_dump()

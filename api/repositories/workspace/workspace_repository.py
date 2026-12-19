@@ -457,6 +457,11 @@ class WorkspaceRepository(
                 raise WorkspaceNotFoundError()
             return replace(self._account_snapshot(session, tenant, account_id), current=True)
 
+    def resolve_id(self, workspace_id: str) -> str | None:
+        """Read only the persisted ID for trusted inner callers, returning None on a miss."""
+        with self._session_factory() as session:
+            return session.scalar(select(Tenant.id).where(Tenant.id == workspace_id))
+
     def get(self, workspace_id: str) -> WorkspaceSnapshot | None:
         with self._session_factory() as session:
             tenant = session.get(Tenant, workspace_id)

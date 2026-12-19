@@ -2,16 +2,22 @@
 Unit tests for inner_api auth decorators
 """
 
+from base64 import b64encode
 from collections.abc import Callable
+from hashlib import sha1
+from hmac import new as hmac_new
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from flask import Flask
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import QueuePool
 from werkzeug.exceptions import HTTPException, NotFound
 
 from controllers.inner_api.wraps import (
+    InnerApiUnauthorizedError,
+    agent_inner_api_only,
     enterprise_inner_api_only,
     enterprise_inner_api_user_auth,
     inner_api_only,
@@ -19,8 +25,10 @@ from controllers.inner_api.wraps import (
     plugin_inner_api_only,
 )
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from models.enums import EndUserType
 from models.model import EndUser
+from services.entities.inner_api import InnerEndUser
 
 
 @pytest.fixture(autouse=True)
@@ -217,16 +225,42 @@ class TestEnterpriseInnerApiUserAuth:
 
         assert result == "no_user"
 
-    @pytest.mark.parametrize("sqlite_session", [(EndUser,)], indirect=True)
-    def test_should_inject_user_when_hmac_signature_valid(self, app: Flask, sqlite_session: Session) -> None:
+    @pytest.mark.parametrize("prefix", ["Bearer ", ""])
+    def test_signed_missing_user_is_explicitly_none(
+        self, app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch, prefix: str
+    ) -> None:
+        """A verified lookup miss differs from an absent or invalid signature."""
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+        user_id = _stable_uuid("missing")
+        token = b64encode(hmac_new(b"valid_key", f"DIFY {user_id}".encode(), sha1).digest()).decode()
+
+        @enterprise_inner_api_user_auth
+        def view(**kwargs: object) -> dict[str, object]:
+            return kwargs
+
+        with app.test_request_context(
+            headers={"Authorization": f"{prefix}{user_id}:{token}", "X-Inner-Api-Key": "valid_key"}
+        ):
+            assert view() == {"user": None}
+
+    def test_should_inject_user_when_hmac_signature_valid(
+        self,
+        app: Flask,
+        sqlite_session: Session,
+        application_service_graph: ApplicationServices,
+        monkeypatch: pytest.MonkeyPatch,
+        sqlite_engine: Engine,
+    ) -> None:
         """Test that user is injected when HMAC signature is valid"""
         # Arrange
-        from base64 import b64encode
-        from hashlib import sha1
-        from hmac import new as hmac_new
+        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+
+        pool = sqlite_engine.pool
+        assert isinstance(pool, QueuePool)
 
         @enterprise_inner_api_user_auth
         def protected_view(**kwargs: object) -> object:
+            assert pool.checkedout() == 0
             return kwargs.get("user")
 
         # Calculate valid HMAC signature
@@ -246,14 +280,13 @@ class TestEnterpriseInnerApiUserAuth:
         sqlite_session.add(end_user)
         sqlite_session.commit()
 
-        # Act
         with app.test_request_context(
             headers={"Authorization": f"Bearer {user_id}:{valid_signature}", "X-Inner-Api-Key": inner_api_key}
         ):
             result = protected_view()
 
         # Assert
-        assert isinstance(result, EndUser)
+        assert isinstance(result, InnerEndUser)
         assert result.id == end_user.id
         assert result.tenant_id == end_user.tenant_id
         assert result.session_id == "inner-api-session"
@@ -349,3 +382,43 @@ class TestKnowledgeFSInnerApiOnly:
                 protected_view()
 
         assert exc_info.value.code == 404
+
+
+@pytest.mark.parametrize("guard", [agent_inner_api_only, plugin_inner_api_only])
+@pytest.mark.parametrize("key", [None, "", "valid_key", "valid_plugin_key"])
+def test_shared_bridge_key(
+    app: Flask,
+    guard: Callable[[Callable[[], str]], Callable[[], str]],
+    key: str | None,
+    config_overrides: Callable[..., None],
+) -> None:
+    """Only the configured plugin key admits either bridge, even with enterprise access disabled."""
+    config_overrides(INNER_API=False)
+
+    @guard
+    def view() -> str:
+        return "ok"
+
+    with app.test_request_context(headers={} if key is None else {"X-Inner-Api-Key": key}):
+        if key == "valid_plugin_key":
+            assert view() == "ok"
+        else:
+            with pytest.raises(NotFound):
+                view()
+
+
+def test_enterprise_failure_contract(app: Flask) -> None:
+    """A plugin credential cannot authorize enterprise calls."""
+
+    @inner_api_only
+    def view() -> None:
+        pytest.fail("invalid credentials must stop before the view")
+
+    with app.test_request_context(headers={"X-Inner-Api-Key": "valid_plugin_key"}):
+        with pytest.raises(InnerApiUnauthorizedError) as failure:
+            view()
+        assert (failure.value.code, failure.value.error_code, failure.value.description) == (
+            401,
+            "inner_api_unauthorized",
+            "Unauthorized.",
+        )

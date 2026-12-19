@@ -185,7 +185,7 @@ class TestPluginAppInvocationService:
         mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
         route = mocker.patch.object(self.service, route_method, return_value={"routed": True})
 
-        result = self.service.invoke_app(
+        with self.service.invoke_app(
             app_id="app",
             user_id="user",
             tenant_id="tenant",
@@ -194,10 +194,8 @@ class TestPluginAppInvocationService:
             stream=False,
             inputs={"x": 1},
             files=[],
-            session=self.session,
-        )
-
-        assert result == {"routed": True}
+        ) as result:
+            assert result == {"routed": True}
         assert route.call_count == 1
         assert self.service._knowledge_retrieval is self.knowledge_retrieval
 
@@ -210,7 +208,7 @@ class TestPluginAppInvocationService:
         self.end_users.result = end_user
         route = mocker.patch.object(self.service, "invoke_workflow_app", return_value={"ok": True})
 
-        result = self.service.invoke_app(
+        with self.service.invoke_app(
             app_id="app",
             user_id="",
             tenant_id="tenant",
@@ -219,10 +217,8 @@ class TestPluginAppInvocationService:
             stream=True,
             inputs={},
             files=[],
-            session=self.session,
-        )
-
-        assert result == {"ok": True}
+        ) as result:
+            assert result == {"ok": True}
         assert self.end_users.calls == [(app.tenant_id, app.id, None)]
         assert route.call_args.args[1] is workflow
         assert route.call_args.args[2] is end_user
@@ -232,7 +228,7 @@ class TestPluginAppInvocationService:
         mocker.patch.object(self.service, "_get_user", return_value=_end_user())
 
         with pytest.raises(ValueError, match="missing query"):
-            self.service.invoke_app(
+            with self.service.invoke_app(
                 app_id="app",
                 user_id="user",
                 tenant_id="tenant",
@@ -241,8 +237,8 @@ class TestPluginAppInvocationService:
                 stream=False,
                 inputs={},
                 files=[],
-                session=self.session,
-            )
+            ):
+                pytest.fail("invalid invocation must not produce a response")
 
     def test_invoke_app_unexpected_mode_raises(self, mocker: MockerFixture) -> None:
         app = _app()
@@ -255,7 +251,7 @@ class TestPluginAppInvocationService:
         mocker.patch.object(self.service, "_get_user", return_value=_end_user())
 
         with pytest.raises(ValueError, match="unexpected app type"):
-            self.service.invoke_app(
+            with self.service.invoke_app(
                 app_id="app",
                 user_id="user",
                 tenant_id="tenant",
@@ -264,8 +260,8 @@ class TestPluginAppInvocationService:
                 stream=False,
                 inputs={},
                 files=[],
-                session=self.session,
-            )
+            ):
+                pytest.fail("invalid invocation must not produce a response")
 
     @pytest.mark.parametrize(
         ("mode", "generator_path", "expected_constructor_kwargs"),
@@ -406,7 +402,7 @@ class TestPluginAppInvocationService:
         mocker.patch.object(self.service, "_get_user", return_value=_end_user())
         mocker.patch.object(self.service, "_get_workflow", return_value=None)
         with pytest.raises(ValueError, match="unexpected app type"):
-            self.service.invoke_app(
+            with self.service.invoke_app(
                 app_id="app",
                 user_id="user",
                 tenant_id="tenant",
@@ -415,8 +411,8 @@ class TestPluginAppInvocationService:
                 stream=False,
                 inputs={},
                 files=[],
-                session=self.session,
-            )
+            ):
+                pytest.fail("invalid invocation must not produce a response")
 
     def test_invoke_completion_app(self, mocker: MockerFixture) -> None:
         generator = mocker.patch("services.plugin.app_invocation.CompletionAppGenerator")
@@ -563,7 +559,7 @@ class TestPluginAppInvocationService:
         self.end_users.result = end_user
         route = mocker.patch.object(self.service, "invoke_workflow_app", return_value={"ok": True})
 
-        result = self.service.invoke_app(
+        with self.service.invoke_app(
             app_id="app",
             user_id="wecom-sender-1",
             tenant_id="tenant",
@@ -572,10 +568,8 @@ class TestPluginAppInvocationService:
             stream=True,
             inputs={},
             files=[],
-            session=self.session,
-        )
-
-        assert result == {"ok": True}
+        ) as result:
+            assert result == {"ok": True}
         assert self.end_users.calls == [(app.tenant_id, app.id, "wecom-sender-1")]
         assert route.call_args.args[2] is end_user
 

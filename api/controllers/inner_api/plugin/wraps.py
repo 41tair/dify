@@ -1,17 +1,13 @@
+"""Plugin callback admission and payload validation in wire order."""
+
 from collections.abc import Callable
 from functools import wraps
 
-from flask import current_app, request
-from flask_login import user_logged_in
+from flask import request
 from pydantic import BaseModel
-from sqlalchemy.orm import sessionmaker
 
-from extensions.ext_database import db
-from libs.login import current_user
-from models.account import Tenant
-from models.enums import DEFAULT_END_USER_SESSION_ID
-from models.model import EndUser
-from repositories.plugin_end_user_repository import resolve_plugin_end_user_in_session
+from extensions.ext_application_services import application_services
+from extensions.ext_login import bind_inner_end_user
 
 
 class TenantUserPayload(BaseModel):
@@ -19,47 +15,17 @@ class TenantUserPayload(BaseModel):
     user_id: str
 
 
-def get_user(tenant_id: str, user_id: str | None) -> EndUser:
-    """Resolve an untrusted plugin user id within the caller's tenant.
-
-    The legacy plugin wrapper requires a committed, detached EndUser model.
-    Shared persistence resolution treats the id only as an end user; failures
-    continue to surface as ValueError("user not found").
-    """
-    try:
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as session:
-            return resolve_plugin_end_user_in_session(session, tenant_id=tenant_id, user_id=user_id)
-    except Exception as exc:
-        raise ValueError("user not found") from exc
-
-
 def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
+    """Resolve the callback identity before setup, bridge credentials and command validation."""
+
     @wraps(view_func)
     def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
+        """Publish login only after successful resolution and pass the persisted IDs to the handler."""
         payload = TenantUserPayload.model_validate(request.get_json(silent=True) or {})
-
-        user_id = payload.user_id
-        tenant_id = payload.tenant_id
-
-        if not tenant_id:
-            raise ValueError("tenant_id is required")
-
-        if not user_id:
-            user_id = DEFAULT_END_USER_SESSION_ID
-
-        tenant_model = db.session.get(Tenant, tenant_id)
-
-        if not tenant_model:
-            raise ValueError("tenant not found")
-
-        kwargs["tenant_model"] = tenant_model
-
-        user = get_user(tenant_id, user_id)
-        kwargs["user_model"] = user
-
-        current_app.login_manager._update_request_context_with_user(user)  # type: ignore
-        user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore
-
+        identity = application_services().inner_admission.plugin_user(payload.tenant_id, payload.user_id)
+        bind_inner_end_user(identity)
+        kwargs["tenant_id"] = identity.tenant_id
+        kwargs["user_id"] = identity.id
         return view_func(*args, **kwargs)
 
     return decorated_view

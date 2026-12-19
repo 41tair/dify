@@ -46,7 +46,6 @@ from graphon.model_runtime.entities.message_entities import (
     UserPromptMessage,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
-from models.account import Tenant
 from models.provider_ids import ModelProviderID
 
 
@@ -128,13 +127,13 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
 
     @classmethod
     def invoke_llm(
-        cls, user_id: str, tenant: Tenant, payload: RequestInvokeLLM
+        cls, user_id: str, tenant_id: str, payload: RequestInvokeLLM
     ) -> Generator[LLMResultChunk] | LLMResult:
         """
         invoke llm
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -178,13 +177,13 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
 
     @classmethod
     def invoke_llm_with_structured_output(
-        cls, user_id: str, tenant: Tenant, payload: RequestInvokeLLMWithStructuredOutput
+        cls, user_id: str, tenant_id: str, payload: RequestInvokeLLMWithStructuredOutput
     ):
         """
         invoke llm with structured output
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -238,12 +237,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
             return handle_non_streaming(response)
 
     @classmethod
-    def invoke_text_embedding(cls, user_id: str, tenant: Tenant, payload: RequestInvokeTextEmbedding):
+    def invoke_text_embedding(cls, user_id: str, tenant_id: str, payload: RequestInvokeTextEmbedding):
         """
         invoke text embedding
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -260,12 +259,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
     def invoke_multimodal_embedding(
         cls,
         user_id: str,
-        tenant: Tenant,
+        tenant_id: str,
         payload: RequestInvokeMultimodalEmbedding,
     ):
         """Invoke multimodal embedding through the tenant-bound model instance."""
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -281,12 +280,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         return response
 
     @classmethod
-    def invoke_rerank(cls, user_id: str, tenant: Tenant, payload: RequestInvokeRerank):
+    def invoke_rerank(cls, user_id: str, tenant_id: str, payload: RequestInvokeRerank):
         """
         invoke rerank
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -374,12 +373,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         )
 
     @classmethod
-    def invoke_tts(cls, user_id: str, tenant: Tenant, payload: RequestInvokeTTS):
+    def invoke_tts(cls, user_id: str, tenant_id: str, payload: RequestInvokeTTS):
         """
         invoke tts
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -396,12 +395,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         return handle()
 
     @classmethod
-    def invoke_speech2text(cls, user_id: str, tenant: Tenant, payload: RequestInvokeSpeech2Text):
+    def invoke_speech2text(cls, user_id: str, tenant_id: str, payload: RequestInvokeSpeech2Text):
         """
         invoke speech2text
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -422,12 +421,12 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
             }
 
     @classmethod
-    def invoke_moderation(cls, user_id: str, tenant: Tenant, payload: RequestInvokeModeration):
+    def invoke_moderation(cls, user_id: str, tenant_id: str, payload: RequestInvokeModeration):
         """
         invoke moderation
         """
         model_instance = cls._get_bound_model_instance(
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             user_id=user_id,
             provider=payload.provider,
             model_type=payload.model_type,
@@ -464,7 +463,7 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
     def invoke_system_model(
         cls,
         user_id: str,
-        tenant: Tenant,
+        tenant_id: str,
         prompt_messages: list[PromptMessage],
     ) -> LLMResult:
         """
@@ -472,7 +471,7 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         """
         return ModelInvocationUtils.invoke(
             user_id=user_id,
-            tenant_id=tenant.id,
+            tenant_id=tenant_id,
             tool_type=ToolProviderType.PLUGIN,
             tool_name="plugin",
             prompt_messages=prompt_messages,
@@ -481,11 +480,11 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         )
 
     @classmethod
-    def invoke_summary(cls, user_id: str, tenant: Tenant, payload: RequestInvokeSummary):
+    def invoke_summary(cls, user_id: str, tenant_id: str, payload: RequestInvokeSummary):
         """
         invoke summary
         """
-        max_tokens = cls.get_system_model_max_tokens(tenant_id=tenant.id, user_id=user_id)
+        max_tokens = cls.get_system_model_max_tokens(tenant_id=tenant_id, user_id=user_id)
         content = payload.text
 
         summary_prompt = """You are a professional language researcher, you are interested in the language
@@ -502,7 +501,7 @@ Here is the extra instruction you need to follow:
 
         if (
             cls.get_prompt_tokens(
-                tenant_id=tenant.id,
+                tenant_id=tenant_id,
                 prompt_messages=[UserPromptMessage(content=content)],
                 user_id=user_id,
             )
@@ -512,7 +511,7 @@ Here is the extra instruction you need to follow:
 
         def get_prompt_tokens(content: str) -> int:
             return cls.get_prompt_tokens(
-                tenant_id=tenant.id,
+                tenant_id=tenant_id,
                 prompt_messages=[
                     SystemPromptMessage(content=summary_prompt.replace("{payload.instruction}", payload.instruction)),
                     UserPromptMessage(content=content),
@@ -523,7 +522,7 @@ Here is the extra instruction you need to follow:
         def summarize(content: str) -> str:
             summary = cls.invoke_system_model(
                 user_id=user_id,
-                tenant=tenant,
+                tenant_id=tenant_id,
                 prompt_messages=[
                     SystemPromptMessage(content=summary_prompt.replace("{payload.instruction}", payload.instruction)),
                     UserPromptMessage(content=content),
@@ -573,7 +572,7 @@ Here is the extra instruction you need to follow:
 
         if (
             cls.get_prompt_tokens(
-                tenant_id=tenant.id,
+                tenant_id=tenant_id,
                 prompt_messages=[UserPromptMessage(content=result)],
                 user_id=user_id,
             )
@@ -581,7 +580,7 @@ Here is the extra instruction you need to follow:
         ):
             return cls.invoke_summary(
                 user_id=user_id,
-                tenant=tenant,
+                tenant_id=tenant_id,
                 payload=RequestInvokeSummary(text=result, instruction=payload.instruction),
             )
 
