@@ -13,7 +13,7 @@ from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from models.enums import EndUserType
 from models.model import App, EndUser
-from services.app_definition_query_service import AppSiteConfiguration
+from services.app.definition_contracts import AppSiteConfiguration
 from services.web_app_runtime_query_service import (
     WebAppBootstrap,
     WebAppRuntimeUnavailableError,

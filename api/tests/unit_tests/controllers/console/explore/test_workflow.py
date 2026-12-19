@@ -21,7 +21,7 @@ from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskControlService
 from services.errors.llm import InvokeRateLimitError

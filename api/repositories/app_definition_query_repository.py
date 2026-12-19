@@ -9,10 +9,8 @@ from sqlalchemy import ColumnElement, String, and_, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
-from core.app.apps.agent_app.app_feature_projection import merge_agent_app_features
-from core.app.apps.agent_app.app_variable_projection import agent_app_variables_to_user_input_form
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
+from domain.agent.app_variables import agent_app_variables_to_user_input_form
+from machinery.context import AppRequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import AgentScope, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
@@ -26,9 +24,12 @@ from models.resource_access_token import (
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
 from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.app_parameters import merge_agent_app_features
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.app.audio import speech_enabled, speech_settings, speech_source, workflow_speech_settings
 from repositories.installed_app_repository import find_installed_target
 from repositories.web_passport_repository import find_web_audio_app
+from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.app.audio.contracts import (
     AudioAppRef,
     InstalledAudioAppRef,
@@ -37,9 +38,7 @@ from services.app.audio.contracts import (
     SpeechSource,
     WebAudioAppRef,
 )
-from services.app.service_api_contracts import ServiceApiAppNotFoundError, ServiceApiAppRecord
-from services.app_definition_query_service import (
-    AppDefinitionQuery,
+from services.app.definition_contracts import (
     AppDefinitionSummary,
     AppDefinitionUnavailableError,
     AppParameterConfig,
@@ -48,6 +47,8 @@ from services.app_definition_query_service import (
     AppToolIconSource,
     WebAppParameterConfig,
 )
+from services.app.service_api_contracts import ServiceApiAppNotFoundError, ServiceApiAppRecord
+from services.app_definition_query_service import AppDefinitionQuery
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageActor
 from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
@@ -55,6 +56,11 @@ from services.web_app_runtime_query_service import WebAppRuntimeRecord
 from services.workflow.entities import TriggerWorkflowSnapshot
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_test_credentials import BuilderScope, BuilderTestMembership
+
+
+def _get_scoped_app(session: Session, context: AppRequestContext) -> App | None:
+    """Return the app only if it still belongs to the admitted tenant."""
+    return session.scalar(select(App).where(App.id == context.app_id, App.tenant_id == context.tenant_id))
 
 
 def map_site_configuration(site: Site) -> AppSiteConfiguration:
@@ -428,7 +434,11 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                     return None
                 resolved_id, tenant_id, mode, status, enable_api, tenant_status, workflow_id, workflow_graph = result
             else:
-                row = session.execute(statement).one_or_none()
+                try:
+                    row = session.execute(statement).one_or_none()
+                except ValueError:
+                    # Legacy app modes and workspace statuses must not leak through enum decoding.
+                    raise AppAbnormalStatusError("The app's status is abnormal.") from None
                 if row is None:
                     return None
                 resolved_id, tenant_id, mode, status, enable_api, tenant_status = row
@@ -480,18 +490,14 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             return mode.value if mode is not None else None
 
     @override
-    def get_published_parameter_config(
-        self,
-        app_id: str,
-        *,
-        public_runtime: bool = False,
-    ) -> AppParameterConfig | None:
+    def get_published_parameter_config(self, context: AppRequestContext) -> AppParameterConfig | None:
+        """Read the scoped publication. Bound Agents without a usable snapshot raise a publication error."""
         with self._session_factory() as session:
-            app = session.get(App, app_id)
+            app = _get_scoped_app(session, context)
             if app is None:
                 return None
 
-            if public_runtime and app.mode == AppMode.AGENT:
+            if app.mode == AppMode.AGENT:
                 return _get_public_agent_parameter_config(app, session=session)
 
             return load_app_parameter_config(app, session=session)
@@ -538,24 +544,26 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             )
 
     @override
-    def get_tool_icon_sources(self, app_id: str) -> tuple[AppToolIconSource, ...] | None:
+    def get_tool_icon_sources(self, context: AppRequestContext) -> tuple[AppToolIconSource, ...] | None:
+        """Read the scoped app and its tool providers together, leaving unavailable icons unset."""
         with self._session_factory() as session:
-            app = session.get(App, app_id)
+            app = _get_scoped_app(session, context)
             if app is None:
                 return None
 
             records: list[AppToolIconSource] = []
-            for tool in self._get_tools(session, app):
-                if len(tool) < 4:
-                    continue
-
+            for tool in (item for item in self._get_tools(session, app) if len(item) >= 4):
                 provider_type = str(tool.get("provider_type", ""))
                 provider_id = str(tool.get("provider_id", ""))
                 tool_name = str(tool.get("tool_name", ""))
                 provider_icon: str | None = None
                 if provider_type == "api":
                     try:
-                        provider = session.get(ApiToolProvider, provider_id)
+                        provider = session.scalar(
+                            select(ApiToolProvider).where(
+                                ApiToolProvider.id == provider_id, ApiToolProvider.tenant_id == context.tenant_id
+                            )
+                        )
                         provider_icon = provider.icon if provider is not None else None
                     except Exception:
                         # Preserve the legacy response fallback when a provider cannot be loaded.
@@ -573,9 +581,10 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             return tuple(records)
 
     @override
-    def get_summary(self, app_id: str) -> AppDefinitionSummary | None:
+    def get_summary(self, context: AppRequestContext) -> AppDefinitionSummary | None:
+        """Read tags and author within the scoped app read, returning None for an absent app."""
         with self._session_factory() as session:
-            app = session.get(App, app_id)
+            app = _get_scoped_app(session, context)
             if app is None:
                 return None
 
@@ -588,9 +597,15 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             )
 
     @override
-    def get_site_configuration(self, app_id: str) -> AppSiteConfiguration | None:
+    def get_site_configuration(self, context: AppRequestContext) -> AppSiteConfiguration | None:
+        """Materialize site fields only for an app still owned by the admitted tenant."""
         with self._session_factory() as session:
-            site = session.scalar(select(Site).where(Site.app_id == app_id).limit(1))
+            site = session.scalar(
+                select(Site)
+                .join(App, App.id == Site.app_id)
+                .where(App.id == context.app_id, App.tenant_id == context.tenant_id)
+                .limit(1)
+            )
             if site is None:
                 return None
 
@@ -634,7 +649,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
     @staticmethod
     def _get_tools(session: Session, app: App) -> list[dict[str, Any]]:
         if app.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
-            workflow = session.get(Workflow, app.workflow_id) if app.workflow_id else None
+            workflow = load_published_workflow(app, session=session)
             if workflow is None:
                 return []
 
@@ -653,7 +668,7 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                     )
             return tools
 
-        app_model_config = session.get(AppModelConfig, app.app_model_config_id) if app.app_model_config_id else None
+        app_model_config = load_app_model_config(app, session=session)
         if app_model_config is None:
             return []
         return cast(list[dict[str, Any]], app_model_config.agent_mode_dict.get("tools", []))

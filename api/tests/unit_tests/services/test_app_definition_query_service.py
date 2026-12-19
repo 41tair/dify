@@ -3,19 +3,22 @@ from unittest.mock import MagicMock, create_autospec, patch
 import pytest
 
 import services.app_definition_query_service as module
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.tools.entities.common_entities import I18nObject
-from services.app_definition_query_service import (
+from extensions.application_services.app_parameters import app_parameter_limits
+from machinery.context import AppRequestContext
+from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
+from services.app.definition_contracts import (
     AppDefinitionNotPublishedError,
-    AppDefinitionQuery,
-    AppDefinitionQueryService,
     AppDefinitionSummary,
     AppDefinitionUnavailableError,
     AppParameterConfig,
     AppToolIconSource,
+    WebAppParameterConfig,
 )
+from services.app_definition_query_service import AppDefinitionQuery, AppDefinitionQueryService
 from services.end_user_connections.revision import ConnectionProviderMetadata
 
+_CONTEXT = AppRequestContext(tenant_id="tenant-1", app_id="app-1")
 _BUILTIN_ICON_URL_PREFIX = "https://console.example/console/api/workspaces/current/tool-provider/builtin/"
 
 
@@ -25,6 +28,7 @@ def _service() -> tuple[AppDefinitionQueryService, MagicMock]:
     revisions.resolve.return_value = ("connection-revision", ())
     return (
         AppDefinitionQueryService(
+            parameter_limits=app_parameter_limits,
             definitions=definitions,
             plugin_verified=lambda *_args: False,
             plugin_readme=lambda *_args: "# Plugin documentation",
@@ -52,34 +56,6 @@ def test_get_mode_rejects_missing_app() -> None:
         service.get_mode("missing")
 
 
-def test_get_parameters_maps_published_config() -> None:
-    service, definitions = _service()
-    config = AppParameterConfig(
-        features_dict={"opening_statement": "Hello"},
-        user_input_form=[{"text-input": {"variable": "query"}}],
-    )
-    definitions.get_published_parameter_config.return_value = config
-    mapped = {"mapped": True}
-
-    with patch.object(module, "get_parameters_from_feature_dict", return_value=mapped) as map_parameters:
-        result = service.get_parameters("app-1")
-
-    assert result is mapped
-    definitions.get_published_parameter_config.assert_called_once_with("app-1")
-    map_parameters.assert_called_once_with(
-        features_dict=config.features_dict,
-        user_input_form=config.user_input_form,
-    )
-
-
-def test_get_parameters_rejects_missing_config() -> None:
-    service, definitions = _service()
-    definitions.get_published_parameter_config.return_value = None
-
-    with pytest.raises(AppDefinitionUnavailableError):
-        service.get_parameters("app-1")
-
-
 def test_get_public_parameters_maps_public_config() -> None:
     service, definitions = _service()
     config = AppParameterConfig(
@@ -87,13 +63,10 @@ def test_get_public_parameters_maps_public_config() -> None:
         user_input_form=[{"text-input": {"variable": "query"}}],
     )
     definitions.get_published_parameter_config.return_value = config
-    mapped = {"mapped": True}
-
-    with patch.object(module, "get_parameters_from_feature_dict", return_value=mapped):
-        result = service.get_public_parameters("app-1")
-
-    assert result is mapped
-    definitions.get_published_parameter_config.assert_called_once_with("app-1", public_runtime=True)
+    result = service.get_public_parameters(_CONTEXT)
+    assert result["opening_statement"] == "Hello"
+    assert result["user_input_form"] == config.user_input_form
+    definitions.get_published_parameter_config.assert_called_once_with(_CONTEXT)
 
 
 @pytest.mark.parametrize(
@@ -108,7 +81,7 @@ def test_get_public_parameters_maps_agent_errors(source_error: Exception, expect
     definitions.get_published_parameter_config.side_effect = source_error
 
     with pytest.raises(expected_error):
-        service.get_public_parameters("app-1")
+        service.get_public_parameters(_CONTEXT)
 
 
 def test_get_tool_icons_maps_builtin_and_api_icons() -> None:
@@ -119,13 +92,13 @@ def test_get_tool_icons_maps_builtin_and_api_icons() -> None:
         AppToolIconSource("workflow", "ignored", "ignored", None),
     )
 
-    result = service.get_tool_icons("app-1")
+    result = service.get_tool_icons(_CONTEXT)
 
     assert result == {
         "search": _BUILTIN_ICON_URL_PREFIX + "search/icon",
         "weather": {"background": "#fff", "content": "W"},
     }
-    definitions.get_tool_icon_sources.assert_called_once_with("app-1")
+    definitions.get_tool_icon_sources.assert_called_once_with(_CONTEXT)
 
 
 @pytest.mark.parametrize("provider_icon", [None, "not-json"])
@@ -133,7 +106,7 @@ def test_get_tool_icons_falls_back_for_unavailable_api_icon(provider_icon: str |
     service, definitions = _service()
     definitions.get_tool_icon_sources.return_value = (AppToolIconSource("api", "provider-1", "weather", provider_icon),)
 
-    assert service.get_tool_icons("app-1") == {"weather": {"background": "#252525", "content": "\ud83d\ude01"}}
+    assert service.get_tool_icons(_CONTEXT) == {"weather": {"background": "#252525", "content": "\ud83d\ude01"}}
 
 
 def test_get_tool_icons_keeps_last_icon_for_duplicate_tool_name() -> None:
@@ -143,7 +116,7 @@ def test_get_tool_icons_keeps_last_icon_for_duplicate_tool_name() -> None:
         AppToolIconSource("builtin", "second", "search", None),
     )
 
-    assert service.get_tool_icons("app-1")["search"].endswith("/second/icon")
+    assert service.get_tool_icons(_CONTEXT)["search"].endswith("/second/icon")
 
 
 def test_get_tool_icons_rejects_missing_app() -> None:
@@ -151,7 +124,7 @@ def test_get_tool_icons_rejects_missing_app() -> None:
     definitions.get_tool_icon_sources.return_value = None
 
     with pytest.raises(AppDefinitionUnavailableError, match="App not found"):
-        service.get_tool_icons("missing")
+        service.get_tool_icons(_CONTEXT)
 
 
 def test_get_summary_returns_repository_record() -> None:
@@ -159,8 +132,8 @@ def test_get_summary_returns_repository_record() -> None:
     summary = AppDefinitionSummary("Test App", "A test application", ("tag",), "chat", "Test Author")
     definitions.get_summary.return_value = summary
 
-    assert service.get_summary("app-1") == summary
-    definitions.get_summary.assert_called_once_with("app-1")
+    assert service.get_summary(_CONTEXT) == summary
+    definitions.get_summary.assert_called_once_with(_CONTEXT)
 
 
 def test_get_summary_rejects_missing_app() -> None:
@@ -168,7 +141,7 @@ def test_get_summary_rejects_missing_app() -> None:
     definitions.get_summary.return_value = None
 
     with pytest.raises(AppDefinitionUnavailableError, match="App not found"):
-        service.get_summary("missing")
+        service.get_summary(_CONTEXT)
 
 
 def test_get_site_configuration_rejects_missing_site() -> None:
@@ -176,7 +149,7 @@ def test_get_site_configuration_rejects_missing_site() -> None:
     definitions.get_site_configuration.return_value = None
 
     with pytest.raises(AppDefinitionUnavailableError, match="Site not found"):
-        service.get_site_configuration("app-1")
+        service.get_site_configuration(_CONTEXT)
 
 
 @pytest.mark.parametrize(
@@ -194,7 +167,7 @@ def test_web_parameters_include_version_and_requirements_without_changing_public
 ) -> None:
     service, definitions = _service()
     parameters = AppParameterConfig(features_dict={"opening_statement": "Hello"}, user_input_form=[])
-    definitions.get_web_parameter_config.return_value = module.WebAppParameterConfig(
+    definitions.get_web_parameter_config.return_value = WebAppParameterConfig(
         parameters=parameters,
         default_language=language,
         workflow_id="published-version",
@@ -246,7 +219,7 @@ def test_web_parameters_include_version_and_requirements_without_changing_public
     assert requirement.purpose == "Read events"
     assert result["opening_statement"] == "Hello"
     definitions.get_web_parameter_config.assert_called_once_with("app-1", "tenant-1")
-    public = service.get_public_parameters("app-1")
+    public = service.get_public_parameters(_CONTEXT)
     assert "workflow_id" not in public
     assert "requires_end_user_connections" not in public
     assert "connection_requirements" not in public
@@ -271,7 +244,7 @@ def test_web_parameters_preserve_agent_publication_errors(
 @pytest.mark.parametrize("graph", [None, {"nodes": []}])
 def test_web_parameters_without_personal_tools_have_empty_requirements(graph: dict[str, object] | None) -> None:
     service, definitions = _service()
-    definitions.get_web_parameter_config.return_value = module.WebAppParameterConfig(
+    definitions.get_web_parameter_config.return_value = WebAppParameterConfig(
         parameters=AppParameterConfig(features_dict={}, user_input_form=[]),
         default_language="en-US",
         workflow_id="published-version" if graph is not None else None,
@@ -285,7 +258,7 @@ def test_web_parameters_without_personal_tools_have_empty_requirements(graph: di
 
 def test_incomplete_published_connection_requirement_is_not_reported_as_connection_free() -> None:
     service, definitions = _service()
-    definitions.get_web_parameter_config.return_value = module.WebAppParameterConfig(
+    definitions.get_web_parameter_config.return_value = WebAppParameterConfig(
         parameters=AppParameterConfig(features_dict={}, user_input_form=[]),
         default_language="en-US",
         workflow_id="published-version",

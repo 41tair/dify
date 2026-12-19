@@ -1,13 +1,13 @@
 from typing import Any
 
 from models.agent_config_entities import AgentSoulConfig
-from models.model import AnnotationReplyConfig
+from models.model import AnnotationReplyConfig, AppModelConfig
 
 
 def merge_agent_app_features(
     *,
     agent_soul: AgentSoulConfig,
-    app_model_config: Any | None,
+    app_model_config: AppModelConfig | None,
     annotation_reply: AnnotationReplyConfig | None,
 ) -> dict[str, Any]:
     """Project public Agent App features from legacy config plus Agent Soul.

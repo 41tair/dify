@@ -3,8 +3,8 @@ from datetime import datetime
 import pytest
 
 from machinery.context import AppRequestContext
-from services.app_scoped_end_user_query_service import AppScopedEndUserNotFoundError, AppScopedEndUserQueryService
-from services.entities.app_scoped_end_user_entities import AppScopedEndUserRecord
+from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
+from services.entities.app_scoped_end_user_entities import AppScopedEndUserNotFoundError, AppScopedEndUserRecord
 
 
 def _context() -> AppRequestContext:

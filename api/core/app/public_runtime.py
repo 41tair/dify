@@ -8,10 +8,10 @@ gate. Every referenced artifact must still belong to this App and workspace.
 from sqlalchemy import and_, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import App, AppMode, AppModelConfig
 from models.workflow import Workflow
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 
 
 def published_app_filter() -> ColumnElement[bool]:

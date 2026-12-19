@@ -33,7 +33,7 @@ from models.tools import ApiToolProvider
 from models.workflow import Workflow, WorkflowType
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_details_service import AppPreviewDetail
 from services.app_preview_query_service import AppPreviewRef, AppPreviewSiteUnavailableError, AppPreviewUnavailableError

@@ -55,7 +55,7 @@ from services.agent.config_service import (
     ConfigPushSkillItem,
 )
 from services.agent.errors import AgentNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_query_service import AppPreviewRef
 
 

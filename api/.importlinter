@@ -874,18 +874,47 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:service-api-resources]
+name = Service API resource handlers use admitted app contexts and application queries
+type = forbidden
+source_modules =
+    controllers.service_api.app.app
+    controllers.service_api.app.site
+    controllers.service_api.end_user.end_user
+forbidden_modules =
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    models
+    repositories
+    services.app_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:app-definition-query-service-boundary]
 name = App definition query application service is framework and persistence neutral
 type = forbidden
 source_modules =
     services.app_definition_query_service
+    services.app.definition_contracts
+    services.app.parameters
+    domain.agent.app_variables
+    runtime_contracts.agent_app
 forbidden_modules =
+    adapters
+    celery
+    configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:app-site-service-boundary]
@@ -910,13 +939,17 @@ source_modules =
     services.app_scoped_end_user_query_service
     services.entities.app_scoped_end_user_entities
 forbidden_modules =
+    adapters
+    celery
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:end-user-command-service-boundary]
@@ -2963,7 +2996,6 @@ forbidden_modules =
     clients
     configs
     controllers
-    core.agent.publish_visibility
     core.db
     extensions
     flask

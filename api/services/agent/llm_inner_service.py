@@ -17,7 +17,7 @@ from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAp
 
 if TYPE_CHECKING:
     from core.model_manager import ModelInstance
-    from services.app_definition_query_service import AppRuntimeIdentity
+    from services.app.definition_contracts import AppRuntimeIdentity
 
 
 @dataclass(frozen=True)

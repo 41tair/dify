@@ -8,12 +8,12 @@ from typing import override
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from models.account import Account
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.recommended_app_query_service import TrialAppQuery
 from services.trial_app_access_service import (
     TrialAppAccessQuery,

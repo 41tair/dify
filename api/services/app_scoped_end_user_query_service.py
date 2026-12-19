@@ -3,15 +3,11 @@
 from typing import Protocol
 
 from machinery.context import AppRequestContext
-from services.entities.app_scoped_end_user_entities import AppScopedEndUserRecord
+from services.entities.app_scoped_end_user_entities import AppScopedEndUserNotFoundError, AppScopedEndUserRecord
 
 
 class AppScopedEndUserQuery(Protocol):
     def find_by_id(self, *, tenant_id: str, app_id: str, end_user_id: str) -> AppScopedEndUserRecord | None: ...
-
-
-class AppScopedEndUserNotFoundError(Exception):
-    """Raised when an end user is not visible to the admitted app."""
 
 
 class AppScopedEndUserQueryService:
@@ -19,6 +15,7 @@ class AppScopedEndUserQueryService:
         self._app_scoped_end_users = end_users
 
     def get_by_id(self, context: AppRequestContext, end_user_id: str) -> AppScopedEndUserRecord:
+        """Read a single admitted app user, hiding missing and foreign users behind the same error."""
         end_user = self._app_scoped_end_users.find_by_id(
             tenant_id=context.tenant_id,
             app_id=context.app_id,

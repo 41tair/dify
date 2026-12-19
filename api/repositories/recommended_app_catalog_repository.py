@@ -10,11 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.languages import languages
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from extensions.ext_redis import RedisClientWrapper
 from models.account import Tenant, TenantStatus
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import App, AppMode, RecommendedApp, Site
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from services.app_dsl_service import AppDslService
 from services.recommended_app_package_service import RecommendedAgentPackageSource
 from services.recommended_app_query_service import (

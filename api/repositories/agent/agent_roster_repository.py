@@ -6,7 +6,6 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from libs.helper import to_timestamp
 from machinery.context import RequestContext
 from models.agent import (
@@ -29,6 +28,7 @@ from repositories.agent.agent_roster_queries import (
     load_published_workflows_by_agent_id,
     load_reference_counts_by_agent_id,
 )
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from repositories.tag_repository import TagRepository
 from services.agent.invite_options_store import (
     AgentInviteOption,

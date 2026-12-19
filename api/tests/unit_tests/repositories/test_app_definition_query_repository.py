@@ -8,9 +8,8 @@ from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.tools.entities.tool_entities import ApiProviderSchemaType
+from extensions.application_services.app_parameters import app_parameter_limits
 from machinery.context import AppRequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import (
@@ -31,14 +30,16 @@ from repositories.app_definition_query_repository import (
     AppDefinitionQueryRepository,
     _get_public_agent_parameter_config,
 )
-from services.app.service_api_contracts import ServiceApiAppRecord
-from services.app_definition_query_service import (
+from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
+from services.app.definition_contracts import (
     AppDefinitionSummary,
     AppParameterConfig,
     AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
 )
+from services.app.parameters import get_parameters_from_feature_dict
+from services.app.service_api_contracts import ServiceApiAppRecord
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"
@@ -48,6 +49,9 @@ _WORKFLOW_ID = "44444444-4444-4444-4444-444444444444"
 _PROVIDER_ID = "55555555-5555-5555-5555-555555555555"
 _MISSING_PROVIDER_ID = "66666666-6666-6666-6666-666666666666"
 _OTHER_TENANT_ID = "77777777-7777-7777-7777-777777777777"
+
+
+_CONTEXT = AppRequestContext(tenant_id=_TENANT_ID, app_id=_APP_ID)
 
 
 def _persist_app(
@@ -244,7 +248,7 @@ def test_get_published_parameter_config_returns_none_for_missing_app(
 ) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_published_parameter_config(_APP_ID) is None
+    assert repository.get_published_parameter_config(_CONTEXT) is None
 
 
 @pytest.mark.parametrize(
@@ -281,7 +285,7 @@ def test_parameter_config_readers_enforce_the_same_ownership(
             session.add(config)
 
     definition = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_published_parameter_config(
-        _APP_ID
+        _CONTEXT
     )
     description = ConsoleAppRepository(session_factory=sqlite_session_factory).describe(
         AppRequestContext(tenant_id=_TENANT_ID, app_id=_APP_ID), include_config=True
@@ -335,7 +339,7 @@ def test_get_published_parameter_config_returns_workflow_features_and_legacy_inp
         session.commit()
 
     result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_published_parameter_config(
-        _APP_ID
+        _CONTEXT
     )
 
     assert result == AppParameterConfig(
@@ -353,7 +357,7 @@ def test_get_published_parameter_config_returns_none_for_workflow_without_publis
 
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_published_parameter_config(_APP_ID) is None
+    assert repository.get_published_parameter_config(_CONTEXT) is None
 
 
 def test_get_published_parameter_config_returns_model_config_and_annotation_projection(
@@ -373,7 +377,7 @@ def test_get_published_parameter_config_returns_model_config_and_annotation_proj
         session.commit()
 
     result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_published_parameter_config(
-        _APP_ID
+        _CONTEXT
     )
 
     assert result is not None
@@ -391,26 +395,7 @@ def test_get_published_parameter_config_returns_none_for_app_without_published_m
 
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_published_parameter_config(_APP_ID) is None
-
-
-def test_get_published_parameter_config_preserves_legacy_agent_model_config(
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    with sqlite_session_factory() as session:
-        app = _persist_app(session, mode=AppMode.AGENT)
-        app_model_config = AppModelConfig(app_id=app.id, opening_statement="Legacy Agent config")
-        session.add(app_model_config)
-        session.flush()
-        app.app_model_config_id = app_model_config.id
-        session.commit()
-
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_published_parameter_config(
-        _APP_ID
-    )
-
-    assert result is not None
-    assert result.features_dict["opening_statement"] == "Legacy Agent config"
+    assert repository.get_published_parameter_config(_CONTEXT) is None
 
 
 def test_get_public_parameter_config_reuses_standard_projection(
@@ -425,7 +410,7 @@ def test_get_public_parameter_config_reuses_standard_projection(
         session.commit()
 
     result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_published_parameter_config(
-        _APP_ID, public_runtime=True
+        _CONTEXT
     )
 
     assert result is not None
@@ -435,7 +420,7 @@ def test_get_public_parameter_config_reuses_standard_projection(
 def test_get_summary_returns_none_for_missing_app(sqlite_session_factory: sessionmaker[Session]) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_summary(_APP_ID) is None
+    assert repository.get_summary(_CONTEXT) is None
 
 
 def test_get_summary_maps_app_mode_and_author(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -445,7 +430,7 @@ def test_get_summary_maps_app_mode_and_author(sqlite_session_factory: sessionmak
         account.id = _ACCOUNT_ID
         session.add(account)
 
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_summary(_APP_ID)
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_summary(_CONTEXT)
 
     assert result == AppDefinitionSummary(
         name="Parameter app",
@@ -523,7 +508,7 @@ def test_get_summary_returns_only_tenant_scoped_app_tags(
             ]
         )
 
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_summary(_APP_ID)
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_summary(_CONTEXT)
 
     assert result is not None
     assert set(result.tags) == {"visible", "visible-second"}
@@ -535,11 +520,38 @@ def test_get_site_configuration_returns_none_for_missing_site(
 ) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_site_configuration(_APP_ID) is None
+    assert repository.get_site_configuration(_CONTEXT) is None
+
+
+def test_foreign_tenant_cannot_read_app_resources(sqlite_session_factory: sessionmaker[Session]) -> None:
+    with sqlite_session_factory.begin() as session:
+        app = _persist_app(session)
+        config = AppModelConfig(app_id=app.id, opening_statement="Private")
+        session.add_all(
+            [
+                config,
+                Site(
+                    app_id=app.id,
+                    title="Private",
+                    default_language="en-US",
+                    customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
+                ),
+            ]
+        )
+        session.flush()
+        app.app_model_config_id = config.id
+
+    repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
+    foreign = AppRequestContext(tenant_id=_OTHER_TENANT_ID, app_id=_APP_ID)
+    assert repository.get_summary(foreign) is None
+    assert repository.get_published_parameter_config(foreign) is None
+    assert repository.get_tool_icon_sources(foreign) is None
+    assert repository.get_site_configuration(foreign) is None
 
 
 def test_get_site_configuration_maps_site_fields(sqlite_session_factory: sessionmaker[Session]) -> None:
     with sqlite_session_factory.begin() as session:
+        _persist_app(session)
         site = Site(
             app_id=_APP_ID,
             title="Test Site",
@@ -561,7 +573,7 @@ def test_get_site_configuration_maps_site_fields(sqlite_session_factory: session
         site.custom_disclaimer = "Disclaimer"
         session.add(site)
 
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_site_configuration(_APP_ID)
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_site_configuration(_CONTEXT)
 
     assert result == AppSiteConfiguration(
         title="Test Site",
@@ -681,7 +693,7 @@ def test_get_tool_icon_sources_returns_none_for_missing_app(
 ) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_tool_icon_sources(_APP_ID) is None
+    assert repository.get_tool_icon_sources(_CONTEXT) is None
 
 
 @pytest.mark.parametrize(
@@ -691,20 +703,22 @@ def test_get_tool_icon_sources_returns_none_for_missing_app(
         pytest.param(AppMode.ADVANCED_CHAT, WorkflowType.CHAT, id="advanced-chat"),
     ],
 )
+@pytest.mark.parametrize("publication", ["owned", "draft", "foreign_app", "foreign_tenant"])
 def test_get_tool_icon_sources_reads_workflow_tools(
     sqlite_session_factory: sessionmaker[Session],
     mode: AppMode,
     workflow_type: WorkflowType,
+    publication: str,
 ) -> None:
     with sqlite_session_factory() as session:
         app = _persist_app(session, mode=mode)
         workflow = Workflow(
             id=_WORKFLOW_ID,
-            tenant_id=_TENANT_ID,
-            app_id=app.id,
+            tenant_id=_OTHER_TENANT_ID if publication == "foreign_tenant" else _TENANT_ID,
+            app_id=_PROVIDER_ID if publication == "foreign_app" else app.id,
             type=WorkflowType(workflow_type),
             kind=WorkflowKind.STANDARD,
-            version="1",
+            version=Workflow.VERSION_DRAFT if publication == "draft" else "1",
             graph=json.dumps(
                 {
                     "nodes": [
@@ -723,9 +737,10 @@ def test_get_tool_icon_sources_reads_workflow_tools(
         app.workflow_id = workflow.id
         session.commit()
 
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_tool_icon_sources(_APP_ID)
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_tool_icon_sources(_CONTEXT)
 
-    assert result == (AppToolIconSource("builtin", "search", "search", None),)
+    expected = (AppToolIconSource("builtin", "search", "search", None),) if publication == "owned" else ()
+    assert result == expected
 
 
 def test_get_tool_icon_sources_reads_model_config_and_api_provider_icons(
@@ -737,6 +752,7 @@ def test_get_tool_icon_sources_reads_model_config_and_api_provider_icons(
             _tool("builtin", "search", "search"),
             _tool("api", _PROVIDER_ID, "weather"),
             _tool("api", _MISSING_PROVIDER_ID, "missing"),
+            _tool("api", _OTHER_TENANT_ID, "private"),
             _tool("workflow", "workflow-provider", "workflow-tool"),
             {"provider_type": "builtin", "provider_id": "legacy", "tool_name": "legacy"},
         ]
@@ -756,17 +772,30 @@ def test_get_tool_icon_sources_reads_model_config_and_api_provider_icons(
             credentials_str="{}",
         )
         provider.id = _PROVIDER_ID
-        session.add_all([app_model_config, provider])
+        foreign_provider = ApiToolProvider(
+            name="Private",
+            icon="private",
+            schema="{}",
+            schema_type_str=ApiProviderSchemaType.OPENAPI,
+            user_id=_ACCOUNT_ID,
+            tenant_id=_OTHER_TENANT_ID,
+            description="",
+            tools_str="[]",
+            credentials_str="{}",
+        )
+        foreign_provider.id = _OTHER_TENANT_ID
+        session.add_all([app_model_config, provider, foreign_provider])
         session.flush()
         app.app_model_config_id = app_model_config.id
         session.commit()
 
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_tool_icon_sources(_APP_ID)
+    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_tool_icon_sources(_CONTEXT)
 
     assert result == (
         AppToolIconSource("builtin", "search", "search", None),
         AppToolIconSource("api", _PROVIDER_ID, "weather", '{"background":"#fff","content":"W"}'),
         AppToolIconSource("api", _MISSING_PROVIDER_ID, "missing", None),
+        AppToolIconSource("api", _OTHER_TENANT_ID, "private", None),
         AppToolIconSource("workflow", "workflow-provider", "workflow-tool", None),
     )
 
@@ -782,7 +811,7 @@ def test_get_tool_icon_sources_returns_empty_for_missing_published_config(
 
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_tool_icon_sources(_APP_ID) == ()
+    assert repository.get_tool_icon_sources(_CONTEXT) == ()
 
 
 def _stable_uuid(value: str) -> str:
@@ -916,7 +945,7 @@ def test_get_public_parameter_config_loads_agent_snapshot(
         )
 
     result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_published_parameter_config(
-        app_id, public_runtime=True
+        AppRequestContext(tenant_id=tenant_id, app_id=app_id)
     )
 
     assert result is not None
@@ -975,7 +1004,9 @@ def test_published_agent_app_parameters_use_soul_file_upload(
         app_model,
         session=sqlite_session,
     )
-    parameters = get_parameters_from_feature_dict(features_dict=features_dict, user_input_form=user_input_form)
+    parameters = get_parameters_from_feature_dict(
+        limits=app_parameter_limits(), features_dict=features_dict, user_input_form=user_input_form
+    )
 
     assert parameters["opening_statement"] == (None if foreign_model_config else "Hi from legacy presentation config")
     assert parameters["file_upload"] == {

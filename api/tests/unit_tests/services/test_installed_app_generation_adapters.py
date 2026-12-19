@@ -27,7 +27,7 @@ from models.enums import ConversationFromSource
 from models.workflow import WorkflowType
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.errors.app import WorkflowNotPublishedError
 from services.errors.conversation import ConversationNotExistsError
 from services.installed_app_generation_adapters import AppGenerateServiceRuntime

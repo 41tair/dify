@@ -41,7 +41,7 @@ from repositories.app_definition_query_repository import AppDefinitionQueryRepos
 from services.app.audio import provider_gateway as audio_provider_gateway
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
 from services.app.audio.service import AppAudioService
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.enterprise.base import EnterpriseRequest
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.message_entities import MessageAccount

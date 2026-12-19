@@ -1,7 +1,8 @@
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from enum import StrEnum, auto
 from functools import wraps
-from typing import Protocol, cast, overload
+from typing import Concatenate, Protocol, cast, overload
 
 from flask import current_app, request
 from flask_login import user_logged_in
@@ -21,6 +22,7 @@ from controllers.service_api.schema import (
 )
 from extensions.ext_application_services import application_services
 from libs.login import current_user
+from machinery.context import AppRequestContext
 from services.api_token_service import ApiTokenInvalidError, resolve_api_token
 from services.app.service_api_admission import require_available_app
 from services.app.service_api_contracts import (
@@ -106,6 +108,56 @@ def resolve_service_api_app_token() -> ServiceApiScope:
         raise UnauthorizedError(str(error)) from error
 
 
+@contextmanager
+def _app_token_scope() -> Generator[ServiceApiScope]:
+    """Authenticate once and preserve the original routes' native errors during app admission."""
+    with resource_access_token_errors():
+        scope = resolve_service_api_app_token()
+    try:
+        yield scope
+    except (
+        ServiceApiAppNotFoundError,
+        AppAbnormalStatusError,
+        AppApiDisabledError,
+        WorkspaceArchivedError,
+    ) as error:
+        raise Forbidden(str(error)) from error
+    except WorkspaceNotFoundError as error:
+        raise ValueError(str(error)) from error
+
+
+def _login_service_api_owner(tenant_id: str) -> None:
+    """Install an admitted app's unique workspace owner and signal login once. Fail before dispatch if absent."""
+    services = application_services()
+    try:
+        owner_id = services.service_api.admission.require_owner(tenant_id, for_login=True)
+    except WorkspaceOwnerNotFoundError as error:
+        raise Unauthorized(str(error)) from error
+    account = services.accounts.identity.get_account_for_workspace(owner_id, tenant_id)
+    if account is None:
+        raise Unauthorized("Tenant owner account not found or tenant is not active.")
+    current_app.login_manager._update_request_context_with_user(account)  # type: ignore[attr-defined]
+    user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore[attr-defined]
+
+
+def service_api_resource_admission[T, **P, R](
+    view: Callable[Concatenate[T, AppRequestContext, P], R],
+) -> Callable[Concatenate[T, P], R]:
+    """Admit a resource read with native errors and Owner login. Only the validated app scope reaches the view."""
+
+    @wraps(view)
+    def admitted(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        with _app_token_scope() as (tenant_id, app_id, credential):
+            app = application_services().service_api.admission.get_service_api_app(
+                app_id, tenant_id=tenant_id, credential=credential
+            )
+        _login_service_api_owner(app.tenant_id)
+        return view(self, AppRequestContext(tenant_id=app.tenant_id, app_id=app.app_id), *args, **kwargs)
+
+    document_app_token_contract(admitted, None)
+    return admitted
+
+
 @overload
 def validate_app_token[**P, R](view: Callable[P, R]) -> Callable[P, R]: ...
 
@@ -124,22 +176,9 @@ def validate_app_token[**P, R](
     def decorator(view_func: Callable[P, R]) -> Callable[P, R]:
         @wraps(view_func)
         def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
-            with resource_access_token_errors():
-                tenant_id, app_id, credential = resolve_service_api_app_token()
-            services = application_services()
-            try:
-                app_model, snapshot = services.service_api.load_app_identity(tenant_id, app_id)
+            with _app_token_scope() as (tenant_id, app_id, credential):
+                app_model, snapshot = application_services().service_api.load_app_identity(tenant_id, app_id)
                 app = require_available_app(snapshot)
-            except (
-                ServiceApiAppNotFoundError,
-                AppAbnormalStatusError,
-                AppApiDisabledError,
-                WorkspaceArchivedError,
-            ) as error:
-                raise Forbidden(str(error)) from error
-            except WorkspaceNotFoundError as error:
-                raise ValueError(str(error)) from error
-
             kwargs["app_model"] = app_model
             if fetch_user_arg:
                 kwargs["end_user"], _, _ = resolve_service_api_end_user(
@@ -149,15 +188,7 @@ def validate_app_token[**P, R](
                     fetch_user_arg=fetch_user_arg,
                 )
             else:
-                try:
-                    owner_id = services.service_api.admission.require_owner(app.tenant_id, for_login=True)
-                except WorkspaceOwnerNotFoundError as error:
-                    raise Unauthorized(str(error)) from error
-                account = services.accounts.identity.get_account_for_workspace(owner_id, app.tenant_id)
-                if account is None:
-                    raise Unauthorized("Tenant owner account not found or tenant is not active.")
-                current_app.login_manager._update_request_context_with_user(account)  # type: ignore[attr-defined]
-                user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore[attr-defined]
+                _login_service_api_owner(app.tenant_id)
 
             return view_func(*args, **kwargs)
 

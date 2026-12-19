@@ -14,10 +14,6 @@ from typing import override
 import sqlalchemy as sa
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
-from core.agent.publish_visibility import (
-    agent_has_workflow_callable_active_snapshot,
-    workflow_callable_active_snapshot_filter,
-)
 from libs.helper import escape_like_pattern
 from libs.pagination import PaginatedResult, clamp_pagination
 from libs.url_utils import normalize_api_base_url
@@ -37,6 +33,10 @@ from models.enums import ApiTokenType, AppStatus, AppTriggerType, InvokeFrom, Me
 from models.model import ApiToken, App, AppMCPServer, AppMode, Message, Site
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow
+from repositories.agent.publish_visibility import (
+    agent_has_workflow_callable_active_snapshot,
+    workflow_callable_active_snapshot_filter,
+)
 from services.app.enterprise_app_service import (
     WORKFLOW_APP_MODES,
     EnterpriseAppApi,

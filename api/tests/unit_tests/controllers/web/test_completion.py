@@ -24,10 +24,10 @@ from controllers.web.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode, EndUser
+from runtime_contracts.agent_app import AgentAppNotPublishedError
 from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.model_factories import make_app, make_end_user
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

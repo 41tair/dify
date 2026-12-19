@@ -82,7 +82,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.apps.agent_app.errors import AgentAppGeneratorError
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -104,14 +103,15 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp, uuid_value
 from libs.url_utils import normalize_api_base_url
-from machinery.context import RequestContext
+from machinery.context import AppRequestContext, RequestContext
 from models.model import AppMode
+from runtime_contracts.agent_app import AgentAppGeneratorError
 from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
 from services.app.audio.contracts import AudioAppRef, SpeechRequest
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_query_service import (
     AppPreviewOwnerUnavailableError,
     AppPreviewRef,
@@ -956,7 +956,9 @@ class TrialAppParameterApi(Resource):
         """Retrieve app parameters."""
 
         try:
-            parameters = application_services().app_definitions.get_public_parameters(app.app_id)
+            parameters = application_services().app_definitions.get_public_parameters(
+                AppRequestContext(app_id=app.app_id, tenant_id=app.tenant_id)
+            )
         except AppDefinitionUnavailableError:
             raise AppUnavailableError() from None
 

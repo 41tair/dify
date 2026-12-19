@@ -1,8 +1,5 @@
 from collections.abc import Mapping
-from typing import Any, TypedDict
-
-from configs import dify_config
-from constants import DEFAULT_FILE_NUMBER_LIMITS
+from typing import Any, NamedTuple, TypedDict
 
 
 class FeatureToggleDict(TypedDict):
@@ -15,6 +12,13 @@ class SystemParametersDict(TypedDict):
     audio_file_size_limit: int
     file_size_limit: int
     workflow_file_upload_limit: int
+
+
+class AppParameterLimits(NamedTuple):
+    """Upload settings for the public parameter response."""
+
+    file_count: int
+    system: SystemParametersDict
 
 
 class AppParametersDict(TypedDict):
@@ -34,7 +38,7 @@ class AppParametersDict(TypedDict):
 
 
 def get_parameters_from_feature_dict(
-    *, features_dict: Mapping[str, Any], user_input_form: list[dict[str, Any]]
+    *, limits: AppParameterLimits, features_dict: Mapping[str, Any], user_input_form: list[dict[str, Any]]
 ) -> AppParametersDict:
     """
     Map a feature mapping and input form to webapp parameters without mutating either.
@@ -60,17 +64,11 @@ def get_parameters_from_feature_dict(
             {
                 "image": {
                     "enabled": False,
-                    "number_limits": DEFAULT_FILE_NUMBER_LIMITS,
+                    "number_limits": limits.file_count,
                     "detail": "high",
                     "transfer_methods": ["remote_url", "local_file"],
                 }
             },
         ),
-        "system_parameters": {
-            "image_file_size_limit": dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT,
-            "video_file_size_limit": dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT,
-            "audio_file_size_limit": dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT,
-            "file_size_limit": dify_config.UPLOAD_FILE_SIZE_LIMIT,
-            "workflow_file_upload_limit": dify_config.WORKFLOW_FILE_UPLOAD_LIMIT,
-        },
+        "system_parameters": limits.system.copy(),
     }

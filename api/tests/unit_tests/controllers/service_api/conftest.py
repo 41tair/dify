@@ -15,10 +15,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 from flask import Flask
+from flask_login import LoginManager
 from sqlalchemy import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from extensions.ext_application_services import ApplicationServices
+from extensions.ext_database import db
+from machinery.context import AppRequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.base import TypeBase
 from models.enums import ApiTokenType, AppStatus, DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
@@ -72,6 +76,42 @@ def app() -> Flask:
     flask_app = Flask(__name__)
     flask_app.config["TESTING"] = True
     return flask_app
+
+
+@pytest.fixture
+def admitted_resource(
+    app: Flask,
+    application_service_graph: ApplicationServices,
+    sqlite_engine: Engine,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> AppRequestContext:
+    """Bind a real app key and workspace owner to the resource handlers' Flask application."""
+    LoginManager(app)
+    app.extensions["application_services"] = application_service_graph
+    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
+    tenant = Tenant(name="Visible tenant")
+    owner = Account(name="Test Author", email="owner@example.com")
+    model = App(
+        tenant_id=tenant.id,
+        name="Test App",
+        description="A test application",
+        mode=AppMode.CHAT,
+        enable_site=True,
+        enable_api=True,
+        created_by=owner.id,
+    )
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                tenant,
+                owner,
+                model,
+                ApiToken(app_id=model.id, tenant_id=tenant.id, type=ApiTokenType.APP, token="token"),
+                TenantAccountJoin(tenant_id=tenant.id, account_id=owner.id, current=True, role=TenantAccountRole.OWNER),
+            ]
+        )
+    return AppRequestContext(tenant_id=tenant.id, app_id=model.id)
 
 
 @pytest.fixture

@@ -4,11 +4,11 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.fields import Site as SiteResponse
 from controllers.common.schema import register_response_schema_models
 from controllers.service_api import service_api_ns
-from controllers.service_api.wraps import validate_app_token
+from controllers.service_api.wraps import service_api_resource_admission
 from extensions.ext_application_services import application_services
 from libs.helper import dump_response
-from models.model import App
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from machinery.context import AppRequestContext
+from services.app.definition_contracts import AppDefinitionUnavailableError
 
 register_response_schema_models(service_api_ns, SiteResponse)
 
@@ -43,14 +43,14 @@ class AppSiteApi(Resource):
         "Site configuration retrieved successfully",
         service_api_ns.models[SiteResponse.__name__],
     )
-    @validate_app_token
-    def get(self, app_model: App):
+    @service_api_resource_admission
+    def get(self, context: AppRequestContext):
         """Retrieve app site info.
 
         Returns the site configuration for the application including theme, icons, and text.
         """
         try:
-            configuration = application_services().app_definitions.get_site_configuration(app_model.id)
+            configuration = application_services().app_definitions.get_site_configuration(context)
         except AppDefinitionUnavailableError:
             raise Forbidden() from None
 

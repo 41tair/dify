@@ -18,7 +18,8 @@ from context.connection_execution import (
     WorkspaceConnectionScope,
 )
 from models.provider_ids import ToolProviderID
-from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.app_definition_query_service import AppDefinitionQueryService
 from services.end_user_connections.contracts import ConnectionPage, ConnectionSummary
 from services.end_user_connections.errors import (
     ConnectionCheckUnavailableError,

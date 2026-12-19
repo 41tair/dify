@@ -41,7 +41,7 @@ from machinery.context import RequestContext
 from models.model import AppMode
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
 from services.errors.llm import InvokeRateLimitError

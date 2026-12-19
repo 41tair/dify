@@ -1,33 +1,29 @@
 """Application service for reading an app's externally visible definition."""
 
 import json
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any, NamedTuple, Protocol
+from collections.abc import Callable, Sequence
+from typing import Any, Protocol
 
 from pydantic import Field
 
-from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
+from machinery.context import AppRequestContext
+from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
+from services.app.definition_contracts import (
+    AppDefinitionNotPublishedError,
+    AppDefinitionSummary,
+    AppDefinitionUnavailableError,
+    AppParameterConfig,
+    AppSiteConfiguration,
+    AppToolIconSource,
+    WebAppParameterConfig,
+)
+from services.app.parameters import AppParameterLimits, AppParametersDict, get_parameters_from_feature_dict
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevisions
 from services.workflow.tool_credentials import (
     ToolConnectionRequirement,
     get_tool_connection_requirements,
 )
-
-
-class AppParameterConfig(NamedTuple):
-    features_dict: Mapping[str, Any]
-    user_input_form: list[dict[str, Any]]
-
-
-class WebAppParameterConfig(NamedTuple):
-    parameters: AppParameterConfig
-    default_language: str
-    # Non-workflow app modes have no workflow version or personal tool requirements.
-    workflow_id: str | None
-    requires_end_user_connections: bool
-    graph: Mapping[str, Any] | None
 
 
 class WebAppConnectionRequirement(ToolConnectionRequirement):
@@ -46,71 +42,18 @@ class WebAppParametersDict(AppParametersDict):
     connection_requirements: tuple[WebAppConnectionRequirement, ...]
 
 
-class AppToolIconSource(NamedTuple):
-    provider_type: str
-    provider_id: str
-    tool_name: str
-    provider_icon: str | None
-
-
-class AppDefinitionSummary(NamedTuple):
-    name: str
-    description: str | None
-    tags: tuple[str, ...]
-    mode: str
-    author_name: str | None
-
-
-class AppRuntimeIdentity(NamedTuple):
-    """Detached App ownership and mode for trusted runtime callers."""
-
-    tenant_id: str
-    mode: str
-
-
-class AppSiteConfiguration(NamedTuple):
-    title: str
-    chat_color_theme: str | None
-    chat_color_theme_inverted: bool
-    icon_type: str | None
-    icon: str | None
-    icon_background: str | None
-    description: str | None
-    copyright: str | None
-    privacy_policy: str | None
-    input_placeholder: str | None
-    custom_disclaimer: str | None
-    default_language: str
-    prompt_public: bool
-    show_workflow_steps: bool
-    use_icon_as_answer_icon: bool
-
-
 class AppDefinitionQuery(Protocol):
     def get_mode(self, app_id: str) -> str | None: ...
 
-    def get_published_parameter_config(
-        self,
-        app_id: str,
-        *,
-        public_runtime: bool = False,
-    ) -> AppParameterConfig | None: ...
+    def get_published_parameter_config(self, context: AppRequestContext) -> AppParameterConfig | None: ...
 
     def get_web_parameter_config(self, app_id: str, tenant_id: str) -> WebAppParameterConfig | None: ...
 
-    def get_tool_icon_sources(self, app_id: str) -> Sequence[AppToolIconSource] | None: ...
+    def get_tool_icon_sources(self, context: AppRequestContext) -> Sequence[AppToolIconSource] | None: ...
 
-    def get_summary(self, app_id: str) -> AppDefinitionSummary | None: ...
+    def get_summary(self, context: AppRequestContext) -> AppDefinitionSummary | None: ...
 
-    def get_site_configuration(self, app_id: str) -> AppSiteConfiguration | None: ...
-
-
-class AppDefinitionUnavailableError(ValueError):
-    """Raised when an app definition is unavailable."""
-
-
-class AppDefinitionNotPublishedError(AppDefinitionUnavailableError):
-    """Raised when a public Agent App has not been published."""
+    def get_site_configuration(self, context: AppRequestContext) -> AppSiteConfiguration | None: ...
 
 
 _API_TOOL_FALLBACK_ICON = {"background": "#252525", "content": "\ud83d\ude01"}
@@ -121,12 +64,14 @@ class AppDefinitionQueryService:
         self,
         *,
         definitions: AppDefinitionQuery,
+        parameter_limits: Callable[[], AppParameterLimits],
         builtin_icon_url_prefix: str,
         connection_revisions: ConnectionRevisions,
         plugin_verified: Callable[[str, str], bool],
         plugin_readme: Callable[[str, str, str], str],
         plugin_asset: Callable[[str, str, str], bytes],
     ) -> None:
+        self._parameter_limits = parameter_limits
         self._definitions = definitions
         self._connection_revisions = connection_revisions
         self._builtin_icon_url_prefix = builtin_icon_url_prefix
@@ -140,14 +85,10 @@ class AppDefinitionQueryService:
             raise AppDefinitionUnavailableError("App not found")
         return mode
 
-    def get_parameters(self, app_id: str) -> AppParametersDict:
-        config = self._definitions.get_published_parameter_config(app_id)
-        return self._map_parameters(config)
-
-    def get_public_parameters(self, app_id: str) -> AppParametersDict:
+    def get_public_parameters(self, context: AppRequestContext) -> AppParametersDict:
         """Read public parameters, using the published Soul for Agent Apps."""
         try:
-            config = self._definitions.get_published_parameter_config(app_id, public_runtime=True)
+            config = self._definitions.get_published_parameter_config(context)
         except AgentAppNotPublishedError:
             raise AppDefinitionNotPublishedError from None
         except AgentAppGeneratorError:
@@ -232,18 +173,19 @@ class AppDefinitionQueryService:
         ):
             raise AppDefinitionUnavailableError()
 
-    @staticmethod
-    def _map_parameters(config: AppParameterConfig | None) -> AppParametersDict:
+    def _map_parameters(self, config: AppParameterConfig | None) -> AppParametersDict:
         if config is None:
             raise AppDefinitionUnavailableError
 
         return get_parameters_from_feature_dict(
+            limits=self._parameter_limits(),
             features_dict=config.features_dict,
             user_input_form=config.user_input_form,
         )
 
-    def get_tool_icons(self, app_id: str) -> dict[str, Any]:
-        tools = self._definitions.get_tool_icon_sources(app_id)
+    def get_tool_icons(self, context: AppRequestContext) -> dict[str, Any]:
+        """Return icons visible to the admitted app, falling back for unreadable API providers."""
+        tools = self._definitions.get_tool_icon_sources(context)
         if tools is None:
             raise AppDefinitionUnavailableError("App not found")
 
@@ -261,14 +203,16 @@ class AppDefinitionQueryService:
 
         return tool_icons
 
-    def get_summary(self, app_id: str) -> AppDefinitionSummary:
-        summary = self._definitions.get_summary(app_id)
+    def get_summary(self, context: AppRequestContext) -> AppDefinitionSummary:
+        """Return the scoped public summary or raise if the app is unavailable."""
+        summary = self._definitions.get_summary(context)
         if summary is None:
             raise AppDefinitionUnavailableError("App not found")
         return summary
 
-    def get_site_configuration(self, app_id: str) -> AppSiteConfiguration:
-        configuration = self._definitions.get_site_configuration(app_id)
+    def get_site_configuration(self, context: AppRequestContext) -> AppSiteConfiguration:
+        """Return the scoped site settings or raise when the app or site is missing."""
+        configuration = self._definitions.get_site_configuration(context)
         if configuration is None:
             raise AppDefinitionUnavailableError("Site not found")
         return configuration

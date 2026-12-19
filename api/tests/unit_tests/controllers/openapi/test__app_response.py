@@ -14,8 +14,8 @@ from controllers.openapi.apps import AppDescribeApi, settings_hints
 from controllers.openapi.auth.requirements import CheckWebAppAuthEnterprise
 from machinery.context import AppRequestContext
 from models.model import AppMode
+from services.app.definition_contracts import AppParameterConfig
 from services.app.query_service import AppDescription
-from services.app_definition_query_service import AppParameterConfig
 from services.entities.app_entities import SUPPORTED_APP_TYPES, AppSummary, SupportedAppType
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 

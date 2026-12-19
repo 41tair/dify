@@ -32,7 +32,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_app_composer_queries import read_composer_state
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from services.agent.app_composer import redact_published_agent_composer
-from services.app_definition_query_service import AppDefinitionUnavailableError, AppSiteConfiguration
+from services.app.definition_contracts import AppDefinitionUnavailableError, AppSiteConfiguration
 from services.app_preview_details_service import AppPreviewAccount
 from services.app_preview_query_service import AppPreviewDataset, AppPreviewQueryService, AppPreviewRef
 
