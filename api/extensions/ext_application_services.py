@@ -1,4 +1,3 @@
-from functools import partial
 
 """Composition root for application services used by transport adapters."""
 
@@ -7,6 +6,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from typing import cast
 
 from flask import Flask, current_app
