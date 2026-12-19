@@ -517,7 +517,6 @@ class PluginService:
         manager = PluginDebuggingClient()
         return manager.get_debugging_key(tenant_id)
 
-
     @classmethod
     def get_plugin_icon_url(cls, tenant_id: str, filename: str) -> str:
         url_prefix = (
