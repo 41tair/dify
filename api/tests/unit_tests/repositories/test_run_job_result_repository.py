@@ -54,7 +54,7 @@ def test_run_with_a_status_that_has_no_job_status_is_none(
 
     reader = SQLAlchemyRunResultReader(session_factory=sqlite_session_factory)
 
-    assert reader.run(tenant_id=tenant_id, run_id=row.id) is None
+    assert reader.run(app_id=row.app_id, tenant_id=tenant_id, run_id=row.id) is None
 
 
 def test_run_of_an_unknown_id_or_another_tenant_is_none(
@@ -64,8 +64,9 @@ def test_run_of_an_unknown_id_or_another_tenant_is_none(
     row = _add_run(sqlite_session, tenant_id=tenant_id, status=WorkflowExecutionStatus.SUCCEEDED)
     reader = SQLAlchemyRunResultReader(session_factory=sqlite_session_factory)
 
-    assert reader.run(tenant_id=tenant_id, run_id=str(uuid4())) is None
-    assert reader.run(tenant_id=str(uuid4()), run_id=row.id) is None
+    assert reader.run(app_id=row.app_id, tenant_id=tenant_id, run_id=str(uuid4())) is None
+    assert reader.run(app_id=row.app_id, tenant_id=str(uuid4()), run_id=row.id) is None
+    assert reader.run(app_id=str(uuid4()), tenant_id=tenant_id, run_id=row.id) is None
 
 
 STARTED_AT = datetime(2026, 11, 18, 8, 0, 0)
@@ -86,7 +87,7 @@ def _add_pause(session: Session, row: WorkflowRun, *, resumed_at: datetime | Non
 
 def _running_since(sqlite_session_factory: sessionmaker[Session], row: WorkflowRun) -> datetime | None:
     reader = SQLAlchemyRunResultReader(session_factory=sqlite_session_factory)
-    result = reader.run(tenant_id=row.tenant_id, run_id=row.id)
+    result = reader.run(app_id=row.app_id, tenant_id=row.tenant_id, run_id=row.id)
     assert result is not None
     assert result.started_at is not None
     return reader.running_since(run_id=row.id, started_at=result.started_at)

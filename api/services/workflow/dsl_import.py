@@ -14,6 +14,7 @@ from typing import Any, Protocol
 import yaml
 
 from constants import HIDDEN_VALUE
+from enums.app import GRAPH_MODES
 from factories import variable_factory
 from graphon.variables import SecretVariable, SegmentType, VariableBase
 from graphon.variables.exc import VariableError
@@ -24,7 +25,7 @@ from services.dsl_source import fetch_yaml_url
 from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
 from services.workflow.graph_check import ResourceCheck, check_graph
-from services.workflow.graph_contracts import GRAPH_MODES, GraphIssue, IssueSeverity
+from services.workflow.graph_contracts import GraphIssue, IssueSeverity
 from services.workflow.node_defaults import fill_graph
 
 

@@ -27,6 +27,10 @@ from models.resource_access_token import (
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
+from runtime_contracts.generation import InvokeFrom
+from services.run_job import JobOwner
+from services.run_job.generation import RunAppUnavailableError, RunCallerMissingError
+from tests.unit_tests.services.run_job.fakes import ClosableFrames
 
 pytestmark = pytest.mark.parametrize(
     "sqlite_session",
@@ -115,6 +119,64 @@ def test_bound_app_uses_machine_end_user_without_account(resource_fixture: Resou
     assert data.end_user.external_user_id == f"resource-token:{token_id}"
     assert data.end_user.tenant_id == tenant_id
     assert data.end_user.app_id == app_id
+
+
+@pytest.mark.parametrize("change", ["none", "disabled", "another_app", "another_tenant"])
+def test_launch_rechecks_resource_and_openapi_end_user(
+    resource_fixture: ResourceFixture,
+    account_application_services: ApplicationServices,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    flask_app, app_id, _, tenant_id = resource_fixture
+    end_user = call(flask_app, app_id).end_user
+    owner = JobOwner(
+        tenant_id=tenant_id,
+        app_id=app_id,
+        caller_id=end_user.id,
+        caller_role=CreatorUserRole.END_USER,
+    )
+    if change == "disabled":
+        app = sqlite_session.get(App, app_id)
+        assert app is not None
+        app.enable_api = False
+    if change in {"another_app", "another_tenant"}:
+        user = sqlite_session.get(EndUser, end_user.id)
+        assert user is not None
+        if change == "another_app":
+            user.app_id = str(uuid4())
+        else:
+            user.tenant_id = str(uuid4())
+    sqlite_session.commit()
+    users: list[object] = []
+    frames = ClosableFrames()
+
+    def generate(**kwargs: object) -> ClosableFrames:
+        users.append(kwargs["user"])
+        return frames
+
+    monkeypatch.setattr(account_application_services.app_generation, "generate", generate)
+
+    def launch() -> object:
+        return account_application_services.openapi_runs.generate(
+            owner=owner,
+            mode=AppMode.CHAT,
+            resource_access=True,
+            args={},
+            invoke_from=InvokeFrom.OPENAPI,
+            plan=None,
+        )
+
+    if change == "none":
+        assert launch() is frames
+        (caller,) = users
+        assert isinstance(caller, EndUser)
+        assert caller.id == owner.caller_id
+    else:
+        with pytest.raises(RunAppUnavailableError if change == "disabled" else RunCallerMissingError):
+            launch()
+        assert users == []
 
 
 # spec: openapi-auth/app-outside-the-bindings-or-not-runnable
@@ -243,9 +305,18 @@ def test_stop_task_rejects_other_token_owner(
     from werkzeug.exceptions import NotFound
 
     from controllers.openapi.app_run import AppTaskStopApi
+    from controllers.openapi.auth.admission import AppCallerContext
 
     flask_app, app_id, _, _ = resource_fixture
     data = call(flask_app, app_id)
+    caller = AppCallerContext(
+        app_id=app_id,
+        tenant_id=data.app.tenant_id,
+        mode=data.app.mode,
+        caller_role=data.subject.caller_role,
+        caller_id=data.end_user.id,
+        resource_access=True,
+    )
     from services.app_task_service import AppTaskControlService
     from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
@@ -253,10 +324,10 @@ def test_stop_task_rejects_other_token_owner(
     services = replace(account_application_services, app_tasks=AppTaskControlService(redis_client=redis))
     with patch("controllers.openapi.app_run.application_services", lambda: services):
         with pytest.raises(NotFound):
-            inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), data, app_id, "task")
+            inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), caller, app_id, "task")
         assert redis.operations == []
         redis.values["generate_task_belong:task"] = f"end-user-{data.end_user.id}".encode()
-        inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), data, app_id, "task")
+        inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), caller, app_id, "task")
         assert redis.values["generate_task_stopped:task"] == b"1"
 
 

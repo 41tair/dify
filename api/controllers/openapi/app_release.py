@@ -29,10 +29,10 @@ from controllers.openapi.app_dsl import AppDslExportApi
 from controllers.openapi.app_run import draft_test_hint
 from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards
+from enums.app import GRAPH_MODES
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext
 from services.errors.app import ConsoleAppNotFoundError, IsDraftWorkflowError, WorkflowNotFoundError
-from services.workflow.graph_contracts import GRAPH_MODES
 from services.workflow.version_contracts import DraftMissingError, RevisionKind, VersionQuery
 
 VERSION_READ_GUARDS: Final = account_app_guards(

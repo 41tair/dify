@@ -17,23 +17,20 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import AppModeMismatch, JobNotFound, JobNotSupported, require_uuid
 from controllers.openapi._models import Hint, JobState
-from controllers.openapi._transfer import let_go_of_transfer_inputs
-from controllers.openapi.app_run import JOB_GUARDS, reply_hint, takes_reply
+from controllers.openapi.app_run import JOB_GUARDS, job_owner, reply_hint, takes_reply
 from controllers.openapi.auth.admission import AppCallerContext
-from controllers.openapi.auth.context import Context, end_read_transaction
 from controllers.openapi.human_input_form import (
     OpenApiWorkflowHumanInputFormSubmitApi,
     form_hints,
     is_answerable_over_openapi,
 )
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
-from models.model import AppMode
 from services.run_job import (
     JobModeNotSupportedError,
     JobNotFoundError,
     JobNotSupportedError,
     JobOpening,
-    JobOwner,
     JobStartFields,
     JobStatus,
     JobView,
@@ -50,24 +47,6 @@ CONSOLE_FORM_NOTE: Final = (
     "The run waits for a form that this login cannot answer. A human must answer it in the Dify console."
 )
 JOB_STATE_RESPONSE: Final = (200, JobState, "Job state")
-
-
-def job_owner(ctx: Context | AppCallerContext) -> JobOwner:
-    """Name the caller that owns the jobs of this request.
-
-    Precondition: the guards admitted the caller for ctx.app.
-    Postcondition: an owner of ctx.app that matches only this caller.
-    """
-    if isinstance(ctx, AppCallerContext):
-        return JobOwner(
-            tenant_id=ctx.tenant_id, app_id=ctx.app_id, caller_role=ctx.caller_role, caller_id=ctx.caller_id
-        )
-    return JobOwner(
-        tenant_id=ctx.app.tenant_id,
-        app_id=ctx.app.id,
-        caller_role=ctx.subject.caller_role,
-        caller_id=ctx.caller.id,
-    )
 
 
 def _wait_hint(view: JobView, *, app_id: str, summary: str) -> Hint:
@@ -175,49 +154,36 @@ def job_state_from(call: Callable[[], JobView], *, app_id: str) -> JobState:
 
 
 def start_job(
-    ctx: Context | AppCallerContext,
+    ctx: AppCallerContext,
     *,
     op: str,
     fields: JobStartFields,
     followed_run_id: str | None,
-    handler: Callable[[], Iterable[str]],
+    handler: Callable[[RunPlan | None], Iterable[str]],
+    after_launch: Callable[[], None],
 ) -> JobState:
     """Start a stream operation's run as a job, or follow an existing run as one, and wait for its first result.
 
-    Precondition: the operation's guards admitted the caller for ctx.app; handler is the operation's handler, which
+    Precondition: the operation's guards admitted the caller for the app; handler is the operation's handler, which
     checks the app's mode, starts and audits the run (or checks the followed run) and returns its SSE frames;
     followed_run_id is the run the operation follows, or None when it starts one.
     Postcondition: a job of op exists and the handler ran once, or the handler's error was raised and no job remains.
     A repeated idempotency key returns the first job and the handler does not run. 422 job_not_supported for a chat,
     agent-chat or completion app and 422 app_mode_mismatch for any other mode without jobs, each with nothing stored
-    or run. The read transaction is ended before the handler runs. Once the handler returned or was skipped, the
-    transaction is ended again and the request lets go of its transfer inputs, so reading and waiting, up to
-    fields.wait_seconds together, hold no database connection and no transfer slot.
+    or run. Once the handler returned or was skipped, after_launch releases request resources before waiting.
     """
     owner = job_owner(ctx)
     opening = JobOpening(
         owner=owner,
-        mode=AppMode.value_of(ctx.app_mode if isinstance(ctx, AppCallerContext) else ctx.app.mode),
+        mode=AppMode.value_of(ctx.mode),
         op=op,
         idempotency_key=fields.idempotency_key,
         followed_run_id=followed_run_id,
     )
 
-    def launch(plan: RunPlan | None) -> Iterable[str]:
-        if isinstance(ctx, Context):
-            ctx.run_plan = plan
-        return handler()
-
-    def after_launch() -> None:
-        if isinstance(ctx, Context):
-            end_read_transaction(ctx)
-        let_go_of_transfer_inputs()
-
-    if isinstance(ctx, Context):
-        end_read_transaction(ctx)
     try:
         view = application_services().run_jobs.start(
-            opening, launch, wait_seconds=fields.wait_seconds, after_launch=after_launch
+            opening, handler, wait_seconds=fields.wait_seconds, after_launch=after_launch
         )
     except JobNotSupportedError as ex:
         raise JobNotSupported() from ex
@@ -225,7 +191,7 @@ def start_job(
         raise AppModeMismatch() from ex
     except JobNotFoundError as ex:
         raise JobNotFound() from ex
-    return job_state(view, app_id=owner.app_id)
+    return job_state(view, app_id=ctx.app_id)
 
 
 @openapi_ns.route("/apps/<string:app_id>/jobs/<string:job_id>:wait")
@@ -233,6 +199,7 @@ class JobWaitApi(Resource):
     @endpoint(
         op=WAIT_JOB_OP,
         grant_scope=Scope.OPENAPI_WRITE,
+        context="app_caller",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         summary="Wait for a background job to finish or pause, and read its state",
@@ -241,7 +208,7 @@ class JobWaitApi(Resource):
         examples=(Example(title="Wait for a job", input={"app_id": "<app_id>", "job_id": "<job_id>"}),),
         returns=JOB_STATE_RESPONSE,
     )
-    def get(self, ctx: Context, app_id: str, job_id: str, *, query: JobWaitQuery):
+    def get(self, ctx: AppCallerContext, app_id: str, job_id: str, *, query: JobWaitQuery):
         """Wait for a job of the caller.
 
         Precondition: the guards admitted the caller for the app.
@@ -250,10 +217,9 @@ class JobWaitApi(Resource):
         """
         valid_id = require_uuid(job_id, not_found=JobNotFound)
         owner = job_owner(ctx)
-        end_read_transaction(ctx)
         run_jobs = application_services().run_jobs
         return job_state_from(
-            lambda: run_jobs.wait(owner, valid_id, wait_seconds=query.wait_seconds), app_id=ctx.app.id
+            lambda: run_jobs.wait(owner, valid_id, wait_seconds=query.wait_seconds), app_id=ctx.app_id
         )
 
 
@@ -261,6 +227,7 @@ class JobWaitApi(Resource):
 class JobStopApi(Resource):
     @endpoint(
         op=STOP_JOB_OP,
+        context="app_caller",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
@@ -269,7 +236,7 @@ class JobStopApi(Resource):
         examples=(Example(title="Stop a job", input={"app_id": "<app_id>", "job_id": "<job_id>"}),),
         returns=JOB_STATE_RESPONSE,
     )
-    def post(self, ctx: Context, app_id: str, job_id: str):
+    def post(self, ctx: AppCallerContext, app_id: str, job_id: str):
         """Stop a job of the caller.
 
         Precondition: the guards admitted the caller for the app.
@@ -278,5 +245,4 @@ class JobStopApi(Resource):
         """
         valid_id = require_uuid(job_id, not_found=JobNotFound)
         owner = job_owner(ctx)
-        end_read_transaction(ctx)
-        return job_state_from(lambda: application_services().run_jobs.stop(owner, valid_id), app_id=ctx.app.id)
+        return job_state_from(lambda: application_services().run_jobs.stop(owner, valid_id), app_id=ctx.app_id)

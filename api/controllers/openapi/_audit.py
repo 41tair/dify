@@ -1,4 +1,4 @@
-"""Audit emission for openapi app-run endpoints.
+"""Audit emission for OpenAPI authorization and personal requests.
 
 Pattern: logger.info with extra={"audit": True, "event": "app.run.openapi", ...}
 matches the existing oauth_device convention. The EE OTel exporter consults
@@ -14,7 +14,6 @@ from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
-EVENT_APP_RUN_OPENAPI = "app.run.openapi"
 EVENT_OPENAPI_WRONG_SURFACE_DENIED = "openapi.wrong_surface_denied"
 
 # Review this list when adding audited targets; a route parameter name alone
@@ -46,34 +45,6 @@ def personal_audit_targets(targets: Mapping[str, object]) -> dict[str, str]:
             with suppress(ValueError):
                 result[key] = str(UUID(value))
     return result
-
-
-def emit_app_run(
-    *,
-    app_id: str,
-    tenant_id: str,
-    caller_kind: str,
-    mode: str,
-    surface: str,
-) -> None:
-    logger.info(
-        "audit: %s app_id=%s tenant_id=%s caller_kind=%s mode=%s surface=%s",
-        EVENT_APP_RUN_OPENAPI,
-        app_id,
-        tenant_id,
-        caller_kind,
-        mode,
-        surface,
-        extra={
-            "audit": True,
-            "event": EVENT_APP_RUN_OPENAPI,
-            "app_id": app_id,
-            "tenant_id": tenant_id,
-            "caller_kind": caller_kind,
-            "mode": mode,
-            "surface": surface,
-        },
-    )
 
 
 def emit_wrong_surface(

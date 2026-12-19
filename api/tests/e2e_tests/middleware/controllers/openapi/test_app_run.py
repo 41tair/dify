@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Generator
-from dataclasses import dataclass
+from collections.abc import Generator
 
 import pytest
 from flask import Flask
@@ -12,20 +11,6 @@ from flask import Flask
 from extensions.ext_database import db
 from models import App
 from runtime_contracts.generation import InvokeFrom
-
-
-@dataclass(frozen=True)
-class _AppGeneration:
-    generate: Callable[..., object]
-
-
-@dataclass(frozen=True)
-class _ApplicationServices:
-    app_generation: _AppGeneration
-
-
-def _services_with_generator(generate: Callable[..., object]) -> _ApplicationServices:
-    return _ApplicationServices(app_generation=_AppGeneration(generate=generate))
 
 
 def test_chat_run_reaches_the_generator(
@@ -49,8 +34,8 @@ def test_chat_run_reaches_the_generator(
         }
 
     monkeypatch.setattr(
-        "controllers.openapi.app_run.application_services",
-        lambda: _services_with_generator(_fake_generate),
+        "services.app_generate_service.AppGenerateService.generate",
+        staticmethod(_fake_generate),
     )
     client = flask_app.test_client()
     res = client.post(
@@ -139,8 +124,8 @@ def test_completion_run_reaches_the_generator(
         }
 
     monkeypatch.setattr(
-        "controllers.openapi.app_run.application_services",
-        lambda: _services_with_generator(_fake_generate),
+        "services.app_generate_service.AppGenerateService.generate",
+        staticmethod(_fake_generate),
     )
     client = flask_app.test_client()
     res = client.post(
@@ -177,8 +162,8 @@ def test_workflow_run_reaches_the_generator(
         }
 
     monkeypatch.setattr(
-        "controllers.openapi.app_run.application_services",
-        lambda: _services_with_generator(_fake_generate),
+        "services.app_generate_service.AppGenerateService.generate",
+        staticmethod(_fake_generate),
     )
     client = flask_app.test_client()
     res = client.post(
@@ -246,8 +231,8 @@ def test_run_streaming_returns_event_stream(
         yield 'event: message\ndata: {"x": 1}\n\n'
 
     monkeypatch.setattr(
-        "controllers.openapi.app_run.application_services",
-        lambda: _services_with_generator(lambda **_kwargs: _stream()),
+        "services.app_generate_service.AppGenerateService.generate",
+        staticmethod(lambda **_kwargs: _stream()),
     )
 
     client = flask_app.test_client()

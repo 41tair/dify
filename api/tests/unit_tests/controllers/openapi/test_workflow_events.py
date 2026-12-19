@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures("workflow_event_services")
 CALLER = AppCallerContext(
     tenant_id="tenant-1",
     app_id="app-1",
-    app_mode=AppMode.WORKFLOW,
+    mode=AppMode.WORKFLOW,
     caller_id="acct-1",
     caller_role=CreatorUserRole.ACCOUNT,
 )
@@ -59,7 +59,7 @@ def _events(
 def test_mode_checked_before_uuid(app: Flask) -> None:
     with app.test_request_context("/"):
         with pytest.raises(UnprocessableEntity, match="mode_not_supported_for_event_reconnect"):
-            _events(replace(CALLER, app_mode=AppMode.CHAT), run_id="invalid")
+            _events(replace(CALLER, mode=AppMode.CHAT), run_id="invalid")
         with pytest.raises(RunNotFound):
             _events(run_id="invalid")
 

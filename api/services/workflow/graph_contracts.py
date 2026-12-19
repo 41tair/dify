@@ -7,10 +7,6 @@ from typing import Any, Final
 
 from pydantic import BaseModel, Field
 
-from enums.app import AppMode
-
-GRAPH_MODES: Final = frozenset({AppMode.WORKFLOW, AppMode.ADVANCED_CHAT})
-
 
 class IssueSeverity(StrEnum):
     ERROR = "error"

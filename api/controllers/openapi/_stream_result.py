@@ -29,11 +29,11 @@ from services.run_job import JobStartFields
 
 SSE_MIMETYPE: Final = "text/event-stream"
 STREAM_HEADERS: Final[Mapping[str, str]] = MappingProxyType({"Cache-Control": "no-cache", "Connection": "keep-alive"})
-# A launching job needs the mutable run plan. A follow request only needs the admitted app and caller.
+# A job belongs to one app and one caller, so a stream operation needs the app named in its path and its caller.
 APP_PATH_PARAM: Final = "app_id"
 # A stream operation whose path names a run follows that run instead of starting one.
 RUN_PATH_PARAM: Final = "run_id"
-JOB_CONTEXT: Final[AdmissionContext] = "orm"
+JOB_CONTEXT: Final[AdmissionContext] = "app_caller"
 _LOC: Final = "loc"
 
 
@@ -60,17 +60,17 @@ def check_stream_op(
 ) -> None:
     """Refuse, at import, a stream operation that could not run as a job.
 
-    Postcondition: returns when the handler takes the ORM context and an ``app_id`` path parameter and no input
-    field shares a name with a job start field. A run follow operation may also take a detached app caller.
-    Invalid declarations raise TypeError before registration.
+    Postcondition: returns when the handler takes an admitted caller and an ``app_id`` path parameter and no input
+    field shares a name with a job start field; raises TypeError saying which rule failed otherwise.
     """
     name = view.__qualname__
     parameters = inspect.signature(view).parameters
-    follows_run = RUN_PATH_PARAM in parameters
-    if context != JOB_CONTEXT and not (follows_run and context == "app_caller"):
+    if context != JOB_CONTEXT:
         raise TypeError(f"{name} streams, so it must take the {JOB_CONTEXT!r} context: a job needs its caller")
     if APP_PATH_PARAM not in parameters:
         raise TypeError(f"{name} streams, so it must take {APP_PATH_PARAM!r}: a job belongs to one app")
+    if RUN_PATH_PARAM not in parameters and "plan" not in parameters:
+        raise TypeError(f"{name} launches a run, so it must accept a job plan")
     taken = sorted(_input_names(query, body) & set(JOB_FIELD_HEADERS))
     if taken:
         raise TypeError(f"{name} streams, so its input may not use the job start field names {taken}")
@@ -141,7 +141,8 @@ def answers_stream_or_job(op: str) -> Callable[[Callable[..., Any]], Callable[..
                 op=op,
                 fields=fields,
                 followed_run_id=kwargs[RUN_PATH_PARAM] if follows_run else None,
-                handler=lambda: view(*args, **kwargs),
+                handler=lambda plan: view(*args, **kwargs) if follows_run else view(*args, **kwargs, plan=plan),
+                after_launch=let_go_of_transfer_inputs,
             )
 
         return wrapper

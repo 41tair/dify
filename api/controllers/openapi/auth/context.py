@@ -27,7 +27,6 @@ from models.enums import AppStatus
 from models.model import App, EndUser
 from services.app_service import AppService
 from services.entities.upload_file import FileUploadActor, FileUploadContext
-from services.run_job import RunPlan
 
 
 class Workspace(Protocol):
@@ -49,8 +48,6 @@ class Context:
     resource_app_ids: frozenset[str] | None = field(default=None, init=False)
     personal_workspace_ids: IdScope = field(default=UNRESTRICTED, init=False)
     personal_app_ids: IdScope = field(default=UNRESTRICTED, init=False)
-    # Set by the job layer when it starts a graph run as a job; None in stream mode.
-    run_plan: RunPlan | None = field(default=None, init=False)
     _app: App | None = field(default=None, init=False)
     _workspace: Workspace | None = field(default=None, init=False)
     _workspace_role: TenantAccountRole | None = field(default=None, init=False)

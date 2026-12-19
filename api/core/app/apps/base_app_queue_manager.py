@@ -15,6 +15,7 @@ from sqlalchemy.orm import DeclarativeMeta
 from core.app.apps.execution_coordinator import (
     AppExecutionCoordinator,
     AppExecutionState,
+    app_task_stop_flag_key,
     set_app_task_stop_flag,
 )
 from core.app.entities.queue_entities import (
@@ -25,9 +26,9 @@ from core.app.entities.queue_entities import (
     QueueStopEvent,
     WorkflowQueueMessage,
 )
-from extensions.ext_redis import RedisClientWrapper, redis_client
+from extensions.ext_redis import redis_client
 from graphon.runtime import RuntimeState
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import InvokeFrom, task_owner_key, task_owner_value
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +59,8 @@ class AppQueueManager(ABC):
         self._invoke_from = invoke_from
         self.invoke_from = invoke_from  # Public accessor for invoke_from
 
-        user_prefix = "account" if self._invoke_from.runs_as_account() else "end-user"
-        self._task_belong_cache_key = AppQueueManager._generate_task_belong_cache_key(self._task_id)
-        redis_client.setex(self._task_belong_cache_key, 1800, f"{user_prefix}-{self._user_id}")
+        self._task_belong_cache_key = task_owner_key(self._task_id)
+        redis_client.setex(self._task_belong_cache_key, 1800, task_owner_value(self._invoke_from, self._user_id))
 
         q: queue.Queue[WorkflowQueueMessage | MessageQueueMessage | None] = queue.Queue()
 
@@ -187,24 +187,6 @@ class AppQueueManager(ABC):
         raise NotImplementedError
 
     @classmethod
-    def set_stop_flag(
-        cls, task_id: str, invoke_from: InvokeFrom, user_id: str, *, redis: RedisClientWrapper | None = None
-    ) -> bool:
-        """Set the task stop flag only for its owner; return whether it was accepted."""
-        client = redis if redis is not None else redis_client
-        result: Any | None = client.get(cls._generate_task_belong_cache_key(task_id))
-        if result is None:
-            return False
-
-        user_prefix = "account" if invoke_from in {InvokeFrom.EXPLORE, InvokeFrom.DEBUGGER} else "end-user"
-        if result.decode("utf-8") != f"{user_prefix}-{user_id}":
-            return False
-
-        stopped_cache_key = cls._generate_stopped_cache_key(task_id)
-        client.setex(stopped_cache_key, 600, 1)
-        return True
-
-    @classmethod
     def set_stop_flag_no_user_check(cls, task_id: str) -> None:
         """
         Set task stop flag without user permission check.
@@ -223,7 +205,7 @@ class AppQueueManager(ABC):
         so this check fails open to avoid interrupting the workflow generator.
         Other Redis errors retain their existing propagation behavior.
         """
-        stopped_cache_key = AppQueueManager._generate_stopped_cache_key(self._task_id)
+        stopped_cache_key = app_task_stop_flag_key(self._task_id)
         try:
             result = redis_client.get(stopped_cache_key)
         except (BrokenPipeError, RedisError) as exc:
@@ -238,24 +220,6 @@ class AppQueueManager(ABC):
             return False
 
         return result is not None
-
-    @classmethod
-    def _generate_task_belong_cache_key(cls, task_id: str) -> str:
-        """
-        Generate task belong cache key
-        :param task_id: task id
-        :return:
-        """
-        return f"generate_task_belong:{task_id}"
-
-    @classmethod
-    def _generate_stopped_cache_key(cls, task_id: str) -> str:
-        """
-        Generate stopped cache key
-        :param task_id: task id
-        :return:
-        """
-        return f"generate_task_stopped:{task_id}"
 
     def _check_for_sqlalchemy_models(self, data: Any):
         # from entity to dict or list

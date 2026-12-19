@@ -51,6 +51,7 @@ from controllers.openapi.app_release import RELEASE_GUARDS, VERSION_READ_GUARDS
 from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
 from core.helper import encrypter
+from enums.app import GRAPH_MODES
 from extensions.ext_application_services import application_services
 from factories import variable_factory
 from fields.workflow_run_fields import (
@@ -73,7 +74,6 @@ from services.errors.evaluation import (
 )
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES
-from services.workflow.graph_contracts import GRAPH_MODES
 from services.workflow.run_queries import WorkflowRunListArgs, WorkflowRunSnapshot
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,

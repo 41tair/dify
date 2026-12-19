@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.openapi.auth.subjects import Subject
+from controllers.openapi.auth.subjects import ResourceAccessSubject, Subject
 from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from machinery.context import AppRequestContext, CallerIdentity, RequestContext
@@ -41,7 +41,8 @@ class AppCallerContext(AppRequestContext):
 
     caller_id: str
     caller_role: CreatorUserRole
-    app_mode: str
+    mode: str
+    resource_access: bool = False
 
     @property
     def uploader(self) -> FileUploadContext:
@@ -90,8 +91,9 @@ class Admission:
             tenant_id=self.workspace.id,
             app_id=self.app.app_id,
             caller_role=self.subject.caller_role,
-            app_mode=self.app.mode,
             caller_id=self._caller.caller_id,
+            mode=self.app.mode,
+            resource_access=isinstance(self.subject, ResourceAccessSubject),
         )
 
     @property

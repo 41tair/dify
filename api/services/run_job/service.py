@@ -16,11 +16,10 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
 from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
+from enums.app import GRAPH_MODES, MESSAGE_MODES, AppMode, WorkflowStopOutcome
+from enums.creator import CreatorUserRole
 from libs.datetime_utils import naive_utc_now
 from libs.stream import close_stream
-from models.enums import CreatorUserRole
-from models.model import AppMode
-from services.app_task_service import WorkflowStopOutcome
 from services.run_job.contracts import (
     JobEnding,
     JobFailure,
@@ -33,8 +32,6 @@ from services.run_job.contracts import (
 )
 from services.run_job.frames import RunFrame
 from services.run_job.reader import read_in_request, run_finished_ending
-from services.workflow.graph_check import MESSAGE_MODES
-from services.workflow.graph_contracts import GRAPH_MODES
 
 WAIT_MAX_SECONDS: Final = 10
 POLL_INTERVAL_SECONDS: Final = 1.0
@@ -92,7 +89,7 @@ class JobView:
 
 
 class RunResultReader(Protocol):
-    def run(self, *, tenant_id: str, run_id: str) -> RunResult | None:
+    def run(self, *, tenant_id: str, app_id: str, run_id: str) -> RunResult | None:
         """Postcondition: the stored result of the run, read from its row alone, or None when it is not stored."""
 
     def running_since(self, *, run_id: str, started_at: datetime) -> datetime | None:
@@ -236,7 +233,11 @@ class GraphJobs:
         except BaseException:
             deps.store.discard(record.key)
             raise
-        begin.after_launch()
+        try:
+            begin.after_launch()
+        except BaseException:
+            close_stream(frames)
+            raise
         if begin.followed:
             close_stream(frames)
             return
@@ -291,7 +292,9 @@ class _GraphLooks:
         if record.failure is not None:
             # Already reported final: a run that starts late is not linked to the job.
             return _record_view(record)
-        run = self._deps.results.run(tenant_id=record.owner.tenant_id, run_id=_run_id(record))
+        run = self._deps.results.run(
+            tenant_id=record.owner.tenant_id, app_id=record.owner.app_id, run_id=_run_id(record)
+        )
         if run is None:
             if refresh_missing_run:
                 refreshed = self._deps.store.get(record.key)

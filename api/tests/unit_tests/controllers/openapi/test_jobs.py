@@ -149,7 +149,7 @@ def _wait_hint(job_id: str, app_id: str, summary: str) -> dict[str, object]:
 
 
 def _pause_run(world: World, form: HumanInputRequiredResponse | None) -> None:
-    world.results.runs[(world.client.workspace_id, RUN_ID)] = RunResult(status=JobStatus.PAUSED)
+    world.results.runs[(world.client.workspace_id, world.client.app_id, RUN_ID)] = RunResult(status=JobStatus.PAUSED)
     if form is not None:
         world.results.forms[(world.client.workspace_id, world.client.app_id, RUN_ID, AppMode.WORKFLOW)] = form
 
@@ -224,28 +224,16 @@ def test_stop_marks_the_job_and_answers_its_state(world: World) -> None:
 
 
 @pytest.mark.parametrize("request_route", [World.wait, World.stop])
-def test_handlers_end_the_read_transaction_before_calling_the_service(
+def test_handlers_do_not_open_a_router_session(
     world: World, monkeypatch: pytest.MonkeyPatch, request_route: Callable[[World, str], TestResponse]
 ) -> None:
     job_id = world.open_job()
-    order: list[str] = []
 
-    def recording(name: str, call: Callable[..., object]) -> Callable[..., object]:
-        def run(*args: object, **kwargs: object) -> object:
-            order.append(name)
-            return call(*args, **kwargs)
+    def reject_orm_handler(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("job routes must not open an ORM handler session")
 
-        return run
-
-    monkeypatch.setattr(jobs, "end_read_transaction", lambda _session: order.append("end"))
-    monkeypatch.setattr(world.service, "view", recording("view", world.service.view))
-    monkeypatch.setattr(world.service, "wait", recording("wait", world.service.wait))
-    monkeypatch.setattr(world.service, "stop", recording("stop", world.service.stop))
-
-    request_route(world, job_id)
-
-    assert order[0] == "end"
-    assert len(order) >= 2
+    monkeypatch.setattr("controllers.openapi.auth.pipelines.call_orm_handler", reject_orm_handler)
+    assert request_route(world, job_id).status_code == 200
 
 
 def _job_of_another_caller(world: World) -> str:

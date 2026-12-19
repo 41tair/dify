@@ -10,9 +10,9 @@ import pytest
 
 from configs import dify_config
 from core.app.entities.task_entities import StreamEvent
+from enums.app import MESSAGE_MODES, AppMode
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
-from models.enums import CreatorUserRole
-from models.model import AppMode
 from repositories.run_job_store import RedisRunJobStore
 from services.app_generate_service import AppGenerateService
 from services.run_job.contracts import JobEnding, JobFailure, JobIds, JobOwner, JobRecord, JobStatus, RunPlan
@@ -32,10 +32,10 @@ from services.run_job.service import (
     RunResult,
     family_of,
 )
-from services.workflow.graph_check import MESSAGE_MODES
 from tests.unit_tests.services.run_job.fakes import (
     PAUSED_JOB_LIFE,
     RUN_TIME_LIMIT,
+    ClosableFrames,
     CoreRunStream,
     InMemoryRedis,
     InMemoryRunResults,
@@ -147,9 +147,9 @@ def _job(harness: Harness, mode: AppMode = AppMode.WORKFLOW, *, age: timedelta =
     return record
 
 
-def _run_of(job: JobRecord) -> tuple[str, str]:
+def _run_of(job: JobRecord) -> tuple[str, str, str]:
     assert job.run_id is not None
-    return (job.owner.tenant_id, job.run_id)
+    return (job.owner.tenant_id, job.owner.app_id, job.run_id)
 
 
 def _data(payload: dict[str, object]) -> str:
@@ -277,6 +277,21 @@ def test_a_failed_launch_leaves_no_job_and_runs_no_after_launch() -> None:
     assert after == []
 
 
+def test_failed_release_closes_the_stream_and_keeps_the_accepted_job() -> None:
+    harness = _harness()
+    frames = ClosableFrames()
+
+    def fail_release() -> None:
+        raise RuntimeError("release failed")
+
+    with pytest.raises(RuntimeError, match="release failed"):
+        _start(harness, lambda _plan: frames, opening=_opening(key="key"), after_launch=fail_release)
+    assert frames.closed
+    launches = Launches()
+    _start(harness, launches, opening=_opening(key="key"))
+    assert launches.plans == []
+
+
 def test_after_launch_runs_before_the_graph_frames_are_read() -> None:
     harness = _harness()
     order: list[str] = []
@@ -352,7 +367,7 @@ def test_a_run_that_finishes_inside_the_hold_answers_final_in_the_start_call() -
 
     def launch(plan: RunPlan | None) -> list[str]:
         assert plan is not None
-        harness.results.runs[("t1", plan.run_id)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
+        harness.results.runs[("t1", "a1", plan.run_id)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
         return [PING, _started(plan.run_id), _finished(plan.run_id, WorkflowExecutionStatus.SUCCEEDED)]
 
     view = _start(harness, launch, wait_seconds=WAIT_MAX_SECONDS)
@@ -397,7 +412,7 @@ def test_a_followed_run_is_launched_once_closed_unread_and_answered_from_its_row
         yield PING
 
     launches = Launches(make_frames=lambda _plan: frames())
-    harness.results.runs[("t1", FOLLOWED_RUN_ID)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
+    harness.results.runs[("t1", "a1", FOLLOWED_RUN_ID)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"x": 1})
 
     view = _start(harness, launches, opening=_opening(followed=FOLLOWED_RUN_ID), wait_seconds=WAIT_MAX_SECONDS)
 
@@ -478,7 +493,7 @@ def _running_for(harness: Harness, job: JobRecord, age: timedelta, *, resumed: t
     """Give the job a run that started age ago and, when resumed is given, last resumed that long ago."""
     harness.results.runs[_run_of(job)] = RunResult(status=JobStatus.RUNNING, started_at=harness.clock.wall - age)
     if resumed is not None:
-        harness.results.resumes[_run_of(job)[1]] = harness.clock.wall - resumed
+        harness.results.resumes[_run_of(job)[2]] = harness.clock.wall - resumed
 
 
 @pytest.mark.parametrize(
@@ -519,10 +534,10 @@ def test_a_chatflow_is_running_until_core_saved_its_answer_then_final_with_the_i
     harness = _harness()
     job = _job(harness, AppMode.ADVANCED_CHAT)
     harness.results.runs[_run_of(job)] = RunResult(status=JobStatus.SUCCEEDED, outputs={"answer": "the answer"})
-    harness.results.run_messages[("a1", _run_of(job)[1])] = _chatflow_message(saved=False)
+    harness.results.run_messages[("a1", _run_of(job)[2])] = _chatflow_message(saved=False)
 
     saving = harness.service.view(OWNER, job.id)
-    harness.results.run_messages[("a1", _run_of(job)[1])] = _chatflow_message(saved=True)
+    harness.results.run_messages[("a1", _run_of(job)[2])] = _chatflow_message(saved=True)
     saved = harness.service.view(OWNER, job.id)
 
     assert (saving.status, saving.answer) == (JobStatus.RUNNING, None)
@@ -542,7 +557,7 @@ def test_a_chatflow_whose_answer_core_never_saves_is_final_with_its_runs_outputs
     harness.results.runs[_run_of(job)] = RunResult(
         status=JobStatus.FAILED, outputs={"partial": 1}, error="node failed", finished_at=finished_at
     )
-    message_key = ("a1", _run_of(job)[1])
+    message_key = ("a1", _run_of(job)[2])
     harness.results.run_messages[message_key] = _chatflow_message(saved=False)
 
     harness.clock.wall = finished_at + ANSWER_SAVE_GRACE
@@ -626,7 +641,7 @@ def test_a_paused_job_with_a_waiting_form_settles_the_wait() -> None:
     harness = _harness()
     job = _job(harness)
     harness.results.runs[_run_of(job)] = RunResult(status=JobStatus.PAUSED)
-    harness.results.forms[("t1", "a1", _run_of(job)[1], AppMode.WORKFLOW)] = human_input_form()
+    harness.results.forms[("t1", "a1", _run_of(job)[2], AppMode.WORKFLOW)] = human_input_form()
 
     view = harness.service.wait(OWNER, job.id, wait_seconds=WAIT_MAX_SECONDS)
 

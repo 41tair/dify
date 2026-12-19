@@ -14,7 +14,7 @@ import pytest
 from flask import Flask
 from flask_restx import Resource
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
 
@@ -25,7 +25,7 @@ from controllers.openapi._catalog import iter_handlers
 from controllers.openapi._contract import Kind, endpoint, op_of
 from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi._stream_result import STREAM_HEADERS, StreamResult
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.spec import AdmissionContext, spec_of
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from enums import DeploymentEdition
@@ -52,6 +52,7 @@ from services.run_job.reader import logger as reader_logger
 from services.run_job.service import GRAPH_JOBS
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 from tests.unit_tests.services.run_job.fakes import (
+    ClosableFrames,
     InMemoryRedis,
     InMemoryRunResults,
     RecordingTaskControl,
@@ -144,8 +145,11 @@ class Generator:
     stream: Callable[[dict[str, object]], Iterable[str]] | None = None
 
     def generate(self, **kwargs: object) -> Iterable[str]:
+        session = kwargs["session"]
+        assert isinstance(session, Session)
+        assert not session.in_transaction()
         self.calls.append(kwargs)
-        run_id = str(kwargs.get("streamed_run_id", STREAMED_RUN_ID))
+        run_id = str(kwargs.get("streamed_run_id") or STREAMED_RUN_ID)
         self.on_generate(run_id)
         if self.stream is not None:
             return self.stream(kwargs)
@@ -153,13 +157,6 @@ class Generator:
 
     def _stream(self, frames: list[str]) -> Iterator[str]:
         yield from frames
-
-
-@dataclass(frozen=True)
-class _GenerationServices:
-    """What the run routes read from the application services to start a run."""
-
-    app_generation: Generator
 
 
 @dataclass
@@ -199,7 +196,7 @@ class World:
         return self.client.client.post(url, headers=self.client.headers)
 
     def run_result(self, run_id: str, result: RunResult) -> None:
-        self.results.runs[(self.client.workspace_id, run_id)] = result
+        self.results.runs[(self.client.workspace_id, self.client.app_id, run_id)] = result
 
     def add_run(self, status: WorkflowExecutionStatus, *, created_by: str | None = None) -> None:
         """Store the followed run's row for get.run.event's own checks."""
@@ -246,8 +243,8 @@ def _world(
     monkeypatch.setattr(jobs, "application_services", lambda: services)
     monkeypatch.setattr(workflow_events, "application_services", lambda: services)
     generator = Generator()
-    generation = _GenerationServices(app_generation=generator)
-    monkeypatch.setattr(app_run, "application_services", lambda: generation)
+    monkeypatch.setattr(services.app_generation, "generate", generator.generate)
+    monkeypatch.setattr(app_run, "application_services", lambda: services)
     caller = sqlite_session.scalars(select(Account).where(Account.email == "caller@example.com")).one()
     return World(admitted_bearer, sqlite_session, generator, redis, store, results, tasks, service, caller.id)
 
@@ -340,11 +337,37 @@ def test_a_repeated_key_returns_the_first_job_and_runs_the_handler_once(world: W
 
 
 def test_a_job_audits_the_run_inside_its_launch(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    keyed = {**AS_JOB, HEADER_NAME_IDEMPOTENCY_KEY: "audit-once"}
     with caplog.at_level(logging.INFO, logger="controllers.openapi._audit"):
-        world.run(WORKFLOW_ROUTE, AS_JOB)
+        world.run(WORKFLOW_ROUTE, keyed)
+        world.run(WORKFLOW_ROUTE, keyed)
 
-    record = next(r for r in caplog.records if "app.run.openapi" in r.getMessage())
+    (record,) = [r for r in caplog.records if "app.run.openapi" in r.getMessage()]
     assert record.app_id == world.client.app_id  # type: ignore[attr-defined]
+
+
+def test_launch_commit_failure_closes_frames_without_audit_or_job(
+    world: World,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    frames = ClosableFrames()
+
+    def fail_commit(_session: Session) -> None:
+        raise RuntimeError("commit failed")
+
+    def launch(values: dict[str, object]) -> Iterable[str]:
+        session = values["session"]
+        assert isinstance(session, Session)
+        event.listen(session, "before_commit", fail_commit)
+        return frames
+
+    world.generator.stream = launch
+    with caplog.at_level(logging.INFO, logger="controllers.openapi._audit"):
+        response = world.run(WORKFLOW_ROUTE, AS_JOB)
+    assert response.status_code == 500
+    assert frames.closed
+    assert world.redis.hashes == {}
+    assert not any("app.run.openapi" in record.getMessage() for record in caplog.records)
 
 
 # Graph jobs
@@ -507,11 +530,15 @@ class _WithWaitSeconds(BaseModel):
     wait_seconds: int = Field(default=1)
 
 
-def _stream_handler(self: Resource, ctx: Context, app_id: str) -> Iterable[str]:  # noqa: ARG001
+def _missing_plan(self: Resource, ctx: AppCallerContext, app_id: str) -> Iterable[str]:  # noqa: ARG001
     return iter(())
 
 
-def _no_app_handler(self: Resource, ctx: Context) -> Iterable[str]:  # noqa: ARG001
+def _stream_handler(self: Resource, ctx: AppCallerContext, app_id: str, *, plan: object = None) -> Iterable[str]:  # noqa: ARG001
+    return iter(())
+
+
+def _no_app_handler(self: Resource, ctx: AppCallerContext) -> Iterable[str]:  # noqa: ARG001
     return iter(())
 
 
@@ -519,7 +546,7 @@ def _no_app_handler(self: Resource, ctx: Context) -> Iterable[str]:  # noqa: ARG
 class Refused:
     handler: Callable[..., Iterable[str]]
     reason: str
-    context: AdmissionContext | None = "orm"
+    context: AdmissionContext | None = "app_caller"
     query: type[BaseModel] | None = None
     body: type[BaseModel] | None = None
 
@@ -527,14 +554,14 @@ class Refused:
 @pytest.mark.parametrize(
     "case",
     [
-        Refused(_stream_handler, "'orm' context", context="app_caller"),
-        Refused(_stream_handler, "'orm' context", context="workspace"),
-        Refused(_stream_handler, "'orm' context", context=None),
+        Refused(_stream_handler, "'app_caller' context", context="workspace"),
+        Refused(_stream_handler, "'app_caller' context", context=None),
+        Refused(_missing_plan, "accept a job plan"),
         Refused(_no_app_handler, "'app_id'"),
         Refused(_stream_handler, "job start field names", body=_WithWaitSeconds),
         Refused(_stream_handler, "job start field names", query=_WithWaitSeconds),
     ],
-    ids=["launch with detached caller", "workspace context", "no context", "no app", "body field", "query field"],
+    ids=["workspace context", "no context", "missing plan", "no app", "body field", "query field"],
 )
 def test_a_stream_op_that_cannot_run_as_a_job_fails_at_import(case: Refused) -> None:
     declare = endpoint(

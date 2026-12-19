@@ -18,6 +18,7 @@ from pydantic import BaseModel, ValidationError
 
 from core.app.entities.task_entities import (
     HumanInputRequiredResponse,
+    MessageEndStreamResponse,
     StreamEvent,
     StreamResponse,
     WorkflowFinishStreamResponse,
@@ -28,6 +29,7 @@ from services.run_job.contracts import JobIds
 
 logger = logging.getLogger(__name__)
 
+MESSAGE_END_EVENT: Final = StreamEvent.MESSAGE_END.value
 _EVENT_KEY: Final = "event"
 _PAUSE_OR_FINISH: Final = frozenset({StreamEvent.WORKFLOW_PAUSED, StreamEvent.WORKFLOW_FINISHED})
 
@@ -59,6 +61,15 @@ class _StreamIds(BaseModel):
     workflow_run_id: str | None = None
     message_id: str | None = None
     conversation_id: str | None = None
+
+
+class _ChatMessageEnd(MessageEndStreamResponse):
+    conversation_id: str
+
+
+def reply_conversation_id(event: Mapping[str, Any]) -> str:
+    """Read the conversation from a complete chat message-end event, rejecting malformed frames."""
+    return _ChatMessageEnd.model_validate(event).conversation_id
 
 
 class _Frame(StreamResponse, _StreamIds):

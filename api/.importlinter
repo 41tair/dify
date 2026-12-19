@@ -4348,12 +4348,42 @@ forbidden_modules =
     services.skill_management_service
 allow_indirect_imports = True
 
+[importlinter:contract:openapi-run-controllers]
+name = OpenAPI run and job handlers use admitted values and application services
+type = forbidden
+source_modules =
+    controllers.openapi.app_run
+    controllers.openapi.jobs
+    controllers.openapi._stream_result
+forbidden_modules =
+    adapters
+    controllers.common.session
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.app_generate_service
+    services.app_task_service
+    services.workflow.graph_check
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:run-job-boundary]
-name = Run jobs do not import controllers, repositories, extensions, configs, Flask or Werkzeug
+name = Run jobs do not import transport, persistence, runtime services or configuration
 type = forbidden
 source_modules =
     services.run_job
 forbidden_modules =
+    adapters
+    core.app.apps
+    core.app.features
+    core.db
+    core.workflow
+    models
+    services.app_generate_service
+    services.app_task_service
+    services.workflow.graph_check
+    sqlalchemy
     configs
     controllers
     extensions

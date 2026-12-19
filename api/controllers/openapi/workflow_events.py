@@ -71,7 +71,7 @@ class OpenApiWorkflowEventsApi(Resource):
     )
     def get(self, ctx: AppCallerContext, app_id: str, run_id: str, *, query: WorkflowEventsQuery) -> Iterable[str]:
         try:
-            mode = event_mode(ctx.app_mode)
+            mode = event_mode(ctx.mode)
         except UnsupportedEventModeError:
             raise UnprocessableEntity("mode_not_supported_for_event_reconnect") from None
         run_id = require_uuid(run_id, not_found=RunNotFound)

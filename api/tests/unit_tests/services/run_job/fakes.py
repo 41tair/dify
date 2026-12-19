@@ -11,12 +11,11 @@ from adapters.workflow_topics import stream_topic_events
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowFinishStreamResponse
 from core.app.features.rate_limiting.rate_limit import RateLimit
+from enums.app import AppMode, WorkflowStopOutcome
+from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from libs.broadcast_channel.channel import Subscription
 from libs.datetime_utils import naive_utc_now
-from models.enums import CreatorUserRole
-from models.model import AppMode
-from services.app_task_service import WorkflowStopOutcome
 from services.run_job.contracts import JobRecord, RunJobStore
 from services.run_job.service import (
     MessageResult,
@@ -91,16 +90,16 @@ class RecordingJobStopper:
 class InMemoryRunResults:
     """Stored runs, pauses, forms and messages; lookups lists every read, by method name."""
 
-    runs: dict[tuple[str, str], RunResult] = field(default_factory=dict)
+    runs: dict[tuple[str, str, str], RunResult] = field(default_factory=dict)
     resumes: dict[str, datetime | None] = field(default_factory=dict)
     forms: dict[tuple[str, str, str, AppMode], HumanInputRequiredResponse] = field(default_factory=dict)
     messages: dict[tuple[str, str], MessageResult] = field(default_factory=dict)
     run_messages: dict[tuple[str, str], MessageResult] = field(default_factory=dict)
     lookups: list[str] = field(default_factory=list)
 
-    def run(self, *, tenant_id: str, run_id: str) -> RunResult | None:
+    def run(self, *, tenant_id: str, app_id: str, run_id: str) -> RunResult | None:
         self.lookups.append("run")
-        return self.runs.get((tenant_id, run_id))
+        return self.runs.get((tenant_id, app_id, run_id))
 
     def running_since(self, *, run_id: str, started_at: datetime) -> datetime | None:
         self.lookups.append("running_since")
@@ -160,7 +159,7 @@ class RecordingTaskControl:
         caller_id: str,
     ) -> WorkflowStopOutcome:
         self.workflow_stops.append(WorkflowStop(tenant_id, app_id, run_id, app_mode, caller_role, caller_id))
-        if self.results is not None and (tenant_id, run_id) not in self.results.runs:
+        if self.results is not None and (tenant_id, app_id, run_id) not in self.results.runs:
             return WorkflowStopOutcome.NOT_FOUND
         return WorkflowStopOutcome.STOPPED
 

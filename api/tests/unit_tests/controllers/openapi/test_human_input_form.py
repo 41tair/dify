@@ -51,7 +51,7 @@ _MODULE = "controllers.openapi.human_input_form"
 
 def _context(caller_id: str, caller_role: CreatorUserRole) -> AppCallerContext:
     return AppCallerContext(
-        app_mode="workflow", tenant_id="tenant-1", app_id="app-1", caller_id=caller_id, caller_role=caller_role
+        mode="workflow", tenant_id="tenant-1", app_id="app-1", caller_id=caller_id, caller_role=caller_role
     )
 
 
