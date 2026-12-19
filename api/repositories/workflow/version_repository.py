@@ -15,9 +15,9 @@ from services.errors.workflow_service import DraftWorkflowDeletionError, Workflo
 from services.workflow.reference import WorkflowRef
 
 
-def find_draft_workflow(session: Session, *, tenant_id: str, app_id: str) -> Workflow | None:
-    """Read the scoped App draft, if present, in the caller's active session."""
-    return session.scalar(
+def find_draft_workflow(session: Session, *, tenant_id: str, app_id: str, for_update: bool = False) -> Workflow | None:
+    """Read an owned draft. Writers lock and refresh any cached row before staging changes."""
+    stmt = (
         select(Workflow)
         .where(
             Workflow.tenant_id == tenant_id,
@@ -26,6 +26,24 @@ def find_draft_workflow(session: Session, *, tenant_id: str, app_id: str) -> Wor
         )
         .limit(1)
     )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True, autoflush=False)
+    return session.scalar(stmt)
+
+
+def find_version(session: Session, ref: WorkflowRef, *, for_update: bool = False) -> Workflow | None:
+    """Select within the full owner chain, locking the source until transaction end when requested."""
+    stmt = select(Workflow).where(
+        Workflow.tenant_id == ref.tenant_id, Workflow.app_id == ref.owner_id, Workflow.id == ref.workflow_id
+    )
+    return session.scalar(stmt.with_for_update() if for_update else stmt)
+
+
+def active_version(session: Session, app: App) -> Workflow | None:
+    """Read only this app's current pointer. A missing pointer or row produces no active version."""
+    if not app.workflow_id:
+        return None
+    return find_version(session, WorkflowRef(app.tenant_id, app.id, app.workflow_id))
 
 
 def update_workflow(
@@ -44,12 +62,7 @@ def update_workflow(
     :param workflow_ref: Owner-bound workflow reference
     :return: Updated workflow or None if not found
     """
-    stmt = select(Workflow).where(
-        Workflow.id == workflow_ref.workflow_id,
-        Workflow.tenant_id == workflow_ref.tenant_id,
-        Workflow.app_id == workflow_ref.owner_id,
-    )
-    workflow = session.scalar(stmt)
+    workflow = find_version(session, workflow_ref)
 
     if not workflow:
         return None
@@ -81,16 +94,7 @@ def delete_workflow(*, session: Session, workflow_ref: WorkflowRef, active_versi
     :raises: WorkflowInUseError if workflow is in use
     :raises: DraftWorkflowDeletionError if workflow is a draft version
     """
-    stmt = (
-        select(Workflow)
-        .where(
-            Workflow.id == workflow_ref.workflow_id,
-            Workflow.tenant_id == workflow_ref.tenant_id,
-            Workflow.app_id == workflow_ref.owner_id,
-        )
-        .with_for_update()
-    )
-    workflow = session.scalar(stmt)
+    workflow = find_version(session, workflow_ref, for_update=True)
 
     if not workflow:
         raise ValueError(f"Workflow with ID {workflow_ref.workflow_id} not found")
@@ -189,3 +193,21 @@ def list_workflow_versions(
         workflows = workflows[:-1]
 
     return workflows, has_more
+
+
+def list_app_versions(
+    *,
+    session: Session,
+    app_model: App,
+    page: int,
+    limit: int,
+    user_id: str | None,
+    named_only: bool = False,
+    include_draft: bool = True,
+) -> tuple[Sequence[Workflow], bool]:
+    """An app without a live pointer has no history, even when its draft already exists."""
+    if not app_model.workflow_id:
+        return [], False
+    return list_workflow_versions(
+        session, app_model.tenant_id, app_model.id, page, limit, user_id, named_only, include_draft=include_draft
+    )

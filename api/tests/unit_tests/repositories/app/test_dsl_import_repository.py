@@ -10,10 +10,8 @@ from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
 from repositories.app.dsl_import_repository import DslImportRepository
 from services.app.console_service import ConsoleAppNotFoundError
-from services.workflow import graph_check
 from services.workflow.dsl_import import DslImportTarget
 from services.workflow.graph_diff import draft_token
-from services.workflow_service import WorkflowService
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _START: dict[str, object] = {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}
@@ -87,11 +85,6 @@ def test_load_target_refuses_an_app_outside_the_workspace(
         DslImportRepository(session_factory=sqlite_session_factory).load_target(_CONTEXT, "app-1")
 
 
-def test_credential_check_answers_inside_its_context(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    # `WorkflowService()` builds its sessions from db.engine; hand it the test database instead.
-    monkeypatch.setattr(graph_check, "WorkflowService", lambda: WorkflowService(sqlite_session_factory))
-
+def test_credential_check_answers_inside_its_context(sqlite_session_factory: sessionmaker[Session]) -> None:
     with DslImportRepository(session_factory=sqlite_session_factory).credential_check("workspace-1", {}) as check:
         assert check(_START) is None

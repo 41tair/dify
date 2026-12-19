@@ -29,14 +29,15 @@ from core.workflow.human_input_adapter import (
     ExternalRecipient,
     MemberRecipient,
 )
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.nodes.agent_v2 import DifyAgentNode
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.repositories.logstore_workflow_node_execution_repository import (
@@ -67,6 +68,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables import ObjectSegment, SecretSegment, StringVariable
 from graphon.variables.input_entities import VariableEntityType
 from libs.datetime_utils import naive_utc_now
+from machinery.context import AppRequestContext
 from models import Account as _workflow_human_input_delivery_Account
 from models.account import Account as _workflow_service_Account
 from models.agent import (
@@ -96,6 +98,7 @@ from models.workflow import (
     WorkflowType,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.version_repository import list_app_versions
 from services import workflow_service as workflow_service_module
 from services.billing_client import billing
 from services.errors.app import IsDraftWorkflowError, TriggerNodeLimitExceededError, WorkflowHashNotEqualError
@@ -108,6 +111,7 @@ from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
 from services.workflow.reference import WorkflowRef
+from services.workflow.version_contracts import RevisionKind
 from services.workflow_service import (
     WorkflowService,
     _rebuild_file_for_user_inputs_in_start_node,
@@ -223,9 +227,8 @@ def test_cloud_publication_uses_the_apps_tenant_depth(
 
 
 def test_restore_locks_both_the_source_and_destination_draft(
-    sqlite_session: Session, sqlite_engine: _workflow_service_Engine
+    sqlite_session: Session, application_service_graph: ApplicationServices
 ) -> None:
-    service = WorkflowService(sessionmaker(bind=sqlite_engine, expire_on_commit=False))
     app = make_app(mode=AppMode.ADVANCED_CHAT)
     account = make_account()
     source = make_workflow(workflow_id="restore-source", version="published", graph={"nodes": [], "edges": []})
@@ -240,16 +243,17 @@ def test_restore_locks_both_the_source_and_destination_draft(
             if "FROM workflows" in statement and "FOR UPDATE" in statement:
                 locking_reads.append(statement)
 
-    event.listen(sqlite_session, "do_orm_execute", record_workflow_lock)
+    event.listen(Session, "do_orm_execute", record_workflow_lock)
     try:
         with workflow_service_module.app_draft_workflow_was_synced.muted():
-            restored = service.restore_published_workflow_to_draft(
-                app_model=app, workflow_id=source.id, account=account, session=sqlite_session
+            restored = application_service_graph.workflow_versions.restore(
+                AppRequestContext(tenant_id=app.tenant_id, app_id=app.id), source.id, account.id, RevisionKind.GRAPH
             )
     finally:
-        event.remove(sqlite_session, "do_orm_execute", record_workflow_lock)
+        event.remove(Session, "do_orm_execute", record_workflow_lock)
     assert restored.id == draft.id
-    assert restored.graph_dict == source.graph_dict
+    sqlite_session.refresh(draft)
+    assert draft.graph_dict == source.graph_dict
     assert len(locking_reads) == 2
 
 
@@ -1097,11 +1101,11 @@ class TestWorkflowServiceCases:
                 )
 
         def test_restore_published_workflow_to_draft_keeps_source_features_unmodified(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+            self, application_service_graph: ApplicationServices, sqlite_session: Session
+        ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app()
             account = TestWorkflowAssociatedDataFactory.create_account()
-            legacy_features = {
+            legacy_features: dict[str, object] = {
                 "file_upload": {
                     "image": {
                         "enabled": True,
@@ -1143,49 +1147,24 @@ class TestWorkflowServiceCases:
                 _conversation_variables=[],
                 _rag_pipeline_variables=[],
             )
-            sqlite_session.add_all([source_workflow, draft_workflow])
+            sqlite_session.add_all([app, source_workflow, draft_workflow])
             sqlite_session.commit()
 
-            with (
-                patch("services.workflow_service.app_draft_workflow_was_synced"),
-                patch.object(
-                    workflow_service,
-                    "get_published_workflow_by_id",
-                    wraps=workflow_service.get_published_workflow_by_id,
-                ) as get_published_workflow_by_id,
-                patch(
-                    "services.agent.workflow_publish_service.WorkflowAgentPublishService.restore_agent_node_bindings_to_draft",
-                    return_value={"retired-agent"},
-                ),
-                patch("services.workflow_service.retire_unowned_workflow_agents") as retire_unowned,
-            ):
-                result = workflow_service.restore_published_workflow_to_draft(
-                    app_model=app,
-                    workflow_id=source_workflow.id,
-                    account=account,
-                    session=sqlite_session,
+            with workflow_service_module.app_draft_workflow_was_synced.muted():
+                result = application_service_graph.workflow_versions.restore(
+                    AppRequestContext(tenant_id=app.tenant_id, app_id=app.id),
+                    source_workflow.id,
+                    account.id,
+                    RevisionKind.GRAPH,
                 )
-
-            assert result is draft_workflow
+            sqlite_session.expire_all()
+            assert result.id == draft_workflow.id
             assert source_workflow.serialized_features == json.dumps(legacy_features)
             assert draft_workflow.serialized_features == json.dumps(legacy_features)
-            sqlite_session.refresh(draft_workflow)
-            assert draft_workflow.serialized_features == json.dumps(legacy_features)
-            get_published_workflow_by_id.assert_called_once_with(
-                app_model=app,
-                workflow_id=source_workflow.id,
-                session=sqlite_session,
-                for_update=True,
-            )
-            retire_unowned.assert_called_once_with(
-                tenant_id=app.tenant_id,
-                agent_ids={"retired-agent"},
-                account_id=account.id,
-            )
 
         def test_restore_historical_inline_agent_after_current_pointer_moves_uses_real_clone(
             self,
-            workflow_service: WorkflowService,
+            application_service_graph: ApplicationServices,
             sqlite_session: Session,
         ) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(workflow_id=None)
@@ -1274,13 +1253,14 @@ class TestWorkflowServiceCases:
             assert retained_agent is not None
             assert retained_agent.status is AgentStatus.ACTIVE
 
-            with patch("services.workflow_service.app_draft_workflow_was_synced"):
-                restored_draft = workflow_service.restore_published_workflow_to_draft(
-                    app_model=app,
-                    workflow_id=historical.id,
-                    account=account,
-                    session=sqlite_session,
+            with workflow_service_module.app_draft_workflow_was_synced.muted():
+                restored_draft = application_service_graph.workflow_versions.restore(
+                    AppRequestContext(tenant_id=app.tenant_id, app_id=app.id),
+                    historical.id,
+                    account.id,
+                    RevisionKind.GRAPH,
                 )
+            sqlite_session.expire_all()
 
             restored_binding = sqlite_session.scalar(
                 select(WorkflowAgentNodeBinding).where(
@@ -1289,7 +1269,7 @@ class TestWorkflowServiceCases:
                     WorkflowAgentNodeBinding.node_id == "agent-node",
                 )
             )
-            assert restored_draft is draft
+            assert restored_draft.id == draft.id
             assert app.workflow_id == current.id
             assert sqlite_session.get(Workflow, historical.id) is historical
             assert sqlite_session.get(WorkflowAgentNodeBinding, historical_binding.id) is historical_binding
@@ -1837,11 +1817,9 @@ class TestWorkflowServiceCases:
         # ==================== Version Management Tests ====================
         # These tests verify listing and managing published workflow versions
 
-        def test_get_all_published_workflow_with_pagination(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        def test_list_app_versions_with_pagination(self, sqlite_session: Session) -> None:
             """
-            Test get_all_published_workflow returns paginated results.
+            Test list_app_versions returns paginated results.
 
             Apps can have many published versions over time.
             Pagination prevents loading all versions at once, improving performance.
@@ -1856,16 +1834,14 @@ class TestWorkflowServiceCases:
             )
             sqlite_session.commit()
 
-            workflows, has_more = workflow_service.get_all_published_workflow(
+            workflows, has_more = list_app_versions(
                 session=sqlite_session, app_model=app, page=1, limit=10, user_id=None
             )
 
             assert len(workflows) == 5
             assert has_more is False
 
-        def test_get_all_published_workflow_lists_the_draft_first(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        def test_list_app_versions_lists_the_draft_first(self, sqlite_session: Session) -> None:
             """
             Test the draft heads the version list no matter how old it is.
 
@@ -1895,15 +1871,11 @@ class TestWorkflowServiceCases:
             )
             sqlite_session.commit()
 
-            workflows, _ = workflow_service.get_all_published_workflow(
-                session=sqlite_session, app_model=app, page=1, limit=2, user_id=None
-            )
+            workflows, _ = list_app_versions(session=sqlite_session, app_model=app, page=1, limit=2, user_id=None)
 
             assert [workflow.id for workflow in workflows] == ["workflow-draft", "workflow-3"]
 
-        def test_get_all_published_workflow_excludes_draft_when_requested(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
+        def test_list_app_versions_excludes_draft_when_requested(self, sqlite_session: Session) -> None:
             """`include_draft=False` filters the draft out at query level so callers that
             only understand published versions (e.g. the openapi version-list op, where the
             draft breaks restore and ordering) get an exact page.
@@ -1927,16 +1899,16 @@ class TestWorkflowServiceCases:
             )
             sqlite_session.commit()
 
-            workflows, has_more = workflow_service.get_all_published_workflow(
+            workflows, has_more = list_app_versions(
                 session=sqlite_session, app_model=app, page=1, limit=10, user_id=None, include_draft=False
             )
 
             assert [workflow.id for workflow in workflows] == ["workflow-3"]
             assert has_more is False
 
-        def test_get_all_published_workflow_has_more(self, workflow_service: WorkflowService, sqlite_session: Session):
+        def test_list_app_versions_has_more(self, sqlite_session: Session) -> None:
             """
-            Test get_all_published_workflow indicates has_more when results exceed limit.
+            Test list_app_versions indicates has_more when results exceed limit.
 
             The has_more flag tells the UI whether to show a "Load More" button.
             This is determined by fetching limit+1 records and checking if we got that many.
@@ -1951,20 +1923,18 @@ class TestWorkflowServiceCases:
             )
             sqlite_session.commit()
 
-            workflows, has_more = workflow_service.get_all_published_workflow(
+            workflows, has_more = list_app_versions(
                 session=sqlite_session, app_model=app, page=1, limit=10, user_id=None
             )
 
             assert len(workflows) == 10
             assert has_more is True
 
-        def test_get_all_published_workflow_no_workflow_id(
-            self, workflow_service: WorkflowService, sqlite_session: Session
-        ):
-            """Test get_all_published_workflow returns empty when app has no workflow_id."""
+        def test_list_app_versions_no_workflow_id(self, sqlite_session: Session) -> None:
+            """Test list_app_versions returns empty when app has no workflow_id."""
             app = TestWorkflowAssociatedDataFactory.create_app(workflow_id=None)
 
-            workflows, has_more = workflow_service.get_all_published_workflow(
+            workflows, has_more = list_app_versions(
                 session=sqlite_session, app_model=app, page=1, limit=10, user_id=None
             )
 

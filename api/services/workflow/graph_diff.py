@@ -4,45 +4,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any, Final
-
-from pydantic import BaseModel, Field
 
 from core.db.session_factory import session_factory
 from graphon.variables import SecretVariable, VariableBase
 from libs import helper
 from models.model import App
 from models.workflow import Workflow
+from services.workflow.graph_contracts import NodeChange, WorkflowDiff, WorkflowSnapshot
 from services.workflow.node_defaults import fill_node_data
 
 _DATA_UI_KEYS: Final = frozenset({"selected", "_connectedSourceHandleIds", "_connectedTargetHandleIds"})
-
-
-@dataclass(frozen=True)
-class WorkflowSnapshot:
-    graph: Mapping[str, Any]
-    features: Mapping[str, Any]
-    environment_variable_names: frozenset[str]
-
-
-class NodeChange(BaseModel):
-    id: str
-    type: str
-    title: str
-    fields: list[str]
-
-
-class WorkflowDiff(BaseModel):
-    published: bool = Field(description="false when the app was never published; then everything counts as added")
-    nodes_added: list[NodeChange]
-    nodes_removed: list[NodeChange]
-    nodes_changed: list[NodeChange]
-    edges_added: list[str]
-    edges_removed: list[str]
-    features_changed: bool
-    env_added: list[str]
-    env_removed: list[str]
 
 
 def _nodes(graph: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:

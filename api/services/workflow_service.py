@@ -24,7 +24,6 @@ from core.workflow.human_input_adapter import (
     parse_human_input_delivery_methods,
 )
 from core.workflow.llm_environment_variable import (
-    LLMEnvironmentVariable,
     parse_llm_model_selector,
     resolve_llm_model_config,
     should_resolve_llm_model_selector,
@@ -58,6 +57,7 @@ from core.workflow.system_variables import (
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
 from domain.workflow.agent_node import is_dify_agent_node_data
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
 from enums import CloudPlan, DeploymentEdition
 from events.app_event import app_draft_workflow_was_synced, app_published_workflow_was_updated
@@ -113,9 +113,10 @@ from repositories.workflow.draft_repository import draft_exists, lock_draft, sta
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
+    active_version,
     delete_workflow,
     find_draft_workflow,
-    list_workflow_versions,
+    find_version,
     update_workflow,
 )
 from services.app.access import AppRunAccessFilter
@@ -144,6 +145,7 @@ from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.draft_preparation import check_draft_agent_access
 from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
+from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
     ToolCredentialConfig,
@@ -165,7 +167,6 @@ from .human_input_delivery_test_service import (
     HumanInputDeliveryTestService,
 )
 from .workflow_draft_variable_service import DraftVariableSaver, DraftVarLoader, WorkflowDraftVariableService
-from .workflow_restore import apply_published_workflow_snapshot_to_draft
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -292,18 +293,9 @@ class WorkflowService:
         transaction ends. Restore uses the lock while copying Agent bindings so
         a concurrent delete cannot release the same owner.
         """
-        stmt = (
-            select(Workflow)
-            .where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.id == workflow_id,
-            )
-            .limit(1)
+        workflow = find_version(
+            session, WorkflowRef(app_model.tenant_id, app_model.id, workflow_id), for_update=for_update
         )
-        if for_update:
-            stmt = stmt.with_for_update()
-        workflow = session.scalar(stmt)
         if not workflow:
             return None
         if workflow.version == Workflow.VERSION_DRAFT:
@@ -321,20 +313,7 @@ class WorkflowService:
         transaction as the surrounding request or task.
         """
 
-        if not app_model.workflow_id:
-            return None
-
-        workflow = session.scalar(
-            select(Workflow)
-            .where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.id == app_model.workflow_id,
-            )
-            .limit(1)
-        )
-
-        return workflow
+        return active_version(session, app_model)
 
     def get_tenant_app_maintainers(
         self, app_ids: Sequence[str], tenant_id: str, *, session: Session
@@ -347,31 +326,6 @@ class WorkflowService:
             App.id.in_(app_ids), App.tenant_id == tenant_id, App.status == "normal"
         )
         return {str(app_id): maintainer for app_id, maintainer in session.execute(stmt)}
-
-    def get_all_published_workflow(
-        self,
-        *,
-        session: Session,
-        app_model: App,
-        page: int,
-        limit: int,
-        user_id: str | None,
-        named_only: bool = False,
-        include_draft: bool = True,
-    ) -> tuple[Sequence[Workflow], bool]:
-        """
-        Get published workflow with pagination
-
-        The console lists the draft alongside published versions (``include_draft=True``,
-        the default); callers that only want published versions, where the draft would
-        break restore or ordering, pass ``include_draft=False``.
-        """
-        if not app_model.workflow_id:
-            return [], False
-
-        return list_workflow_versions(
-            session, app_model.tenant_id, app_model.id, page, limit, user_id, named_only, include_draft=include_draft
-        )
 
     def list_published_evaluation_workflows(
         self,
@@ -558,79 +512,6 @@ class WorkflowService:
         workflow.updated_by = account.id
         workflow.updated_at = naive_utc_now()
         session.commit()
-
-    def restore_published_workflow_to_draft(
-        self,
-        *,
-        app_model: App,
-        workflow_id: str,
-        account: Account,
-        session: Session,
-    ) -> Workflow:
-        """Restore a published workflow snapshot into the draft workflow.
-
-        Secret environment variables are copied server-side from the selected
-        published workflow so the normal draft sync flow stays stateless.
-
-        Preconditions: the caller has admitted the App, account and source ID.
-        Postconditions: the source and destination draft stay locked while their
-        graph and Agent bindings are copied atomically; a concurrent Composer
-        save cannot interleave. Validation failure commits no draft changes.
-        """
-        source_workflow = self.get_published_workflow_by_id(
-            app_model=app_model,
-            workflow_id=workflow_id,
-            session=session,
-            for_update=True,
-        )
-        if not source_workflow:
-            raise WorkflowNotFoundError("Workflow not found.")
-
-        self.validate_features_structure(app_model=app_model, features=source_workflow.normalized_features_dict)
-        self.validate_graph_structure(graph=source_workflow.graph_dict)
-
-        draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-        previous_upload_file_payloads = (
-            (draft_workflow.graph, draft_workflow._conversation_variables) if draft_workflow is not None else ()
-        )
-        draft_workflow, is_new_draft = apply_published_workflow_snapshot_to_draft(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            source_workflow=source_workflow,
-            draft_workflow=draft_workflow,
-            account_id=account.id,
-            updated_at_factory=naive_utc_now,
-        )
-
-        if is_new_draft:
-            session.add(draft_workflow)
-
-        lock_new_workflow_upload_file_references(
-            session,
-            tenant_id=app_model.tenant_id,
-            previous_payloads=previous_upload_file_payloads,
-            current_payloads=(draft_workflow.graph, draft_workflow._conversation_variables),
-        )
-
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
-        session.flush()
-        retirement_candidates = WorkflowAgentPublishService.restore_agent_node_bindings_to_draft(
-            session=session,
-            source_workflow=source_workflow,
-            draft_workflow=draft_workflow,
-            account_id=account.id,
-        )
-
-        session.commit()
-        retire_unowned_workflow_agents(
-            tenant_id=app_model.tenant_id,
-            agent_ids=retirement_candidates,
-            account_id=account.id,
-        )
-        app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=draft_workflow)
-
-        return draft_workflow
 
     def publish_workflow(
         self,

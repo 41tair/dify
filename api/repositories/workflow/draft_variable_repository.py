@@ -13,9 +13,14 @@ from sqlalchemy import ColumnElement, delete, func, orm, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import FileAccessControllerProtocol
+from adapters.workflow.environment_variables import (
+    environment_variable_value_type,
+    load_environment_variables,
+    mask_secret_token,
+)
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from domain.workflow.draft_variables import DraftVariableGroup
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import WorkflowKind
 from extensions.ext_storage import Storage
 from factories.file_factory import build_from_mapping, build_from_mappings
@@ -34,7 +39,6 @@ from models.workflow import (
     WorkflowDraftVariableFile,
     is_system_variable_editable,
 )
-from models.workflow_environment_variables import load_environment_variables
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.errors.file import UploadFileReferenceNotFoundError
@@ -227,7 +231,7 @@ class SQLAlchemyDraftVariableRepository(DraftVariableStore):
         variables = load_environment_variables(
             tenant_id=workspace_id,
             serialized_variables=serialized_variables,
-            decrypt_token=_mask_secret_token,
+            decrypt_token=mask_secret_token,
         )
         return tuple(
             EnvironmentVariableView(
@@ -340,12 +344,6 @@ def _scope_criteria(scope: DraftVariableScope) -> list[ColumnElement[bool]]:
     if hidden_node_ids:
         criteria.append(WorkflowDraftVariable.node_id.notin_(hidden_node_ids))
     return criteria
-
-
-def _mask_secret_token(*, tenant_id: str, token: str) -> str:
-    """Substitute the fixed mask for stored secret ciphertext without decrypting it."""
-    del tenant_id, token
-    return encrypter.full_mask_token()
 
 
 def _environment_variable_value(variable: VariableBase) -> object:

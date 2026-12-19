@@ -92,7 +92,8 @@ from services.errors.app import (
 )
 from services.errors.llm import InvokeRateLimitError
 from services.run_job import RunPlan
-from services.workflow.graph_check import GRAPH_MODES, MESSAGE_MODES
+from services.workflow.graph_check import MESSAGE_MODES
+from services.workflow.graph_contracts import GRAPH_MODES
 from services.workflow_test_credentials import TestCredentialNotReadyError
 
 logger = logging.getLogger(__name__)

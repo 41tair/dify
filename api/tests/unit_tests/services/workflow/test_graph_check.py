@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy.orm import Session
 
 from models import AppMode
-from services.workflow.graph_check import IssueCode, IssueSeverity, check_graph, credential_check
+from services.workflow.graph_check import check_graph, credential_check
+from services.workflow.graph_contracts import IssueCode, IssueSeverity
 from services.workflow_service import WorkflowService
 
 
@@ -272,7 +273,6 @@ def test_unexpected_node_validation_error_is_located_and_later_nodes_are_checked
 
 @pytest.fixture(autouse=True)
 def service_without_storage(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(WorkflowService, "__init__", lambda _self: None)
     monkeypatch.setattr(WorkflowService, "_is_load_balancing_enabled", lambda *_args: False)
 
 

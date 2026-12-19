@@ -6,7 +6,8 @@ from typing import Any, NotRequired, TypedDict
 from pydantic import AliasChoices, Field, field_validator
 
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE, LLMEnvironmentVariable
+from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from fields.base import ResponseModel, SessionResponseSource
 from fields.conversation_variable_fields import WorkflowConversationVariableResponse
 from fields.member_fields import SimpleAccount

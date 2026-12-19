@@ -52,13 +52,13 @@ from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolParameter
 from core.tools.errors import ToolSSRFError
 from core.tools.tool_manager import ToolManager
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from domain.model_runtime.errors import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
 from extensions.application_services.files import build_remote_file_service
 from extensions.ext_application_services import ApplicationServices, build_application_services

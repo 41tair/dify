@@ -11,13 +11,12 @@ from dataclasses import replace
 from typing import cast, override
 
 from adapters.tools.agent_parameters import mask_agent_tool_parameters
+from adapters.workflow.environment_variables import dump_environment_variable, load_environment_variables
 from core.plugin.plugin_service import PluginService
 from core.tools.tool_manager import ToolManager
-from core.workflow.llm_environment_variable import dump_environment_variable
 from enums.tool import ToolProviderType
 from models.model import AppMode
 from models.provider_ids import GenericProviderID
-from models.workflow_environment_variables import load_environment_variables
 from services.app_preview_details_service import (
     AppPreviewDeletedTool,
     AppPreviewDetail,

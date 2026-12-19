@@ -12,6 +12,7 @@ from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 import services
+from adapters.workflow.environment_variables import dump_environment_variable
 from configs import dify_config
 from controllers.common.audio_errors import audio_errors
 from controllers.common.audio_response import audio_binary_response, read_audio_upload
@@ -83,13 +84,13 @@ from controllers.console.remote_files import RemoteFileUploadPayload, upload_rem
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
 from domain.model_runtime.errors import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.agent_fields import AgentAppComposerResponse

@@ -23,7 +23,6 @@ from constants.trigger import (
 )
 from core.plugin.entities.plugin import PluginDependency
 from core.workflow.llm_environment_variable import (
-    LLMEnvironmentVariable,
     parse_llm_model_selector,
     resolve_llm_model_config,
     should_resolve_llm_model_selector,
@@ -35,6 +34,7 @@ from domain.conversation.suggested_questions import (
 )
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from domain.workflow.agent_node import iter_agent_v2_nodes
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
