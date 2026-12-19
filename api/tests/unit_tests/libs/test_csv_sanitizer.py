@@ -105,3 +105,9 @@ class TestCSVSanitizer:
         assert CSVSanitizer.sanitize_value("\n\n") == "\n\n"
         # Tab at start should be escaped
         assert CSVSanitizer.sanitize_value("\t  ") == "'\t  "
+
+    def test_whitespace_before_formula(self) -> None:
+        """Quote formula cells without altering their leading whitespace or ordinary multiline text."""
+        for text in (" =1", "\n+2", "  \t@SUM(A1)", "\r\n-1"):
+            assert CSVSanitizer.sanitize_value(text) == f"'{text}"
+        assert CSVSanitizer.sanitize_value("\n normal text") == "\n normal text"

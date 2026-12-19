@@ -91,7 +91,8 @@ def test_result_recovery_caches_both_hidden_and_visible_targets_by_kind(
     workflow = LogExportResult(LogExportKind.WORKFLOW, target, "first", LogExportStatus.READY, NOW, None, None)
     hidden = replace(workflow, kind=LogExportKind.AGENT, task_id="hidden")
     second = replace(workflow, task_id="second")
-    index = _Results(LogExportResultPage((hidden, workflow, second, hidden), True, 16))
+    malformed = replace(workflow, app_id="invalid", task_id="stale")
+    index = _Results(LogExportResultPage((hidden, malformed, workflow, second, hidden), True, 16))
     reads: list[LogExportKind] = []
 
     def resolve_workflow(context: RequestContext, app_id: str) -> WorkflowLogScope:

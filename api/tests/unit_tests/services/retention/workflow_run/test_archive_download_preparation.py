@@ -621,7 +621,8 @@ def test_stale_upload_cannot_overwrite_or_delete_a_new_execution(
 def test_multiple_batches_preserve_csv_escaping(
     month_lease: WorkflowRunArchiveMonthLease,
 ) -> None:
-    values = ["=formula", "+formula", "-formula", "@formula", "tab\tcomma,newline\n", 'quote"']
+    formulas = ["=formula", "+formula", "-formula", "@formula", " =1", "\n+2", "  \t@SUM(A1)"]
+    values = [*formulas, "tab\tcomma,newline\n", 'quote"', "\n normal text"]
     records: list[dict[str, object]] = [{"id": str(i), "value": values[i % len(values)]} for i in range(8300)]
     payloads = {"workflow_runs": _parquet_bytes(records)}
     storage = FakeArchiveStorage(
@@ -645,7 +646,7 @@ def test_multiple_batches_preserve_csv_escaping(
     assert len(rows) == len(records)
     for row, record in zip(rows, records, strict=True):
         value = str(record["value"])
-        assert row == {"id": record["id"], "value": "'" + value if value[0] in "=+-@" else value}
+        assert row == {"id": record["id"], "value": "'" + value if value in formulas else value}
 
 
 @pytest.mark.parametrize("has_schema", [True, False])

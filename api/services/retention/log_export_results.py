@@ -106,8 +106,17 @@ class LogExportResultService:
         target = self.targets[kind].resolve(context, target_id)
         if isinstance(target, str):
             return target
-        assert target.app_name is not None
+        if target.app_name is None:
+            raise LogExportTargetMissingError
         return target.app_name
+
+    def _result_name(self, context: RequestContext, result: LogExportResult) -> str:
+        """Reject malformed saved target IDs without swallowing errors from the live authorization check."""
+        try:
+            target_id = str(UUID(result.app_id))
+        except ValueError as error:
+            raise LogExportTargetMissingError from error
+        return self._target_name(context, result.kind, target_id)
 
     def list_page(self, context: RequestContext, role: TenantAccountRole | None, offset: int) -> VisibleLogExportPage:
         """Read one account's candidates, skip billing on empty pages, and authorize each distinct target once."""
@@ -127,7 +136,7 @@ class LogExportResultService:
             key = (result.kind, result.app_id)
             if key not in names:
                 try:
-                    names[key] = self._target_name(context, result.kind, str(UUID(result.app_id)))
+                    names[key] = self._result_name(context, result)
                 except (
                     ConsoleAppNotFoundError,
                     AgentObservabilityNotFoundError,
