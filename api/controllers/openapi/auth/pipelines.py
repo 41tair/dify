@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from contextvars import Token
 from typing import Any, ClassVar, assert_never, override
 
-from flask import current_app, request
+from flask import current_app, g, has_app_context, request
 from flask_login import user_logged_in
 from werkzeug.exceptions import Forbidden
 
@@ -26,6 +27,7 @@ from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from machinery.context import AppRequestContext
+from machinery.logging_context import get_identity_context, set_identity_context
 from services.system_feature_service import SystemFeatureService
 
 _PIPELINES: dict[type[Subject], Pipeline] = {}
@@ -137,16 +139,38 @@ class ExternalSsoPipeline(Pipeline, serves=ExternalSsoSubject):
 
 @contextmanager
 def mounted(ctx: Admission) -> Generator[None]:
-    """Publish the admitted subject’s identity after resolving any required caller and restore it on exit."""
+    """Publish the resolved bearer for this operation, restoring an outer caller even on failure.
+
+    The outermost Flask login and log identity stay available through request teardown.
+    """
     subject = ctx.subject
     user = load_caller(ctx).user if subject.mounts_caller(app_scoped=route_has_app(ctx)) else None
     reset_token = set_auth_ctx(subject.auth)
     try:
-        if user is not None:
-            _mount_flask_login(user)
-        yield
+        nested = reset_token.old_value is not Token.MISSING
+        with _preserve_outer_login() if nested and has_app_context() else nullcontext():
+            if user is not None:
+                _mount_flask_login(user)
+            yield
     finally:
         reset_auth_ctx(reset_token)
+
+
+@contextmanager
+def _preserve_outer_login() -> Generator[None]:
+    """Restore the active Flask context's login cache and logging snapshot without replaying login signals."""
+    # An absent cache permits lazy login loading. A cached None means the lookup already ran.
+    cached = "_login_user" in g
+    previous_user = g.get("_login_user")
+    identity = get_identity_context()
+    try:
+        yield
+    finally:
+        if cached:
+            g._login_user = previous_user
+        else:
+            g.pop("_login_user", None)
+        set_identity_context(tenant_id=identity.tenant_id, user_id=identity.user_id, user_type=identity.user_type)
 
 
 def _mount_flask_login(user: Caller) -> None:

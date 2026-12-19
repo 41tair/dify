@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import override
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
-from flask import Flask
+from flask import Flask, g
+from flask_login import user_logged_in
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, object_session
@@ -19,6 +22,7 @@ from controllers.openapi.auth import loaders
 from controllers.openapi.auth.admission import Admission, AppCallerContext, IdentityContext
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, get_auth_ctx
+from controllers.openapi.auth.login import Login
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.pipelines import (
     _PIPELINES,
@@ -26,6 +30,7 @@ from controllers.openapi.auth.pipelines import (
     ExternalSsoPipeline,
     Pipeline,
     _RequiresCurrentCatalog,
+    mounted,
 )
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
@@ -38,7 +43,9 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject
 from enums import DeploymentEdition
+from extensions.ext_login import login_manager
 from machinery.context import AppRequestContext, RequestContext
+from machinery.logging_context import get_identity_context, set_identity_context
 from machinery.scope import UNRESTRICTED
 from services.enterprise.enterprise_service import WebAppAccessMode
 from tests.helpers.unit.controllers.openapi.auth._world import (
@@ -167,6 +174,72 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
 
     assert seen == [subject.auth]
     assert _published_auth() is None
+
+
+@pytest.mark.parametrize("handler_raises", [False, True])
+def test_nested_mount_restores_outer_login_and_logging_identity(app: Flask, handler_raises: bool) -> None:
+    """An inner account must not outlive its bearer, including when the handler fails."""
+    login_manager.init_app(app)
+    outer = make_admission(account_subject())
+    account = make_account()
+    account._current_tenant = make_tenant()
+    outer._caller = Login(account)
+    inner_id = uuid4()
+    inner = make_admission(account_subject(account_id=inner_id))
+    other = make_account()
+    other.id = str(inner_id)
+    inner._caller = Login(other)
+    logins: list[object] = []
+
+    def record_login(_app: Flask, *, user: object) -> None:
+        logins.append(user)
+
+    original = get_identity_context()
+    try:
+        with app.test_request_context(), user_logged_in.connected_to(record_login, app):
+            with mounted(outer):
+                assert g._login_user is account
+                assert get_identity_context() == (TENANT_ID, ACCOUNT_ID, "account")
+                with pytest.raises(RuntimeError, match="inner failed") if handler_raises else nullcontext():
+                    with mounted(inner):
+                        assert get_auth_ctx() is inner.subject.auth
+                        assert g._login_user is other
+                        assert get_identity_context() == ("", other.id, "account")
+                        if handler_raises:
+                            raise RuntimeError("inner failed")
+                assert get_auth_ctx() is outer.subject.auth
+                assert g._login_user is account
+                assert get_identity_context() == (TENANT_ID, ACCOUNT_ID, "account")
+
+            # The outermost login stays available to request logging after bearer dispatch.
+            assert _published_auth() is None
+            assert g._login_user is account
+            assert get_identity_context() == (TENANT_ID, ACCOUNT_ID, "account")
+            assert logins == [account, other]
+    finally:
+        set_identity_context(**original._asdict())
+
+
+@pytest.mark.parametrize("cached_anonymous", [False, True])
+def test_nested_mount_preserves_absent_and_anonymous_flask_logins(app: Flask, cached_anonymous: bool) -> None:
+    """A discovery operation without a mounted caller must retain its original Flask cache state."""
+    login_manager.init_app(app)
+    outer = make_admission(sso_subject())
+    inner = make_admission(account_subject())
+    inner._caller = Login(make_account())
+    original = get_identity_context()
+    try:
+        with app.test_request_context(), mounted(outer):
+            if cached_anonymous:
+                g._login_user = None
+            with mounted(inner):
+                assert g._login_user is inner._caller.user
+            assert get_auth_ctx() is outer.subject.auth
+            assert ("_login_user" in g) is cached_anonymous
+            assert g.get("_login_user") is None
+            assert get_identity_context() == original
+    finally:
+        set_identity_context(**original._asdict())
 
 
 def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
