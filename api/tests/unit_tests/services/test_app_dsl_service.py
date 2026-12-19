@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from io import BytesIO
 from types import SimpleNamespace
 from typing import cast
@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 import yaml
 from pydantic import ValidationError
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
@@ -34,6 +34,7 @@ from models.enums import CustomizeTokenStrategy
 from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.workflow import Workflow
+from repositories.workflow.app_versions import read_dsl_revision
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon
@@ -46,7 +47,6 @@ from services.entities.site_dsl import SiteDsl
 from services.errors.app import AppImportListModeMismatchError, DraftChangedError, WorkflowNotFoundError
 from services.errors.base import NoPermissionError
 from services.workflow.agent_package_contracts import WorkflowAgentPackageImportResult
-from services.workflow.graph_diff import draft_token
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
@@ -414,34 +414,13 @@ def test_import_app_rejects_oversized_yaml_content_before_parsing(
     assert not unbound_session.in_transaction()
 
 
-def test_import_app_rejects_oversized_yaml_url_bytes_before_decode(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
-    monkeypatch.setattr("services.app_dsl_service.DSL_MAX_SIZE", 1)
-    response = Mock()
-    response.raise_for_status.return_value = None
-    response.content = b"\xff\xff"
-    monkeypatch.setattr("services.app_dsl_service.remote_fetcher.make_request", Mock(return_value=response))
-    service = AppDslService(session=unbound_session)
-
-    result = service.import_app(
-        account=_account(),
-        import_mode="yaml-url",
-        yaml_url="https://example.com/app.yaml",
-    )
-
-    assert result.status == ImportStatus.FAILED
-    assert result.error == "File size exceeds the limit of 10MB"
-    assert not unbound_session.in_transaction()
-
-
 def test_import_app_returns_decode_error_for_invalid_yaml_url_bytes(
     monkeypatch: pytest.MonkeyPatch, unbound_session: Session
 ) -> None:
     response = Mock()
     response.raise_for_status.return_value = None
     response.content = b"\xff"
-    monkeypatch.setattr("services.app_dsl_service.remote_fetcher.make_request", Mock(return_value=response))
+    monkeypatch.setattr("adapters.files.remote_fetcher.make_request", Mock(return_value=response))
     service = AppDslService(session=unbound_session)
 
     result = service.import_app(
@@ -1157,20 +1136,12 @@ def test_import_app_reraises_permission_denial_instead_of_failed_result(
     assert not unbound_session.in_transaction()
 
 
-def test_append_workflow_export_data_reports_missing_selected_workflow(
+def test_export_reports_missing_selected_workflow(
     sqlite_session: Session,
 ) -> None:
     workflow_id = "11111111-1111-4111-8111-111111111111"
-    app = _app(app_id="app-1", tenant_id="tenant-1")
-
     with pytest.raises(WorkflowNotFoundError, match=f"Workflow version not found. Workflow ID: {workflow_id}"):
-        AppDslService._append_workflow_export_data(
-            export_data={},
-            app_model=app,
-            include_secret=False,
-            session=sqlite_session,
-            workflow_id=workflow_id,
-        )
+        AppDslService.load_export_data(_app(mode=AppMode.WORKFLOW), session=sqlite_session, workflow_id=workflow_id)
 
 
 @pytest.mark.parametrize("include_secret", [False, True])
@@ -1196,13 +1167,13 @@ def test_workflow_export_filters_test_credentials_but_keeps_personal_requirement
             "edges": [],
         }
     )
-    monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: workflow)
     monkeypatch.setattr(AppDslService, "_extract_dependencies_from_workflow", lambda *_args, **_kwargs: [])
     exported: dict[str, object] = {}
 
     AppDslService._append_workflow_export_data(
         export_data=exported,
         app_model=_app(mode=AppMode.WORKFLOW),
+        workflow=workflow,
         include_secret=include_secret,
         session=sqlite_session,
     )
@@ -1508,6 +1479,7 @@ def test_export_dsl_preserves_envelope_and_mode_specific_content(
         export_data["model_config"] = {"fixture": "model"}
         return []
 
+    monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: _workflow(graph={}))
     monkeypatch.setattr(AppDslService, "_append_workflow_export_data", Mock(side_effect=append_workflow))
     monkeypatch.setattr(AppDslService, "_append_model_config_export_data", Mock(side_effect=append_model))
     monkeypatch.setattr(App, "site_with_session", Mock(return_value=None))
@@ -1596,81 +1568,80 @@ def test_missing_app_section_names_the_keys_that_were_present(
     assert not unbound_session.in_transaction()
 
 
-@dataclass
-class _DraftWorkflowService:
-    draft: Workflow | None
-    lookups: list[str] = field(default_factory=list)
-    synced_hashes: list[str | None] = field(default_factory=list)
-
-    def _draft_of(self, app_model: App) -> Workflow | None:
-        return self.draft if self.draft is not None and self.draft.app_id == app_model.id else None
-
-    def get_draft_workflow(self, app_model: App, **_: object) -> Workflow | None:
-        self.lookups.append("read")
-        return self._draft_of(app_model)
-
-    def get_draft_workflow_for_update(self, app_model: App, **_: object) -> Workflow | None:
-        self.lookups.append("locked")
-        return self._draft_of(app_model)
-
-    def sync_draft_workflow(self, *, graph: dict[str, object], unique_hash: str | None, **_: object) -> Workflow:
-        self.synced_hashes.append(unique_hash)
-        return _workflow(graph=graph)
-
-
-def _workflow_draft(app: App) -> Workflow:
-    return make_workflow(tenant_id=app.tenant_id, app_id=app.id, graph={"nodes": [], "edges": []})
-
-
 def _guarded_overwrite(
     monkeypatch: pytest.MonkeyPatch, session: Session, *, draft: Workflow | None
-) -> tuple[AppDslService, _DraftWorkflowService, Callable[[str], App]]:
+) -> tuple[AppDslService, list[str | None], Callable[[str], App]]:
+    """Persist the candidate draft and record only the downstream synchronization."""
+    if draft:
+        session.add(draft)
+        session.commit()
     service = AppDslService(session=session)
-    workflow_service = _DraftWorkflowService(draft=draft)
-    monkeypatch.setattr("services.app_dsl_service.WorkflowService", lambda: workflow_service)
+    synced: list[str | None] = []
+
+    class Writer:
+        def sync_draft_workflow(self, *, graph: dict[str, object], unique_hash: str | None, **_: object) -> Workflow:
+            synced.append(unique_hash)
+            return _workflow(graph=graph)
+
+    monkeypatch.setattr("services.app_dsl_service.WorkflowService", Writer)
     app = _app(mode=AppMode.WORKFLOW)
 
     def overwrite(draft_hash: str) -> App:
         return service._create_or_update_app(
             app=app,
             data={"app": {"mode": AppMode.WORKFLOW.value}, "workflow": {"graph": {"nodes": [], "edges": []}}},
-            account=_account(),
+            account=_account(tenant_id=app.tenant_id),
             draft_hash=draft_hash,
         )
 
-    return service, workflow_service, overwrite
+    return service, synced, overwrite
 
 
 def test_guarded_overwrite_saves_against_the_locked_draft_it_matched(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    draft = _workflow_draft(_app(mode=AppMode.WORKFLOW))
-    _, workflow_service, overwrite = _guarded_overwrite(monkeypatch, unbound_session, draft=draft)
+    """The matched row supplies the revision used for synchronization."""
+    app = _app(mode=AppMode.WORKFLOW)
+    draft = make_workflow(tenant_id=app.tenant_id, app_id=app.id, graph={"nodes": [], "edges": []})
+    _, synced, overwrite = _guarded_overwrite(monkeypatch, sqlite_session, draft=draft)
 
-    overwrite(draft_token(draft))
+    overwrite(read_dsl_revision(draft).token)
 
-    assert workflow_service.lookups == ["locked"]
-    assert workflow_service.synced_hashes == [draft.unique_hash]
+    assert synced == [draft.unique_hash]
 
 
-@pytest.mark.parametrize("draft_exists", [True, False], ids=["draft-changed", "draft-gone"])
+@pytest.mark.parametrize("state", ["changed", "missing", "other-tenant", "other-app", "published"])
 def test_guarded_overwrite_refuses_a_draft_that_no_longer_matches(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session, draft_exists: bool
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, state: str
 ) -> None:
-    draft = _workflow_draft(_app(mode=AppMode.WORKFLOW)) if draft_exists else None
-    _, workflow_service, overwrite = _guarded_overwrite(monkeypatch, unbound_session, draft=draft)
+    """A matching content hash from another owner or a published version cannot admit a write."""
+    app = _app(mode=AppMode.WORKFLOW)
+    draft = make_workflow(
+        tenant_id="elsewhere" if state == "other-tenant" else app.tenant_id,
+        app_id="another" if state == "other-app" else app.id,
+        version="published" if state == "published" else Workflow.VERSION_DRAFT,
+        graph={"nodes": [], "edges": []},
+    )
+    _, synced, overwrite = _guarded_overwrite(monkeypatch, sqlite_session, draft=None if state == "missing" else draft)
+    token = read_dsl_revision(draft).token
+    if state == "changed":
+        session_update = (
+            update(Workflow).where(Workflow.id == draft.id).values({Workflow._features: '{"changed": true}'})
+        )
+        sqlite_session.execute(session_update.execution_options(synchronize_session=False))
 
     with pytest.raises(DraftChangedError):
-        overwrite("exported")
+        overwrite(token)
 
-    assert workflow_service.synced_hashes == []
+    assert synced == []
 
 
 def test_refused_overwrite_leaves_the_app_and_cached_dependencies_alone(
-    monkeypatch: pytest.MonkeyPatch, unbound_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     app = _app(mode=AppMode.WORKFLOW)
-    service, workflow_service, _ = _guarded_overwrite(monkeypatch, unbound_session, draft=_workflow_draft(app))
+    draft = make_workflow(tenant_id=app.tenant_id, app_id=app.id, graph={"nodes": [], "edges": []})
+    service, synced, _ = _guarded_overwrite(monkeypatch, sqlite_session, draft=draft)
     cached: list[str] = []
     monkeypatch.setattr("services.app_dsl_service.redis_client.setex", lambda key, _expiry, _value: cached.append(key))
     dependency = PluginDependency(
@@ -1682,14 +1653,14 @@ def test_refused_overwrite_leaves_the_app_and_cached_dependencies_alone(
         service._create_or_update_app(
             app=app,
             data={"app": {"mode": AppMode.WORKFLOW.value, "name": "After"}, "workflow": {"graph": {}}},
-            account=_account(),
+            account=_account(tenant_id=app.tenant_id),
             dependencies=[dependency],
             draft_hash="exported",
         )
 
     assert cached == []
     assert app.name == "Existing app"
-    assert workflow_service.synced_hashes == []
+    assert synced == []
 
 
 def _refuse_changed_draft(forwarded: list[str | None]) -> Callable[..., App]:

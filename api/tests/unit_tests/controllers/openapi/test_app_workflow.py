@@ -63,10 +63,10 @@ from models.account import Account, Tenant
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowType
+from repositories.workflow.app_versions import read_dsl_revision
 from services.entities.upload_file import FileUploadActor, FileUploadContext
 from services.errors.evaluation import EvaluationDisabledError, EvaluationPlanRequiredError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow.graph_diff import draft_token
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
     WorkflowTriggerEndUserAuthError,
@@ -389,7 +389,7 @@ def test_restore_returns_the_hash_an_import_checks(version_context: AppCallerCon
     restored = sqlite_session.scalar(select(Workflow).where(Workflow.version == Workflow.VERSION_DRAFT))
     assert restored is not None
     assert restored.created_by == ACCOUNT_ID
-    assert cast(RestoreResponse, response).draft_hash == draft_token(restored)
+    assert cast(RestoreResponse, response).draft_hash == read_dsl_revision(restored).token
 
 
 def test_run_node_list_is_not_found_for_a_run_of_another_app(

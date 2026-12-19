@@ -3,8 +3,9 @@ from collections.abc import Mapping
 import pytest
 from sqlalchemy.orm import Session
 
+from adapters.workflow.graph_credentials import credential_check
 from models import AppMode
-from services.workflow.graph_check import check_graph, credential_check
+from services.workflow.graph_check import check_graph
 from services.workflow.graph_contracts import IssueCode, IssueSeverity
 from services.workflow_service import WorkflowService
 

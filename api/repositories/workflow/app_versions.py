@@ -12,7 +12,23 @@ from models import Account, App, Workflow
 from models.enums import AppStatus
 from repositories.workflow.version_repository import active_version, list_app_versions
 from services.errors.app import ConsoleAppNotFoundError
+from services.workflow.graph_contracts import DslRevision
+from services.workflow.graph_diff import draft_content_hash, stored_secret_ids
 from services.workflow.version_contracts import EditorVersion, VersionAuthor, VersionQuery, VersionSummary
+
+
+def read_dsl_revision(draft: Workflow) -> DslRevision:
+    """Project the selected draft once. Revision and secret identity never require plaintext."""
+    environment = load_environment_variables(
+        tenant_id=draft.tenant_id, serialized_variables=draft._environment_variables, decrypt_token=mask_secret_token
+    )
+    token = draft_content_hash(
+        graph=draft.graph_dict,
+        features=draft.features_dict,
+        environment=environment,
+        conversation=draft.conversation_variables,
+    )
+    return DslRevision(token, stored_secret_ids(environment))
 
 
 def require_version_app(session: Session, scope: AppRequestContext, *, lock: bool = False) -> App:

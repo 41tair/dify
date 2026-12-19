@@ -6,13 +6,14 @@ from typing import override
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow.graph_credentials import credential_check
 from graphon.variables import VariableBase
 from machinery.context import RequestContext
 from repositories.app.console_repository import require_console_app
-from services.workflow.dsl_import import DslImportStore, DslImportTarget, stored_secret_ids
-from services.workflow.graph_check import ResourceCheck, credential_check
-from services.workflow.graph_diff import draft_token
-from services.workflow_service import WorkflowService
+from repositories.workflow.app_versions import read_dsl_revision
+from repositories.workflow.version_repository import find_draft_workflow
+from services.workflow.dsl_import import DslImportStore, DslImportTarget
+from services.workflow.graph_check import ResourceCheck
 
 
 class DslImportRepository(DslImportStore):
@@ -21,13 +22,15 @@ class DslImportRepository(DslImportStore):
 
     @override
     def load_target(self, context: RequestContext, app_id: str) -> DslImportTarget:
+        """Resolve a visible workspace app before reading its owned draft and secret identifiers."""
         with self._session_factory() as session:
             app = require_console_app(session, context, app_id)
-            draft = WorkflowService.get_draft_workflow(app, session=session)
+            draft = find_draft_workflow(session, tenant_id=context.active_workspace_id, app_id=app.id)
+            revision = read_dsl_revision(draft) if draft else None
             return DslImportTarget(
                 mode=app.mode,
-                draft_token=draft_token(draft) if draft else None,
-                stored_secret_ids=frozenset(stored_secret_ids(draft)) if draft else frozenset(),
+                draft_token=revision.token if revision else None,
+                stored_secret_ids=revision.secret_ids if revision else frozenset(),
             )
 
     @override

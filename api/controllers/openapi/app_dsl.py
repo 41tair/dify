@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from typing import Final
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest, NotFound
@@ -27,14 +27,11 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.requirements import EDITOR_ROLES, account_app_guards, workspace_write_guards
 from controllers.openapi.plugins import PluginInstallApi
-from core.plugin.entities.plugin import PluginDependencyType
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext, RequestContext
 from services.app.console_service import ConsoleAppNotFoundError
-from services.dsl_source import YamlUrlFetchError
 from services.entities.app_entities import AppExportOptions
 from services.entities.dsl_entities import DraftGuardedImportParams, Import, ImportStatus
-from services.entities.dsl_import_status import ImportMode
 from services.errors.app import (
     AppDiscoveryNotFoundError,
     DraftChangedError,
@@ -43,8 +40,6 @@ from services.errors.app import (
 )
 from services.errors.base import NoPermissionError
 from services.workflow.dsl_import import DslNotCheckableError, DslRefusedError
-from services.workflow.graph_contracts import IssueSeverity
-from services.workflow.graph_diff import current_draft_token
 
 _DSL_READ_GUARDS: Final = account_app_guards(
     RBACPermission.APP_IMPORT_EXPORT_DSL, scope=Scope.APPS_READ, roles=EDITOR_ROLES
@@ -58,26 +53,6 @@ def _check_hint(context: RequestContext, app_id: str | None) -> Hint:
         op=op_of(AppDslCheckApi.post),
         input={"workspace_id": context.active_workspace_id, "yaml_content": None, "app_id": app_id},
     )
-
-
-def _prepared_yaml(context: RequestContext, body: AppDslImportPayload) -> str:
-    try:
-        return application_services().apps.dsl_imports.prepare(
-            context,
-            mode=ImportMode(body.mode),
-            source=body.source,
-            app_id=body.app_id,
-            draft_hash=body.draft_hash,
-        )
-    except ConsoleAppNotFoundError as error:
-        raise NotFound(str(error)) from error
-    except DraftChangedError as error:
-        raise DraftChanged() from error
-    except DslRefusedError as error:
-        raise DslInvalid(
-            details=[ErrorDetail(type=i.code, loc=list(i.loc), msg=i.message) for i in error.issues],
-            hints=[_check_hint(context, body.app_id)],
-        ) from error
 
 
 def _import_response(result: Import, *, workspace_id: str) -> AppDslImportResponse:
@@ -139,16 +114,17 @@ class AppDslImportApi(Resource):
         ),
     )
     def post(self, ctx: RequestContext, workspace_id: str, *, body: AppDslImportPayload):
+        """Translate validation and persistence failures using the import operation's wire contract."""
+        params = DraftGuardedImportParams.model_validate(body.model_dump())
         try:
-            yaml_content = _prepared_yaml(ctx, body)
-        except YamlUrlFetchError as error:
-            failed = Import(id=str(uuid4()), status=ImportStatus.FAILED, error=str(error))
-            return _import_response(failed, workspace_id=workspace_id), HTTPStatus.BAD_REQUEST
-        params = DraftGuardedImportParams.model_validate(
-            body.model_dump() | {"mode": ImportMode.YAML_CONTENT, "yaml_content": yaml_content, "yaml_url": None}
-        )
-        try:
-            result = application_services().apps.imports.import_app(ctx, params)
+            result = application_services().apps.imports.import_checked(ctx, params)
+        except ConsoleAppNotFoundError as error:
+            raise NotFound(str(error)) from error
+        except DslRefusedError as error:
+            raise DslInvalid(
+                details=[ErrorDetail(type=i.code, loc=list(i.loc), msg=i.message) for i in error.issues],
+                hints=[_check_hint(ctx, body.app_id)],
+            ) from error
         except NoPermissionError as exc:
             raise ForbiddenError(str(exc)) from exc
         except DraftChangedError as exc:
@@ -185,15 +161,16 @@ class AppDslCheckApi(Resource):
         returns=(HTTPStatus.OK, DslCheckResponse, "Check result"),
     )
     def post(self, ctx: RequestContext, workspace_id: str, *, body: DslCheckPayload):
+        """Serialize the graph findings returned for the selected target."""
         try:
-            issues = application_services().apps.dsl_imports.check(ctx, body.yaml_content, body.app_id)
+            result = application_services().apps.dsl_imports.check(ctx, body.yaml_content, body.app_id)
         except DslNotCheckableError as error:
             raise BadRequest(str(error)) from error
         except ConsoleAppNotFoundError as error:
             raise NotFound(str(error)) from error
         response = DslCheckResponse(
-            valid=not any(i.code.severity is IssueSeverity.ERROR for i in issues),
-            issues=[DslIssueRow.of(i) for i in issues],
+            valid=result.valid,
+            issues=[DslIssueRow.of(i) for i in result.issues],
         )
         return response, HTTPStatus.OK
 
@@ -267,10 +244,9 @@ class AppDslExportApi(Resource):
         returns=(200, AppDslExportResponse, "Export successful"),
     )
     def get(self, ctx: AppRequestContext, app_id: str, *, query: AppDslExportQuery):
-        # Read the hash first: a draft edited in between then refuses the import instead of losing the edit.
-        draft_hash = current_draft_token(ctx.tenant_id, ctx.app_id)
+        """Return the selected DSL with the current draft revision observed during export."""
         try:
-            data = application_services().apps.exports.export_app(
+            result = application_services().apps.exports.export_app(
                 ctx, AppExportOptions(include_secret=query.include_secret, workflow_id=query.workflow_id)
             )
         except AppDiscoveryNotFoundError as exc:
@@ -279,7 +255,7 @@ class AppDslExportApi(Resource):
             raise (VersionNotFound() if query.workflow_id else DraftNotFound()) from exc
         except IsDraftWorkflowError as exc:
             raise VersionNotFound() from exc
-        return AppDslExportResponse(data=data, draft_hash=draft_hash), 200
+        return AppDslExportResponse(data=result.data, draft_hash=result.draft_hash), 200
 
 
 @openapi_ns.route("/apps/<string:app_id>/dependencies:check")
@@ -303,12 +279,9 @@ class AppDslCheckDependenciesApi(Resource):
         returns=(HTTPStatus.OK, CheckDependenciesResponse, "Dependencies checked"),
     )
     def get(self, ctx: RequestContext, app_id: str):
+        """Offer an installation hint only for identifiers supplied by the dependency check."""
         result = application_services().apps.imports.check_dependencies(ctx, str(UUID(app_id)))
-        missing = [
-            dependency.value.plugin_unique_identifier
-            for dependency in result.leaked_dependencies
-            if dependency.type == PluginDependencyType.Marketplace
-        ]
+        missing = result.missing_marketplace_ids
         hints = (
             [
                 Hint(

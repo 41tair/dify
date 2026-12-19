@@ -39,4 +39,5 @@ class AppExportRepository(AppExportStore):
                 include_secret=options.include_secret,
                 workflow_id=options.workflow_id,
                 version_id=options.version_id,
+                include_draft_hash=tenant_id is not None,
             )

@@ -7,11 +7,12 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
-from core.plugin.entities.plugin import PluginDependency
+from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.tools.entities.tool_entities import EmojiIconDict
+from enums import IconType
+from enums.app import AppMode
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
-from models.model import App, AppMode, IconType
 from services.dsl_version import check_version_compatibility
 from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
@@ -57,7 +58,7 @@ class AppImportParams(BaseModel):
 
 
 class DraftGuardedImportParams(AppImportParams):
-    """An overwrite that saves only while the draft's ``draft_token`` still equals ``draft_hash``."""
+    """An overwrite that saves only while the current draft revision still equals ``draft_hash``."""
 
     draft_hash: str | None = None
 
@@ -69,6 +70,7 @@ class AppDslExportData:
     tenant_id: str
     data: dict[str, Any]
     dependency_identifiers: list[str]
+    draft_hash: str | None = None
 
 
 class PendingImportOwner(BaseModel):
@@ -199,6 +201,15 @@ class Import(BaseModel):
 class CheckDependenciesResult(BaseModel):
     leaked_dependencies: list[PluginDependency] = Field(default_factory=list)
 
+    @property
+    def missing_marketplace_ids(self) -> list[str]:
+        """Only marketplace dependencies can be installed by identifier."""
+        return [
+            dependency.value.plugin_unique_identifier
+            for dependency in self.leaked_dependencies
+            if dependency.type == PluginDependencyType.Marketplace
+        ]
+
 
 class AppDslMetadata(TypedDict):
     """Fixed App fields projected by DSL exports."""
@@ -220,7 +231,19 @@ class AppDslHeader(TypedDict):
     app: AppDslMetadata
 
 
-def make_app_dsl(app: App) -> AppDslHeader:
+class AppDslSource(Protocol):
+    """App metadata required by both standalone and packaged DSL exports."""
+
+    name: str
+    mode: AppMode
+    icon: str | None
+    icon_type: IconType | None
+    icon_background: str | None
+    description: str
+    use_icon_as_answer_icon: bool
+
+
+def make_app_dsl(app: AppDslSource) -> AppDslHeader:
     """Project an admitted App into the detached DSL header for export."""
     return {
         "version": CURRENT_APP_DSL_VERSION,

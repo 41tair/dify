@@ -5,20 +5,20 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.workflow.environment_variables import load_environment_variables, mask_secret_token
+from adapters.workflow.graph_credentials import credential_check
 from events.app_event import app_draft_workflow_was_synced
 from libs.datetime_utils import naive_utc_now
 from machinery.context import AppRequestContext
 from models import WorkflowRunTriggeredFrom
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.workflow.app_versions import require_version_app
+from repositories.workflow.app_versions import read_dsl_revision, require_version_app
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import active_version, find_draft_workflow
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.errors.app import WorkflowNotFoundError
-from services.workflow.graph_check import check_graph, credential_check
+from services.workflow.graph_check import check_graph
 from services.workflow.graph_contracts import WorkflowSnapshot
-from services.workflow.graph_diff import draft_token
 from services.workflow.version_contracts import DraftTest, ReleaseInputs, RestoredDraft, RevisionKind
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 from services.workflow_service import WorkflowService
@@ -116,5 +116,5 @@ class VersionOperations:
 
         self.retirement.retire_unowned(tenant_id=app.tenant_id, agent_ids=candidates, account_id=account_id)
         app_draft_workflow_was_synced.send(owner, synced_draft_workflow=draft)
-        revision = draft_token(draft) if kind is RevisionKind.DSL else draft.unique_hash
+        revision = read_dsl_revision(draft).token if kind is RevisionKind.DSL else draft.unique_hash
         return RestoredDraft(draft.id, revision, draft.updated_at or draft.created_at)

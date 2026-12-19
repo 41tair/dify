@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Protocol, cast
 from uuid import uuid4
 
+import httpx
 import pytest
 import yaml
 from flask import Flask, request
@@ -10,8 +11,9 @@ from flask_restx import Resource
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, NotFound
 
+from adapters.files import remote_fetcher
+from adapters.workflow import graph_credentials
 from controllers.common.errors import ForbiddenError, NotFoundError
-from controllers.openapi import app_dsl
 from controllers.openapi._contract import op_of
 from controllers.openapi._errors import DraftChanged, DraftNotFound, DslInvalid, OpenApiErrorFormatter, VersionNotFound
 from controllers.openapi._models import (
@@ -19,21 +21,28 @@ from controllers.openapi._models import (
     AppDslExportResponse,
     AppDslImportPayload,
     AppDslImportResponse,
+    CheckDependenciesResponse,
     DslCheckPayload,
     DslCheckResponse,
     Hint,
 )
-from controllers.openapi.app_dsl import AppDslCheckApi, AppDslExportApi, AppDslImportApi, AppDslImportConfirmApi
+from controllers.openapi.app_dsl import (
+    AppDslCheckApi,
+    AppDslCheckDependenciesApi,
+    AppDslExportApi,
+    AppDslImportApi,
+    AppDslImportConfirmApi,
+)
 from controllers.openapi.auth.spec import EndpointSpec
 from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, RequestContext
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
 from repositories.app.export_repository import AppExportRepository
+from repositories.workflow.app_versions import read_dsl_revision
 from services.app.export_service import AppExportService
-from services.app_dsl_service import AppDslService
-from services.entities.app_entities import AppExportOptions
-from services.entities.dsl_entities import DraftGuardedImportParams, Import, ImportStatus
+from services.app_dsl_service import AppDslService, DependenciesAnalysisService
+from services.entities.dsl_entities import CheckDependenciesResult, DraftGuardedImportParams, Import, ImportStatus
 from services.errors.app import (
     AppDiscoveryNotFoundError,
     DraftChangedError,
@@ -41,9 +50,7 @@ from services.errors.app import (
     WorkflowNotFoundError,
 )
 from services.errors.base import NoPermissionError
-from services.workflow import graph_check
 from services.workflow.graph_contracts import IssueCode, IssueSeverity
-from services.workflow.graph_diff import current_draft_token, draft_token
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
 
@@ -148,8 +155,10 @@ def _export(app: Flask, query: AppDslExportQuery) -> tuple[AppDslExportResponse,
         return cast(_ExportView, api.get).__handler__(api, _EXPORT_CONTEXT, "app-1", query=query)
 
 
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.usefixtures("app_query_services")
 def test_export_reads_draft_hash_before_building_dsl(
-    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, published: bool
 ) -> None:
     """The hash must describe the draft as of before the export, not after: an edit that
     commits in between would otherwise make a later import silently overwrite it."""
@@ -166,26 +175,36 @@ def test_export_reads_draft_hash_before_building_dsl(
         created_by="account-1",
     )
     sqlite_session.add(draft)
+    workflow_id = str(uuid4()) if published else None
+    if workflow_id:
+        sqlite_session.add(
+            Workflow(
+                id=workflow_id,
+                tenant_id="tenant-1",
+                app_id="app-1",
+                type=WorkflowType.WORKFLOW,
+                version="published",
+                graph='{"nodes": [], "edges": [], "published": true}',
+                _features="{}",
+                created_by="account-1",
+            )
+        )
     sqlite_session.commit()
-    call_order: list[str] = []
+    original_token = read_dsl_revision(draft).token
 
-    def read_token(tenant_id: str, app_id: str) -> str | None:
-        call_order.append("draft_hash")
-        return current_draft_token(tenant_id, app_id)
+    def edit_during_serialization(**_kwargs: object) -> list[object]:
+        draft.graph = '{"nodes": [{"id": "new", "data": {"type": "start"}}], "edges": []}'
+        sqlite_session.commit()
+        return []
 
-    def export_app(context: AppRequestContext, _options: AppExportOptions) -> str:
-        call_order.append("export")
-        assert context == _EXPORT_CONTEXT
-        return "app: {}"
+    monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", edit_during_serialization)
+    response, status = _export(app, AppDslExportQuery(workflow_id=workflow_id))
 
-    monkeypatch.setattr(app_dsl, "current_draft_token", read_token)
-    monkeypatch.setattr(app_query_services.apps.exports, "export_app", export_app)
-
-    response, status = _export(app, AppDslExportQuery())
-
-    assert call_order == ["draft_hash", "export"]
-    assert response.draft_hash == draft_token(draft)
     assert status == 200
+    assert response.draft_hash == original_token != read_dsl_revision(draft).token
+    graph = yaml.safe_load(response.data)["workflow"]["graph"]
+    assert graph.get("published", False) is published
+    assert graph["nodes"] == []
 
 
 class _CheckView(Protocol):
@@ -231,7 +250,7 @@ def _recorded_import(
 @pytest.fixture
 def credentials(monkeypatch: pytest.MonkeyPatch) -> Callable[[str | None], None]:
     def set_problem(problem: str | None) -> None:
-        monkeypatch.setattr(graph_check, "WorkflowService", lambda _sessions: _CredentialValidator(problem))
+        monkeypatch.setattr(graph_credentials, "WorkflowService", lambda _sessions: _CredentialValidator(problem))
 
     set_problem(None)
     return set_problem
@@ -243,6 +262,44 @@ def _check(app: Flask, body: DslCheckPayload) -> DslCheckResponse:
         response, status = cast(_CheckView, api.post).__handler__(api, _CONTEXT, workspace_id="workspace-1", body=body)
     assert status == 200
     return response
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_url_import_fetches_once_and_preserves_failure_body(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    """Download only once. An empty source returns the failed import body without a write."""
+    requested: list[str] = []
+
+    def fetch(method: str, url: str, **_kwargs: object) -> httpx.Response:
+        requested.append(url)
+        content = b"" if failed else _dsl("workflow", _START, _END).encode()
+        return httpx.Response(200, request=httpx.Request(method, url), content=content)
+
+    monkeypatch.setattr(remote_fetcher, "make_request", fetch)
+    calls = _recorded_import(monkeypatch, app_query_services, Import(id="import-1", status=ImportStatus.COMPLETED))
+    url = "https://example.com/app.yaml"
+    api = AppDslImportApi()
+    with app.test_request_context("/openapi/v1/workspaces/workspace-1/apps/imports", method="POST"):
+        response, status = cast(_EndpointView, api.post).__handler__(
+            api,
+            _CONTEXT,
+            workspace_id="workspace-1",
+            body=AppDslImportPayload(mode="yaml-url", yaml_url=url, yaml_content="ignored", name="renamed"),
+        )
+
+    assert requested == [url]
+    if failed:
+        assert calls == []
+        assert (status, response.status, response.error) == (400, ImportStatus.FAILED, "Empty content from url")
+        assert response.id
+        assert response.hints == []
+    else:
+        assert status == 200
+        (params,) = calls
+        assert (params.mode, params.yaml_url, params.name) == ("yaml-content", None, "renamed")
+        assert params.yaml_content
+        assert yaml.safe_load(params.yaml_content)["app"]["mode"] == "workflow"
 
 
 def test_import_refuses_a_graph_with_errors_and_hints_the_check(
@@ -567,3 +624,37 @@ def test_export_errors_have_canonical_http_responses(
 
     assert response.status_code == status
     assert (response.get_json()["code"], response.get_json()["status"]) == (error_code, status)
+
+
+class _DependencyView(Protocol):
+    __handler__: Callable[..., tuple[CheckDependenciesResponse, int]]
+
+
+@pytest.mark.parametrize("marketplace", [True, False])
+def test_dependency_hint_only_lists_missing_marketplace_plugins(
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, marketplace: bool
+) -> None:
+    """Keep all unresolved dependencies in the body and offer installation only for marketplace entries."""
+    app_id = str(uuid4())
+    missing = [{"type": "package", "value": {"plugin_unique_identifier": "local"}}]
+    if marketplace:
+        missing.append({"type": "marketplace", "value": {"marketplace_plugin_unique_identifier": "remote"}})
+    result = CheckDependenciesResult.model_validate({"leaked_dependencies": missing})
+
+    def check(context: RequestContext, target: str) -> CheckDependenciesResult:
+        assert (context, target) == (_CONTEXT, app_id)
+        return result
+
+    monkeypatch.setattr(app_query_services.apps.imports, "check_dependencies", check)
+    api = AppDslCheckDependenciesApi()
+    with app.test_request_context(f"/openapi/v1/apps/{app_id}/dependencies:check"):
+        body, status = cast(_DependencyView, api.get).__handler__(api, _CONTEXT, app_id)
+
+    assert status == 200
+    assert body.leaked_dependencies == result.leaked_dependencies
+    assert "missing_marketplace_ids" not in body.model_dump()
+    if marketplace:
+        (hint,) = body.hints or []
+        assert hint.input == {"workspace_id": _CONTEXT.active_workspace_id, "identifiers": ["remote"]}
+    else:
+        assert body.hints == []

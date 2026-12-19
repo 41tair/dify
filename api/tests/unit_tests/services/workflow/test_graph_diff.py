@@ -1,12 +1,8 @@
 from collections.abc import Mapping, Sequence
 
-import pytest
-from sqlalchemy.orm import Session
-
-from models.model import App, AppMode
-from models.workflow import Workflow, WorkflowType
+from graphon.variables import SecretVariable, StringVariable
 from services.workflow.graph_contracts import WorkflowSnapshot
-from services.workflow.graph_diff import current_draft_token, diff_workflows, draft_token
+from services.workflow.graph_diff import diff_workflows, draft_content_hash
 from services.workflow.node_defaults import fill_graph
 
 
@@ -66,39 +62,20 @@ def test_defaults_filled_by_import_are_not_changes() -> None:
     assert diff_workflows(draft, published) == diff_workflows(draft, draft)
 
 
-def _workflow(version: str) -> Workflow:
-    return Workflow(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        type=WorkflowType.WORKFLOW,
-        version=version,
-        graph='{"nodes": [], "edges": []}',
-        _features="{}",
-        created_by="account-1",
-    )
+def test_draft_revision_ignores_secret_rotation_but_preserves_variable_identity_and_plain_values() -> None:
+    """Exports can round-trip a redacted secret without losing edits to other variables."""
 
+    def revision(*, key: str = "s-1", secret: str = "hidden", value: str = "original") -> str:
+        return draft_content_hash(
+            graph={"nodes": [], "edges": []},
+            features={},
+            environment=[
+                SecretVariable(id=key, name="TOKEN", value=secret, selector=["env", "TOKEN"]),
+                StringVariable(id="v-1", name="NAME", value=value, selector=["env", "NAME"]),
+            ],
+            conversation=[],
+        )
 
-def test_current_draft_token_hashes_the_stored_draft(sqlite_session: Session) -> None:
-    sqlite_session.add(
-        App(id="app-1", tenant_id="tenant-1", name="a", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True)
-    )
-    draft = _workflow(Workflow.VERSION_DRAFT)
-    sqlite_session.add_all([draft, _workflow("2026-10-14 00:00:00")])
-    sqlite_session.commit()
-
-    assert current_draft_token("tenant-1", "app-1") == draft_token(draft)
-
-
-@pytest.mark.parametrize(("tenant_id", "with_draft"), [("tenant-1", False), ("tenant-2", True)])
-def test_current_draft_token_is_none_without_a_draft_in_the_workspace(
-    sqlite_session: Session, tenant_id: str, with_draft: bool
-) -> None:
-    sqlite_session.add(
-        App(id="app-1", tenant_id="tenant-1", name="a", mode=AppMode.WORKFLOW, enable_site=True, enable_api=True)
-    )
-    if with_draft:
-        sqlite_session.add(_workflow(Workflow.VERSION_DRAFT))
-    sqlite_session.commit()
-
-    assert current_draft_token(tenant_id, "app-1") is None
-    assert current_draft_token(tenant_id, "missing-app") is None
+    assert revision() == revision(secret="rotated")
+    assert revision() != revision(key="s-2")
+    assert revision() != revision(value="edited")

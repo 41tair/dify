@@ -15,6 +15,7 @@ from flask import Flask
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from adapters.files import remote_fetcher
 from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
     TRIGGER_SCHEDULE_NODE_TYPE,
@@ -345,7 +346,7 @@ class TestAppDslService:
         self, db_session_with_containers: Session, monkeypatch: pytest.MonkeyPatch
     ):
         monkeypatch.setattr(
-            app_dsl_service.remote_fetcher,
+            remote_fetcher,
             "make_request",
             lambda _method, _url, **_kw: (_ for _ in ()).throw(RuntimeError("boom")),
         )
@@ -365,7 +366,7 @@ class TestAppDslService:
         response = MagicMock()
         response.content = b""
         response.raise_for_status.return_value = None
-        monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", lambda _method, _url, **_kw: response)
+        monkeypatch.setattr(remote_fetcher, "make_request", lambda _method, _url, **_kw: response)
 
         service = AppDslService(db_session_with_containers)
         result = service.import_app(
@@ -382,7 +383,7 @@ class TestAppDslService:
         response = MagicMock()
         response.content = b"x" * (DSL_MAX_SIZE + 1)
         response.raise_for_status.return_value = None
-        monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", lambda _method, _url, **_kw: response)
+        monkeypatch.setattr(remote_fetcher, "make_request", lambda _method, _url, **_kw: response)
 
         service = AppDslService(db_session_with_containers)
         result = service.import_app(
@@ -409,7 +410,7 @@ class TestAppDslService:
             response.raise_for_status.return_value = None
             return response
 
-        monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", fake_make_request)
+        monkeypatch.setattr(remote_fetcher, "make_request", fake_make_request)
 
         service = AppDslService(db_session_with_containers)
         result = service.import_app(
@@ -440,7 +441,7 @@ class TestAppDslService:
             response.raise_for_status.return_value = None
             return response
 
-        monkeypatch.setattr(app_dsl_service.remote_fetcher, "make_request", fake_make_request)
+        monkeypatch.setattr(remote_fetcher, "make_request", fake_make_request)
 
         service = AppDslService(db_session_with_containers)
         result = service.import_app(
@@ -894,6 +895,7 @@ class TestAppDslService:
             model_calls.append(True)
             return []
 
+        monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: None)
         monkeypatch.setattr(
             AppDslService,
             "_append_workflow_export_data",
@@ -925,6 +927,7 @@ class TestAppDslService:
         db_session_with_containers: Session,
         mock_external_service_dependencies,
     ):
+        monkeypatch.setattr(AppDslService, "_load_export_workflow", lambda *_args, **_kwargs: None)
         monkeypatch.setattr(
             AppDslService,
             "_append_workflow_export_data",
@@ -1390,8 +1393,8 @@ class TestAppDslService:
 
     def test_append_workflow_export_data_filters_and_overrides(
         self, monkeypatch: pytest.MonkeyPatch, db_session_with_containers: Session
-    ):
-        workflow_dict = {
+    ) -> None:
+        workflow_dict: dict[str, Any] = {
             "graph": {
                 "nodes": [
                     {
@@ -1442,8 +1445,15 @@ class TestAppDslService:
             }
         }
 
-        workflow = SimpleNamespace(to_dict=lambda *, include_secret: workflow_dict)
-        monkeypatch.setattr(app_dsl_service.WorkflowService, "get_draft_workflow", MagicMock(return_value=workflow))
+        workflow = Workflow(
+            tenant_id=_DEFAULT_TENANT_ID,
+            app_id=str(uuid4()),
+            type=WorkflowType.WORKFLOW,
+            version=Workflow.VERSION_DRAFT,
+            graph=json.dumps(workflow_dict["graph"]),
+            _features="{}",
+            created_by=_DEFAULT_ACCOUNT_ID,
+        )
 
         monkeypatch.setattr(
             AppDslService,
@@ -1451,21 +1461,16 @@ class TestAppDslService:
             lambda *, dataset_id, tenant_id: f"enc:{tenant_id}:{dataset_id}",
         )
         monkeypatch.setattr(
-            app_dsl_service.TriggerScheduleNode,
-            "get_default_config",
-            lambda: {"config": {"default": True}},
-        )
-        monkeypatch.setattr(
             AppDslService,
             "_extract_dependencies_from_workflow",
             lambda *_args, **_kwargs: ["dep-1"],
         )
-        export_data: dict = {}
+        export_data: dict[str, Any] = {}
         dependencies = AppDslService._append_workflow_export_data(
             export_data=export_data,
             app_model=_app_record(),
+            workflow=workflow,
             include_secret=False,
-            workflow_id=None,
             session=db_session_with_containers,
         )
 
@@ -1476,21 +1481,11 @@ class TestAppDslService:
         ]
         assert "credential_id" not in nodes[1]["data"]
         assert "credential_id" not in nodes[2]["data"]["agent_parameters"]["tools"]["value"][0]
-        assert nodes[3]["data"]["config"] == {"default": True}
+        assert nodes[3]["data"]["config"] == app_dsl_service.default_schedule_config()
         assert nodes[4]["data"]["webhook_url"] == ""
         assert nodes[4]["data"]["webhook_debug_url"] == ""
         assert nodes[5]["data"]["subscription_id"] == ""
         assert dependencies == ["dep-1"]
-
-    def test_append_workflow_export_data_missing_workflow_raises(self, db_session_with_containers: Session):
-        with pytest.raises(WorkflowNotFoundError, match="Missing draft workflow configuration"):
-            AppDslService._append_workflow_export_data(
-                export_data={},
-                app_model=_app_record(),
-                include_secret=False,
-                workflow_id=None,
-                session=db_session_with_containers,
-            )
 
     # ── Model Config Export Data ──────────────────────────────────────
 

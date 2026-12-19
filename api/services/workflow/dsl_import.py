@@ -6,7 +6,7 @@ defaults the editor needs, and keep the secrets the draft already stores (an exp
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -14,14 +14,12 @@ from typing import Any, Protocol
 import yaml
 
 from constants import HIDDEN_VALUE
-from enums.app import GRAPH_MODES
+from enums.app import GRAPH_MODES, AppMode
 from factories import variable_factory
-from graphon.variables import SecretVariable, SegmentType, VariableBase
+from graphon.variables import SegmentType, VariableBase
 from graphon.variables.exc import VariableError
 from machinery.context import RequestContext
-from models import AppMode, Workflow
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-from services.dsl_source import fetch_yaml_url
 from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
 from services.workflow.graph_check import ResourceCheck, check_graph
@@ -39,8 +37,14 @@ class DslRefusedError(Exception):
         self.issues = list(issues)
 
 
-def stored_secret_ids(draft: Workflow) -> set[str]:
-    return {variable.id for variable in draft.environment_variables if isinstance(variable, SecretVariable)}
+@dataclass(frozen=True, slots=True)
+class DslCheckResult:
+    issues: Sequence[GraphIssue]
+
+    @property
+    def valid(self) -> bool:
+        """A credential warning alone leaves the DSL importable."""
+        return not any(issue.code.severity is IssueSeverity.ERROR for issue in self.issues)
 
 
 @dataclass(frozen=True)
@@ -118,13 +122,15 @@ def _keep_stored_secrets(workflow: Mapping[str, Any], stored: frozenset[str]) ->
 
 
 class DslImportService:
-    def __init__(self, *, store: DslImportStore) -> None:
+    def __init__(self, *, store: DslImportStore, fetch: Callable[[str], str]) -> None:
+        """Bind workspace reads and remote YAML retrieval without opening either resource."""
         self._store = store
+        self._fetch = fetch
 
     def _target(self, context: RequestContext, app_id: str | None) -> DslImportTarget | None:
         return self._store.load_target(context, app_id) if app_id else None
 
-    def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> list[GraphIssue]:
+    def check(self, context: RequestContext, yaml_content: str, app_id: str | None) -> DslCheckResult:
         """Every issue, errors and credential warnings alike.
 
         Raises DslNotCheckableError for a DSL that is not a workflow graph or has a bad environment
@@ -135,7 +141,7 @@ class DslImportService:
         mode = _graph_mode(data, self._target(context, app_id))
         environment = _environment(workflow)
         with self._store.credential_check(context.active_workspace_id, environment) as resources:
-            return check_graph(_graph(workflow), mode=mode, resources=resources)
+            return DslCheckResult(check_graph(_graph(workflow), mode=mode, resources=resources))
 
     def prepare(
         self, context: RequestContext, *, mode: ImportMode, source: str, app_id: str | None, draft_hash: str | None
@@ -148,7 +154,7 @@ class DslImportService:
         target = self._target(context, app_id)
         if draft_hash is not None and (target is None or target.draft_token != draft_hash):
             raise DraftChangedError()
-        yaml_content = fetch_yaml_url(source) if mode == ImportMode.YAML_URL else source
+        yaml_content = self._fetch(source) if mode == ImportMode.YAML_URL else source
         try:
             data = _parse(yaml_content)
             app_mode = _graph_mode(data, target)

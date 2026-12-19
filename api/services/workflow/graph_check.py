@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from typing import Any, Final
 
 from pydantic import ValidationError
-from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
@@ -19,11 +18,9 @@ from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
-from graphon.variables import VariableBase
 from services.workflow.graph_contracts import GraphIssue, IssueCode
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
 from services.workflow.tool_credential_validation import check_tool_credentials
-from services.workflow_service import WorkflowService
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
 
 logger = logging.getLogger(__name__)
@@ -53,21 +50,6 @@ def refused_node_types(mode: AppMode) -> frozenset[str]:
     if mode == AppMode.ADVANCED_CHAT:
         return frozenset({BuiltinNodeTypes.END, *TRIGGER_NODE_TYPES})
     return frozenset({BuiltinNodeTypes.ANSWER})
-
-
-def credential_check(workspace_id: str, environment: Mapping[str, VariableBase], session: Session) -> ResourceCheck:
-    """A `ResourceCheck` reporting what publish's credential check would refuse for one node."""
-
-    service = WorkflowService(sessionmaker(bind=session.get_bind(), expire_on_commit=False))
-
-    def check(node: Mapping[str, Any]) -> str | None:
-        try:
-            service.validate_node_credentials(workspace_id, node, environment, session=session)
-        except ValueError as error:
-            return str(error)
-        return None
-
-    return check
 
 
 @dataclass(frozen=True)
