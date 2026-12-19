@@ -9,7 +9,6 @@ stable download id before packaging archive Parquet objects into one user-facing
 import datetime
 import hashlib
 import logging
-import re
 import tempfile
 import uuid
 import zipfile
@@ -56,7 +55,6 @@ logger = logging.getLogger(__name__)
 
 ARCHIVE_DOWNLOAD_ROOT_PREFIX = "workflow-runs/downloads/v1/"
 _PARQUET_BATCH_SIZE = 128
-_CSV_FORMULA_PREFIX_PATTERN = f"^[{re.escape(''.join(CSVSanitizer.FORMULA_CHARS))}]"
 
 
 class WorkflowRunArchiveDownloadPreparer:
@@ -484,7 +482,7 @@ def _append_parquet_csv(
                     if pa.types.is_string(field.type) or pa.types.is_large_string(field.type):
                         sanitized = pc.replace_substring_regex(  # pyrefly: ignore[missing-attribute]
                             batch.column(column_index),
-                            pattern=_CSV_FORMULA_PREFIX_PATTERN,
+                            pattern=CSVSanitizer.FORMULA_PREFIX.pattern,
                             replacement=r"'\0",
                             max_replacements=1,
                         )
