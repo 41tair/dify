@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from typing import Final
+from uuid import UUID
 
 from flask_restx import Resource
 
@@ -24,9 +25,9 @@ from controllers.openapi._models import (
     ServiceApi,
     ServiceApiPatch,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, EDITOR_ROLES, account_settings_guards
-from models import AppMode
+from enums.app import AppMode
+from machinery.context import RequestContext
 
 _INFO_READ: Final = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 _INFO_WRITE: Final = RBACCheck(RBACPermission.APP_EDIT, PlainApp())
@@ -45,6 +46,7 @@ _API_ON_EXAMPLE: Final = Example(title="Turn the Service API on", input={"app_id
 @openapi_ns.route("/apps/<string:app_id>/app-info/workflow")
 class WorkflowAppInfoApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.app_info.workflow",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -53,10 +55,11 @@ class WorkflowAppInfoApi(Resource):
         requirements=account_settings_guards(_INFO_READ, scope=Scope.APPS_READ, modes=(AppMode.WORKFLOW,), roles=None),
         returns=(HTTPStatus.OK, AppSettingsInfo, "App info"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.app_info(ctx, AppSettingsInfo)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.app_info(ctx, str(UUID(app_id)), AppSettingsInfo)
 
     @endpoint(
+        context="workspace",
         op="set.app_info.workflow",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -68,13 +71,14 @@ class WorkflowAppInfoApi(Resource):
         body=AppInfoPatch,
         returns=(HTTPStatus.OK, AppSettingsInfo, "App info"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: AppInfoPatch):
-        return settings.update_app_info(ctx, body, AppSettingsInfo)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: AppInfoPatch):
+        return settings.app_info(ctx, str(UUID(app_id)), AppSettingsInfo, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/app-info/advanced-chat")
 class AdvancedChatAppInfoApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.app_info.advanced_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -85,10 +89,11 @@ class AdvancedChatAppInfoApi(Resource):
         ),
         returns=(HTTPStatus.OK, ChatAppInfo, "App info"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.app_info(ctx, ChatAppInfo)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.app_info(ctx, str(UUID(app_id)), ChatAppInfo)
 
     @endpoint(
+        context="workspace",
         op="set.app_info.advanced_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -100,13 +105,14 @@ class AdvancedChatAppInfoApi(Resource):
         body=ChatAppInfoPatch,
         returns=(HTTPStatus.OK, ChatAppInfo, "App info"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ChatAppInfoPatch):
-        return settings.update_app_info(ctx, body, ChatAppInfo)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ChatAppInfoPatch):
+        return settings.app_info(ctx, str(UUID(app_id)), ChatAppInfo, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/app-info/chat")
 class ChatAppInfoApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.app_info.chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -115,10 +121,11 @@ class ChatAppInfoApi(Resource):
         requirements=account_settings_guards(_INFO_READ, scope=Scope.APPS_READ, modes=(AppMode.CHAT,), roles=None),
         returns=(HTTPStatus.OK, ChatAppInfo, "App info"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.app_info(ctx, ChatAppInfo)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.app_info(ctx, str(UUID(app_id)), ChatAppInfo)
 
     @endpoint(
+        context="workspace",
         op="set.app_info.chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -130,13 +137,14 @@ class ChatAppInfoApi(Resource):
         body=ChatAppInfoPatch,
         returns=(HTTPStatus.OK, ChatAppInfo, "App info"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ChatAppInfoPatch):
-        return settings.update_app_info(ctx, body, ChatAppInfo)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ChatAppInfoPatch):
+        return settings.app_info(ctx, str(UUID(app_id)), ChatAppInfo, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/app-info/agent-chat")
 class AgentChatAppInfoApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.app_info.agent_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -147,10 +155,11 @@ class AgentChatAppInfoApi(Resource):
         ),
         returns=(HTTPStatus.OK, ChatAppInfo, "App info"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.app_info(ctx, ChatAppInfo)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.app_info(ctx, str(UUID(app_id)), ChatAppInfo)
 
     @endpoint(
+        context="workspace",
         op="set.app_info.agent_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -162,13 +171,14 @@ class AgentChatAppInfoApi(Resource):
         body=ChatAppInfoPatch,
         returns=(HTTPStatus.OK, ChatAppInfo, "App info"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ChatAppInfoPatch):
-        return settings.update_app_info(ctx, body, ChatAppInfo)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ChatAppInfoPatch):
+        return settings.app_info(ctx, str(UUID(app_id)), ChatAppInfo, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/app-info/completion")
 class CompletionAppInfoApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.app_info.completion",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -179,10 +189,11 @@ class CompletionAppInfoApi(Resource):
         ),
         returns=(HTTPStatus.OK, AppSettingsInfo, "App info"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.app_info(ctx, AppSettingsInfo)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.app_info(ctx, str(UUID(app_id)), AppSettingsInfo)
 
     @endpoint(
+        context="workspace",
         op="set.app_info.completion",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -194,13 +205,14 @@ class CompletionAppInfoApi(Resource):
         body=AppInfoPatch,
         returns=(HTTPStatus.OK, AppSettingsInfo, "App info"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: AppInfoPatch):
-        return settings.update_app_info(ctx, body, AppSettingsInfo)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: AppInfoPatch):
+        return settings.app_info(ctx, str(UUID(app_id)), AppSettingsInfo, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/app-info/agent")
 class AgentAppInfoApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.app_info.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -211,10 +223,11 @@ class AgentAppInfoApi(Resource):
         ),
         returns=(HTTPStatus.OK, AgentAppInfo, "App info"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.agent_app_info(ctx)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.app_info(ctx, str(UUID(app_id)), AgentAppInfo)
 
     @endpoint(
+        context="workspace",
         op="set.app_info.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -226,13 +239,14 @@ class AgentAppInfoApi(Resource):
         body=AgentAppInfoPatch,
         returns=(HTTPStatus.OK, AgentAppInfo, "App info"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: AgentAppInfoPatch):
-        return settings.update_agent_app_info(ctx, body)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: AgentAppInfoPatch):
+        return settings.app_info(ctx, str(UUID(app_id)), AgentAppInfo, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/service-api")
 class ServiceApiApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.service_api",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -243,10 +257,11 @@ class ServiceApiApi(Resource):
         ),
         returns=(HTTPStatus.OK, ServiceApi, "Service API"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.service_api(ctx, ServiceApi)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.service_api(ctx, str(UUID(app_id)), ServiceApi)
 
     @endpoint(
+        context="workspace",
         op="set.service_api",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -258,13 +273,14 @@ class ServiceApiApi(Resource):
         body=ServiceApiPatch,
         returns=(HTTPStatus.OK, ServiceApi, "Service API"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ServiceApiPatch):
-        return settings.update_service_api(ctx, body.enabled, ServiceApi)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ServiceApiPatch):
+        return settings.service_api(ctx, str(UUID(app_id)), ServiceApi, enabled=body.enabled)
 
 
 @openapi_ns.route("/apps/<string:app_id>/service-api/agent")
 class AgentServiceApiApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.service_api.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -275,10 +291,11 @@ class AgentServiceApiApi(Resource):
         ),
         returns=(HTTPStatus.OK, AgentServiceApi, "Service API"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.agent_service_api(ctx)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.service_api(ctx, str(UUID(app_id)), AgentServiceApi)
 
     @endpoint(
+        context="workspace",
         op="set.service_api.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -290,5 +307,5 @@ class AgentServiceApiApi(Resource):
         body=ServiceApiPatch,
         returns=(HTTPStatus.OK, AgentServiceApi, "Service API"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ServiceApiPatch):
-        return settings.update_agent_service_api(ctx, body.enabled)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ServiceApiPatch):
+        return settings.service_api(ctx, str(UUID(app_id)), AgentServiceApi, enabled=body.enabled)

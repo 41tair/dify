@@ -1,41 +1,29 @@
-"""Reads and writes shared by the per-mode app-settings routes. Agent apps get their own
-builders: their cards add the bound agent's role and whether a published version can serve."""
+"""Transport models and error translations shared by the per-mode settings routes."""
 
 from __future__ import annotations
 
 from dataclasses import asdict
 from enum import StrEnum
-from typing import Any, Final, cast
+from typing import Final, cast
 
-from flask import request
 from pydantic import BaseModel
 from werkzeug.exceptions import NotFound
 
-from configs import dify_config
+from controllers.common.app_urls import app_base_url, service_api_base_url
 from controllers.openapi._errors import (
     WebAppAccessModeConsoleOnly,
     WebAppAccessUnavailable,
     WebAppPublicAccessDisabled,
 )
-from controllers.openapi._models import (
-    AgentAppInfo,
-    AgentAppInfoPatch,
-    AgentServiceApi,
-    AgentWebApp,
-    WebAppAccess,
-    WebAppAccessPayload,
-    WebAppToken,
-)
-from controllers.openapi.auth.context import Context
-from enums import WebAppAccessMode
+from controllers.openapi._models import AppInfoPatch, WebAppAccess, WebAppAccessPayload, WebAppPatch, WebAppToken
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
-from models import AppMode
+from machinery.context import RequestContext
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError
+from services.app.settings import ConsoleOnlyAccessModeError, PublicAccessDisabledError
 from services.app_site_service import AppSiteAppNotFoundError, AppSiteChanges, AppSiteNotFoundError
-from services.enterprise.enterprise_service import EnterpriseService
-from services.entities.app_entities import AppFieldChanges, AppRecord
-from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
+from services.entities.app_entities import AppFieldChanges
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 REGULAR_MODES: Final = (
@@ -45,11 +33,6 @@ REGULAR_MODES: Final = (
     AppMode.AGENT_CHAT,
     AppMode.COMPLETION,
 )
-
-_SETTABLE_ACCESS_MODES: Final = frozenset(
-    {WebAppAccessMode.PUBLIC, WebAppAccessMode.PRIVATE_ALL, WebAppAccessMode.SSO_VERIFIED}
-)
-_ACCESS_POLICY: Final = EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth)
 
 
 class WebAppPath(StrEnum):
@@ -79,158 +62,81 @@ class WebAppPath(StrEnum):
         return f"{base_url}/{self}/{code}" if code else None
 
 
-def app_base_url() -> str:
-    return dify_config.APP_WEB_URL or request.url_root.rstrip("/")
-
-
-def app_info[T: BaseModel](ctx: Context, model: type[T]) -> T:
-    return model.model_validate(asdict(application_services().apps.console.get(ctx.request_context, ctx.app.id)))
-
-
-def update_app_info[T: BaseModel](ctx: Context, patch: BaseModel, model: type[T]) -> T:
-    return model.model_validate(asdict(_update_app_info(ctx, patch.model_dump(exclude_unset=True, exclude_none=True))))
-
-
-def _stored_role(ctx: Context) -> str | None:
-    return application_services().apps.console.agent_role(ctx.request_context, ctx.app.id)
-
-
-def _agent_app_info(record: AppRecord, role: str | None) -> AgentAppInfo:
-    return AgentAppInfo.model_validate({**asdict(record), "role": role})
-
-
-def agent_app_info(ctx: Context) -> AgentAppInfo:
-    record = application_services().apps.console.get(ctx.request_context, ctx.app.id)
-    return _agent_app_info(record, _stored_role(ctx))
-
-
-def update_agent_app_info(ctx: Context, patch: AgentAppInfoPatch) -> AgentAppInfo:
-    record = _update_app_info(ctx, patch.model_dump(exclude_unset=True, exclude_none=True))
-    return _agent_app_info(record, _stored_role(ctx))
-
-
-def _update_app_info(ctx: Context, changes: dict[str, Any]) -> AppRecord:
+def app_info[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, patch: AppInfoPatch | None = None) -> T:
+    changes = None if patch is None else cast(AppFieldChanges, patch.model_dump(exclude_unset=True, exclude_none=True))
     try:
-        return application_services().apps.console.update_fields(
-            ctx.request_context, ctx.app.id, cast(AppFieldChanges, changes)
-        )
+        app, role = application_services().app_settings.info(ctx, app_id, changes=changes)
     except AgentAppNameConflictError as error:
         raise AgentNameConflictError from error
+    return model.model_validate({**asdict(app), "role": role})
 
 
-def _access_ready(ctx: Context) -> bool:
-    return application_services().apps.console.access_ready(ctx.request_context, ctx.app.id)
-
-
-def _service_api(ctx: Context, enabled: bool) -> dict[str, Any]:
-    return {"enabled": enabled, "base_url": ctx.app.api_base_url}
-
-
-def service_api[T: BaseModel](ctx: Context, model: type[T]) -> T:
-    return model.model_validate(_service_api(ctx, ctx.app.enable_api))
-
-
-def update_service_api[T: BaseModel](ctx: Context, enabled: bool, model: type[T]) -> T:
-    record = application_services().apps.console.set_api_enabled(ctx.request_context, ctx.app.id, enabled)
-    return model.model_validate(_service_api(ctx, record.enable_api))
-
-
-def _agent_service_api(ctx: Context, enabled: bool) -> AgentServiceApi:
-    ready = _access_ready(ctx)
-    return AgentServiceApi(
-        **_service_api(ctx, enabled and ready),
-        access_ready=ready,
-        api_rpm=ctx.app.api_rpm or 0,
-        api_rph=ctx.app.api_rph or 0,
+def service_api[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, enabled: bool | None = None) -> T:
+    try:
+        state = application_services().app_settings.service_api(ctx, app_id, enabled=enabled)
+    except AgentAppAccessNotReadyError as error:
+        raise AgentAccessNotReadyError from error
+    return model.model_validate(
+        {
+            "enabled": state.enabled,
+            "base_url": service_api_base_url(),
+            "access_ready": state.access_ready,
+            "api_rpm": state.api_rpm,
+            "api_rph": state.api_rph,
+        }
     )
 
 
-def agent_service_api(ctx: Context) -> AgentServiceApi:
-    return _agent_service_api(ctx, ctx.app.enable_api)
-
-
-def update_agent_service_api(ctx: Context, enabled: bool) -> AgentServiceApi:
+def webapp[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, patch: WebAppPatch | None = None) -> T:
+    fields = patch.model_dump(exclude={"enabled"}, exclude_unset=True, exclude_none=True) if patch else {}
     try:
-        record = application_services().apps.console.set_api_enabled(ctx.request_context, ctx.app.id, enabled)
-    except AgentAppAccessNotReadyError as error:
-        raise AgentAccessNotReadyError from error
-    return _agent_service_api(ctx, record.enable_api)
-
-
-def _webapp(ctx: Context) -> dict[str, Any]:
-    app = application_services().apps.console.get(ctx.request_context, ctx.app.id)
-    site = app.site or {}
-    base_url = app_base_url()
-    return {
-        **site,
-        "enabled": app.enable_site,
-        "access_token": site.get("code"),
-        "app_base_url": base_url,
-        "url": WebAppPath.of(ctx.app.mode).url(base_url, site.get("code")),
-    }
-
-
-def webapp[T: BaseModel](ctx: Context, model: type[T]) -> T:
-    return model.model_validate(_webapp(ctx))
-
-
-def agent_webapp(ctx: Context) -> AgentWebApp:
-    data = _webapp(ctx)
-    ready = _access_ready(ctx)
-    return AgentWebApp.model_validate({**data, "enabled": data["enabled"] and ready, "access_ready": ready})
-
-
-def _update_site(ctx: Context, patch: BaseModel) -> None:
-    changes = patch.model_dump(exclude_unset=True, exclude_none=True)
-    enabled = changes.pop("enabled", None)
-    try:
-        if changes:
-            application_services().app_sites.update(ctx.request_context, ctx.app.id, AppSiteChanges(**changes))
+        result = application_services().app_settings.webapp(
+            ctx, app_id, changes=AppSiteChanges(**fields) if fields else None, enabled=patch.enabled if patch else None
+        )
     except (AppSiteNotFoundError, AppSiteAppNotFoundError) as error:
         raise NotFound(str(error)) from error
-    if enabled is not None:
-        try:
-            application_services().apps.console.set_site_enabled(ctx.request_context, ctx.app.id, enabled)
-        except AgentAppAccessNotReadyError as error:
-            raise AgentAccessNotReadyError from error
+    except AgentAppAccessNotReadyError as error:
+        raise AgentAccessNotReadyError from error
+    site = result.app.site or {}
+    base_url = app_base_url()
+    return model.model_validate(
+        {
+            **site,
+            "enabled": result.enabled,
+            "access_ready": result.access_ready,
+            "access_token": site.get("code"),
+            "app_base_url": base_url,
+            "url": WebAppPath.of(result.app.mode_compatible_with_agent).url(base_url, site.get("code")),
+        }
+    )
 
 
-def update_webapp[T: BaseModel](ctx: Context, patch: BaseModel, model: type[T]) -> T:
-    _update_site(ctx, patch)
-    return webapp(ctx, model)
-
-
-def update_agent_webapp(ctx: Context, patch: BaseModel) -> AgentWebApp:
-    _update_site(ctx, patch)
-    return agent_webapp(ctx)
-
-
-def reset_webapp(ctx: Context) -> WebAppToken:
+def reset_webapp(ctx: RequestContext, app_id: str) -> WebAppToken:
     try:
-        site = application_services().app_sites.reset_access_token(ctx.request_context, ctx.app.id)
+        site = application_services().app_sites.reset_access_token(ctx, app_id)
     except (AppSiteNotFoundError, AppSiteAppNotFoundError) as error:
         raise NotFound(str(error)) from error
     base_url = app_base_url()
     return WebAppToken(
-        access_token=site.code, app_base_url=base_url, url=WebAppPath.of(ctx.app.mode).url(base_url, site.code)
+        access_token=site.code, app_base_url=base_url, url=WebAppPath.of(site.app_mode).url(base_url, site.code)
     )
 
 
-def webapp_access(ctx: Context) -> WebAppAccess:
+def webapp_access(app_id: str) -> WebAppAccess:
     try:
-        access_mode = application_services().webapp_access.get_configured_access_mode(app_id=ctx.app.id)
+        access_mode = application_services().webapp_access.get_configured_access_mode(app_id=app_id)
     except WebAppAccessUnavailableError as error:
         raise WebAppAccessUnavailable() from error
     return WebAppAccess(access_mode=access_mode)
 
 
-def update_webapp_access(ctx: Context, body: WebAppAccessPayload) -> WebAppAccess:
-    if body.access_mode not in _SETTABLE_ACCESS_MODES:
-        raise WebAppAccessModeConsoleOnly()
-    if body.access_mode == WebAppAccessMode.PUBLIC and not dify_config.WEBAPP_PUBLIC_ACCESS_ENABLED:
-        raise WebAppPublicAccessDisabled()
+def update_webapp_access(app_id: str, body: WebAppAccessPayload) -> WebAppAccess:
     try:
-        _ACCESS_POLICY.update_access_mode(ctx.app.id, body.access_mode)
+        mode = application_services().app_settings.update_access_mode(app_id, body.access_mode)
+    except ConsoleOnlyAccessModeError as error:
+        raise WebAppAccessModeConsoleOnly() from error
+    except PublicAccessDisabledError as error:
+        raise WebAppPublicAccessDisabled() from error
     except WebAppAccessUnavailableError as error:
         raise WebAppAccessUnavailable() from error
-    return WebAppAccess(access_mode=body.access_mode)
+    return WebAppAccess(access_mode=mode)

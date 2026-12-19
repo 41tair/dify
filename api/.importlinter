@@ -5578,3 +5578,73 @@ forbidden_modules =
     sqlalchemy
     tasks
 allow_indirect_imports = True
+
+[importlinter:contract:app-settings-services]
+name = App settings and presentation rules use stable contracts and injected capabilities
+type = forbidden
+source_modules =
+    services.app.settings
+    services.app.console_service
+    services.entities.app_entities
+    domain.app
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.enterprise.enterprise_service
+    services.webapp_access_adapters
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:app-settings-controllers]
+name = App settings handlers accept admitted identities and delegate persistence and policy
+type = forbidden
+source_modules =
+    controllers.console.app.site
+    controllers.console.app.response
+    controllers.console.app.agent_app_access
+    controllers.console.app.agent_app_feature
+    controllers.openapi.app_info
+    controllers.openapi.app_webapp
+    controllers.openapi._app_settings
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    controllers.openapi.auth.context
+    core
+    extensions.ext_database
+    libs.login
+    models.account
+    models.model
+    repositories
+    services.enterprise.enterprise_service
+    services.webapp_access_adapters
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:app-feature-validation]
+name = Shared presentation validators are independent of the generation runtime
+type = forbidden
+source_modules =
+    adapters.app_moderation
+    services.agent.agent_app_feature_gateway
+    domain.app
+forbidden_modules =
+    controllers
+    core
+    flask
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True

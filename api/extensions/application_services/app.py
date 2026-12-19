@@ -28,6 +28,7 @@ from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
+from repositories.app.site_command_repository import AppSiteCommandRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
@@ -57,16 +58,19 @@ from services.app.model_config import AppModelConfigService
 from services.app.query_service import AppDiscoveryService
 from services.app.service_api_admission import ServiceApiAdmission
 from services.app.service_api_contracts import ServiceApiAppRecord
+from services.app.settings import AppSettingsService
 from services.app_definition_query_service import AppDefinitionQuery, AppDefinitionQueryService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_service import AppService
+from services.app_site_service import AppSiteService
 from services.app_statistic_query import StatisticQueryService, WorkflowStatisticQuery
 from services.app_tracing_config_service import AppTracingConfigService
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
+from services.enterprise.enterprise_service import EnterpriseService
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.feature_service_gateway import FeatureServiceGateway
@@ -80,6 +84,7 @@ from services.system_feature_service import SystemFeatureService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
 from services.web_app_runtime_query_service import WebAppRuntimeQueryService
+from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.workflow.dsl_import import DslImportService
 from services.workflow_test_credential_adapters import (
     BuilderToolCredentialQuery,
@@ -240,6 +245,23 @@ def build_app_services(
         create_trigger_publication_service=lambda session: AppTriggerPublicationService(
             sync_triggers=partial(triggers.sync_publication, session=session)
         ),
+    )
+
+
+def build_app_sites(*, database_client: sessionmaker[Session]) -> AppSiteService:
+    return AppSiteService(sites=AppSiteCommandRepository(session_factory=database_client))
+
+
+def build_app_settings(
+    *, console: ConsoleAppService, repository: ConsoleAppRepository, sites: AppSiteService
+) -> AppSettingsService:
+    policy = EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth)
+    return AppSettingsService(
+        apps=console,
+        queries=repository,
+        sites=sites,
+        write_access_mode=policy.update_access_mode,
+        public_access_enabled=lambda: dify_config.WEBAPP_PUBLIC_ACCESS_ENABLED,
     )
 
 

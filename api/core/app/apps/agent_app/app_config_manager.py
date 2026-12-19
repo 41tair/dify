@@ -10,7 +10,7 @@ sub-managers the chat app type uses.
 
 from typing import Any, cast
 
-from adapters.app.features.sensitive_word_avoidance import SensitiveWordAvoidanceConfigManager
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.base_app_config_manager import BaseAppConfigManager
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
 from core.app.app_config.easy_ui_based_app.model_config.manager import ModelConfigManager

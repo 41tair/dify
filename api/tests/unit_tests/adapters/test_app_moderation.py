@@ -2,10 +2,10 @@ import pytest
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
-from adapters.app.features.sensitive_word_avoidance import (
+from adapters.app_moderation import (
     SensitiveWordAvoidanceConfigManager,
 )
-from core.app.app_config.entities import SensitiveWordAvoidanceEntity
+from domain.app.moderation import SensitiveWordAvoidanceEntity
 
 
 class TestSensitiveWordAvoidanceConfigManagerConvert:
@@ -141,9 +141,9 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
         with pytest.raises(ValidationError, match="valid dictionary"):
             SensitiveWordAvoidanceConfigManager.validate_and_set_defaults(tenant_id="tenant1", config=config)
 
-    def test_validate_calls_moderation_factory(self, mocker: MockerFixture) -> None:
+    def test_validate_calls_moderation_provider(self, mocker: MockerFixture) -> None:
         # Arrange
-        mock_validate = mocker.patch("adapters.app.features.sensitive_word_avoidance.ModerationFactory.validate_config")
+        mock_validate = mocker.patch("adapters.app_moderation.validate_moderation_config")
 
         config = {
             "sensitive_word_avoidance": {
@@ -165,7 +165,7 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
     def test_validate_sets_empty_dict_when_config_none(self, mocker: MockerFixture) -> None:
         # Arrange
-        mock_validate = mocker.patch("adapters.app.features.sensitive_word_avoidance.ModerationFactory.validate_config")
+        mock_validate = mocker.patch("adapters.app_moderation.validate_moderation_config")
 
         config = {
             "sensitive_word_avoidance": {
@@ -181,9 +181,9 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
         # Assert
         mock_validate.assert_called_once_with(name="keywords", tenant_id="tenant1", config={})
 
-    def test_validate_only_structure_validate_skips_factory(self, mocker: MockerFixture) -> None:
+    def test_validate_only_structure_validate_skips_provider(self, mocker: MockerFixture) -> None:
         # Arrange
-        mock_validate = mocker.patch("adapters.app.features.sensitive_word_avoidance.ModerationFactory.validate_config")
+        mock_validate = mocker.patch("adapters.app_moderation.validate_moderation_config")
 
         config = {
             "sensitive_word_avoidance": {
@@ -200,3 +200,23 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
         # Assert
         mock_validate.assert_not_called()
+
+
+def test_provider_gets_workspace_and_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    from adapters.app_moderation import code_based_extension, validate_moderation_config
+    from runtime_contracts.code_based_extension import ExtensionModule
+
+    seen: list[tuple[str, dict[str, object]]] = []
+
+    class Provider:
+        @classmethod
+        def validate_config(cls, tenant_id: str, config: dict[str, object]) -> None:
+            seen.append((tenant_id, config))
+
+    def extension_class(module: ExtensionModule, name: str) -> type:
+        assert (module, name) == (ExtensionModule.MODERATION, "keywords")
+        return Provider
+
+    monkeypatch.setattr(code_based_extension, "extension_class", extension_class)
+    validate_moderation_config("keywords", "tenant", {"keywords": "a"})
+    assert seen == [("tenant", {"keywords": "a"})]

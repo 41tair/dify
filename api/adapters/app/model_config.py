@@ -12,15 +12,17 @@ from typing import Any, cast
 from sqlalchemy.orm import Session
 
 from adapters.app.features.file_upload import FileUploadConfigManager
-from adapters.app.features.opening_statement import OpeningStatementConfigManager
-from adapters.app.features.retrieval_resource import RetrievalResourceConfigManager
-from adapters.app.features.sensitive_word_avoidance import SensitiveWordAvoidanceConfigManager
-from adapters.app.features.speech_to_text import SpeechToTextConfigManager
-from adapters.app.features.text_to_speech import TextToSpeechConfigManager
 from adapters.app.model_selection import ModelSelectionValidator
 from adapters.app.prompt_template import PromptTemplateValidator
 from adapters.app.variables import InputVariablesValidator
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
+from domain.app.features import (
+    OpeningStatementConfigManager,
+    RetrievalResourceConfigManager,
+    SpeechToTextConfigManager,
+    TextToSpeechConfigManager,
+)
 from domain.conversation.more_like_this import MoreLikeThisConfigManager
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,

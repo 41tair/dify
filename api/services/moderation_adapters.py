@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from adapters.app_moderation import validate_moderation_config
 from core.extension.api_based_extension_requestor import APIBasedExtensionPoint, APIBasedExtensionRequestor
 from core.moderation.base import Moderation, ModerationInputsResult, ModerationOutputsResult
 from core.moderation.base import ModerationAction as LegacyModerationAction
@@ -95,7 +96,7 @@ class ExtensionModerationGateway:
         """
         if rule.type == "api":
             return self._check_api(context, rule=rule, request=request, phase=phase)
-        ModerationFactory.validate_config(rule.type, context.tenant_id, rule.config)
+        validate_moderation_config(rule.type, context.tenant_id, rule.config)
         backend = ModerationFactory(rule.type, context.app_id, context.tenant_id, rule.config)
         input_query = request.query if request.inputs is not None else request.text
         result = (

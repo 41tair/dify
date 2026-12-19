@@ -6,6 +6,7 @@ from services.app_site_service import AppSiteChanges, AppSiteCommandResult, AppS
 
 def _command_result() -> AppSiteCommandResult:
     return AppSiteCommandResult(
+        app_mode="workflow",
         app_id="app-1",
         code="site-code",
         title="Site",

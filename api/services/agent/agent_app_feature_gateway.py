@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from adapters.app.features.opening_statement import OpeningStatementConfigManager
-from adapters.app.features.retrieval_resource import RetrievalResourceConfigManager
-from adapters.app.features.sensitive_word_avoidance import SensitiveWordAvoidanceConfigManager
-from adapters.app.features.speech_to_text import SpeechToTextConfigManager
-from adapters.app.features.text_to_speech import TextToSpeechConfigManager
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
+from domain.app.features import (
+    OpeningStatementConfigManager,
+    RetrievalResourceConfigManager,
+    SpeechToTextConfigManager,
+    TextToSpeechConfigManager,
+)
 from domain.conversation.suggested_questions import SuggestedQuestionsAfterAnswerConfigManager
 
 

@@ -8,10 +8,11 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ModerationChecked, TraceCorrelation, TraceEvent
 from flask import Flask
 
-from core.app.app_config.entities import AppConfig, SensitiveWordAvoidanceEntity
+from core.app.app_config.entities import AppConfig
 from core.moderation.base import ModerationAction, ModerationError, ModerationInputsResult
 from core.moderation.factory import get_app_moderation
 from core.moderation.input_moderation import InputModeration
+from domain.app.moderation import SensitiveWordAvoidanceEntity
 from enums import DeploymentEdition
 from extensions.application_services.app_moderation import AppModeration
 from extensions.ext_code_based_extension import code_based_extension

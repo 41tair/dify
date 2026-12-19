@@ -393,6 +393,7 @@ class TestAppApisCases:
         @staticmethod
         def _command_result(*, code: str = "test-code") -> AppSiteCommandResult:
             return AppSiteCommandResult(
+                app_mode="workflow",
                 app_id=_APP_APIS_APP_ID,
                 title="My Site",
                 description="Test site",

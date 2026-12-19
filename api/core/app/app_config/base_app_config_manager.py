@@ -2,11 +2,13 @@ from collections.abc import Mapping
 from typing import Any
 
 from adapters.app.features.file_upload import FileUploadConfigManager
-from adapters.app.features.opening_statement import OpeningStatementConfigManager
-from adapters.app.features.retrieval_resource import RetrievalResourceConfigManager
-from adapters.app.features.speech_to_text import SpeechToTextConfigManager
-from adapters.app.features.text_to_speech import TextToSpeechConfigManager
 from core.app.app_config.entities import AppAdditionalFeatures
+from domain.app.features import (
+    OpeningStatementConfigManager,
+    RetrievalResourceConfigManager,
+    SpeechToTextConfigManager,
+    TextToSpeechConfigManager,
+)
 from domain.conversation.more_like_this import MoreLikeThisConfigManager
 from domain.conversation.suggested_questions import SuggestedQuestionsAfterAnswerConfigManager
 from models.model import AppMode

@@ -1,11 +1,11 @@
 from typing import Any
 
 from adapters.app.features.file_upload import FileUploadConfigManager
-from adapters.app.features.sensitive_word_avoidance import SensitiveWordAvoidanceConfigManager
-from adapters.app.features.text_to_speech import TextToSpeechConfigManager
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.base_app_config_manager import BaseAppConfigManager
 from core.app.app_config.entities import RagPipelineVariableEntity, WorkflowUIBasedAppConfig
 from core.app.app_config.workflow_ui_based_app.variables.manager import WorkflowVariablesConfigManager
+from domain.app.features import TextToSpeechConfigManager
 from models.dataset import Pipeline
 from models.model import AppMode
 from models.workflow import Workflow

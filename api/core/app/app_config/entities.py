@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from domain.app.features import TextToSpeechEntity
+from domain.app.moderation import SensitiveWordAvoidanceEntity
 from graphon.file import FileUploadConfig
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.message_entities import PromptMessageRole
@@ -166,25 +168,6 @@ class DatasetEntity(BaseModel):
 
     dataset_ids: list[str]
     retrieve_config: DatasetRetrieveConfigEntity
-
-
-class SensitiveWordAvoidanceEntity(BaseModel):
-    """
-    Sensitive Word Avoidance Entity.
-    """
-
-    type: str
-    config: dict[str, Any] = Field(default_factory=dict)
-
-
-class TextToSpeechEntity(BaseModel):
-    """
-    Sensitive Word Avoidance Entity.
-    """
-
-    enabled: bool
-    voice: str | None = None
-    language: str | None = None
 
 
 class TracingConfigEntity(BaseModel):

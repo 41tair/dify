@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.app.features.text_to_speech import TextToSpeechConfigManager
 from adapters.files import remote_fetcher
 from configs import dify_config
 from constants.app import DEFAULT_ICON, DEFAULT_ICON_TYPE
@@ -31,6 +30,7 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
+from domain.app.features import TextToSpeechConfigManager
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )

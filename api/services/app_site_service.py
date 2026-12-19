@@ -30,6 +30,7 @@ class AppSiteChanges:
 
 
 class AppSiteCommandResult(NamedTuple):
+    app_mode: str
     app_id: str
     code: str | None
     title: str

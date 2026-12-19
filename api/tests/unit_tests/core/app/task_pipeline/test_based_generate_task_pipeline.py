@@ -12,7 +12,6 @@ from core.app.app_config.entities import (
     EasyUIBasedAppModelConfigFrom,
     ModelConfigEntity,
     PromptTemplateEntity,
-    SensitiveWordAvoidanceEntity,
 )
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.apps.chat.generate_response_converter import ChatAppGenerateResponseConverter
@@ -22,6 +21,7 @@ from core.app.entities.app_invoke_entities import AppGenerateEntity, CompletionA
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.entities.task_entities import ChatbotAppStreamResponse, CompletionAppStreamResponse
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
+from domain.app.moderation import SensitiveWordAvoidanceEntity
 from domain.model_runtime.errors import QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError, InvokeRateLimitError
 from models.enums import ConversationFromSource, MessageStatus

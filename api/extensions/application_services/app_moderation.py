@@ -3,8 +3,9 @@
 import logging
 from collections.abc import Callable, Mapping
 
-from core.app.app_config.entities import AppConfig, SensitiveWordAvoidanceEntity
+from core.app.app_config.entities import AppConfig
 from core.moderation.base import ModerationAction, ModerationInputsResult, ModerationOutputsResult
+from domain.app.moderation import SensitiveWordAvoidanceEntity
 from machinery.context import AppRequestContext
 from models.model import AppMode
 from services.moderation_invocation_errors import (
