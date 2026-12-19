@@ -9,7 +9,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict
 
 from services.entities.app_list_entities import AppListSortBy
-from services.installed_app_access_service import InstalledAppRef
+from services.entities.explore import InstalledAppRef
 
 
 class InstalledAppListMode(StrEnum):

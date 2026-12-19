@@ -1,26 +1,11 @@
 """Resolve installed-app admission and account-specific list visibility."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Protocol
 
 from enums import WebAppAccessMode
+from services.entities.explore import InstalledAppAccessDeniedError, InstalledAppNotFoundError, InstalledAppRef
 from services.webapp_access_query_service import WebAppAccessModesQuery, WebAppUserPermissionsQuery
-
-
-@dataclass(frozen=True, slots=True)
-class InstalledAppRef:
-    """Installation and app identity captured during request admission.
-
-    tenant_id identifies the installing workspace; app_owner_tenant_id is the
-    actual app owner's workspace and may differ for cross-workspace installs.
-    """
-
-    id: str
-    app_id: str
-    tenant_id: str
-    app_owner_tenant_id: str
-    app_mode: str
 
 
 class InstalledAppAccessStore(Protocol):
@@ -29,14 +14,6 @@ class InstalledAppAccessStore(Protocol):
 
 class WebAppUserAccessCheck(Protocol):
     def __call__(self, *, user_id: str, app_id: str) -> bool: ...
-
-
-class InstalledAppNotFoundError(LookupError):
-    """The workspace installation or its target app no longer exists."""
-
-
-class InstalledAppAccessDeniedError(PermissionError):
-    """The current account cannot access the installed app."""
 
 
 class InstalledAppAccessService:

@@ -6,6 +6,7 @@ from typing import Protocol
 
 from pydantic import JsonValue
 
+from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import (
     ConsoleMessageRecord,
     MessageActor,
@@ -16,11 +17,7 @@ from services.entities.message_entities import (
     MessageRecord,
     MessageSource,
 )
-from services.installed_app_access_service import InstalledAppRef
-
-
-class MessageNotChatAppError(Exception):
-    pass
+from services.explore.runtime import require_chat
 
 
 class MessageQueryStore(Protocol):
@@ -96,8 +93,8 @@ class MessageQueryService:
         Web and Service API pass no installation. A missing first_id reads the
         latest page, presented oldest first within that page.
         """
-        if installed_app is not None and installed_app.app_mode not in {"chat", "agent-chat", "advanced-chat"}:
-            raise MessageNotChatAppError(f"Installed app {installed_app.id} is not a chat app.")
+        if installed_app is not None:
+            require_chat(installed_app)
         page = self._messages.get_message_page(
             app_id=app_id,
             app_owner_tenant_id=app_owner_tenant_id,

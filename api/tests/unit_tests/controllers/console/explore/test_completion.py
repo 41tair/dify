@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.completion as completion_module
 import services.installed_app_generation_service as completion_service_module
+from adapters.explore_generation import AppGenerateServiceRuntime
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import App, AppMode, Conversation, InstalledApp, Tenant
@@ -16,11 +17,11 @@ from models.enums import ConversationFromSource
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.account_errors import AccountNotFoundError
 from services.app_generate_service import AppGenerateService
+from services.entities.explore import GenerationResponse, InstalledAppRef
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
-from services.installed_app_generation_adapters import AppGenerateServiceRuntime
-from services.installed_app_generation_service import GenerationResponse, InstalledAppGenerationService
+from services.installed_app_generation_service import InstalledAppGenerationService
 from tests.unit_tests.controllers.console.explore.test_installed_app_admission import (
     _assert_json_response,
     _Harness,
@@ -51,7 +52,7 @@ class _InstalledAppCompletionRuntime:
     calls: list[_InstalledAppCompletionRuntimecall] = field(default_factory=list)
 
     def generate(
-        self, *, app_id: str, account_id: str, args: Mapping[str, object], streaming: bool
+        self, *, app: InstalledAppRef, account_id: str, args: Mapping[str, object], streaming: bool
     ) -> GenerationResponse:
         # The runtime sees a committed usage update through an independent
         # connection, including when generation immediately fails.
@@ -59,7 +60,7 @@ class _InstalledAppCompletionRuntime:
             installation = session.get(InstalledApp, self.installed_app_id)
             assert installation is not None
             assert installation.last_used_at == _INSTALLED_APP_COMPLETION_USED_AT
-        self.calls.append(_InstalledAppCompletionRuntimecall(app_id, account_id, dict(args), streaming))
+        self.calls.append(_InstalledAppCompletionRuntimecall(app.app_id, account_id, dict(args), streaming))
         if self.error is not None:
             raise self.error
         return self.response
@@ -757,6 +758,23 @@ class TestCompletionCases:
         _assert_json_response(
             response, status=400, body={"code": "not_chat_app", "message": "App mode is invalid.", "status": 400}
         )
+        assert chat_runtime.calls == []
+        assert _completion_last_used_at(harness, sqlite_session_factory) is None
+
+    @staticmethod
+    @pytest.mark.parametrize("mode", [AppMode.CHAT, AppMode.WORKFLOW])
+    def test_chat_rejects_connection_selections_before_mode_or_usage(
+        harness: _Harness,
+        chat_runtime: _CompletionRuntime,
+        sqlite_session_factory: sessionmaker[Session],
+        mode: AppMode,
+    ) -> None:
+        _set_app_mode(harness, sqlite_session_factory, mode)
+        response = harness.app.test_client().post(
+            _completion_url(harness), json={"inputs": {}, "query": "Hi", "connections": {}}
+        )
+        assert response.status_code == 400
+        assert response.get_json()["code"] == "connection_configuration_invalid"
         assert chat_runtime.calls == []
         assert _completion_last_used_at(harness, sqlite_session_factory) is None
 

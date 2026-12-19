@@ -17,6 +17,7 @@ from redis import Redis
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.explore_generation import AppGenerateServiceRuntime as InstalledAppGenerateServiceRuntime
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
@@ -142,6 +143,7 @@ from services.data_source.website_crawl.pages import WebsitePageService
 from services.data_source.website_crawl.retention import WebsiteCrawlRetentionService
 from services.data_source.website_crawl.stored_sources import WebsiteStoredSourceService
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
+from services.entities.explore import InstalledAppAccessDeniedError, InstalledAppRef
 from services.entities.message_entities import MessageAccount
 from services.errors.enterprise import EnterpriseAPIError, EnterpriseAPINotFoundError, EnterpriseServiceError
 from services.file_service import FileService
@@ -154,12 +156,7 @@ from services.file_transfer import (
 )
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.init_validation_service import InvalidInitializationPasswordError
-from services.installed_app_access_service import (
-    InstalledAppAccessDeniedError,
-    InstalledAppAccessService,
-    InstalledAppRef,
-)
-from services.installed_app_generation_adapters import AppGenerateServiceRuntime as InstalledAppGenerateServiceRuntime
+from services.installed_app_access_service import InstalledAppAccessService
 from services.installed_app_generation_service import InstalledAppGenerationService
 from services.installed_app_service import InstalledAppListMode
 from services.knowledge.admission.limits import _RECORD_RATE_LIMIT_REQUEST_LUA
@@ -478,12 +475,14 @@ def test_build_application_services_preserves_composed_boundaries(
     assert services.installed_apps.management._installed_apps is installed_apps
     assert services.installed_apps.generation._usage is installed_apps
     runtime = services.installed_apps.generation._runtime
+    assert services.trial_apps.generation._runtime is runtime
     assert isinstance(runtime, InstalledAppGenerateServiceRuntime)
     assert runtime._session_factory is sqlite_session_factory
 
-    trial_apps = services.trial_apps.usage
+    assert services.trial_apps.audio.audio is services.apps.audio
+    trial_apps = services.trial_apps.audio.usage.counter
     assert services.trial_apps.access._apps is trial_apps
-    assert services.trial_apps.generation._usage is trial_apps
+    assert services.trial_apps.generation._usage is services.trial_apps.audio.usage
     assert services.recommended_app_queries._trial_apps is trial_apps
 
     transfers = services.apps.console._transfers
@@ -1434,7 +1433,7 @@ def test_build_application_services_wires_trial_app_usage(
 
     with sqlite_session_factory.begin() as session:
         session.add(TrialApp(app_id=app_id, tenant_id=str(uuid4())))
-    with services.trial_apps.usage.reserve(app_id=app_id, account_id=account_id):
+    with services.trial_apps.audio.usage.reserve(app_id=app_id, account_id=account_id):
         pass
 
     with sqlite_session_factory() as session:

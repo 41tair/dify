@@ -32,8 +32,8 @@ from services.end_user_connections.errors import (
     ConnectionIdentityError,
     ConnectionRevisionChangedError,
 )
+from services.entities.explore import InstalledAppRef
 from services.errors.conversation import ConversationNotExistsError
-from services.installed_app_access_service import InstalledAppRef
 from services.installed_app_connections import InstalledConnectionConfiguration, InstalledConnectionGraph
 
 

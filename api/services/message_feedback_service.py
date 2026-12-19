@@ -5,8 +5,8 @@ from collections.abc import Callable
 from typing import Protocol
 
 from enums.invocation import FeedbackRating
+from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import MessageAccount, MessageActor, MessageFeedbackRecord
-from services.installed_app_access_service import InstalledAppRef
 
 logger = logging.getLogger(__name__)
 

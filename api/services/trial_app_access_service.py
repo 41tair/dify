@@ -1,33 +1,17 @@
 """Resolve trial execution access without exposing persistence models."""
 
-from dataclasses import dataclass
 from typing import Protocol
 
-
-@dataclass(frozen=True)
-class TrialAppRef:
-    app_id: str
-    tenant_id: str
-    app_mode: str
-
-
-@dataclass(frozen=True)
-class TrialAppAccessSnapshot:
-    app: TrialAppRef
-    trial_limit: int
-    used_count: int | None
+from services.entities.explore import (
+    TrialAppAccessSnapshot,
+    TrialAppRef,
+    TrialAppUnavailableError,
+    TrialAppUsageLimitExceededError,
+)
 
 
 class TrialAppAccessQuery(Protocol):
     def resolve(self, *, app_id: str, account_id: str) -> TrialAppAccessSnapshot | None: ...
-
-
-class TrialAppUnavailableError(Exception):
-    """The requested app is unavailable for trial execution."""
-
-
-class TrialAppUsageLimitExceededError(Exception):
-    """The account has exhausted the requested app's trial allowance."""
 
 
 class TrialAppAccessService:

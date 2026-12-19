@@ -27,7 +27,7 @@ from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
 from models.model import AppMode, IconType
 from services.entities.app_list_entities import AppListSortBy
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_service import (
     InstalledAppListMode,
     InstalledAppPageCursor,

@@ -1,56 +1,22 @@
 """Generate responses and record usage for an admitted trial app."""
 
-from collections.abc import Iterator, Mapping
-from typing import Protocol
+from collections.abc import Mapping
 
-from services.trial_app_access_service import TrialAppRef
+from services.entities.explore import GenerationResponse, TrialAppRef
+from services.explore.runtime import ExploreGenerationRuntime, require_chat, require_completion, require_workflow
 from services.trial_app_usage import TrialAppUsage
 
 
-class GenerationStream(Protocol):
-    def __iter__(self) -> Iterator[str]: ...
-
-    def __next__(self) -> str: ...
-
-    def close(self) -> None: ...
-
-
-type GenerationResponse = Mapping[str, object] | GenerationStream
-
-
-class TrialAppNotCompletionError(ValueError):
-    """The trial app does not support completion requests."""
-
-
-class TrialAppNotChatError(ValueError):
-    """The trial app does not support chat requests."""
-
-
-class TrialAppNotWorkflowError(ValueError):
-    """The trial app does not support workflow requests."""
-
-
-class TrialAppGenerationRuntime(Protocol):
-    def generate(
-        self,
-        *,
-        app: TrialAppRef,
-        account_id: str,
-        args: Mapping[str, object],
-        streaming: bool,
-    ) -> GenerationResponse: ...
-
-
 class TrialAppGenerationService:
-    def __init__(self, *, runtime: TrialAppGenerationRuntime, usage: TrialAppUsage) -> None:
-        self._runtime: TrialAppGenerationRuntime = runtime
+    def __init__(self, *, runtime: ExploreGenerationRuntime[TrialAppRef], usage: TrialAppUsage) -> None:
+        self._runtime: ExploreGenerationRuntime[TrialAppRef] = runtime
         self._usage: TrialAppUsage = usage
 
     def generate_chat(
         self, *, trial_app: TrialAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
-            raise TrialAppNotChatError(f"App {trial_app.app_id} is not a chat app")
+        """Validate trial chat mode before invoking the runtime or recording usage."""
+        require_chat(trial_app)
         return self._generate(
             trial_app=trial_app, account_id=account_id, args={**args, "auto_generate_name": False}, streaming=True
         )
@@ -58,8 +24,8 @@ class TrialAppGenerationService:
     def generate_completion(
         self, *, trial_app: TrialAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if trial_app.app_mode != "completion":
-            raise TrialAppNotCompletionError(f"App {trial_app.app_id} is not a completion app")
+        """Validate trial completion mode before invoking the runtime or recording usage."""
+        require_completion(trial_app)
         return self._generate(
             trial_app=trial_app,
             account_id=account_id,
@@ -70,8 +36,8 @@ class TrialAppGenerationService:
     def generate_workflow(
         self, *, trial_app: TrialAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if trial_app.app_mode != "workflow":
-            raise TrialAppNotWorkflowError(f"App {trial_app.app_id} is not a workflow app")
+        """Validate trial workflow mode before invoking the runtime or recording usage."""
+        require_workflow(trial_app)
         return self._generate(trial_app=trial_app, account_id=account_id, args=args, streaming=True)
 
     def _generate(

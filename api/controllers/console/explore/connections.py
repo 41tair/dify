@@ -35,8 +35,8 @@ from services.end_user_connections.contracts import ListConnectionsInput
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.preflight import ConnectionPreflightInput, ConnectionPreflightView
 from services.end_user_connections.selections import SaveConnectionConfigurationInput
+from services.entities.explore import InstalledAppRef
 from services.errors.conversation import ConversationNotExistsError
-from services.installed_app_access_service import InstalledAppRef
 from services.workflow_test_credentials import TestCredentialError
 
 

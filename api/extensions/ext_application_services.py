@@ -11,6 +11,7 @@ from typing import cast
 from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.explore_generation import AppGenerateServiceRuntime
 from adapters.trigger.client import PluginTriggerClient
 from adapters.webapp.parameters import app_parameter_limits
 from configs import dify_config
@@ -236,6 +237,7 @@ from services.end_user_connections.runtime import ConnectionRuntimeService
 from services.end_user_connections.selections import ConnectionSelectionService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
+from services.explore.runtime import ExploreTasks
 from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
 from services.feature_service import FeatureService
@@ -500,6 +502,7 @@ class ApplicationServices:
     remote_files: RemoteFileService
     saved_messages: SavedMessageService
     app_tasks: AppTaskControlService
+    explore_tasks: ExploreTasks
     run_jobs: RunJobService
     file_transfers: FileTransferService
     trial_apps: TrialAppServices
@@ -845,8 +848,9 @@ def build_application_services(
     end_user_connection_preflight = build_end_user_connection_preflight(
         database_client=database_client, connections=end_user_connections
     )
+    explore_generation = AppGenerateServiceRuntime(session_factory=database_client, app_generation=app_generation)
     installed_apps = build_installed_app_services(
-        app_generation=app_generation,
+        runtime=explore_generation,
         conversation_queries=conversation_queries,
         conversation_names=conversation_names,
         conversation_commands=conversation_commands,
@@ -1199,6 +1203,7 @@ def build_application_services(
             saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         ),
         app_tasks=app_tasks,
+        explore_tasks=ExploreTasks(tasks=app_tasks),
         run_jobs=RunJobService(
             store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
             results=SQLAlchemyRunResultReader(session_factory=database_client),
@@ -1208,8 +1213,9 @@ def build_application_services(
         ),
         file_transfers=_build_file_transfer_service(database_client=database_client),
         trial_apps=build_trial_app_services(
+            audio=apps.audio,
             trial_apps=trial_apps,
-            app_generation=app_generation,
+            runtime=explore_generation,
         ),
         workflow_run_archives=WorkflowRunArchiveService(
             bundles=WorkflowRunArchiveBundleQueryRepository(session_factory=database_client),

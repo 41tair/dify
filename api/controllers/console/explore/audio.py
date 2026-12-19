@@ -32,8 +32,8 @@ from libs.helper import dump_response
 from machinery.context import RequestContext
 from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from services.app.audio.contracts import InstalledAudioAppRef, SpeechRequest
+from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import MessageAccount
-from services.installed_app_access_service import InstalledAppRef
 
 register_schema_model(console_ns, TextToAudioPayload)
 register_response_schema_models(console_ns, AudioBinaryResponse, AudioTranscriptResponse)

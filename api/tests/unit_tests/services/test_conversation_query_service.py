@@ -42,7 +42,7 @@ from services.entities.conversation_entities import (
     EndUserConversationScope,
     InstalledAppConversationScope,
 )
-from services.installed_app_access_service import InstalledAppRef
+from services.entities.explore import InstalledAppRef
 from services.message_query_adapters import MessageFileResolver
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 

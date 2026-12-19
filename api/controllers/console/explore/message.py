@@ -36,6 +36,7 @@ from controllers.console.explore.installed_app_admission import get_installed_ap
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from enums.invocation import FeedbackRating
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
 from fields.message_fields import ExploreMessageInfiniteScrollPagination, SuggestedQuestionsResponse
@@ -44,9 +45,14 @@ from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from machinery.context import RequestContext
-from models.enums import FeedbackRating
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.entities.explore import (
+    ExploreNotChatError,
+    ExploreNotCompletionError,
+    InstalledAppNotFoundError,
+    InstalledAppRef,
+)
 from services.entities.message_entities import MessageAccount
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
@@ -61,8 +67,7 @@ from services.errors.message import (
     MoreLikeThisNotCompletionError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
-from services.message_query_service import MessageNotChatAppError
+from services.explore.runtime import require_chat, require_completion
 
 logger = logging.getLogger(__name__)
 
@@ -91,9 +96,9 @@ def _message_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             raise AppUnavailableError() from error
         except (AccountNotFoundError, MessageActorNotFoundError) as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except MessageNotChatAppError as error:
+        except ExploreNotChatError as error:
             raise NotChatAppError() from error
-        except MoreLikeThisNotCompletionError as error:
+        except (MoreLikeThisNotCompletionError, ExploreNotCompletionError) as error:
             raise NotCompletionAppError() from error
         except MessageNotExistsError as error:
             raise MessageNotFoundHTTPError() from error
@@ -212,8 +217,7 @@ class MessageMoreLikeThisApi(Resource):
         installed_app: InstalledAppRef,
         message_id: UUID,
     ) -> Response:
-        if installed_app.app_mode != "completion":
-            raise NotCompletionAppError()
+        require_completion(installed_app)
         response = application_services().message_more_like_this.generate(
             app_id=installed_app.app_id,
             app_owner_tenant_id=installed_app.app_owner_tenant_id,
@@ -248,8 +252,7 @@ class MessageSuggestedQuestionApi(Resource):
     def get(
         self, request_context: RequestContext, installed_app: InstalledAppRef, message_id: UUID
     ) -> dict[str, object]:
-        if installed_app.app_mode not in {"chat", "agent-chat", "advanced-chat"}:
-            raise NotChatAppError()
+        require_chat(installed_app)
 
         try:
             questions = application_services().message_suggested_questions.get_suggested_questions(

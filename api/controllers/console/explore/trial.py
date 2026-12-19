@@ -1,6 +1,4 @@
 import logging
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from http import HTTPStatus
@@ -11,8 +9,6 @@ from flask import Response, request
 from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, Field, field_validator
 
-import services
-from configs import dify_config
 from controllers.common.audio_errors import audio_errors
 from controllers.common.audio_response import audio_binary_response, read_audio_upload
 from controllers.common.errors import (
@@ -63,6 +59,7 @@ from controllers.console.app.error import (
     UnsupportedAudioTypeError,
 )
 from controllers.console.app.preview_admission import get_preview_app
+from controllers.console.app.response import app_detail_urls
 from controllers.console.audio_common import CONSOLE_AUDIO_ERRORS
 from controllers.console.explore.error import (
     AppPreviewOwnerUnavailableError as AppPreviewOwnerUnavailableHttpError,
@@ -82,8 +79,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
 from domain.model_runtime.errors import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -98,19 +93,15 @@ from fields.conversation_variable_fields import WorkflowConversationVariableResp
 from fields.file_fields import FileResponse, FileWithSignedUrl
 from fields.message_fields import SuggestedQuestionsResponse
 from graphon.model_runtime.errors.invoke import InvokeError
-from graphon.variables import SecretVariable, VariableBase
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp, uuid_value
-from libs.url_utils import normalize_api_base_url
 from machinery.context import AppRequestContext, RequestContext
-from models.model import AppMode
 from runtime_contracts.agent_app import AgentAppGeneratorError
 from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
-from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
-from services.app.audio.contracts import AudioAppRef, SpeechRequest
+from services.app.audio.contracts import SpeechRequest
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_query_service import (
     AppPreviewOwnerUnavailableError,
@@ -118,8 +109,18 @@ from services.app_preview_query_service import (
     AppPreviewSiteUnavailableError,
     AppPreviewUnavailableError,
 )
+from services.entities.explore import (
+    ExploreNotChatError,
+    ExploreNotCompletionError,
+    ExploreNotWorkflowError,
+    TrialAppRef,
+    TrialAppUnavailableError,
+    TrialAppUsageLimitExceededError,
+)
 from services.entities.message_entities import MessageAccount
 from services.entities.upload_file import FileUploadActor
+from services.errors.app_model_config import AppModelConfigBrokenError
+from services.errors.conversation import ConversationCompletedError as ConversationCompletedServiceError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.errors.message import (
@@ -127,13 +128,7 @@ from services.errors.message import (
     MessageNotExistsError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
-from services.trial_app_access_service import TrialAppRef, TrialAppUnavailableError, TrialAppUsageLimitExceededError
-from services.trial_app_generation_service import (
-    TrialAppNotChatError,
-    TrialAppNotCompletionError,
-    TrialAppNotWorkflowError,
-)
-from services.trial_app_usage import TrialReservation
+from services.explore.runtime import require_chat
 
 logger = logging.getLogger(__name__)
 
@@ -425,31 +420,6 @@ class TrialWorkflowResponse(ResponseModel):
     def _normalize_timestamp(cls, value: datetime | int | None) -> int | None:
         return to_timestamp(value)
 
-    @field_validator("environment_variables", mode="before")
-    @classmethod
-    def _serialize_environment_variables(cls, value: Any) -> list[Any]:
-        if value is None:
-            return []
-
-        result: list[Any] = []
-        for item in value:
-            if isinstance(item, Mapping):
-                serialized = dict(item)
-                if serialized.get("value_type") == "secret":
-                    serialized["value"] = encrypter.full_mask_token()
-                result.append(serialized)
-            elif isinstance(item, SecretVariable):
-                serialized = item.model_dump(mode="json")
-                serialized["value"] = encrypter.full_mask_token()
-                result.append(serialized)
-            elif isinstance(item, LLMEnvironmentVariable):
-                result.append(dump_environment_variable(item, mode="json"))
-            elif isinstance(item, VariableBase):
-                result.append(item.model_dump(mode="json"))
-            else:
-                result.append(item)
-        return result
-
 
 register_schema_models(
     console_ns,
@@ -570,13 +540,13 @@ class TrialAppWorkflowRunApi(Resource):
             )
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TrialAppNotWorkflowError as error:
+        except ExploreNotWorkflowError as error:
             raise NotWorkflowAppError() from error
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.app_model_config.AppModelConfigBrokenError as error:
+        except AppModelConfigBrokenError as error:
             raise AppUnavailableError() from error
         except ProviderTokenNotInitError as ex:
             raise ProviderNotInitializeError(ex.description) from ex
@@ -607,16 +577,10 @@ class TrialAppWorkflowTaskStopApi(Resource):
         """
         Stop workflow task
         """
-        if trial_app.app_mode != "workflow":
-            raise NotWorkflowAppError()
-
-        application_services().app_tasks.stop_workflow_task(
-            tenant_id=trial_app.tenant_id,
-            app_id=trial_app.app_id,
-            task_id=task_id,
-            app_mode=AppMode.WORKFLOW,
-            owner=None,
-        )
+        try:
+            application_services().explore_tasks.stop_workflow(trial_app, task_id=task_id)
+        except ExploreNotWorkflowError as error:
+            raise NotWorkflowAppError() from error
 
         return dump_response(SimpleResultResponse, {"result": "success"})
 
@@ -657,17 +621,17 @@ class TrialChatApi(Resource):
             )
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TrialAppNotChatError as error:
+        except ExploreNotChatError as error:
             raise NotChatAppError() from error
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except ConversationNotExistsError as caught_error:
             raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except ConversationCompletedServiceError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except AgentAppGeneratorError:
@@ -701,24 +665,13 @@ class TrialChatTaskStopApi(Resource):
     @console_account_admission()
     @get_trial_app_for_stop
     def post(self, request_context: RequestContext, trial_app: TrialAppRef, task_id: str):
-        if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
-            raise NotChatAppError()
+        try:
+            application_services().explore_tasks.stop_chat(
+                trial_app, account_id=request_context.account_id, task_id=task_id
+            )
+        except ExploreNotChatError as error:
+            raise NotChatAppError() from error
 
-        app_mode = AppMode.value_of(trial_app.app_mode)
-        if app_mode == AppMode.ADVANCED_CHAT:
-            application_services().app_tasks.stop_workflow_task(
-                tenant_id=trial_app.tenant_id,
-                app_id=trial_app.app_id,
-                task_id=task_id,
-                app_mode=app_mode,
-                owner=(CreatorUserRole.ACCOUNT, request_context.account_id),
-            )
-        else:
-            application_services().app_tasks.stop_task(
-                task_id=task_id,
-                invoke_from=InvokeFrom.EXPLORE,
-                user_id=request_context.account_id,
-            )
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
@@ -741,8 +694,10 @@ class TrialMessageSuggestedQuestionApi(Resource):
     @console_account_admission()
     @get_trial_app
     def get(self, request_context: RequestContext, trial_app: TrialAppRef, message_id: UUID) -> dict[str, object]:
-        if trial_app.app_mode not in {"chat", "agent-chat", "agent", "advanced-chat"}:
-            raise NotChatAppError()
+        try:
+            require_chat(trial_app)
+        except ExploreNotChatError as error:
+            raise NotChatAppError() from error
 
         try:
             questions = application_services().message_suggested_questions.get_suggested_questions(
@@ -780,19 +735,6 @@ class TrialMessageSuggestedQuestionApi(Resource):
         return dump_response(SuggestedQuestionsResponse, {"data": questions})
 
 
-@contextmanager
-def _trial_audio(context: RequestContext, app: TrialAppRef) -> Generator[TrialReservation]:
-    """Keep the reservation through the response's initial MIME inspection."""
-    with (
-        audio_errors(CONSOLE_AUDIO_ERRORS),
-        trial_access_errors(),
-        application_services().trial_apps.usage.reserve(
-            app_id=app.app_id, account_id=context.account_id
-        ) as reservation,
-    ):
-        yield reservation
-
-
 @console_ns.route(
     "/trial-apps/<uuid:app_id>/audio-to-text",
     endpoint="trial_app_audio",
@@ -821,12 +763,13 @@ class TrialChatAudioApi(Resource):
     def post(self, request_context: RequestContext, trial_app: TrialAppRef) -> dict[str, object]:
         # Let Flask handle multipart parsing errors before mapping audio operation failures.
         audio = read_audio_upload()
-        with _trial_audio(request_context, trial_app):
-            transcript = application_services().apps.audio.transcript_asr(
-                app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
+        with audio_errors(CONSOLE_AUDIO_ERRORS), trial_access_errors():
+            return application_services().trial_apps.audio.transcribe(
+                trial_app,
+                account_id=request_context.account_id,
                 audio=audio,
+                render=lambda transcript: dump_response(AudioTranscriptResponse, transcript),
             )
-            return dump_response(AudioTranscriptResponse, transcript)
 
 
 @console_ns.route(
@@ -850,15 +793,13 @@ class TrialChatTextApi(Resource):
     def post(
         self, req_data: TextToSpeechRequest, request_context: RequestContext, trial_app: TrialAppRef
     ) -> Response | None:
-        with _trial_audio(request_context, trial_app) as reservation:
-            output = application_services().apps.audio.transcript_tts(
-                app=AudioAppRef(app_id=trial_app.app_id, tenant_id=trial_app.tenant_id, app_mode=trial_app.app_mode),
-                actor=MessageAccount(request_context.account_id),
+        with audio_errors(CONSOLE_AUDIO_ERRORS), trial_access_errors():
+            return application_services().trial_apps.audio.synthesize(
+                trial_app,
+                account_id=request_context.account_id,
                 request=SpeechRequest(text=req_data.text, voice=req_data.voice, message_id=req_data.message_id),
+                render=audio_binary_response,
             )
-            if output is None:
-                reservation.cancel()
-            return audio_binary_response(output)
 
 
 @console_ns.route(
@@ -889,17 +830,17 @@ class TrialCompletionApi(Resource):
             )
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except TrialAppNotCompletionError as error:
+        except ExploreNotCompletionError as error:
             raise NotCompletionAppError() from error
         except AppDefinitionUnavailableError as error:
             raise AppUnavailableError() from error
         except AccountNotFoundError as error:
             raise UnauthorizedError("Account no longer exists.") from error
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except ConversationNotExistsError as caught_error:
             raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except ConversationCompletedServiceError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -988,12 +929,7 @@ class AppApi(Resource):
         except AppPreviewSiteUnavailableError as error:
             raise AppPreviewSiteUnavailableHttpError(str(error)) from error
 
-        source = asdict(detail)
-        source["api_base_url"] = normalize_api_base_url(dify_config.SERVICE_API_URL or request.host_url.rstrip("/"))
-        source["site"] = {
-            **asdict(detail.site),
-            "app_base_url": dify_config.APP_WEB_URL or request.url_root.rstrip("/"),
-        }
+        source = app_detail_urls(asdict(detail))
         return dump_response(TrialAppDetailResponse, source)
 
 

@@ -8,7 +8,7 @@ from sqlalchemy import Engine, inspect, select, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from adapters.trial.generation import AppGenerateServiceRuntime
+from adapters.explore_generation import AppGenerateServiceRuntime
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from models import Account, App, AppMode, Conversation
 from models.enums import ConversationFromSource
@@ -18,10 +18,11 @@ from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
+from services.entities.explore import GenerationResponse, TrialAppRef
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
-from services.trial_app_access_service import TrialAppRef
-from services.trial_app_generation_service import GenerationResponse, TrialAppGenerationService
+from services.trial_app_generation_service import TrialAppGenerationService
+from services.trial_app_usage import TrialAppUsage
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _ARGS: dict[str, object] = {"inputs": {"count": 0}, "query": "hello", "auto_generate_name": False}
@@ -68,7 +69,7 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
     app_generation = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
     return _Harness(
         runtime=AppGenerateServiceRuntime(
-            trials=TrialAppRepository(cast(sessionmaker[Session], factory)),
+            session_factory=cast(sessionmaker[Session], factory),
             app_generation=app_generation,
         ),
         app_generation=app_generation,
@@ -141,29 +142,6 @@ def _patch_generation(
     monkeypatch.setattr(harness.app_generation, "generate", generate_request)
 
 
-def test_mapping_result_is_unchanged_and_generation_writes_are_committed(
-    harness: _Harness, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    response: dict[str, object] = {"answer": "", "metadata": {"tokens": 0}}
-
-    def generate(session: Session) -> GenerationResponse:
-        session.execute(update(App).where(App.id == harness.app.app_id).values(name="Generated app"))
-        return response
-
-    _patch_generation(monkeypatch, harness, generate, streaming=False)
-
-    result = harness.runtime.generate(app=harness.app, account_id=harness.account_id, args=_ARGS, streaming=False)
-
-    assert result is response
-    assert len(harness.closed_sessions) == 2
-    assert harness.committed_sessions == [harness.closed_sessions[1]]
-    assert all(not session.in_transaction() for session in harness.closed_sessions)
-    with sqlite_session_factory() as session:
-        app = session.get(App, harness.app.app_id)
-        assert app is not None
-        assert app.name == "Generated app"
-
-
 def test_reserved_usage_and_generation_session_close_before_stream_consumption(
     harness: _Harness,
     monkeypatch: pytest.MonkeyPatch,
@@ -177,7 +155,9 @@ def test_reserved_usage_and_generation_session_close_before_stream_consumption(
         return stream
 
     _patch_generation(monkeypatch, harness, generate, streaming=True)
-    service = TrialAppGenerationService(runtime=harness.runtime, usage=TrialAppRepository(sqlite_session_factory))
+    service = TrialAppGenerationService(
+        runtime=harness.runtime, usage=TrialAppUsage(TrialAppRepository(sqlite_session_factory))
+    )
 
     result = service.generate_chat(trial_app=harness.app, account_id=harness.account_id, args=_ARGS)
 
@@ -199,82 +179,37 @@ def test_reserved_usage_and_generation_session_close_before_stream_consumption(
     assert stream.close_calls == 1
 
 
-@pytest.mark.parametrize("failure", [ValueError("Invalid query"), RuntimeError("Provider failed")])
-def test_generation_failure_preserves_error_and_rolls_back_writes(
-    harness: _Harness,
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
-    failure: Exception,
+@pytest.mark.parametrize("phase", ["generate", "commit", "close"])
+def test_failed_handoff_refunds_trial_and_preserves_primary_error(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], phase: str
 ) -> None:
-    def generate(session: Session) -> GenerationResponse:
-        session.execute(update(App).where(App.id == harness.app.app_id).values(name="Uncommitted app"))
-        raise failure
-
-    _patch_generation(monkeypatch, harness, generate, streaming=True)
-
-    with pytest.raises(type(failure)) as raised:
-        harness.runtime.generate(app=harness.app, account_id=harness.account_id, args=_ARGS, streaming=True)
-
-    assert raised.value is failure
-    assert len(harness.closed_sessions) == 2
-    assert harness.committed_sessions == []
-    with sqlite_session_factory() as session:
-        app = session.get(App, harness.app.app_id)
-        assert app is not None
-        assert app.name == "Trial app"
-
-
-@pytest.mark.parametrize("close_failure", [False, True])
-def test_commit_failure_closes_created_stream_and_preserves_commit_error(
-    harness: _Harness,
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
-    close_failure: bool,
-) -> None:
-    failure = RuntimeError("Commit failed")
-    stream = _Stream(close_error=RuntimeError("Stream close failed") if close_failure else None)
+    failure = RuntimeError(f"{phase} failed")
+    stream = _Stream(close_error=RuntimeError("Secondary stream close failure"))
 
     def generate(session: Session) -> GenerationResponse:
-        session.execute(update(App).where(App.id == harness.app.app_id).values(name="Uncommitted app"))
-        session.info["commit_failure"] = failure
+        session.execute(update(App).where(App.id == harness.app.app_id).values(name="Generated app"))
+        if phase == "generate":
+            raise failure
+        session.info[f"{phase}_failure"] = failure
         return stream
 
     _patch_generation(monkeypatch, harness, generate, streaming=True)
-
+    service = TrialAppGenerationService(
+        runtime=harness.runtime, usage=TrialAppUsage(TrialAppRepository(sqlite_session_factory))
+    )
     with pytest.raises(RuntimeError) as raised:
-        harness.runtime.generate(app=harness.app, account_id=harness.account_id, args=_ARGS, streaming=True)
+        service.generate_chat(trial_app=harness.app, account_id=harness.account_id, args=_ARGS)
 
     assert raised.value is failure
-    assert stream.close_calls == 1
+    assert stream.close_calls == (0 if phase == "generate" else 1)
     assert stream.read_calls == 0
     assert len(harness.closed_sessions) == 2
-    assert harness.committed_sessions == []
+    assert harness.committed_sessions == ([harness.closed_sessions[1]] if phase == "close" else [])
     with sqlite_session_factory() as session:
         app = session.get(App, harness.app.app_id)
         assert app is not None
-        assert app.name == "Trial app"
-
-
-def test_session_close_failure_closes_created_stream_and_preserves_session_error(
-    harness: _Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    failure = RuntimeError("Session close failed")
-    stream = _Stream()
-
-    def generate(session: Session) -> GenerationResponse:
-        session.info["close_failure"] = failure
-        return stream
-
-    _patch_generation(monkeypatch, harness, generate, streaming=True)
-
-    with pytest.raises(RuntimeError) as raised:
-        harness.runtime.generate(app=harness.app, account_id=harness.account_id, args=_ARGS, streaming=True)
-
-    assert raised.value is failure
-    assert stream.close_calls == 1
-    assert stream.read_calls == 0
-    assert len(harness.closed_sessions) == 2
-    assert harness.committed_sessions == [harness.closed_sessions[1]]
+        assert app.name == ("Generated app" if phase == "close" else "Trial app")
+        assert session.scalar(select(AccountTrialAppRecord)) is None
 
 
 @pytest.mark.parametrize("invalid", ["missing-app", "wrong-owner", "missing-account"])
@@ -318,7 +253,9 @@ def test_mode_changed_after_admission_fails_before_generation_and_usage_recordin
         pytest.fail("A stale app mode must fail before generation")
 
     monkeypatch.setattr(harness.app_generation, "generate", unexpected_generate)
-    service = TrialAppGenerationService(runtime=harness.runtime, usage=TrialAppRepository(sqlite_session_factory))
+    service = TrialAppGenerationService(
+        runtime=harness.runtime, usage=TrialAppUsage(TrialAppRepository(sqlite_session_factory))
+    )
 
     with pytest.raises(AppDefinitionUnavailableError) as raised:
         service.generate_chat(trial_app=harness.app, account_id=harness.account_id, args=_ARGS)

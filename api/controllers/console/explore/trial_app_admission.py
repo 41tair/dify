@@ -9,11 +9,7 @@ from controllers.console.explore.error import TrialAppFeatureDisabledError, Tria
 from extensions.ext_application_services import application_services
 from libs.external_api import document_errors
 from machinery.context import RequestContext
-from services.trial_app_access_service import (
-    TrialAppRef,
-    TrialAppUnavailableError,
-    TrialAppUsageLimitExceededError,
-)
+from services.entities.explore import TrialAppRef, TrialAppUnavailableError, TrialAppUsageLimitExceededError
 
 
 def trial_feature_enable[**P, R](view: Callable[P, R]) -> Callable[P, R]:

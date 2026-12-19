@@ -38,12 +38,8 @@ from services.end_user_connections.preflight import (
     ConnectionPreflightView,
 )
 from services.end_user_connections.selections import ConnectionConfiguration, SaveConnectionConfigurationInput
-from services.installed_app_access_service import (
-    InstalledAppAccessDeniedError,
-    InstalledAppAccessService,
-    InstalledAppNotFoundError,
-    InstalledAppRef,
-)
+from services.entities.explore import InstalledAppAccessDeniedError, InstalledAppNotFoundError, InstalledAppRef
+from services.installed_app_access_service import InstalledAppAccessService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 from services.workflow_test_credential_adapters import DraftTestCredentialPlanner
 from services.workflow_test_credentials import (

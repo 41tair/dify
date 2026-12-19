@@ -73,9 +73,9 @@ from services.entities.conversation_entities import (
     InstalledAppConversationRef,
     InstalledAppConversationScope,
 )
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.errors.conversation import ConversationNotExistsError, LastConversationNotExistsError
 from services.errors.message import MessageNotExistsError
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 
 _ACCOUNT_ID = "11111111-1111-4111-8111-111111111111"
 

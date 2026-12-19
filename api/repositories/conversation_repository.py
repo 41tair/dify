@@ -64,11 +64,11 @@ from services.entities.conversation_entities import (
     InstalledAppConversationRef,
     InstalledAppConversationScope,
 )
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.entities.log_identity import ConsoleLogIdentity
 from services.errors.base import NoPermissionError
 from services.errors.conversation import ConversationNotExistsError, LastConversationNotExistsError
 from services.errors.message import MessageNotExistsError
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 
 _LOG_EXPORT_BATCH_SIZE = 500
 _CONSOLE_APP_MODES_BY_KIND: dict[ConsoleConversationKind, frozenset[AppMode]] = {

@@ -1,6 +1,6 @@
 import json
 from collections.abc import Callable, Generator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import cast, override
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -12,6 +12,7 @@ from sqlalchemy import event, inspect, update
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.app_generate_service as generation_module
+from adapters.explore_generation import AppGenerateServiceRuntime
 from core.app.apps import message_based_app_generator
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from enums import DeploymentEdition
@@ -28,10 +29,9 @@ from models.workflow import WorkflowType
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.entities.explore import GenerationResponse, InstalledAppRef
 from services.errors.app import WorkflowNotPublishedError
 from services.errors.conversation import ConversationNotExistsError
-from services.installed_app_generation_adapters import AppGenerateServiceRuntime
-from services.installed_app_generation_service import GenerationResponse
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 _ARGS: dict[str, object] = {"inputs": {"count": 0}, "query": "hello", "auto_generate_name": False}
@@ -43,10 +43,14 @@ _MESSAGE_ID = str(uuid4())
 class _RuntimeHarness:
     runtime: AppGenerateServiceRuntime
     app_generation: generation_module.AppGenerateService
-    app_id: str
+    admitted: InstalledAppRef
     account_id: str
     closed_sessions: list[Session]
     committed_sessions: list[Session]
+
+    @property
+    def app_id(self) -> str:
+        return self.admitted.app_id
 
 
 @pytest.fixture
@@ -85,7 +89,9 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> _RuntimeHarness:
             app_generation=app_generation,
         ),
         app_generation=app_generation,
-        app_id=app.id,
+        admitted=InstalledAppRef(
+            id=str(uuid4()), app_id=app.id, tenant_id=str(uuid4()), app_owner_tenant_id=app.tenant_id, app_mode=app.mode
+        ),
         account_id=account.id,
         closed_sessions=closed_sessions,
         committed_sessions=committed_sessions,
@@ -148,7 +154,9 @@ def _invoke_generation(
 ) -> GenerationResponse:
     app_id = app_id or harness.app_id
     account_id = account_id or harness.account_id
-    return harness.runtime.generate(app_id=app_id, account_id=account_id, args=_ARGS, streaming=streaming)
+    return harness.runtime.generate(
+        app=replace(harness.admitted, app_id=app_id), account_id=account_id, args=_ARGS, streaming=streaming
+    )
 
 
 @dataclass
@@ -211,7 +219,7 @@ def test_runtime_preserves_stream_identity_and_original_close_lifecycle(
 
     stream = _rate_limited_stream(source(), rate)
     _patch_generation(monkeypatch, harness, lambda _session: stream, streaming=True)
-    result = harness.runtime.generate(app_id=harness.app_id, account_id=harness.account_id, args=_ARGS, streaming=True)
+    result = harness.runtime.generate(app=harness.admitted, account_id=harness.account_id, args=_ARGS, streaming=True)
 
     assert result is stream
     assert events == []
@@ -360,7 +368,7 @@ def test_runtime_keeps_shared_completion_and_legacy_agent_dispatch(
     monkeypatch.setattr(RateLimit, "__init__", lambda _self, _app_id, _limit: None)
     monkeypatch.setattr(RateLimit, "enter", lambda _self, request_id: request_id)
 
-    result = harness.runtime.generate(app_id=harness.app_id, account_id=harness.account_id, args=_ARGS, streaming=True)
+    result = harness.runtime.generate(app=harness.admitted, account_id=harness.account_id, args=_ARGS, streaming=True)
 
     expected_mode = AppMode.AGENT_CHAT if legacy_agent else AppMode.COMPLETION
     assert result == {"mode": expected_mode.value}
@@ -428,7 +436,7 @@ def test_conversation_preflight_rejects_each_ownership_mismatch_before_generatio
     monkeypatch.setattr(generation_module.ChatAppGenerator, "generate", unexpected_generation)
     with pytest.raises(ConversationNotExistsError):
         harness.runtime.generate(
-            app_id=harness.app_id,
+            app=harness.admitted,
             account_id=harness.account_id,
             args={**_ARGS, "conversation_id": conversation_id},
             streaming=True,
@@ -483,7 +491,7 @@ def test_visible_conversation_uses_shared_chat_dispatch_after_preflight_session_
     monkeypatch.setattr(generation_module.ChatAppGenerator, "generate", generate)
     monkeypatch.setattr(generation_module.AgentChatAppGenerator, "generate", generate)
 
-    result = harness.runtime.generate(app_id=harness.app_id, account_id=harness.account_id, args=args, streaming=True)
+    result = harness.runtime.generate(app=harness.admitted, account_id=harness.account_id, args=args, streaming=True)
 
     expected_generator = "ChatAppGenerator" if mode == AppMode.CHAT else "AgentChatAppGenerator"
     assert calls == [expected_generator]
@@ -508,7 +516,7 @@ def _generate_workflow(
     with runtime_app.app_context():
         try:
             return harness.runtime.generate(
-                app_id=harness.app_id, account_id=harness.account_id, args=args, streaming=True
+                app=harness.admitted, account_id=harness.account_id, args=args, streaming=True
             )
         finally:
             db.engine.dispose()
@@ -673,3 +681,11 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
     topic.assert_not_called()
     commands.assert_not_called()
     enqueue.assert_not_called()
+
+
+def test_generation_rejects_an_app_outside_the_admitted_owner_workspace(harness: _RuntimeHarness) -> None:
+    wrong_owner = replace(harness.admitted, app_owner_tenant_id=harness.admitted.tenant_id)
+    with pytest.raises(AppDefinitionUnavailableError, match=harness.app_id):
+        harness.runtime.generate(app=wrong_owner, account_id=harness.account_id, args=_ARGS, streaming=True)
+    assert len(harness.closed_sessions) == 1
+    assert not harness.committed_sessions

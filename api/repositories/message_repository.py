@@ -34,6 +34,7 @@ from repositories.conversation_access import (
 from repositories.message_projection import snapshot_console_message, snapshot_message
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.app_invocation_stats import EnterpriseAppMessageStats
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.entities.message_entities import (
     ConsoleMessageRecord,
     MessageAccount,
@@ -56,7 +57,6 @@ from services.errors.message import (
     MessageNotExistsError,
     MoreLikeThisNotCompletionError,
 )
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 
 
 class SuggestedQuestionsRecords(NamedTuple):

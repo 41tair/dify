@@ -117,6 +117,7 @@ from services.app_definition_query_service import AppDefinitionQueryService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.end_user_connections.revision import ConnectionRevisions
+from services.entities.explore import GenerationResponse, TrialAppRef
 from services.entities.feature_entities import FeatureModel
 from services.entities.message_entities import MessageAccount
 from services.errors.app_model_config import AppModelConfigBrokenError
@@ -129,6 +130,8 @@ from services.errors.audio import (
 )
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
+from services.explore.runtime import ExploreTasks
+from services.explore.trial_audio import TrialAudio
 from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
 from services.file_service import FileService
@@ -138,8 +141,9 @@ from services.recommended_app_query_service import (
     RecommendedAppQueryService,
 )
 from services.remote_file_service import RemoteFileService
-from services.trial_app_access_service import TrialAppAccessService, TrialAppRef
-from services.trial_app_generation_service import GenerationResponse, TrialAppGenerationService
+from services.trial_app_access_service import TrialAppAccessService
+from services.trial_app_generation_service import TrialAppGenerationService
+from services.trial_app_usage import TrialAppUsage
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
 from tests.helpers.unit.model_factories import make_conversation, make_message
 
@@ -599,18 +603,12 @@ class _TrialAudioRuntime:
 @dataclass(frozen=True)
 class _TrialAudioTrialappservices:
     access: TrialAppAccessService
-    usage: TrialAppRepository
-
-
-@dataclass(frozen=True)
-class _AudioApps:
-    audio: _TrialAudioRuntime
+    audio: TrialAudio
 
 
 @dataclass(frozen=True)
 class _TrialAudioApplicationservices:
     trial_apps: _TrialAudioTrialappservices
-    apps: _AudioApps
     recommended_app_queries: _TrialAudioFeaturestate
 
 
@@ -688,8 +686,10 @@ class TestTrialAudioCases:
         runtime = _TrialAudioRuntime(sessions=sessions)
         repository = TrialAppRepository(session_factory=repository_factory)
         services = _TrialAudioApplicationservices(
-            trial_apps=_TrialAudioTrialappservices(access=TrialAppAccessService(apps=repository), usage=repository),
-            apps=_AudioApps(runtime),
+            trial_apps=_TrialAudioTrialappservices(
+                access=TrialAppAccessService(apps=repository),
+                audio=TrialAudio(usage=TrialAppUsage(repository), audio=runtime),
+            ),
             recommended_app_queries=state,
         )
 
@@ -1765,9 +1765,10 @@ class _Tasks:
     calls: list[str] = field(default_factory=list)
     chat_calls: list[tuple[str, str]] = field(default_factory=list)
 
-    def stop_task(self, *, task_id: str, invoke_from: InvokeFrom, user_id: str) -> None:
+    def stop_task(self, *, task_id: str, invoke_from: InvokeFrom, user_id: str) -> bool:
         assert invoke_from == InvokeFrom.EXPLORE
         self.chat_calls.append((task_id, user_id))
+        return True
 
     def stop_workflow_task(
         self,
@@ -1777,7 +1778,7 @@ class _Tasks:
         app_id: str,
         app_mode: _trial_generation_AppMode,
         owner: tuple[CreatorUserRole, str] | None,
-    ) -> None:
+    ) -> bool:
         assert tenant_id
         assert app_id
         if app_mode == _trial_generation_AppMode.ADVANCED_CHAT:
@@ -1788,6 +1789,7 @@ class _Tasks:
             assert owner is None
             assert app_mode == _trial_generation_AppMode.WORKFLOW
             self.calls.append(task_id)
+        return True
 
 
 @dataclass(frozen=True)
@@ -1801,6 +1803,10 @@ class _TrialGenerationApplicationservices:
     trial_apps: _TrialGenerationTrialappservices
     recommended_app_queries: _TrialGenerationFeaturestate
     app_tasks: _Tasks
+
+    @property
+    def explore_tasks(self) -> ExploreTasks:
+        return ExploreTasks(tasks=self.app_tasks)
 
 
 @dataclass(frozen=True)
@@ -1884,7 +1890,7 @@ class TestTrialGenerationCases:
         services = _TrialGenerationApplicationservices(
             trial_apps=_TrialGenerationTrialappservices(
                 access=TrialAppAccessService(apps=repository),
-                generation=TrialAppGenerationService(runtime=runtime, usage=repository),
+                generation=TrialAppGenerationService(runtime=runtime, usage=TrialAppUsage(repository)),
             ),
             recommended_app_queries=state,
             app_tasks=_Tasks(),

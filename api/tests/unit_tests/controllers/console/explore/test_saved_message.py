@@ -14,6 +14,7 @@ from controllers.console.explore.error import NotCompletionAppError
 from graphon.file import File, FileTransferMethod, FileType
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
+from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import (
     SavedMessageActor,
     SavedMessageFeedback,
@@ -22,7 +23,6 @@ from services.entities.message_entities import (
     SavedMessageRecord,
 )
 from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
-from services.installed_app_access_service import InstalledAppRef
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _INPUT_FILE_URL = "https://example.com/input.pdf"

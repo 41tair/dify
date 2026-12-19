@@ -10,14 +10,14 @@ from repositories.installed_app_connection_repository import SQLAlchemyInstalled
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from runtime_contracts.generation import InvokeFrom
 from services.app_definition_query_service import AppDefinitionQueryService
-from services.app_generate_service import AppGenerateService
 from services.conversation_command_service import ConversationCommandService
 from services.conversation_name_service import ConversationNameService
 from services.conversation_query_service import ConversationQueryService
+from services.entities.explore import InstalledAppRef
+from services.explore.runtime import ExploreGenerationRuntime
 from services.installed_app_access_service import InstalledAppAccessService
 from services.installed_app_connections import InstalledAppConnectionService
 from services.installed_app_conversation_service import InstalledAppConversationService
-from services.installed_app_generation_adapters import AppGenerateServiceRuntime
 from services.installed_app_generation_service import InstalledAppGenerationService
 from services.installed_app_service import InstalledAppService, WorkspaceRoleLookup
 from services.webapp_access_query_service import WebAppAccessQueryService
@@ -42,7 +42,7 @@ def build_installed_app_services(
     webapp_access: WebAppAccessQueryService,
     get_workspace_role: WorkspaceRoleLookup,
     webapp_auth_enabled: bool,
-    app_generation: AppGenerateService,
+    runtime: ExploreGenerationRuntime[InstalledAppRef],
     app_definitions: AppDefinitionQueryService,
 ) -> InstalledAppServices:
     installed_apps = SQLAlchemyInstalledAppRepository(session_factory=database_client)
@@ -71,10 +71,7 @@ def build_installed_app_services(
         ),
         generation=InstalledAppGenerationService(
             usage=installed_apps,
-            runtime=AppGenerateServiceRuntime(
-                session_factory=database_client,
-                app_generation=app_generation,
-            ),
+            runtime=runtime,
         ),
         conversations=InstalledAppConversationService(
             queries=conversation_queries,
