@@ -2,6 +2,7 @@ import re
 from unittest import mock
 
 import pytest
+from flask import Flask, request
 from opentelemetry.trace import NonRecordingSpan, SpanContext, use_span
 from werkzeug.exceptions import BadRequest
 
@@ -434,3 +435,10 @@ class TestParseTraceparentHeader:
         traceparent = "00-5b8aa5a2d2c872e8321cf37308d69df2-051581bf3bb55c45-ff"
 
         assert parse_traceparent_header(traceparent) == "5b8aa5a2d2c872e8321cf37308d69df2"
+
+
+@pytest.mark.parametrize("body", [[1], "value", 1])
+def test_non_object_body_does_not_break_trace_resolution(app: Flask, body: object) -> None:
+    """Only object payloads can specify a trace field. Other input still reaches request validation."""
+    with app.test_request_context("/", method="POST", json=body):
+        assert get_external_trace_id(request) is None
