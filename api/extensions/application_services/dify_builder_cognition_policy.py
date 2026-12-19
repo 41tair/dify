@@ -2,7 +2,7 @@
 
 from sqlalchemy.orm import sessionmaker
 
-from adapters.dify_builder import require_builder_feature
+from adapters.dify_builder import guarded_model, require_builder_feature
 from domain.dify_builder.models import Actor
 from extensions.ext_database import db
 from repositories.credentials.query_repository import CredentialQueryRepository
@@ -11,7 +11,6 @@ from services.dify_builder.cognition_model_gateway import (
     ConfiguredInvocation,
     NativeCognitionModels,
     PolicyModelInstance,
-    guarded_model,
 )
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.task_controls import check_current

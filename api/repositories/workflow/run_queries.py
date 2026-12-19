@@ -254,7 +254,7 @@ class WorkflowRunQueries:
         with self._session_factory() as session:
             return self._workflow_runs.get_pause_record(session, workspace_id=workspace_id, workflow_run_id=run_id)
 
-    def legacy_form_tokens(self, form_ids: Sequence[str]) -> dict[str, str]:
+    def form_tokens_v1(self, form_ids: Sequence[str]) -> dict[str, str]:
         """Read only checkpoint-confirmed V1 forms. A V2-only run needs no legacy session."""
         if not form_ids:
             return {}

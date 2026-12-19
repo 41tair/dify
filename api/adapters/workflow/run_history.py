@@ -58,7 +58,7 @@ class WorkflowRunHistory(WorkflowRunQueries):
             human_input_reasons.append(reason)
 
         legacy_form_ids = [reason.form_id for reason in human_input_reasons if reason.form_version == "1"]
-        form_tokens = self.legacy_form_tokens(legacy_form_ids)
+        form_tokens = self.form_tokens_v1(legacy_form_ids)
         form_tokens.update(
             {
                 form_id: prepared.form_token.get_secret_value()

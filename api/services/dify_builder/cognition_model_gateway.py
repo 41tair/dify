@@ -246,22 +246,3 @@ class ConfiguredInvocation:
             merged["max_tokens"] = min(owner_limit, policy_limit)
         kwargs.update(model_parameters=merged, stop=stop if "stop" in self._parameters else default_stop)
         return self._instance.invoke_llm(**kwargs)
-
-
-def guarded_model(
-    tenant_id: str, *, account_id: str | None, resolve: Callable[[Actor], ConfiguredInvocation]
-) -> PolicyModelInstance:
-    """Capture the app for worker threads. Reject missing identities and re-resolve before each invocation."""
-    from flask import current_app
-
-    if not account_id:
-        raise CognitionPolicyDeniedError("policy_permission_denied")
-    actor = Actor(tenant_id=tenant_id, account_id=account_id)
-    app = current_app.app_context().app
-
-    def resolve_in_context() -> ConfiguredInvocation:
-        """Keep only the application, releasing its context before the provider call."""
-        with app.app_context():
-            return resolve(actor)
-
-    return PolicyModelInstance(resolve_in_context)

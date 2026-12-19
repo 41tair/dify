@@ -19,7 +19,6 @@ from domain.rbac.permissions import RBACPermission
 from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
-from libs.external_api import error_responses
 from machinery.context import AppRequestContext, RequestContext
 from services.human_input_v2.message_template_test_service import MessageTemplateSendError, MessageTemplateTestError
 from services.workflow_test_credentials import BUILDER_EDIT_ROLES
@@ -55,13 +54,11 @@ def _send_test(context: RequestContext, app: AppRequestContext, node_id: str) ->
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/human-input/nodes/<string:node_id>/message-template/test")
 class WorkflowDraftMessageTemplateTestApi(Resource):
-    @error_responses(MessageTemplateTestHttpError, MessageTemplateSendHttpError)
     @console_ns.expect(console_ns.models[MessageTemplateTestRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[MessageTemplateTestResponse.__name__])
     @console_account_admission(rbac_checks=[_TEST])
     @console_app_admission(modes=(AppMode.WORKFLOW,), allowed_roles=BUILDER_EDIT_ROLES)
     def post(self, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Require run permission, visibility and editor access before parsing a message test."""
         return _send_test(context, app, node_id)
 
 
@@ -69,11 +66,9 @@ class WorkflowDraftMessageTemplateTestApi(Resource):
     "/apps/<uuid:app_id>/advanced-chat/workflows/draft/human-input/nodes/<string:node_id>/message-template/test"
 )
 class AdvancedChatDraftMessageTemplateTestApi(Resource):
-    @error_responses(MessageTemplateTestHttpError, MessageTemplateSendHttpError)
     @console_ns.expect(console_ns.models[MessageTemplateTestRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[MessageTemplateTestResponse.__name__])
     @console_account_admission(rbac_checks=[_TEST])
     @console_app_admission(modes=(AppMode.ADVANCED_CHAT,), allowed_roles=BUILDER_EDIT_ROLES)
     def post(self, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Require run permission, visibility and editor access before parsing a message test."""
         return _send_test(context, app, node_id)
