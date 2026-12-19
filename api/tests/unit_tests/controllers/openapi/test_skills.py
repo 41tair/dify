@@ -61,11 +61,12 @@ from controllers.openapi.skills import (
     _skill_upload_parts,
 )
 from machinery.context import RequestContext
-from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
-from services.skill_management_service import SkillManagementService, SkillOverwritePayload
-from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
+from services.skills.commands import SkillImportPayload as ServiceSkillImportPayload
+from services.skills.commands import SkillOverwritePayload
+from services.skills.commands import SkillPublishPayload as ServiceSkillPublishPayload
 from services.skills.contracts import SkillArchive, SkillErrorDetail, SkillManagementServiceError, SkillServiceErrorCode
 from services.skills.reads import SkillReads
+from services.skills.writes import SkillWrites
 from tests.helpers.unit.controllers.openapi.auth._world import TENANT_ID, account_subject, make_admission, never_reached
 
 WORKSPACE_ID = "ws-id"
@@ -115,10 +116,10 @@ def _version(number: int, *, latest: bool = False) -> Record:
 
 
 def _stub(monkeypatch: pytest.MonkeyPatch, name: str, replacement: Callable[..., object]) -> None:
-    def stand_in(_service: SkillManagementService, **kwargs: object) -> object:
+    def stand_in(_service: SkillWrites, **kwargs: object) -> object:
         return replacement(**kwargs)
 
-    monkeypatch.setattr(SkillReads if hasattr(SkillReads, name) else SkillManagementService, name, stand_in)
+    monkeypatch.setattr(SkillReads if hasattr(SkillReads, name) else SkillWrites, name, stand_in)
 
 
 def _record(monkeypatch: pytest.MonkeyPatch, name: str, result: object) -> list[Record]:

@@ -190,7 +190,6 @@ ignore_imports =
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
     core.helper.credential_utils -> services.enterprise.plugin_manager_service
     core.helper.credential_utils -> services.system_feature_service
-    core.mcp.auth_client -> services
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
     core.rag.index_processor.index_processor -> services.vector_space_admission_service
@@ -200,8 +199,6 @@ ignore_imports =
     core.rag.index_processor.processor.qa_index_processor -> services.knowledge.summaries.adapters
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.file_service
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
-    core.tools.tool_manager -> services
-    core.workflow.node_runtime -> services
     # Personal credential resolution is wired through the application composition root.
     core.workflow.node_runtime -> extensions.application_services.end_user_connections
     # Initial selections share the new Conversation transaction through the composition root.
@@ -213,10 +210,8 @@ ignore_imports =
     # The KnowledgeFS retrieval node is owned by services.knowledge_fs and only wired in here.
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.entities
-    core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
     core.workflow.nodes.agent_v2.session_store -> services.agent.workspace_service
@@ -2366,7 +2361,8 @@ forbidden_modules =
     models.skill
     models.tools
     repositories
-    services.skill_management_service
+    services.skills.writes
+    services.skills.assistant
     sqlalchemy
     werkzeug
 allow_indirect_imports = True
@@ -2383,7 +2379,8 @@ forbidden_modules =
     models.skill
     models.tools
     repositories
-    services.skill_management_service
+    services.skills.writes
+    services.skills.assistant
     sqlalchemy
 allow_indirect_imports = True
 
@@ -3492,7 +3489,8 @@ forbidden_modules =
     services.agent.package_resource
     services.agent.package_soul
     services.agent.workspace_skills
-    services.skill_management_service
+    services.skills.writes
+    services.skills.assistant
 allow_indirect_imports = True
 
 [importlinter:contract:agent-package-service-boundary]
@@ -3523,7 +3521,8 @@ forbidden_modules =
     sqlalchemy
     services.app_service
     services.app_dsl_service
-    services.skill_management_service
+    services.skills.writes
+    services.skills.assistant
 allow_indirect_imports = True
 
 [importlinter:contract:agent-package-no-model-reexports]
@@ -4114,7 +4113,8 @@ forbidden_modules =
     services.agent.knowledge_spaces
     services.agent.workflow_composer
     services.app_service
-    services.skill_management_service
+    services.skills.writes
+    services.skills.assistant
 allow_indirect_imports = True
 
 [importlinter:contract:run-job-boundary]
@@ -5359,7 +5359,7 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:skill-reads]
-name = Workspace Skill reads and archive handling use only detached values and ports
+name = Skill commands, catalog reads and authoring use detached values and injected ports
 type = forbidden
 source_modules =
     services.skills
@@ -5373,7 +5373,6 @@ forbidden_modules =
     flask
     models
     repositories
-    services.skill_management_service
     sqlalchemy
     tasks
     werkzeug
@@ -5391,7 +5390,8 @@ forbidden_modules =
     extensions
     flask
     services.skills.reads
-    services.skill_management_service
+    services.skills.writes
+    services.skills.assistant
     werkzeug
 allow_indirect_imports = True
 
@@ -5404,6 +5404,9 @@ source_modules =
     controllers.inner_api.plugin.skills
 forbidden_modules =
     adapters
+    configs
+    controllers.common.session
+    sqlalchemy
     core
     extensions.ext_database
     extensions.ext_storage
@@ -5423,6 +5426,33 @@ forbidden_modules =
     controllers.common.session
     models.skill
     repositories
-    services.skill_management_service
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:skill-authoring-runtime]
+name = Skill runtime readers cannot mutate the editor or start authoring
+type = forbidden
+source_modules =
+    adapters.skill_runtime
+    controllers.inner_api.plugin.skills
+    core.app.apps.agent_app.runtime_request_builder
+    core.workflow.nodes.agent_v2.runtime_request_builder
+forbidden_modules =
+    repositories.skills.editor
+    services.skills.writes
+    services.skills.assistant
+    adapters.skill_authoring
+allow_indirect_imports = True
+
+[importlinter:contract:skill-contracts]
+name = Shared Skill records and validation do not depend on use case implementations
+type = forbidden
+source_modules =
+    services.skills.commands
+    services.skills.contracts
+    services.skills.draft
+    services.skills.archives
+forbidden_modules =
+    services.skills.reads
+    services.skills.writes
+    services.skills.assistant

@@ -5,6 +5,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
+from domain.agent.config_names import validate_config_skill_name
+
 
 class SkillFileKind(StrEnum):
     """Draft file entry kind."""
@@ -58,3 +60,13 @@ class SkillIdentity:
         if name is None:
             return None
         return cls(name, display_name or " ".join(part.capitalize() for part in name.split("-")), description or "")
+
+
+def validate_skill_name(name: str) -> str:
+    """Return a normalized Workspace Skill name or raise ValueError before looking up any bindings."""
+    normalized = validate_config_skill_name(name)
+    if normalized.startswith("-") or normalized.endswith("-") or "--" in normalized:
+        raise ValueError("skill name must not start/end with '-' or contain consecutive '-'")
+    if "_" in normalized:
+        raise ValueError("skill name must use '-' instead of '_'")
+    return normalized

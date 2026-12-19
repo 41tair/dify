@@ -27,7 +27,9 @@ from services.skills.contracts import (
 
 def draft_file(row: SkillDraftFile) -> DraftFile:
     """Detach the row before ZIP encoding or reading binary storage."""
-    return DraftFile(row.path, row.kind, row.storage, row.mime_type, row.content_text, row.tool_file_id, row.size)
+    return DraftFile(
+        row.path, row.kind, row.storage, row.mime_type, row.content_text, row.tool_file_id, row.size, row.hash
+    )
 
 
 def draft_snapshot(skill: Skill, files: list[SkillDraftFile]) -> Draft:
@@ -161,9 +163,10 @@ def serialize_version(
     }
 
 
-def require_skill(session: Session, *, tenant_id: str, skill_id: str) -> Skill:
+def require_skill(session: Session, *, tenant_id: str, skill_id: str, lock: bool = False) -> Skill:
     """Return a workspace Skill or raise the same error for absent and foreign IDs."""
-    skill = session.scalar(select(Skill).where(Skill.tenant_id == tenant_id, Skill.id == skill_id))
+    stmt = select(Skill).where(Skill.tenant_id == tenant_id, Skill.id == skill_id)
+    skill = session.scalar(stmt.with_for_update() if lock else stmt)
     if skill is None:
         raise SkillManagementServiceError(SkillServiceErrorCode.SKILL_NOT_FOUND, "skill not found", status_code=404)
     return skill

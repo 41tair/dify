@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import io
+import json
 
 from flask import request, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy.orm import Session
 
 from controllers.common.errors import NoFileUploadedError
 from controllers.common.fields import BinaryFileResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
-from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import SkillFilenameMissingError, SkillRequestError
@@ -29,14 +28,13 @@ from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.skill_management_service import (
+from services.skills.commands import (
     SkillAssistMessagePayload,
     SkillCreatePayload,
     SkillDraftFileCheckPayload,
     SkillDraftFileOperationPayload,
     SkillDraftTreePayload,
     SkillImportPayload,
-    SkillManagementService,
     SkillMetadataPayload,
     SkillPublishPayload,
     SkillRestorePayload,
@@ -329,11 +327,10 @@ class WorkspaceSkillsApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_EDIT, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext):
+    def post(self, request_context: RequestContext):
         try:
             payload = SkillCreatePayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).create_skill(
+            result = application_services().skill_writes.create_skill(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 payload=payload,
@@ -354,8 +351,7 @@ class WorkspaceSkillFileUploadApi(Resource):
     @console_ns.response(201, "Skill draft file uploaded", console_ns.models[SkillFileUploadResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext):
+    def post(self, request_context: RequestContext):
         if "file" not in request.files:
             raise NoFileUploadedError("no file uploaded")
 
@@ -364,7 +360,7 @@ class WorkspaceSkillFileUploadApi(Resource):
             raise SkillFilenameMissingError()
 
         try:
-            result = SkillManagementService(session=session).upload_file(
+            result = application_services().skill_writes.upload_file(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 filename=file.filename,
@@ -398,14 +394,13 @@ class WorkspaceSkillImportApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_EDIT, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext):
+    def post(self, request_context: RequestContext):
         upload = request.files.get("file")
         if upload is None:
             raise SkillRequestError("file is required")
         try:
             payload = SkillImportPayload(content=upload.read(), filename=upload.filename or "skill.zip")
-            result = SkillManagementService(session=session).import_skill(
+            result = application_services().skill_writes.import_skill(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 payload=payload,
@@ -440,11 +435,10 @@ class WorkspaceSkillApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_EDIT, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def patch(self, session: Session, request_context: RequestContext, skill_id: str):
+    def patch(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillMetadataPayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).update_metadata(
+            result = application_services().skill_writes.update_metadata(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -465,11 +459,10 @@ class WorkspaceSkillApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_DELETE, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def delete(self, session: Session, request_context: RequestContext, skill_id: str):
+    def delete(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillDeletePayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).delete_skill(
+            result = application_services().skill_writes.delete_skill(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 confirmation_name=payload.confirmation_name,
@@ -489,10 +482,9 @@ class WorkspaceSkillDuplicateApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_EDIT, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext, skill_id: str):
+    def post(self, request_context: RequestContext, skill_id: str):
         try:
-            result = SkillManagementService(session=session).duplicate_skill(
+            result = application_services().skill_writes.duplicate_skill(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -533,11 +525,10 @@ class WorkspaceSkillAssistMessageApi(Resource):
     @console_ns.expect(console_ns.models[SkillAssistMessagePayload.__name__])
     @console_ns.response(200, "Skill Authoring assistant event stream")
     @console_account_admission()
-    @with_session
-    def post(self, session: Session, request_context: RequestContext, skill_id: str):
+    def post(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillAssistMessagePayload.model_validate(console_ns.payload or {})
-            response = SkillManagementService(session=session).create_assistant_action_stream(
+            response = application_services().skill_assistant.create_assistant_action_stream(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 user_id=request_context.account_id,
@@ -551,7 +542,9 @@ class WorkspaceSkillAssistMessageApi(Resource):
             raise SkillRequestError(str(exc)) from exc
         except SkillManagementServiceError as exc:
             raise _relayed_error(exc) from exc
-        return helper.compact_generate_response(response)
+        return helper.compact_generate_response(
+            f"data: {json.dumps(event, ensure_ascii=False)}\n\n" for event in response
+        )
 
 
 @console_ns.route("/workspaces/current/skills/<string:skill_id>/files/check")
@@ -561,11 +554,10 @@ class WorkspaceSkillFilesCheckApi(Resource):
     @console_ns.response(200, "Draft files checked", console_ns.models[SkillFileCheckResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext, skill_id: str):
+    def post(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillDraftFileCheckPayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).check_draft_files(
+            result = application_services().skill_writes.check_draft_files(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 payload=payload,
@@ -586,11 +578,10 @@ class WorkspaceSkillFilesApi(Resource):
     @console_ns.response(200, "Draft file operation applied", console_ns.models[SkillDetailResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def patch(self, session: Session, request_context: RequestContext, skill_id: str):
+    def patch(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillDraftFileOperationPayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).apply_draft_file_operation(
+            result = application_services().skill_writes.apply_draft_file_operation(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -609,11 +600,10 @@ class WorkspaceSkillFilesApi(Resource):
     @console_ns.response(200, "Draft files replaced", console_ns.models[SkillDetailResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def put(self, session: Session, request_context: RequestContext, skill_id: str):
+    def put(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillDraftTreePayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).replace_draft_tree(
+            result = application_services().skill_writes.replace_draft_tree(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -704,11 +694,10 @@ class WorkspaceSkillPublishApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_PUBLISH, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext, skill_id: str):
+    def post(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillPublishPayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).publish_skill(
+            result = application_services().skill_writes.publish_skill(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -730,11 +719,10 @@ class WorkspaceSkillRestoreApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.SKILL_PUBLISH, Workspace())],
     )
     @edit_permission_required
-    @with_session
-    def post(self, session: Session, request_context: RequestContext, skill_id: str):
+    def post(self, request_context: RequestContext, skill_id: str):
         try:
             payload = SkillRestorePayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).restore_version(
+            result = application_services().skill_writes.restore_version(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -798,11 +786,10 @@ class WorkspaceSkillVersionApi(Resource):
     @console_ns.response(200, "Skill version updated", console_ns.models[SkillVersionResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def patch(self, session: Session, request_context: RequestContext, skill_id: str, version_id: str):
+    def patch(self, request_context: RequestContext, skill_id: str, version_id: str):
         try:
             payload = SkillVersionUpdatePayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).update_version(
+            result = application_services().skill_writes.update_version(
                 tenant_id=request_context.active_workspace_id,
                 skill_id=skill_id,
                 version_id=version_id,
@@ -818,10 +805,9 @@ class WorkspaceSkillVersionApi(Resource):
     @console_ns.response(200, "Skill version deleted", console_ns.models[SkillVersionDeleteResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def delete(self, session: Session, request_context: RequestContext, skill_id: str, version_id: str):
+    def delete(self, request_context: RequestContext, skill_id: str, version_id: str):
         try:
-            result = SkillManagementService(session=session).delete_version(
+            result = application_services().skill_writes.delete_version(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 skill_id=skill_id,
@@ -847,11 +833,10 @@ class WorkspaceAgentSkillBindingsApi(Resource):
     @console_ns.response(200, "Agent Skill bindings replaced", console_ns.models[AgentSkillBindingsResponse.__name__])
     @console_account_admission()
     @edit_permission_required
-    @with_session
-    def put(self, session: Session, request_context: RequestContext, agent_id: str):
+    def put(self, request_context: RequestContext, agent_id: str):
         try:
             payload = AgentSkillBindingsPayload.model_validate(console_ns.payload or {})
-            result = SkillManagementService(session=session).replace_agent_bindings(
+            result = application_services().skill_writes.replace_agent_bindings(
                 tenant_id=request_context.active_workspace_id,
                 user_id=request_context.account_id,
                 agent_id=agent_id,

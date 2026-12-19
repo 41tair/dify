@@ -1,17 +1,20 @@
 """Read and stage Agent skill bindings in a caller-owned transaction."""
 
 from collections.abc import Sequence
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, load_only
 
 from domain.skills import SkillIdentity
-from models.agent import Agent
+from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentConfigSnapshot
+from models.agent_config_entities import AgentSoulConfig
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from services.agent.config_assets_store import WorkspaceSkillSelection, WorkspaceSkillSource
 from services.agent.dsl_entities import AgentPackageWorkspaceSkill
 from services.entities.file_grant_entities import FileContentRecord
+from services.skills.contracts import SkillManagementServiceError
 
 
 def reference_counts(session: Session, *, tenant_id: str, skill_ids: list[str]) -> dict[str, int]:
@@ -320,3 +323,113 @@ def restore_package_workspace_skill_bindings(
                 )
             )
     return tuple(missing_names)
+
+
+def check_agent_skill_name_conflicts(
+    session: Session,
+    *,
+    tenant_id: str,
+    agent_id: str,
+    selected_skill_names: list[str],
+) -> None:
+    """Compare workspace selections against the current Agent draft or its active snapshot, rejecting collisions."""
+    if not selected_skill_names:
+        return
+
+    current_bound_names = set(
+        session.scalars(
+            select(Skill.name)
+            .join(AgentSkillBinding, AgentSkillBinding.skill_id == Skill.id)
+            .where(
+                AgentSkillBinding.tenant_id == tenant_id,
+                AgentSkillBinding.agent_id == agent_id,
+                Skill.tenant_id == tenant_id,
+            )
+        )
+    )
+    # Bindings are edited against the normal draft, including unpublished removals.
+    config: AgentConfigDraft | AgentConfigSnapshot | None = session.scalar(
+        select(AgentConfigDraft).where(
+            AgentConfigDraft.tenant_id == tenant_id,
+            AgentConfigDraft.agent_id == agent_id,
+            AgentConfigDraft.draft_type == AgentConfigDraftType.DRAFT,
+            AgentConfigDraft.account_id.is_(None),
+        )
+    )
+    if config is None:
+        config = session.scalar(
+            select(AgentConfigSnapshot).where(
+                AgentConfigSnapshot.tenant_id == tenant_id,
+                AgentConfigSnapshot.agent_id == agent_id,
+                AgentConfigSnapshot.id
+                == select(Agent.active_config_snapshot_id)
+                .where(Agent.tenant_id == tenant_id, Agent.id == agent_id)
+                .scalar_subquery(),
+            )
+        )
+    configured_names = (
+        {
+            skill.name
+            for skill in AgentSoulConfig.model_validate(config.config_snapshot_dict).config_skills
+            if not skill.is_missing
+        }
+        if config is not None
+        else set()
+    )
+    conflicts = sorted(set(selected_skill_names) & (configured_names - current_bound_names))
+    if conflicts:
+        raise SkillManagementServiceError(
+            "agent_skill_name_conflict",
+            "agent already has a config skill with the same name",
+            details={"names": conflicts},
+        )
+
+
+def replace_agent_skill_bindings(
+    session: Session, *, tenant_id: str, user_id: str, agent_id: str, skill_ids: list[str]
+) -> dict[str, Any]:
+    """Replace draft membership for the locked Agent after validating ownership and attached names."""
+    agent = session.scalar(select(Agent).where(Agent.id == agent_id, Agent.tenant_id == tenant_id).with_for_update())
+    if agent is None:
+        raise SkillManagementServiceError("agent_not_found", "agent not found", status_code=404)
+    skills = list(
+        session.scalars(
+            select(Skill)
+            .where(Skill.tenant_id == tenant_id, Skill.id.in_(skill_ids))
+            .order_by(Skill.id)
+            .with_for_update()
+        )
+    )
+    skills_by_id = {skill.id: skill for skill in skills}
+    missing = [skill_id for skill_id in skill_ids if skill_id not in skills_by_id]
+    if missing:
+        raise SkillManagementServiceError(
+            "skill_not_found",
+            "one or more skills were not found",
+            status_code=404,
+        )
+    check_agent_skill_name_conflicts(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent_id,
+        selected_skill_names=[skills_by_id[skill_id].name for skill_id in skill_ids],
+    )
+    session.execute(
+        delete(AgentSkillBinding).where(
+            AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.agent_id == agent_id
+        )
+    )
+    for internal_order, bound_skill_id in enumerate(skill_ids):
+        session.add(
+            AgentSkillBinding(
+                tenant_id=tenant_id,
+                agent_id=agent_id,
+                skill_id=bound_skill_id,
+                # Kept for the current DB constraint; runtime no longer treats this as matching priority.
+                priority=internal_order,
+                created_by=user_id,
+            )
+        )
+    agent.active_config_is_published = False
+    agent.updated_by = user_id
+    return {"agent_id": agent_id, "skill_ids": skill_ids}

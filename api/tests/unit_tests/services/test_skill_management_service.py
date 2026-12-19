@@ -6,8 +6,9 @@ import io
 import json
 import zipfile
 from collections.abc import Callable, Generator, Mapping
+from dataclasses import dataclass, replace
+from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast, override
 from unittest.mock import patch
 from uuid import uuid4
@@ -19,12 +20,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
 from adapters.files.tool_file_manager import ToolFileManager
+from adapters.skill_authoring import SkillModelPlanner
 from adapters.skills import skill_archive_codec
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
-from domain.skills import SkillIdentity, SkillVersionManifest
+from domain.skills import SkillFileKind, SkillFileStorage, SkillIdentity, SkillVersionManifest, validate_skill_name
 from extensions.application_services.agent import build_workspace_skill_reader
-from extensions.application_services.skills import build_skill_reads
+from extensions.application_services.skills import build_skill_assistant, build_skill_reads, build_skill_writes
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import Account
 from models.agent import (
@@ -34,29 +36,30 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigSnapshot,
     AgentIconType,
-    AgentKind,
     AgentScope,
     AgentSource,
-    AgentStatus,
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
     AgentConfigSkillRefConfig,
     AgentSoulConfig,
-    AgentSoulModelConfig,
-    AgentSoulModelSettings,
 )
 from models.enums import TagType
 from models.model import App, AppMode, IconType, Tag, TagBinding
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillDraftFile, SkillVersion
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.agent.agent_skill_bindings import publish_agent_bindings
 from repositories.file.tool_file_repository import create_tool_file
+from repositories.skills.editor import SkillEditorRepository
 from services.agent.config_assets_store import WorkspaceSkillSelection
-from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError, validate_skill_name
+from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError
 from services.entities.file_access import StoredToolFile
-from services.skill_management_service import (
+from services.skills.archives import display_name_from_frontmatter, parse_frontmatter
+from services.skills.assistant import SkillAssistant
+from services.skills.commands import (
+    AssistantDraft,
     SkillAssistAttachmentPayload,
     SkillAssistDraftOperationPayload,
     SkillAssistHistoryMessagePayload,
@@ -68,22 +71,23 @@ from services.skill_management_service import (
     SkillDraftTreeItemPayload,
     SkillDraftTreePayload,
     SkillImportPayload,
-    SkillManagementService,
     SkillMetadataPayload,
     SkillOverwritePayload,
     SkillPublishPayload,
     SkillRestorePayload,
     SkillVersionUpdatePayload,
-    validate_skill_description,
+    assistant_error_message,
 )
-from services.skills.archives import display_name_from_frontmatter, parse_frontmatter
 from services.skills.contracts import (
+    DraftFile,
     SkillErrorDetail,
     SkillManagementServiceError,
     SkillServiceErrorCode,
     normalize_skill_file_path,
 )
+from services.skills.draft import validate_skill_description
 from services.skills.reads import SkillReads
+from services.skills.writes import SkillWrites
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -168,6 +172,44 @@ def _tables() -> Generator[None]:
 
 def _reads() -> SkillReads:
     return build_skill_reads(database_client=session_factory.create_session)
+
+
+def _writes(*, tool_file_manager: ToolFileManager) -> SkillWrites:
+    return replace(
+        build_skill_writes(database_client=session_factory.create_session, reads=_reads()), uploads=tool_file_manager
+    )
+
+
+@dataclass
+class _Message:
+    text: str
+
+    def get_text_content(self) -> str:
+        return self.text
+
+
+@dataclass
+class _Reply:
+    message: _Message
+
+
+@dataclass
+class _Model:
+    outputs: list[str]
+
+    def invoke_llm(self, **_kwargs: object) -> _Reply:
+        return _Reply(_Message(self.outputs.pop(0)))
+
+
+@dataclass
+class _Manager:
+    model: _Model
+
+    def get_default_model_instance(self, **_kwargs: object) -> _Model:
+        return self.model
+
+    def get_model_instance(self, **_kwargs: object) -> _Model:
+        return self.model
 
 
 def _seed_agent() -> None:
@@ -333,7 +375,7 @@ def test_skill_draft_file_operation_payload_normalizes_target_path() -> None:
 
 
 def test_create_skill_without_name_initializes_untitled_draft() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
 
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
 
@@ -353,7 +395,7 @@ def test_create_skill_without_name_initializes_untitled_draft() -> None:
 
 
 def test_list_tags_returns_distinct_tags_with_counts() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -396,7 +438,7 @@ def test_list_tags_returns_distinct_tags_with_counts() -> None:
 
 
 def test_list_skills_keyword_matches_display_name() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -427,7 +469,7 @@ def test_list_skills_keyword_matches_display_name() -> None:
 def test_list_skills_keyword_matches_literal_substrings(
     field: str, keyword: str, matching: str, nonmatching: str
 ) -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     for name, value in [("matching-skill", matching), ("other-skill", nonmatching)]:
         service.create_skill(
             tenant_id=TENANT,
@@ -443,7 +485,7 @@ def test_list_skills_keyword_matches_literal_substrings(
 
 
 def test_list_skills_returns_pagination_metadata() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     for name in ["alpha-skill", "beta-skill", "gamma-skill"]:
         service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name=name))
 
@@ -461,40 +503,10 @@ def test_list_skills_returns_pagination_metadata() -> None:
     assert len(second_page["data"]) == 1
 
 
-def test_create_assistant_stream_uses_default_model_and_keeps_draft_read_only() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
-    created = service.create_skill(
-        tenant_id=TENANT,
-        user_id=USER,
-        payload=SkillCreatePayload(name="finance-sop", description="Handle finance requests."),
-    )
-    model = SimpleNamespace(
-        invoke_llm=lambda **_kwargs: iter(
-            [SimpleNamespace(delta=SimpleNamespace(message=SimpleNamespace(get_text_content=lambda: "# Draft")))]
-        )
-    )
-    manager = SimpleNamespace(get_default_model_instance=lambda **_kwargs: model)
-
-    with patch("services.skill_management_service.ModelManager.for_tenant", return_value=manager) as for_tenant:
-        response = list(
-            service.create_assistant_stream(
-                tenant_id=TENANT,
-                skill_id=created["id"],
-                message="Create an approval checklist.",
-            )
-        )
-
-    for_tenant.assert_called_once_with(
-        tenant_id=TENANT,
-        request_metadata={"created_by": CreditUsageCreatedBy.SKILL_BUILDER},
-    )
-    assert response == ["# Draft"]
-    draft = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
-    assert draft["files"][0]["content"] == created["files"][0]["content"]
-
-
-def test_create_assistant_action_stream_applies_file_operations_and_returns_detail_event() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+def test_create_assistant_action_stream_applies_file_operations_and_returns_detail_event(
+    sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -514,29 +526,29 @@ def test_create_assistant_action_stream_applies_file_operations_and_returns_deta
             ],
         }
     )
-    model = SimpleNamespace(
-        invoke_llm=lambda **_kwargs: SimpleNamespace(
-            message=SimpleNamespace(get_text_content=lambda: model_output),
-        )
-    )
-    manager = SimpleNamespace(get_default_model_instance=lambda **_kwargs: model)
+    manager = _Manager(_Model([model_output]))
 
-    with patch("services.skill_management_service.ModelManager.for_tenant", return_value=manager) as for_tenant:
-        response = list(
-            service.create_assistant_action_stream(
-                tenant_id=TENANT,
-                user_id=USER,
-                skill_id=created["id"],
-                message="新建 references/refund-policy.md",
-                target_path="SKILL.md",
-            )
-        )
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    calls: list[dict[str, object]] = []
 
-    for_tenant.assert_called_once_with(
+    def resolve_model(**kwargs: object) -> _Manager:
+        assert pool.checkedout() == 0
+        calls.append(kwargs)
+        return manager
+
+    monkeypatch.setattr("adapters.skill_authoring.ModelManager.for_tenant", resolve_model)
+    events = []
+    for item in build_skill_assistant(writes=service).create_assistant_action_stream(
         tenant_id=TENANT,
-        request_metadata={"created_by": CreditUsageCreatedBy.SKILL_BUILDER},
-    )
-    events = [json.loads(chunk.removeprefix("data: ").strip()) for chunk in response]
+        user_id=USER,
+        skill_id=created["id"],
+        message="新建 references/refund-policy.md",
+        target_path="SKILL.md",
+    ):
+        assert pool.checkedout() == 0
+        events.append(item)
+    assert calls == [{"tenant_id": TENANT, "request_metadata": {"created_by": CreditUsageCreatedBy.SKILL_BUILDER}}]
     assert [event["event"] for event in events] == [
         "skill_assistant_progress",
         "skill_assistant_progress",
@@ -558,7 +570,7 @@ def test_create_assistant_action_stream_applies_file_operations_and_returns_deta
 
 
 def test_new_skill_builder_stays_in_scenario_stage_on_first_turn() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
     model_output = json.dumps(
         {
@@ -591,24 +603,18 @@ def test_new_skill_builder_stays_in_scenario_stage_on_first_turn() -> None:
             ],
         }
     )
-    model = SimpleNamespace(
-        invoke_llm=lambda **_kwargs: SimpleNamespace(
-            message=SimpleNamespace(get_text_content=lambda: model_output),
-        )
-    )
-    manager = SimpleNamespace(get_model_instance=lambda **_kwargs: model)
+    manager = _Manager(_Model([model_output]))
 
-    with patch("services.skill_management_service.ModelManager.for_tenant", return_value=manager):
-        events = [
-            json.loads(chunk.removeprefix("data: ").strip())
-            for chunk in service.create_assistant_action_stream(
+    with patch("adapters.skill_authoring.ModelManager.for_tenant", return_value=manager):
+        events = list(
+            build_skill_assistant(writes=service).create_assistant_action_stream(
                 tenant_id=TENANT,
                 user_id=USER,
                 skill_id=created["id"],
                 message="Customer issue triage",
                 model_payload=SkillAssistModelPayload(provider="test", model="test"),
             )
-        ]
+        )
 
     detail = next(event["detail"] for event in events if event["event"] == "skill_detail_updated")
     skill_md = next(file for file in detail["files"] if file["path"] == "SKILL.md")
@@ -630,46 +636,47 @@ def test_skill_builder_reuses_previous_name_suggestion_when_final_response_omits
         SkillAssistHistoryMessagePayload(role="user", content="Proceed to finalize the Skill."),
     ]
 
-    assert SkillManagementService._latest_assistant_suggested_identity(history) == (
+    assert SkillAssistant._latest_assistant_suggested_identity(history) == (
         "customer-issue-triage",
         "Customer Issue Triage",
     )
 
 
 def test_skill_builder_stays_progressive_after_auto_generated_name() -> None:
-    skill = cast(
-        Skill,
-        SimpleNamespace(
-            display_name="Sales Lead Follow-Up Strategy",
-            name_manually_edited=False,
-            latest_published_version_id=None,
-            description="Automate sales lead follow-up.",
-        ),
+    skill = AssistantDraft(
+        id="id",
+        name="sales-lead-follow-up-strategy",
+        display_name="Sales Lead Follow-Up Strategy",
+        name_manually_edited=False,
+        latest_published_version_id=None,
+        description="Automate sales lead follow-up.",
     )
-    files = cast(
-        list[SkillDraftFile],
-        [
-            SimpleNamespace(
-                path="SKILL.md",
-                content_text=(
-                    "---\n"
-                    "name: sales-lead-follow-up-strategy\n"
-                    "description: Automate sales lead follow-up.\n"
-                    "metadata:\n"
-                    "  display-name: Sales Lead Follow-Up Strategy\n"
-                    "---\n"
-                    "# Sales Lead Follow-Up Strategy\n\n"
-                    "Workflow body.\n"
-                ),
+    files = [
+        DraftFile(
+            kind=SkillFileKind.FILE,
+            storage=SkillFileStorage.TEXT,
+            tool_file_id=None,
+            mime_type="text/markdown",
+            size=None,
+            path="SKILL.md",
+            content_text=(
+                "---\n"
+                "name: sales-lead-follow-up-strategy\n"
+                "description: Automate sales lead follow-up.\n"
+                "metadata:\n"
+                "  display-name: Sales Lead Follow-Up Strategy\n"
+                "---\n"
+                "# Sales Lead Follow-Up Strategy\n\n"
+                "Workflow body.\n"
             ),
-        ],
-    )
+        ),
+    ]
 
-    assert SkillManagementService._assistant_authoring_stage(skill=skill, files=files) == "resources"
+    assert SkillAssistant._assistant_authoring_stage(skill=skill, files=files) == "resources"
 
 
 def test_create_assistant_action_stream_strips_skill_frontmatter_from_reference_files() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -696,16 +703,11 @@ def test_create_assistant_action_stream_strips_skill_frontmatter_from_reference_
             ],
         }
     )
-    model = SimpleNamespace(
-        invoke_llm=lambda **_kwargs: SimpleNamespace(
-            message=SimpleNamespace(get_text_content=lambda: model_output),
-        )
-    )
-    manager = SimpleNamespace(get_default_model_instance=lambda **_kwargs: model)
+    manager = _Manager(_Model([model_output]))
 
-    with patch("services.skill_management_service.ModelManager.for_tenant", return_value=manager):
+    with patch("adapters.skill_authoring.ModelManager.for_tenant", return_value=manager):
         list(
-            service.create_assistant_action_stream(
+            build_skill_assistant(writes=service).create_assistant_action_stream(
                 tenant_id=TENANT,
                 user_id=USER,
                 skill_id=created["id"],
@@ -719,7 +721,7 @@ def test_create_assistant_action_stream_strips_skill_frontmatter_from_reference_
 
 
 def test_create_assistant_action_stream_generates_missing_suggestions() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -742,17 +744,11 @@ def test_create_assistant_action_stream_generates_missing_suggestions() -> None:
         json.dumps({"follow_up_suggestions": ["Add SLA tiers", "Include refund denial templates"]}),
     ]
 
-    def invoke_llm(**_kwargs) -> SimpleNamespace:
-        return SimpleNamespace(
-            message=SimpleNamespace(get_text_content=lambda: model_outputs.pop(0)),
-        )
+    manager = _Manager(_Model(model_outputs))
 
-    model = SimpleNamespace(invoke_llm=invoke_llm)
-    manager = SimpleNamespace(get_default_model_instance=lambda **_kwargs: model)
-
-    with patch("services.skill_management_service.ModelManager.for_tenant", return_value=manager):
-        response = list(
-            service.create_assistant_action_stream(
+    with patch("adapters.skill_authoring.ModelManager.for_tenant", return_value=manager):
+        events = list(
+            build_skill_assistant(writes=service).create_assistant_action_stream(
                 tenant_id=TENANT,
                 user_id=USER,
                 skill_id=created["id"],
@@ -760,7 +756,6 @@ def test_create_assistant_action_stream_generates_missing_suggestions() -> None:
             )
         )
 
-    events = [json.loads(chunk.removeprefix("data: ").strip()) for chunk in response]
     assert [event["event"] for event in events] == [
         "skill_assistant_progress",
         "skill_assistant_progress",
@@ -775,7 +770,7 @@ def test_create_assistant_action_stream_generates_missing_suggestions() -> None:
 
 
 def test_create_assistant_action_stream_reports_skill_name_database_conflict() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -802,12 +797,7 @@ def test_create_assistant_action_stream_reports_skill_name_database_conflict() -
             ],
         }
     )
-    model = SimpleNamespace(
-        invoke_llm=lambda **_kwargs: SimpleNamespace(
-            message=SimpleNamespace(get_text_content=lambda: model_output),
-        )
-    )
-    manager = SimpleNamespace(get_default_model_instance=lambda **_kwargs: model)
+    manager = _Manager(_Model([model_output]))
     integrity_error = IntegrityError(
         "UPDATE skills",
         {},
@@ -818,11 +808,11 @@ def test_create_assistant_action_stream_reports_skill_name_database_conflict() -
     )
 
     with (
-        patch("services.skill_management_service.ModelManager.for_tenant", return_value=manager),
-        patch.object(service, "apply_draft_file_operation", side_effect=integrity_error),
+        patch("adapters.skill_authoring.ModelManager.for_tenant", return_value=manager),
+        patch.object(SkillEditorRepository, "_build_draft_rows_from_tree", side_effect=integrity_error),
     ):
-        response = list(
-            service.create_assistant_action_stream(
+        events = list(
+            build_skill_assistant(writes=service).create_assistant_action_stream(
                 tenant_id=TENANT,
                 user_id=USER,
                 skill_id=created["id"],
@@ -830,7 +820,6 @@ def test_create_assistant_action_stream_reports_skill_name_database_conflict() -
             )
         )
 
-    events = [json.loads(chunk.removeprefix("data: ").strip()) for chunk in response]
     assert [event["event"] for event in events] == [
         "skill_assistant_progress",
         "skill_assistant_progress",
@@ -843,129 +832,8 @@ def test_create_assistant_action_stream_reports_skill_name_database_conflict() -
     assert events[4]["details"] == {"name": "customer-issue-triage"}
 
 
-def test_sync_assistant_model_config_updates_debugger_draft() -> None:
-    openai_model = AgentSoulModelConfig(
-        plugin_id="langgenius/openai",
-        model_provider="langgenius/openai/openai",
-        model="gpt-4o-mini",
-        model_settings=AgentSoulModelSettings(temperature=0.2),
-    )
-    tongyi_model = AgentSoulModelConfig(
-        plugin_id="langgenius/tongyi",
-        model_provider="langgenius/tongyi/tongyi",
-        model="qwen3.7-plus",
-        model_settings=AgentSoulModelSettings(temperature=0.2),
-    )
-
-    with session_factory.create_session() as session:
-        agent = Agent(
-            tenant_id=TENANT,
-            name="Skill Authoring Assistant",
-            role="__skill_authoring_assistant__",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.WORKFLOW_ONLY,
-            source=AgentSource.WORKFLOW,
-            status=AgentStatus.ACTIVE,
-            backing_app_id=str(uuid4()),
-            created_by=USER,
-            updated_by=USER,
-        )
-        session.add(agent)
-        session.flush()
-        snapshot = AgentConfigSnapshot(
-            tenant_id=TENANT,
-            agent_id=agent.id,
-            version=1,
-            config_snapshot=AgentSoulConfig(model=tongyi_model),
-            created_by=USER,
-        )
-        session.add(snapshot)
-        session.flush()
-        agent.active_config_snapshot_id = snapshot.id
-        draft = AgentConfigDraft(
-            tenant_id=TENANT,
-            agent_id=agent.id,
-            draft_type=AgentConfigDraftType.DRAFT,
-            account_id=None,
-            draft_owner_key="",
-            base_snapshot_id=snapshot.id,
-            config_snapshot=AgentSoulConfig(model=openai_model),
-            created_by=USER,
-            updated_by=USER,
-        )
-        session.add(draft)
-        session.flush()
-
-        SkillManagementService._sync_assistant_model_config(
-            session,
-            assistant=agent,
-            model_config=tongyi_model,
-        )
-        session.flush()
-
-        updated_draft = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
-        assert updated_draft.model is not None
-        assert updated_draft.model.model_provider == "langgenius/tongyi/tongyi"
-        assert updated_draft.model.model == "qwen3.7-plus"
-
-
-def test_sync_assistant_model_config_updates_draft_without_active_snapshot() -> None:
-    openai_model = AgentSoulModelConfig(
-        plugin_id="langgenius/openai",
-        model_provider="langgenius/openai/openai",
-        model="gpt-4o-mini",
-        model_settings=AgentSoulModelSettings(temperature=0.2),
-    )
-    tongyi_model = AgentSoulModelConfig(
-        plugin_id="langgenius/tongyi",
-        model_provider="langgenius/tongyi/tongyi",
-        model="qwen3.7-plus",
-        model_settings=AgentSoulModelSettings(temperature=0.2),
-    )
-
-    with session_factory.create_session() as session:
-        agent = Agent(
-            tenant_id=TENANT,
-            name="Skill Authoring Assistant",
-            role="__skill_authoring_assistant__",
-            agent_kind=AgentKind.DIFY_AGENT,
-            scope=AgentScope.WORKFLOW_ONLY,
-            source=AgentSource.WORKFLOW,
-            status=AgentStatus.ACTIVE,
-            backing_app_id=str(uuid4()),
-            created_by=USER,
-            updated_by=USER,
-        )
-        session.add(agent)
-        session.flush()
-        draft = AgentConfigDraft(
-            tenant_id=TENANT,
-            agent_id=agent.id,
-            draft_type=AgentConfigDraftType.DRAFT,
-            account_id=None,
-            draft_owner_key="",
-            config_snapshot=AgentSoulConfig(model=openai_model),
-            created_by=USER,
-            updated_by=USER,
-        )
-        session.add(draft)
-        session.flush()
-
-        SkillManagementService._sync_assistant_model_config(
-            session,
-            assistant=agent,
-            model_config=tongyi_model,
-        )
-        session.flush()
-
-        updated_draft = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
-        assert updated_draft.model is not None
-        assert updated_draft.model.model_provider == "langgenius/tongyi/tongyi"
-        assert agent.active_config_has_model is True
-
-
 def test_update_display_name_syncs_draft_and_keeps_name() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
     original_skill_md = next(item for item in _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
 
@@ -986,7 +854,7 @@ def test_update_display_name_syncs_draft_and_keeps_name() -> None:
 
 @pytest.mark.parametrize("display_name", ["Finance Audit", "财务: 审核"])
 def test_update_display_name_preserves_manually_edited_name_after_publish(display_name: str) -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop", description="Finance SOP")
     )
@@ -1030,7 +898,7 @@ def test_update_display_name_preserves_manually_edited_name_after_publish(displa
 
 
 def test_delete_unreferenced_placeholder_skill_deletes_initial_draft() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
 
     deleted = service.delete_skill(tenant_id=TENANT, skill_id=created["id"])
@@ -1040,7 +908,7 @@ def test_delete_unreferenced_placeholder_skill_deletes_initial_draft() -> None:
 
 
 def test_delete_unreferenced_modified_placeholder_skill() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
     service.apply_draft_file_operation(
         tenant_id=TENANT,
@@ -1060,7 +928,7 @@ def test_delete_unreferenced_modified_placeholder_skill() -> None:
 
 
 def test_create_update_publish_and_bind_skill() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1126,7 +994,7 @@ def test_create_update_publish_and_bind_skill() -> None:
 
 
 def test_get_skill_includes_agent_binding_reference_count() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
@@ -1136,7 +1004,7 @@ def test_get_skill_includes_agent_binding_reference_count() -> None:
 
 
 def test_list_agent_bindings_returns_draft_skill_card_data() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
@@ -1154,7 +1022,7 @@ def test_list_agent_bindings_returns_draft_skill_card_data() -> None:
 
 
 def test_list_agent_bindings_uses_latest_published_metadata_when_draft_changes() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1219,7 +1087,7 @@ def test_list_agent_bindings_uses_latest_published_metadata_when_draft_changes()
 
 
 def test_replace_agent_bindings_rejects_skill_name_conflict_with_agent_config_skill() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     with session_factory.create_session() as session:
         snapshot = AgentConfigSnapshot(
@@ -1268,7 +1136,7 @@ def test_replace_agent_bindings_checks_editable_config(
     debug_has_skill: bool,
     expect_conflict: bool,
 ) -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     skill_ref = AgentConfigSkillRefConfig(name="finance-sop", description="Embedded skill.", file_id="tool-file-1")
     with session_factory.create_session() as session:
@@ -1326,7 +1194,7 @@ def test_replace_agent_bindings_checks_editable_config(
 
 
 def test_replace_agent_bindings_allows_existing_bound_workspace_skill_name_in_agent_config() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
     with session_factory.create_session() as session:
@@ -1363,7 +1231,7 @@ def test_replace_agent_bindings_allows_existing_bound_workspace_skill_name_in_ag
 
 
 def test_list_skill_references_resolves_agent_apps_and_inline_workflow_nodes() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1462,7 +1330,7 @@ def test_list_skill_references_resolves_agent_apps_and_inline_workflow_nodes() -
 
 
 def test_list_skill_references_includes_roster_agent_nodes_after_workflow_app() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1525,7 +1393,7 @@ def test_list_skill_references_includes_roster_agent_nodes_after_workflow_app() 
 
 
 def test_publish_does_not_write_referenced_agent_config_skills() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1677,7 +1545,7 @@ def test_publish_does_not_write_referenced_agent_config_skills() -> None:
 
 
 def test_replace_draft_tree_is_full_snapshot_and_autofills_parent_directories() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1707,7 +1575,7 @@ def test_replace_draft_tree_is_full_snapshot_and_autofills_parent_directories() 
 
 
 def test_publish_requires_skill_md() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1751,7 +1619,7 @@ def test_publish_archive_contains_synced_skill_md() -> None:
                 filename=filename,
             )
 
-    service = SkillManagementService(tool_file_manager=CapturingToolFileManager())
+    service = _writes(tool_file_manager=CapturingToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1793,7 +1661,7 @@ def test_list_versions_includes_publisher_name_and_version_detail_files() -> Non
                 filename=filename,
             )
 
-    service = SkillManagementService(tool_file_manager=CapturingToolFileManager())
+    service = _writes(tool_file_manager=CapturingToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -1819,7 +1687,7 @@ def test_list_versions_includes_publisher_name_and_version_detail_files() -> Non
     )
 
     versions = _reads().list_versions(tenant_id=TENANT, skill_id=created["id"])
-    with patch("services.skill_management_service.storage.load_once", return_value=captured["archive"]):
+    with patch("extensions.ext_storage.storage.load_once", return_value=captured["archive"]):
         detail = _reads().get_version(tenant_id=TENANT, skill_id=created["id"], version_id=version["id"])
 
     assert versions["data"][0]["published_by_name"] == "Li Wei"
@@ -1834,7 +1702,7 @@ def test_list_versions_includes_publisher_name_and_version_detail_files() -> Non
 
 
 def test_update_version_renames_version() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     version = service.publish_skill(
         tenant_id=TENANT,
@@ -1855,7 +1723,7 @@ def test_update_version_renames_version() -> None:
 
 
 def test_publish_version_numbers_are_scoped_to_each_skill() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     first_skill = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     second_skill = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="support-sop"))
 
@@ -1883,7 +1751,7 @@ def test_publish_version_numbers_are_scoped_to_each_skill() -> None:
 
 
 def test_delete_latest_version_promotes_next_latest_then_clears_when_empty() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     first = service.publish_skill(
         tenant_id=TENANT,
@@ -1927,7 +1795,7 @@ def test_delete_latest_version_promotes_next_latest_then_clears_when_empty() -> 
 
 
 def test_delete_latest_version_does_not_write_referenced_agent_config_skills() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     first = service.publish_skill(
         tenant_id=TENANT,
@@ -2024,7 +1892,7 @@ def test_delete_latest_version_does_not_write_referenced_agent_config_skills() -
 
 
 def test_replace_draft_tree_syncs_frontmatter_name_to_db() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     updated = service.replace_draft_tree(
@@ -2049,7 +1917,7 @@ def test_replace_draft_tree_syncs_frontmatter_name_to_db() -> None:
 
 
 def test_apply_draft_file_operation_syncs_frontmatter_display_name_to_db() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
 
     updated = service.apply_draft_file_operation(
@@ -2077,7 +1945,7 @@ def test_apply_draft_file_operation_syncs_frontmatter_display_name_to_db() -> No
 
 
 def test_apply_draft_file_operation_generates_name_for_builder_created_skill() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
 
     updated = service.apply_draft_file_operation(
@@ -2108,7 +1976,7 @@ def test_apply_draft_file_operation_generates_name_for_builder_created_skill() -
 
 
 def test_apply_draft_file_operation_prefers_builder_display_name_for_generated_name() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
 
     updated = service.apply_draft_file_operation(
@@ -2139,7 +2007,7 @@ def test_apply_draft_file_operation_prefers_builder_display_name_for_generated_n
 
 
 def test_apply_draft_file_operation_uses_builder_heading_when_display_name_is_placeholder() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
 
     updated = service.apply_draft_file_operation(
@@ -2171,7 +2039,7 @@ def test_apply_draft_file_operation_uses_builder_heading_when_display_name_is_pl
 
 
 def test_apply_draft_file_operation_keeps_auto_generated_name_in_sync_with_builder_display_name() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
     first_update = service.apply_draft_file_operation(
         tenant_id=TENANT,
@@ -2222,15 +2090,16 @@ def test_apply_draft_file_operation_keeps_auto_generated_name_in_sync_with_build
 
 
 def test_assistant_name_suggestion_materializes_empty_skill_draft() -> None:
-    skill = cast(
-        Skill,
-        SimpleNamespace(
-            name="untitled-skill-699bed24",
-            description="",
-        ),
+    skill = AssistantDraft(
+        id="id",
+        name="untitled-skill-699bed24",
+        display_name="",
+        description="",
+        name_manually_edited=False,
+        latest_published_version_id=None,
     )
 
-    content = SkillManagementService._apply_assistant_suggested_identity(
+    content = SkillAssistant._apply_assistant_suggested_identity(
         skill=skill,
         content="<!-- dify-skill-empty-draft -->\n",
         suggested_name="sales-lead-follow-up-strategy",
@@ -2242,7 +2111,7 @@ def test_assistant_name_suggestion_materializes_empty_skill_draft() -> None:
 
 
 def test_apply_draft_file_operation_reports_builder_generated_name_conflict() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2278,7 +2147,7 @@ def test_apply_draft_file_operation_reports_builder_generated_name_conflict() ->
 
 
 def test_publish_syncs_frontmatter_display_name_from_existing_draft() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
     with session_factory.create_session() as session:
         skill_md = session.scalar(
@@ -2308,7 +2177,7 @@ def test_publish_syncs_frontmatter_display_name_from_existing_draft() -> None:
 
 
 def test_replace_draft_tree_allows_missing_frontmatter_name_until_publish() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     draft = service.replace_draft_tree(
@@ -2328,7 +2197,7 @@ def test_replace_draft_tree_allows_missing_frontmatter_name_until_publish() -> N
 
 
 def test_replace_draft_tree_allows_missing_frontmatter_description_until_publish() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     draft = service.replace_draft_tree(
@@ -2350,7 +2219,7 @@ def test_replace_draft_tree_allows_missing_frontmatter_description_until_publish
 
 
 def test_replace_draft_tree_allows_blank_frontmatter_description_until_publish() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     draft = service.replace_draft_tree(
@@ -2372,7 +2241,7 @@ def test_replace_draft_tree_allows_blank_frontmatter_description_until_publish()
 
 
 def test_publish_rejects_too_long_frontmatter_description() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     service.replace_draft_tree(
@@ -2391,7 +2260,7 @@ def test_publish_rejects_too_long_frontmatter_description() -> None:
 
 
 def test_publish_reports_actual_frontmatter_name_line() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     service.replace_draft_tree(
@@ -2415,7 +2284,7 @@ def test_publish_reports_actual_frontmatter_name_line() -> None:
 
 
 def test_apply_draft_file_operation_upserts_renames_and_deletes_files() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     upserted = service.apply_draft_file_operation(
@@ -2452,7 +2321,7 @@ def test_apply_draft_file_operation_upserts_renames_and_deletes_files() -> None:
 
 
 def test_apply_draft_file_operation_rejects_duplicate_folder_name() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     service.apply_draft_file_operation(
@@ -2474,7 +2343,7 @@ def test_apply_draft_file_operation_rejects_duplicate_folder_name() -> None:
 
 
 def test_check_draft_files_reports_batch_validation_results() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     service.apply_draft_file_operation(
         tenant_id=TENANT,
@@ -2516,7 +2385,7 @@ def test_check_draft_files_reports_batch_validation_results() -> None:
 
 
 def test_apply_draft_file_operation_updates_skill_md_frontmatter() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     updated = service.apply_draft_file_operation(
@@ -2535,7 +2404,7 @@ def test_apply_draft_file_operation_updates_skill_md_frontmatter() -> None:
 
 
 def test_apply_draft_file_operation_cannot_delete_required_skill_md() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     with pytest.raises(SkillManagementServiceError) as exc_info:
@@ -2550,7 +2419,7 @@ def test_apply_draft_file_operation_cannot_delete_required_skill_md() -> None:
 
 
 def test_update_metadata_rejects_stale_baseline() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     with pytest.raises(SkillManagementServiceError) as exc_info:
@@ -2568,7 +2437,7 @@ def test_update_metadata_rejects_stale_baseline() -> None:
 
 
 def test_apply_draft_file_operation_conflict_includes_current_file_version() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     skill_md = next(file for file in created["files"] if file["path"] == "SKILL.md")
 
@@ -2619,7 +2488,7 @@ def test_duplicate_skill_copies_current_draft_without_history() -> None:
                 filename=filename,
             )
 
-    service = SkillManagementService(tool_file_manager=CapturingToolFileManager())
+    service = _writes(tool_file_manager=CapturingToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2657,7 +2526,7 @@ def test_duplicate_skill_copies_current_draft_without_history() -> None:
         ),
     )
 
-    with patch("services.skill_management_service.storage.load_once", return_value=captured["archive"]):
+    with patch("extensions.ext_storage.storage.load_once", return_value=captured["archive"]):
         duplicated = service.duplicate_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"])
 
     assert duplicated["name"] == "finance-sop-copy"
@@ -2675,7 +2544,7 @@ def test_duplicate_skill_copies_current_draft_without_history() -> None:
 
 @pytest.mark.parametrize("published", [False, True])
 def test_export_skill_uses_current_draft(published: bool) -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     if published:
         service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"], payload=SkillPublishPayload())
@@ -2704,7 +2573,7 @@ def test_export_skill_uses_current_draft(published: bool) -> None:
 
 
 def test_duplicate_skill_does_not_copy_agent_references() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2726,7 +2595,7 @@ def test_duplicate_skill_does_not_copy_agent_references() -> None:
 
 
 def test_duplicate_unpublished_skill_copies_current_draft() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     service.replace_draft_tree(
         tenant_id=TENANT,
@@ -2743,7 +2612,7 @@ def test_duplicate_unpublished_skill_copies_current_draft() -> None:
 
 
 def test_delete_skill_requires_confirmation_when_referenced() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
 
@@ -2761,7 +2630,7 @@ def test_delete_skill_requires_confirmation_when_referenced() -> None:
 
 
 def test_delete_skill_removes_bindings_without_writing_agent_config_skill_refs() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
     with session_factory.create_session() as session:
@@ -2862,7 +2731,7 @@ def test_import_skill_package_creates_draft_and_rejects_name_conflicts() -> None
         )
         archive.writestr("expense-sop/references/policy.md", "Policy")
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     imported = service.import_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2900,7 +2769,7 @@ def test_import_skill_package_accepts_crlf_skill_md() -> None:
         archive.writestr("expense-sop/SKILL.md", skill_md.encode("utf-8"))
         archive.writestr("expense-sop/references/policy.md", "Policy")
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     imported = service.import_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2929,7 +2798,7 @@ def test_import_skill_package_drops_explicit_wrapper_directory(include_empty_dir
         if include_empty_directory:
             archive.writestr("critical-thinking/references/", "")
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     imported = service.import_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2952,7 +2821,7 @@ def test_import_skill_package_strips_root_alongside_macos_metadata_folder() -> N
         # for archives whose source files carry extended attributes.
         archive.writestr("__MACOSX/expense-sop/._SKILL.md", b"\x00")
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     imported = service.import_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -2971,7 +2840,7 @@ def test_import_skill_package_rejects_missing_frontmatter_description() -> None:
     with zipfile.ZipFile(package, "w") as archive:
         archive.writestr("expense-sop/SKILL.md", "---\nname: expense-sop\n---\n# Expenses")
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
 
     with pytest.raises(SkillManagementServiceError) as exc_info:
         service.import_skill(
@@ -2987,7 +2856,7 @@ def test_import_skill_package_rejects_missing_frontmatter_description() -> None:
 def test_import_skill_package_rejects_archive_larger_than_upload_skill_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     apply_config_overrides(monkeypatch, UPLOAD_SKILL_FILE_SIZE_LIMIT=0)
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
 
     with pytest.raises(SkillManagementServiceError) as exc_info:
         service.import_skill(
@@ -3007,7 +2876,7 @@ def test_import_skill_package_rejects_excessive_expansion_before_reading_members
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("payload.bin", b"\x00" * (8 * 1024 * 1024))
 
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
 
     with (
         patch.object(zipfile.ZipFile, "read", side_effect=AssertionError("member read before size validation")),
@@ -3043,7 +2912,7 @@ def test_publish_and_export_include_binary_tool_files() -> None:
                 filename=filename,
             )
 
-    service = SkillManagementService(tool_file_manager=CapturingToolFileManager())
+    service = _writes(tool_file_manager=CapturingToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     with session_factory.create_session() as session:
         tool_file = ToolFile(
@@ -3077,7 +2946,7 @@ def test_publish_and_export_include_binary_tool_files() -> None:
         ),
     )
 
-    with patch("services.skill_management_service.storage.load_once", return_value=b"pdfblob"):
+    with patch("extensions.ext_storage.storage.load_once", return_value=b"pdfblob"):
         service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"], payload=SkillPublishPayload())
 
     with zipfile.ZipFile(io.BytesIO(captured["archive"])) as archive:
@@ -3109,7 +2978,7 @@ def test_restore_version_replaces_draft_without_publishing() -> None:
                 filename=filename,
             )
 
-    service = SkillManagementService(tool_file_manager=CapturingToolFileManager())
+    service = _writes(tool_file_manager=CapturingToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
     service.replace_draft_tree(
         tenant_id=TENANT,
@@ -3153,7 +3022,7 @@ def test_restore_version_replaces_draft_without_publishing() -> None:
         payload=SkillPublishPayload(),
     )
 
-    with patch("services.skill_management_service.storage.load_once", return_value=captured[0]):
+    with patch("extensions.ext_storage.storage.load_once", return_value=captured[0]):
         restored = service.restore_version(
             tenant_id=TENANT,
             user_id=USER,
@@ -3173,7 +3042,7 @@ def test_restore_version_replaces_draft_without_publishing() -> None:
 
 
 def test_publish_hash_code_identifies_each_version_even_when_content_matches() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="finance-sop"))
 
     first = service.publish_skill(
@@ -3211,10 +3080,10 @@ def test_build_assistant_attachment_context_includes_text_and_marks_binary() -> 
     ]
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         side_effect=[b"# Brief\nUse this.", b"ID3\x00"],
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=attachments,
         )
@@ -3235,15 +3104,15 @@ def test_build_assistant_attachment_context_includes_extractable_pdf_text() -> N
 
     with (
         patch(
-            "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+            "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
             return_value=b"pdf bytes",
         ),
         patch(
-            "services.skill_management_service.SkillManagementService._extract_pdf_text",
+            "adapters.skill_authoring.SkillModelPlanner._extract_pdf_text",
             return_value="Wang Lei\nAlgorithm Engineer",
         ),
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=[attachment],
         )
@@ -3320,10 +3189,10 @@ def test_build_assistant_attachment_context_extracts_docx_text(body: str, expect
     )
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         return_value=payload,
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=[attachment],
         )
@@ -3356,10 +3225,10 @@ def test_build_assistant_attachment_context_extracts_xlsx_text() -> None:
     )
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         return_value=payload,
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=[attachment],
         )
@@ -3389,10 +3258,10 @@ def test_build_assistant_attachment_context_extracts_pptx_text() -> None:
     )
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         return_value=payload,
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=[attachment],
         )
@@ -3464,12 +3333,14 @@ def test_build_assistant_attachment_context_preserves_pptx_slide_order(
         expected = f"{expected[:max_chars]}\n[TRUNCATED]"
     with (
         patch(
-            "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+            "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
             return_value=payload,
         ),
-        patch("services.skill_management_service._MAX_ASSISTANT_ATTACHMENT_CHARS", len(header) + max_chars),
+        patch("adapters.skill_authoring._MAX_ASSISTANT_ATTACHMENT_CHARS", len(header) + max_chars),
     ):
-        context = SkillManagementService._build_assistant_attachment_context(tenant_id=TENANT, attachments=[attachment])
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
+            tenant_id=TENANT, attachments=[attachment]
+        )
     assert context == header + expected
 
 
@@ -3501,7 +3372,7 @@ def test_pptx_extraction_ignores_unreferenced_external_and_missing_slide_parts()
             "ppt/slides/slide99.xml": "<slide><t>unreferenced</t></slide>",
         }
     )
-    assert SkillManagementService._extract_pptx_text(payload, max_chars=1000) == "keep"
+    assert SkillModelPlanner._extract_pptx_text(payload, max_chars=1000) == "keep"
 
 
 @pytest.mark.parametrize(
@@ -3545,10 +3416,10 @@ def test_build_assistant_attachment_context_extracts_rtf_text(payload: bytes, ex
     )
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         return_value=payload,
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=[attachment],
         )
@@ -3559,7 +3430,7 @@ def test_build_assistant_attachment_context_extracts_rtf_text(payload: bytes, ex
 
 def test_extract_rtf_text_truncation_preserves_supplementary_characters() -> None:
     payload = rb"{\rtf1\ansi \u-10179?\u-8704?tail}"
-    extracted = SkillManagementService._extract_rtf_text(payload, max_chars=1)
+    extracted = SkillModelPlanner._extract_rtf_text(payload, max_chars=1)
     assert extracted == "😀\n[TRUNCATED]"
     assert extracted.encode("utf-8")
 
@@ -3581,10 +3452,10 @@ def test_build_assistant_image_contents_encodes_images_for_vision_models() -> No
     ]
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         return_value=b"PNG!",
     ):
-        contents = SkillManagementService._build_assistant_image_contents(
+        contents = SkillModelPlanner(_reads().read_file)._build_assistant_image_contents(
             tenant_id=TENANT,
             attachments=attachments,
         )
@@ -3596,10 +3467,10 @@ def test_build_assistant_image_contents_encodes_images_for_vision_models() -> No
     assert contents[0].base64_data == "UE5HIQ=="
 
     with patch(
-        "services.skill_management_service.SkillManagementService._load_assistant_tool_file_bytes",
+        "adapters.skill_authoring.SkillModelPlanner._load_assistant_tool_file_bytes",
         return_value=b"PNG!",
     ):
-        context = SkillManagementService._build_assistant_attachment_context(
+        context = SkillModelPlanner(_reads().read_file)._build_assistant_attachment_context(
             tenant_id=TENANT,
             attachments=attachments[:1],
             vision_enabled=True,
@@ -3611,10 +3482,7 @@ def test_build_assistant_image_contents_encodes_images_for_vision_models() -> No
 def test_assistant_error_message_exposes_provider_description_without_prefix() -> None:
     error = RuntimeError("[models] Bad Request Error, You have no credits remaining.")
 
-    assert (
-        SkillManagementService._assistant_error_message(error, fallback="fallback")
-        == "Bad Request Error, You have no credits remaining."
-    )
+    assert assistant_error_message(error, fallback="fallback") == "Bad Request Error, You have no credits remaining."
 
 
 def _runtime_skills(
@@ -3695,7 +3563,7 @@ def test_runtime_agent_skills_use_published_identity_when_draft_metadata_changed
 
 
 def test_agent_skill_binding_changes_require_agent_publish_before_runtime_load() -> None:
-    service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
+    service = _writes(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(
         tenant_id=TENANT,
         user_id=USER,
@@ -3740,12 +3608,14 @@ def test_agent_skill_binding_changes_require_agent_publish_before_runtime_load()
         assert snapshot_id is not None
         session.commit()
 
-    service.publish_agent_bindings(
-        tenant_id=TENANT,
-        agent_id=AGENT,
-        snapshot_id=snapshot_id,
-        user_id=USER,
-    )
+    with session_factory.create_session() as session, session.begin():
+        publish_agent_bindings(
+            session,
+            tenant_id=TENANT,
+            agent_id=AGENT,
+            snapshot_id=snapshot_id,
+            user_id=USER,
+        )
 
     assert _runtime_skills(tenant_id=TENANT, agent_id=AGENT)[0]["name"] == "finance-sop"
 
@@ -3942,14 +3812,14 @@ def tool_files(monkeypatch: pytest.MonkeyPatch) -> _FakeToolFileManager:
             raise FileNotFoundError(key)
         del manager.stored[key]
 
-    monkeypatch.setattr("services.skill_management_service.storage.delete", delete_object)
-    monkeypatch.setattr("services.skill_management_service.storage.load_once", manager.stored.__getitem__)
+    monkeypatch.setattr("extensions.ext_storage.storage.delete", delete_object)
+    monkeypatch.setattr("extensions.ext_storage.storage.load_once", manager.stored.__getitem__)
     return manager
 
 
 @pytest.fixture
-def service(tool_files: _FakeToolFileManager) -> SkillManagementService:
-    return SkillManagementService(tool_file_manager=tool_files)
+def service(tool_files: _FakeToolFileManager) -> SkillWrites:
+    return _writes(tool_file_manager=tool_files)
 
 
 def _before[**P, R](hook: Callable[[], object], call: Callable[P, R]) -> Callable[P, R]:
@@ -3966,7 +3836,7 @@ def _service_error(call: Callable[[], object]) -> SkillManagementServiceError:
     return exc_info.value
 
 
-def _new_skill(service: SkillManagementService, name: str = "expense-sop") -> str:
+def _new_skill(service: SkillWrites, name: str = "expense-sop") -> str:
     return service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name=name))["id"]
 
 
@@ -3974,13 +3844,13 @@ def _package(binaries: Mapping[str, bytes], *, name: str = "expense-sop", body: 
     return _zip_payload({"SKILL.md": _skill_md(name=name, description="Expenses", body=body), **binaries})
 
 
-def _import_package(service: SkillManagementService, content: bytes) -> str:
+def _import_package(service: SkillWrites, content: bytes) -> str:
     payload = SkillImportPayload(content=content, filename="expense-sop.zip")
     return service.import_skill(tenant_id=TENANT, user_id=USER, payload=payload)["id"]
 
 
 def _overwrite_package(
-    service: SkillManagementService, skill_id: str, content: bytes, *, expected_updated_at: int | None = None
+    service: SkillWrites, skill_id: str, content: bytes, *, expected_updated_at: int | None = None
 ) -> Mapping[str, object]:
     payload = SkillOverwritePayload(content=content, expected_updated_at=expected_updated_at)
     return service.overwrite_skill(tenant_id=TENANT, user_id=USER, skill_id=skill_id, payload=payload)
@@ -4009,14 +3879,14 @@ def _draft_tool_file_ids(skill_id: str) -> dict[str, str]:
         return {file.path: file.tool_file_id for file in files if file.tool_file_id is not None}
 
 
-def _skill_with_logo(service: SkillManagementService) -> tuple[str, str]:
+def _skill_with_logo(service: SkillWrites) -> tuple[str, str]:
     skill_id = _new_skill(service)
     _overwrite_package(service, skill_id, _package({"assets/logo.png": _LOGO}))
     return skill_id, _draft_tool_file_ids(skill_id)["assets/logo.png"]
 
 
 def test_draft_binary_reads_release_sql_before_storage(
-    service: SkillManagementService, tool_files: _FakeToolFileManager, sqlite_engine: Engine
+    service: SkillWrites, tool_files: _FakeToolFileManager, sqlite_engine: Engine
 ) -> None:
     """Verify both single-file and ZIP reads release their catalog and ToolFile sessions."""
     skill_id, _ = _skill_with_logo(service)
@@ -4036,7 +3906,7 @@ def test_draft_binary_reads_release_sql_before_storage(
 
 
 def test_download_selects_latest_publication_without_exposing_the_draft(
-    service: SkillManagementService, tool_files: _FakeToolFileManager
+    service: SkillWrites, tool_files: _FakeToolFileManager
 ) -> None:
     skill_id = _import_package(service, _package({}, body="# Published"))
     reads = _reads()
@@ -4071,9 +3941,7 @@ def test_download_selects_latest_publication_without_exposing_the_draft(
         ("missing-version", "skill_not_published"),
     ],
 )
-def test_internal_pull_rejects_incomplete_ownership_before_storage(
-    service: SkillManagementService, case: str, code: str
-) -> None:
+def test_internal_pull_rejects_incomplete_ownership_before_storage(service: SkillWrites, case: str, code: str) -> None:
     skill_id = _import_package(service, _package({}))
     published = service.publish_skill(tenant_id=TENANT, skill_id=skill_id, user_id=USER, payload=SkillPublishPayload())
     if case == "foreign-version":
@@ -4091,7 +3959,7 @@ def test_internal_pull_rejects_incomplete_ownership_before_storage(
 
 
 def test_export_version_archive_serves_only_the_skills_own_version(
-    service: SkillManagementService, tool_files: _FakeToolFileManager
+    service: SkillWrites, tool_files: _FakeToolFileManager
 ) -> None:
     skill_id = _import_package(service, _package({}))
     other_id = _import_package(service, _package({}, name="other-sop"))
@@ -4123,21 +3991,21 @@ def test_export_version_archive_serves_only_the_skills_own_version(
     ],
     ids=["os-junk-dropped", "lookalike-names-kept"],
 )
-def test_import_drops_os_junk_only(service: SkillManagementService, extra: dict[str, str], paths: list[str]) -> None:
+def test_import_drops_os_junk_only(service: SkillWrites, extra: dict[str, str], paths: list[str]) -> None:
     skill_id = _import_package(service, _zip_payload({"SKILL.md": _skill_md(name="expense-sop"), **extra}))
     assert [item["path"] for item in _reads().get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]] == paths
 
 
 def test_import_refused_for_a_taken_name_or_a_full_workspace_stores_no_files(
-    service: SkillManagementService, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
+    service: SkillWrites, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     existing_id = _new_skill(service)
     package = _package({"assets/logo.png": _LOGO})
 
     at_pre_check = _service_error(lambda: _import_package(service, package))
-    monkeypatch.setattr(service, "_reject_taken_skill_name", lambda _session, **_kwargs: None)
+    monkeypatch.setattr(SkillEditorRepository, "_reject_taken_skill_name", lambda *_args, **_kwargs: None)
     at_commit = _service_error(lambda: _import_package(service, package))
-    monkeypatch.setattr("services.skill_management_service._MAX_SKILLS_PER_WORKSPACE", 1)
+    monkeypatch.setattr("repositories.skills.editor._MAX_SKILLS_PER_WORKSPACE", 1)
     workspace_full = _service_error(lambda: _import_package(service, _package({"x.png": _LOGO}, name="other-sop")))
 
     for error in (at_pre_check, at_commit):
@@ -4149,42 +4017,86 @@ def test_import_refused_for_a_taken_name_or_a_full_workspace_stores_no_files(
 
 
 def test_import_failure_after_upload_deletes_its_files_and_keeps_its_error_if_cleanup_fails(
-    service: SkillManagementService, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
+    service: SkillWrites, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail(**_kwargs: object) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         assert tool_files.stored, "binaries are stored before the forced failure"
         raise _ForcedFailureError
 
     def broken_delete(key: str) -> None:
         raise OSError(key)
 
-    monkeypatch.setattr(service, "_build_draft_rows_from_tree", fail)
+    monkeypatch.setattr(SkillEditorRepository, "_build_draft_rows_from_tree", fail)
     with pytest.raises(_ForcedFailureError):
         _import_package(service, _package({"assets/logo.png": _LOGO, "assets/chart.png": _CHART}))
     assert (_tool_file_ids(), tool_files.stored) == (set(), {})
     with session_factory.create_session() as session:
         assert session.scalar(select(func.count()).select_from(Skill)) == 0
 
-    monkeypatch.setattr("services.skill_management_service.storage.delete", broken_delete)
+    monkeypatch.setattr("extensions.ext_storage.storage.delete", broken_delete)
     with pytest.raises(_ForcedFailureError):
         _import_package(service, _package({"assets/logo.png": _LOGO}))
 
 
-def test_import_uploads_while_no_transaction_is_open(
-    tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    in_transaction_at_upload: list[bool] = []
-    with session_factory.create_session() as session:
-        record = _before(
-            lambda: in_transaction_at_upload.append(session.in_transaction()), tool_files.create_file_by_raw
+def test_failed_metadata_edit_keeps_tags_and_draft_in_one_transaction(service: SkillWrites) -> None:
+    skill_id = service.create_skill(
+        tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="expense-sop", tags=["finance"])
+    )["id"]
+    before = _reads().get_skill(tenant_id=TENANT, skill_id=skill_id)
+    _service_error(
+        lambda: service.update_metadata(
+            tenant_id=TENANT,
+            user_id=USER,
+            skill_id=skill_id,
+            payload=SkillMetadataPayload(display_name="Changed", tags=["one", "two", "three", "four", "five", "six"]),
         )
-        monkeypatch.setattr(tool_files, "create_file_by_raw", record)
-        service = SkillManagementService(tool_file_manager=tool_files, session=session)
-        _import_package(service, _package({"assets/logo.png": _LOGO}))
-    assert in_transaction_at_upload == [False]
+    )
+    assert _reads().get_skill(tenant_id=TENANT, skill_id=skill_id) == before
 
 
-def test_overwrite_replaces_draft_and_syncs_metadata(service: SkillManagementService) -> None:
+def test_publish_rejects_concurrent_edit_and_discards_only_new_archive(
+    service: SkillWrites, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
+) -> None:
+    skill_id, logo_id = _skill_with_logo(service)
+    before = dict(tool_files.stored)
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+
+    def edit_during_upload() -> None:
+        assert pool.checkedout() == 0
+        with session_factory.create_session() as session, session.begin():
+            skill = session.get(Skill, skill_id)
+            assert skill is not None
+            skill.icon = "🚀"
+            skill.updated_at += timedelta(seconds=1)
+
+    monkeypatch.setattr(tool_files, "create_file_by_raw", _before(edit_during_upload, tool_files.create_file_by_raw))
+    failure = _service_error(
+        lambda: service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=skill_id, payload=SkillPublishPayload())
+    )
+    assert (failure.code, failure.status_code) == ("skill_conflict", 409)
+    assert (_tool_file_ids(), tool_files.stored) == ({logo_id}, before)
+    with session_factory.create_session() as session:
+        target = session.get(Skill, skill_id)
+        assert target is not None
+        assert (target.icon, target.latest_published_version_id) == ("🚀", None)
+        assert session.scalar(select(func.count()).select_from(SkillVersion)) == 0
+
+
+def test_import_and_overwrite_release_connections_before_upload(
+    tool_files: _FakeToolFileManager, service: SkillWrites, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
+) -> None:
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+    checked_out: list[int] = []
+    record = _before(lambda: checked_out.append(pool.checkedout()), tool_files.create_file_by_raw)
+    monkeypatch.setattr(tool_files, "create_file_by_raw", record)
+    skill_id = _import_package(service, _package({"assets/logo.png": _LOGO}))
+    _overwrite_package(service, skill_id, _package({"assets/chart.png": _CHART}))
+    assert checked_out == [0, 0]
+
+
+def test_overwrite_replaces_draft_and_syncs_metadata(service: SkillWrites) -> None:
     skill_id = _import_package(service, _package({"old.md": b"old"}))
     before = service.update_metadata(
         tenant_id=TENANT, user_id=USER, skill_id=skill_id, payload=SkillMetadataPayload(icon="🔥", tags=["finance"])
@@ -4200,7 +4112,7 @@ def test_overwrite_replaces_draft_and_syncs_metadata(service: SkillManagementSer
     assert _draft_paths(skill_id) == ["SKILL.md", "new.md"]
 
 
-def test_overwrite_without_a_display_name_takes_the_one_derived_from_the_name(service: SkillManagementService) -> None:
+def test_overwrite_without_a_display_name_takes_the_one_derived_from_the_name(service: SkillWrites) -> None:
     payload = SkillCreatePayload(name="expense-sop", display_name="Console Title")
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=payload)
 
@@ -4212,7 +4124,7 @@ def test_overwrite_without_a_display_name_takes_the_one_derived_from_the_name(se
     assert _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["display_name"] == expected
 
 
-def _import_into(service: SkillManagementService, _skill_id: str, content: bytes) -> None:
+def _import_into(service: SkillWrites, _skill_id: str, content: bytes) -> None:
     _import_package(service, content)
 
 
@@ -4239,9 +4151,9 @@ _NO_DESCRIPTION = "---\nname: expense-sop\n---\n"
     ids=["import-no-name", "import-bad-name", "overwrite-no-name", "overwrite-bad-name", "no-description", "mismatch"],
 )
 def test_a_rejected_package_leaves_the_draft_and_storage_unchanged(
-    service: SkillManagementService,
+    service: SkillWrites,
     tool_files: _FakeToolFileManager,
-    send: Callable[[SkillManagementService, str, bytes], object],
+    send: Callable[[SkillWrites, str, bytes], object],
     skill_md: str,
     code: str,
     details: dict[str, object],
@@ -4258,7 +4170,7 @@ def test_a_rejected_package_leaves_the_draft_and_storage_unchanged(
 
 
 def test_overwrite_refuses_a_stale_draft_hash_an_unknown_skill_and_an_oversized_archive(
-    service: SkillManagementService, monkeypatch: pytest.MonkeyPatch
+    service: SkillWrites, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     skill_id = _new_skill(service)
 
@@ -4275,7 +4187,7 @@ def test_overwrite_refuses_a_stale_draft_hash_an_unknown_skill_and_an_oversized_
 
 
 def test_overwrite_and_restore_reuse_a_matching_binary_at_any_path_loading_it_once(
-    service: SkillManagementService, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
+    service: SkillWrites, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     skill_id, logo_id = _skill_with_logo(service)
     version = service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=skill_id, payload=SkillPublishPayload())
@@ -4286,7 +4198,7 @@ def test_overwrite_and_restore_reuse_a_matching_binary_at_any_path_loading_it_on
         loaded.append(key)
         return tool_files.stored[key]
 
-    monkeypatch.setattr("services.skill_management_service.storage.load_once", load_once)
+    monkeypatch.setattr("extensions.ext_storage.storage.load_once", load_once)
     _overwrite_package(service, skill_id, _package({"assets/logo.png": _LOGO, "images/logo.png": _LOGO}, body="# New"))
 
     assert _draft_tool_file_ids(skill_id) == {"assets/logo.png": logo_id, "images/logo.png": logo_id}
@@ -4304,7 +4216,7 @@ def test_overwrite_and_restore_reuse_a_matching_binary_at_any_path_loading_it_on
 
 
 def test_overwrite_stores_a_new_file_for_changed_bytes_or_another_skills_binary(
-    service: SkillManagementService,
+    service: SkillWrites,
 ) -> None:
     skill_id, logo_id = _skill_with_logo(service)
     other_id = _new_skill(service, "other-sop")
@@ -4319,7 +4231,7 @@ def test_overwrite_stores_a_new_file_for_changed_bytes_or_another_skills_binary(
 
 
 def test_overwrite_failure_after_upload_keeps_reused_files(
-    service: SkillManagementService, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
+    service: SkillWrites, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     skill_id, logo_id = _skill_with_logo(service)
     stored_before = dict(tool_files.stored)
@@ -4328,7 +4240,7 @@ def test_overwrite_failure_after_upload_keeps_reused_files(
         assert len(tool_files.stored) > len(stored_before), "the new binary is stored before the forced failure"
         raise _ForcedFailureError
 
-    monkeypatch.setattr(service, "_replace_draft_rows", fail)
+    monkeypatch.setattr(SkillEditorRepository, "_replace_draft_rows", staticmethod(fail))
     with pytest.raises(_ForcedFailureError):
         _overwrite_package(service, skill_id, _package({"assets/logo.png": _LOGO, "assets/chart.png": _CHART}))
 
@@ -4358,7 +4270,7 @@ def _unreadable_logo(manager: _FakeToolFileManager) -> str:
     ],
 )
 def test_overwrite_reuses_only_a_file_whose_stored_bytes_match_the_draft_claim(
-    service: SkillManagementService,
+    service: SkillWrites,
     tool_files: _FakeToolFileManager,
     claimed_file: Callable[[_FakeToolFileManager], str],
 ) -> None:

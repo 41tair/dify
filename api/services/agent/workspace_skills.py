@@ -4,19 +4,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Protocol
 
-from domain.agent.config_names import validate_config_skill_name
-from domain.skills import SkillIdentity
+from domain.skills import SkillIdentity, validate_skill_name
 from services.agent.config_assets_store import WorkspaceSkillSelection, WorkspaceSkillSource, WorkspaceSkillStore
-
-
-def validate_skill_name(name: str) -> str:
-    """Return a normalized Workspace Skill name or raise ValueError before looking up any bindings."""
-    normalized = validate_config_skill_name(name)
-    if normalized.startswith("-") or normalized.endswith("-") or "--" in normalized:
-        raise ValueError("skill name must not start/end with '-' or contain consecutive '-'")
-    if "_" in normalized:
-        raise ValueError("skill name must use '-' instead of '_'")
-    return normalized
 
 
 class WorkspaceSkillCodec(Protocol):

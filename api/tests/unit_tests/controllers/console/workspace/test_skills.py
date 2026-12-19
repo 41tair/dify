@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import io
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from inspect import signature
 from inspect import unwrap as inspect_unwrap
 from typing import cast
 from unittest.mock import PropertyMock, patch
@@ -36,13 +35,13 @@ from controllers.console.workspace.skills import (
 from controllers.inner_api.plugin.skills import PublishedSkillPullApi
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
-from services.skill_management_service import (
+from services.skills.assistant import SkillAssistant
+from services.skills.commands import (
     SkillAssistAttachmentPayload,
     SkillDraftFileCheckPayload,
     SkillDraftFileOperationPayload,
     SkillDraftTreePayload,
     SkillImportPayload,
-    SkillManagementService,
     SkillMetadataPayload,
     SkillPublishPayload,
     SkillRestorePayload,
@@ -50,6 +49,7 @@ from services.skill_management_service import (
 )
 from services.skills.contracts import SkillArchive, SkillFileContent, SkillManagementServiceError
 from services.skills.reads import SkillReads
+from services.skills.writes import SkillWrites
 from tests.helpers.unit.controllers.error_body import raised_error
 
 
@@ -72,30 +72,8 @@ class CallRecorder:
         return self.result
 
 
-def _recording_service(
-    method_name: str,
-    *,
-    result: object = None,
-    error: Exception | None = None,
-) -> tuple[SkillManagementService, CallRecorder]:
-    service = SkillManagementService(session=Session())
-    recorder = CallRecorder(result=result, error=error)
-    setattr(service, method_name, recorder)
-    return service, recorder
-
-
 def unwrap[ReturnT](func: Callable[..., object]) -> Callable[..., ReturnT]:
-    """Call the raw handler before session injection and response serialization."""
-    unwrapped = cast(Callable[..., ReturnT], inspect_unwrap(func))
-    parameters = list(signature(unwrapped).parameters.values())
-    if len(parameters) > 1 and parameters[1].name == "session":
-
-        def invoke(*args: object, **kwargs: object) -> ReturnT:
-            with Session() as session:
-                return unwrapped(args[0], session, *args[1:], **kwargs)
-
-        return invoke
-    return unwrapped
+    return cast(Callable[..., ReturnT], inspect_unwrap(func))
 
 
 @pytest.fixture
@@ -153,12 +131,12 @@ def _skill_detail() -> dict[str, object]:
 def test_create_skill_validates_payload_and_returns_detail(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillsApi()
     method = unwrap(api.post)
-    service, create_skill = _recording_service("create_skill", result=_skill_detail())
+    create_skill = CallRecorder(result=_skill_detail())
 
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "create_skill", create_skill),
     ):
         payload, status = method(api, request_context)
 
@@ -178,12 +156,12 @@ def test_create_skill_maps_validation_and_service_errors(
 ) -> None:
     api = WorkspaceSkillsApi()
     method = unwrap(api.post)
-    service, _ = _recording_service("create_skill", error=side_effect)
+    failure = CallRecorder(error=side_effect)
 
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"name": "finance-sop"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "create_skill", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context))
 
@@ -267,8 +245,7 @@ def test_list_skills_passes_explicit_pagination(app: Flask, request_context: Req
 def test_upload_skill_file_returns_tool_file_metadata(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFileUploadApi()
     method = unwrap(api.post)
-    service, upload_file = _recording_service(
-        "upload_file",
+    upload_file = CallRecorder(
         result={
             "id": "tool-file-1",
             "name": "policy.md",
@@ -285,7 +262,7 @@ def test_upload_skill_file_returns_tool_file_metadata(app: Flask, request_contex
             data={"file": (io.BytesIO(b"Policy text."), "policy.md")},
             content_type="multipart/form-data",
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "upload_file", upload_file),
     ):
         payload, status = method(api, request_context)
 
@@ -335,7 +312,7 @@ def test_upload_skill_file_requires_filename(app: Flask, request_context: Reques
 def test_import_skill_uploads_zip(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillImportApi()
     method = unwrap(api.post)
-    service, import_skill = _recording_service("import_skill", result=_skill_detail())
+    import_skill = CallRecorder(result=_skill_detail())
 
     with (
         app.test_request_context(
@@ -344,7 +321,7 @@ def test_import_skill_uploads_zip(app: Flask, request_context: RequestContext) -
             data={"file": (io.BytesIO(b"zip-bytes"), "skill.zip")},
             content_type="multipart/form-data",
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "import_skill", import_skill),
     ):
         payload, status = method(api, request_context)
 
@@ -373,9 +350,7 @@ def test_import_skill_requires_file(app: Flask, request_context: RequestContext)
 def test_import_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillImportApi()
     method = unwrap(api.post)
-    service, _ = _recording_service(
-        "import_skill", error=SkillManagementServiceError("invalid_skill_archive", "invalid archive")
-    )
+    failure = CallRecorder(error=SkillManagementServiceError("invalid_skill_archive", "invalid archive"))
 
     with (
         app.test_request_context(
@@ -384,7 +359,7 @@ def test_import_skill_maps_service_error(app: Flask, request_context: RequestCon
             data={"file": (io.BytesIO(b"bad"), "skill.zip")},
             content_type="multipart/form-data",
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "import_skill", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context))
 
@@ -426,9 +401,7 @@ def test_get_skill_detail_maps_service_error(app: Flask, request_context: Reques
 def test_update_skill_metadata_validates_payload(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.patch)
-    service, update_metadata = _recording_service(
-        "update_metadata", result={key: value for key, value in _skill_detail().items() if key != "files"}
-    )
+    update_metadata = CallRecorder(result={key: value for key, value in _skill_detail().items() if key != "files"})
 
     with (
         app.test_request_context("/", method="PATCH"),
@@ -438,7 +411,7 @@ def test_update_skill_metadata_validates_payload(app: Flask, request_context: Re
             new_callable=PropertyMock,
             return_value={"display_name": "Finance SOP", "icon": "📘", "tags": ["finance"]},
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "update_metadata", update_metadata),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -463,12 +436,12 @@ def test_update_skill_metadata_maps_service_errors(
 ) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.patch)
-    service, _ = _recording_service("update_metadata", error=side_effect)
+    failure = CallRecorder(error=side_effect)
 
     with (
         app.test_request_context("/", method="PATCH"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"display_name": "Finance"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "update_metadata", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -479,7 +452,7 @@ def test_update_skill_metadata_maps_service_errors(
 def test_delete_skill_passes_confirmation_name(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.delete)
-    service, delete_skill = _recording_service("delete_skill", result={"id": "skill-1", "deleted": True})
+    delete_skill = CallRecorder(result={"id": "skill-1", "deleted": True})
 
     with (
         app.test_request_context("/", method="DELETE"),
@@ -489,7 +462,7 @@ def test_delete_skill_passes_confirmation_name(app: Flask, request_context: Requ
             new_callable=PropertyMock,
             return_value={"confirmation_name": "finance-sop"},
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "delete_skill", delete_skill),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -505,8 +478,7 @@ def test_delete_skill_passes_confirmation_name(app: Flask, request_context: Requ
 def test_delete_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillApi()
     method = unwrap(api.delete)
-    service, _ = _recording_service(
-        "delete_skill",
+    failure = CallRecorder(
         error=SkillManagementServiceError(
             "skill_referenced",
             "skill is referenced",
@@ -517,7 +489,7 @@ def test_delete_skill_maps_service_error(app: Flask, request_context: RequestCon
     with (
         app.test_request_context("/", method="DELETE"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "delete_skill", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -528,11 +500,11 @@ def test_delete_skill_maps_service_error(app: Flask, request_context: RequestCon
 def test_duplicate_skill_returns_new_detail(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillDuplicateApi()
     method = unwrap(api.post)
-    service, duplicate_skill = _recording_service("duplicate_skill", result=_skill_detail())
+    duplicate_skill = CallRecorder(result=_skill_detail())
 
     with (
         app.test_request_context("/", method="POST"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "duplicate_skill", duplicate_skill),
     ):
         payload, status = method(api, request_context, "skill-1")
 
@@ -546,8 +518,7 @@ def test_duplicate_skill_returns_new_detail(app: Flask, request_context: Request
 def test_duplicate_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillDuplicateApi()
     method = unwrap(api.post)
-    service, _ = _recording_service(
-        "duplicate_skill",
+    failure = CallRecorder(
         error=SkillManagementServiceError(
             "skill_not_found",
             "skill not found",
@@ -557,7 +528,7 @@ def test_duplicate_skill_maps_service_error(app: Flask, request_context: Request
 
     with (
         app.test_request_context("/", method="POST"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "duplicate_skill", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -706,7 +677,7 @@ def test_patch_skill_file_operation_validates_payload_and_returns_detail(
 ) -> None:
     api = WorkspaceSkillFilesApi()
     method = unwrap(api.patch)
-    service, apply_draft_file_operation = _recording_service("apply_draft_file_operation", result=_skill_detail())
+    apply_draft_file_operation = CallRecorder(result=_skill_detail())
     request_payload = {
         "operation": "upsert_text",
         "path": "references/policy.md",
@@ -716,7 +687,7 @@ def test_patch_skill_file_operation_validates_payload_and_returns_detail(
     with (
         app.test_request_context("/", method="PATCH"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=request_payload),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "apply_draft_file_operation", apply_draft_file_operation),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -734,8 +705,7 @@ def test_patch_skill_file_operation_validates_payload_and_returns_detail(
 def test_patch_skill_file_operation_returns_error_details(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFilesApi()
     method = unwrap(api.patch)
-    service, _ = _recording_service(
-        "apply_draft_file_operation",
+    failure = CallRecorder(
         error=SkillManagementServiceError(
             "missing_skill_name",
             "SKILL.md frontmatter name is required",
@@ -751,7 +721,7 @@ def test_patch_skill_file_operation_returns_error_details(app: Flask, request_co
             new_callable=PropertyMock,
             return_value={"operation": "delete", "path": "SKILL.md"},
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "apply_draft_file_operation", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -766,8 +736,7 @@ def test_patch_skill_file_operation_returns_error_details(app: Flask, request_co
 def test_check_skill_files_validates_payload_and_returns_results(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFilesCheckApi()
     method = unwrap(api.post)
-    service, check_draft_files = _recording_service(
-        "check_draft_files",
+    check_draft_files = CallRecorder(
         result={
             "data": {
                 "policy.md": {
@@ -790,7 +759,7 @@ def test_check_skill_files_validates_payload_and_returns_results(app: Flask, req
             new_callable=PropertyMock,
             return_value={"files": [{"filename": "policy.md", "path": "references/policy.md", "size": 12}]},
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "check_draft_files", check_draft_files),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -810,7 +779,7 @@ def test_replace_skill_draft_tree_validates_payload_and_returns_detail(
 ) -> None:
     api = WorkspaceSkillFilesApi()
     method = unwrap(api.put)
-    service, replace_draft_tree = _recording_service("replace_draft_tree", result=_skill_detail())
+    replace_draft_tree = CallRecorder(result=_skill_detail())
 
     with (
         app.test_request_context("/", method="PUT"),
@@ -820,7 +789,7 @@ def test_replace_skill_draft_tree_validates_payload_and_returns_detail(
             new_callable=PropertyMock,
             return_value={"files": [{"path": "SKILL.md", "content": "# Body"}]},
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "replace_draft_tree", replace_draft_tree),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -919,8 +888,7 @@ def test_list_skill_tags_returns_filter_options(app: Flask, request_context: Req
 def test_publish_skill_validates_payload(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillPublishApi()
     method = unwrap(api.post)
-    service, publish_skill = _recording_service(
-        "publish_skill",
+    publish_skill = CallRecorder(
         result={
             "id": "version-1",
             "skill_id": "skill-1",
@@ -939,7 +907,7 @@ def test_publish_skill_validates_payload(app: Flask, request_context: RequestCon
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"publish_note": "Initial"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "publish_skill", publish_skill),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -956,7 +924,7 @@ def test_publish_skill_validates_payload(app: Flask, request_context: RequestCon
 def test_restore_skill_version_validates_payload(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillRestoreApi()
     method = unwrap(api.post)
-    service, restore_version = _recording_service("restore_version")
+    restore_version = CallRecorder()
     empty_tags: list[object] = []
     empty_files: list[object] = []
     restored_skill: dict[str, object] = {
@@ -985,7 +953,7 @@ def test_restore_skill_version_validates_payload(app: Flask, request_context: Re
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"version_id": "version-1"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "restore_version", restore_version),
     ):
         payload = method(api, request_context, "skill-1")
 
@@ -1107,8 +1075,7 @@ def test_get_skill_version_returns_version_detail(app: Flask, request_context: R
 def test_patch_skill_version_renames_version(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillVersionApi()
     method = unwrap(api.patch)
-    service, update_version = _recording_service(
-        "update_version",
+    update_version = CallRecorder(
         result={
             "id": "version-1",
             "skill_id": "skill-1",
@@ -1132,7 +1099,7 @@ def test_patch_skill_version_renames_version(app: Flask, request_context: Reques
             new_callable=PropertyMock,
             return_value={"version_name": "Approval threshold"},
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "update_version", update_version),
     ):
         payload = method(api, request_context, "skill-1", "version-1")
 
@@ -1146,8 +1113,7 @@ def test_patch_skill_version_renames_version(app: Flask, request_context: Reques
 def test_delete_skill_version_returns_new_latest(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillVersionApi()
     method = unwrap(api.delete)
-    service, delete_version = _recording_service(
-        "delete_version",
+    delete_version = CallRecorder(
         result={
             "id": "version-2",
             "deleted": True,
@@ -1157,7 +1123,7 @@ def test_delete_skill_version_returns_new_latest(app: Flask, request_context: Re
 
     with (
         app.test_request_context("/", method="DELETE"),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "delete_version", delete_version),
     ):
         payload = method(api, request_context, "skill-1", "version-2")
 
@@ -1179,7 +1145,7 @@ def test_skill_assistant_runs_agent_app_stream(app: Flask, request_context: Requ
     api = WorkspaceSkillAssistMessageApi()
     method = unwrap(api.post)
     action_stream = iter([{"event": "done"}])
-    service, create_assistant_action_stream = _recording_service("create_assistant_action_stream", result=action_stream)
+    create_assistant_action_stream = CallRecorder(result=action_stream)
     compact_response = Response("compact")
     compact_generate_response = CallRecorder(result=compact_response)
 
@@ -1201,7 +1167,7 @@ def test_skill_assistant_runs_agent_app_stream(app: Flask, request_context: Requ
                 "message": "Create an approval checklist.",
             },
         ),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillAssistant, "create_assistant_action_stream", create_assistant_action_stream),
         patch("controllers.console.workspace.skills.helper.compact_generate_response", new=compact_generate_response),
     ):
         response = method(api, request_context, "skill-1")
@@ -1229,7 +1195,7 @@ def test_skill_assistant_runs_agent_app_stream(app: Flask, request_context: Requ
             },
         )
     ]
-    assert compact_generate_response.calls == [RecordedCall(args=(action_stream,), kwargs={})]
+    assert list(cast(Iterable[str], compact_generate_response.calls[0].args[0])) == ['data: {"event": "done"}\n\n']
 
 
 @pytest.mark.parametrize("payload", [{}, {"message": "x", "unknown": True}])
@@ -1254,8 +1220,7 @@ def test_skill_assistant_rejects_invalid_payload(
 def test_skill_assistant_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillAssistMessageApi()
     method = unwrap(api.post)
-    service, _ = _recording_service(
-        "create_assistant_action_stream",
+    failure = CallRecorder(
         error=SkillManagementServiceError(
             "model_provider_not_configured",
             "model provider not configured",
@@ -1265,7 +1230,7 @@ def test_skill_assistant_maps_service_error(app: Flask, request_context: Request
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"message": "help"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillAssistant, "create_assistant_action_stream", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -1294,15 +1259,15 @@ def test_skill_file_write_methods_map_conflicts(
     )
     if method_name == "patch":
         method = unwrap(api.patch)
-        service, _ = _recording_service("apply_draft_file_operation", error=conflict)
+        operation = "apply_draft_file_operation"
     else:
         method = unwrap(api.put)
-        service, _ = _recording_service("replace_draft_tree", error=conflict)
+        operation = "replace_draft_tree"
 
     with (
         app.test_request_context("/", method=method_name.upper()),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value=payload),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, operation, CallRecorder(error=conflict)),
     ):
         response_body, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -1313,12 +1278,12 @@ def test_skill_file_write_methods_map_conflicts(
 def test_replace_skill_draft_tree_maps_value_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillFilesApi()
     method = unwrap(api.put)
-    service, _ = _recording_service("replace_draft_tree", error=ValueError("bad path"))
+    failure = CallRecorder(error=ValueError("bad path"))
 
     with (
         app.test_request_context("/", method="PUT"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"files": []}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "replace_draft_tree", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -1401,14 +1366,12 @@ def test_publish_skill_rejects_invalid_payload(app: Flask, request_context: Requ
 def test_publish_skill_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillPublishApi()
     method = unwrap(api.post)
-    service, _ = _recording_service(
-        "publish_skill", error=SkillManagementServiceError("missing_skill_name", "name required")
-    )
+    failure = CallRecorder(error=SkillManagementServiceError("missing_skill_name", "name required"))
 
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "publish_skill", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -1433,8 +1396,7 @@ def test_restore_skill_version_rejects_invalid_payload(app: Flask, request_conte
 def test_restore_skill_version_maps_service_error(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceSkillRestoreApi()
     method = unwrap(api.post)
-    service, _ = _recording_service(
-        "restore_version",
+    failure = CallRecorder(
         error=SkillManagementServiceError(
             "version_not_found",
             "version not found",
@@ -1445,7 +1407,7 @@ def test_restore_skill_version_maps_service_error(app: Flask, request_context: R
     with (
         app.test_request_context("/", method="POST"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"version_id": "version-1"}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "restore_version", failure),
     ):
         payload, status = raised_error(lambda: method(api, request_context, "skill-1"))
 
@@ -1456,14 +1418,14 @@ def test_restore_skill_version_maps_service_error(app: Flask, request_context: R
 def test_agent_skill_bindings_replaces_bound_skills(app: Flask, request_context: RequestContext) -> None:
     api = WorkspaceAgentSkillBindingsApi()
     method = unwrap(api.put)
-    service, replace_agent_bindings = _recording_service("replace_agent_bindings")
+    replace_agent_bindings = CallRecorder()
     bindings_response: dict[str, object] = {"agent_id": "agent-1", "skill_ids": ["skill-1"], "data": []}
     replace_agent_bindings.result = bindings_response
 
     with (
         app.test_request_context("/", method="PUT"),
         patch.object(type(console_ns), "payload", new_callable=PropertyMock, return_value={"skill_ids": ["skill-1"]}),
-        patch("controllers.console.workspace.skills.SkillManagementService", return_value=service),
+        patch.object(SkillWrites, "replace_agent_bindings", replace_agent_bindings),
     ):
         payload = method(api, request_context, "agent-1")
 

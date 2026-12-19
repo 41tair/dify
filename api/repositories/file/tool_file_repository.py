@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Collection
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.tools import ToolFile
@@ -91,3 +91,9 @@ def read_runtime_tool_file(sessions: Callable[[], Session], *, file_id: str) -> 
     with sessions() as session:
         row = find_file_row(session, file_id=file_id, kind=FileKind.TOOL, tenant_id=None)
         return _stored_tool_file(row) if isinstance(row, ToolFile) else None
+
+
+def discard_tool_files(sessions: Callable[[], Session], *, tenant_id: str, file_ids: Collection[str]) -> None:
+    """Remove only known unreferenced uploads from this tenant after the owning write failed."""
+    with sessions() as session, session.begin():
+        session.execute(delete(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id.in_(file_ids)))
