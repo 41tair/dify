@@ -52,7 +52,7 @@ def backend(tmp_path: Path) -> Iterator[CacheClient]:
         "dev/generate_swagger_specs.py": "def apply_runtime_defaults(): pass\n",
         "models.py": "import secrets\nVALUE = 'v1'\nSNAPSHOT = secrets.token_hex(8)\n",
         "controllers/fixture.py": "FIELD = 'integer'\n",
-        "core/mcp/types.py": "",
+        "runtime_contracts/mcp/types.py": "",
         "dify_agent/protocol/schemas.py": "",
         "graphon/nodes/parameter_extractor/entities.py": "",
         "services/knowledge_fs/product_dto.py": "",
@@ -212,7 +212,9 @@ def test_invalid_export_payload_does_not_replace_a_valid_contract(backend: Cache
 
 
 def test_failed_preload_falls_back_to_fresh_exports(backend: CacheClient) -> None:
-    (backend.api / "core/mcp/types.py").write_text("raise RuntimeError('Cannot preload this dependency')\n")
+    (backend.api / "runtime_contracts/mcp/types.py").write_text(
+        "raise RuntimeError('Cannot preload this dependency')\n"
+    )
     first = backend.export()
     (backend.api / "controllers/fixture.py").write_text("FIELD = 'string'\n")
     changed = backend.export()

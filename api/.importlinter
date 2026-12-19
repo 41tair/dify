@@ -190,7 +190,6 @@ ignore_imports =
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
     core.helper.credential_utils -> services.enterprise.plugin_manager_service
     core.helper.credential_utils -> services.system_feature_service
-    core.mcp.auth_client -> services
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
     core.rag.index_processor.index_processor -> services.vector_space_admission_service
@@ -2226,6 +2225,52 @@ forbidden_modules =
     extensions
     core.tools
     models.engine
+
+[importlinter:contract:app-mcp-runtime]
+name = App MCP identity and execution policies depend on scoped ports and plain values
+type = forbidden
+source_modules =
+    services.app.mcp_runtime
+    runtime_contracts.mcp
+forbidden_modules =
+    adapters
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.app_generate_service
+    services.enterprise
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:app-mcp-runtime-controllers]
+name = App and OpenAPI MCP transports do not access generation, credentials or persistence directly
+type = forbidden
+source_modules =
+    controllers.mcp.mcp
+    controllers.mcp.protocol
+    controllers.mcp.app_protocol
+    controllers.openapi.mcp
+    controllers.openapi._mcp_call
+    controllers.openapi._mcp_tools
+forbidden_modules =
+    adapters
+    clients
+    controllers.common.session
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.app_generate_service
+    services.enterprise
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
 
 [importlinter:contract:app-mcp-server-service-boundary]
 name = App MCP server application service is framework and persistence neutral

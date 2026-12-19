@@ -23,7 +23,7 @@ import yaml
 
 from configs import dify_config
 from constants.oauth_bearer import TokenType
-from controllers.mcp.mcp import STRUCTURED_OUTPUT_MIN_VERSION
+from controllers.mcp.protocol import supports_structured_output
 from controllers.openapi._catalog import Bind, CatalogOp, RegisteredOp, op_registry
 from controllers.openapi._mcp_call import (
     OpCall,
@@ -36,7 +36,7 @@ from controllers.openapi._mcp_call import (
 )
 from controllers.openapi._upload import is_binary_leaf, is_part_mapping
 from controllers.openapi.auth.spec import Effect, Kind
-from core.mcp import types as mcp_types
+from runtime_contracts.mcp import types as mcp_types
 from services.run_job import JobStartFields
 
 FIND_TOOL: Final = "dify_find"
@@ -543,11 +543,6 @@ def _error(message: str) -> mcp_types.CallToolResult:
     return mcp_types.CallToolResult(isError=True, content=[mcp_types.TextContent(type=_TEXT_TYPE, text=message)])
 
 
-def _supports_structured_output(protocol_version: str) -> bool:
-    """MCP versions are YYYY-MM-DD strings, so lexical order is chronological (as in the app-level server)."""
-    return protocol_version >= STRUCTURED_OUTPUT_MIN_VERSION
-
-
 def _json_text(body: Any) -> str:
     """Postcondition: ``body`` as compact JSON text with non-ASCII kept."""
     return json.dumps(body, separators=(",", ":"), ensure_ascii=False)
@@ -569,7 +564,7 @@ def _json_result(body: Any, *, protocol_version: str, is_error: bool = False) ->
         return result
     if not isinstance(body, dict):
         return result
-    if not _supports_structured_output(protocol_version):
+    if not supports_structured_output(protocol_version):
         return result
     result.structuredContent = body
     return result

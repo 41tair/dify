@@ -12,7 +12,7 @@ import httpx
 import pytest
 from pydantic import BaseModel, Field, JsonValue
 
-from core.mcp import types as mcp_types
+from runtime_contracts.mcp import types as mcp_types
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.mcp_server import (
     AUDIT_TOOL_CALL,

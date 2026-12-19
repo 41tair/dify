@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import Buffer, Generator, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Literal, Never, override
 from unittest.mock import MagicMock
 
@@ -15,7 +16,7 @@ from flask_restx import Namespace, Resource
 from pytest_mock import MockerFixture
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, object_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 
 import controllers.service_api.wraps as token_wraps
@@ -34,7 +35,9 @@ from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ExternalApi
 from machinery.context import RequestContext
 from models.engine import db
-from models.model import ApiToken, App, AppMCPServer, AppMode
+from models.model import ApiToken, App, AppMCPServer, AppMode, AppModelConfig
+from repositories.app.mcp_server_repository import AppMCPServerRepository
+from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app.mcp_server_service import AppMCPServerStatus
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -265,7 +268,12 @@ def test_success_token_and_other_surface_are_not_rewritten(token_client: TokenCl
 
 
 @pytest.fixture
-def mcp_client(http_app: Flask, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture) -> MCPClient:
+def mcp_client(
+    http_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    application_service_graph: ApplicationServices,
+) -> MCPClient:
     bp = Blueprint("mcp_test", __name__, url_prefix="/mcp")
     api = ExternalApi(bp)
     namespace = Namespace("mcp_test", path="/")
@@ -274,9 +282,9 @@ def mcp_client(http_app: Flask, monkeypatch: pytest.MonkeyPatch, mocker: MockerF
     api.add_namespace(namespace)
     http_app.register_blueprint(bp)
     monkeypatch.setattr(mcp, "mcp_ns", namespace)
-    # Identity lookups run through the autouse per-test SQLite session factory.
-    execute = mocker.patch.object(mcp, "handle_mcp_request")
-    end_user = mocker.patch.object(mcp.MCPAppApi, "_retrieve_end_user")
+    http_app.extensions["application_services"] = application_service_graph
+    execute = mocker.patch.object(application_service_graph.app_generation, "generate")
+    end_user = mocker.spy(AppScopedEndUserRepo, "resolve_mcp_user")
     return http_app.test_client(), execute, end_user
 
 
@@ -394,18 +402,14 @@ def test_mcp_debug_request_logging_preserves_raw_error_id(
     end_user.assert_not_called()
 
 
-def test_existing_mcp_keeps_normal_large_payload_and_response(
-    mcp_client: MCPClient, sqlite_session: Session, mocker: MockerFixture
-) -> None:
-    client, _execute, _end_user = mcp_client
-    _persist(sqlite_session, _mcp_server("existing-app", "existing-fixture"), _app("existing-app", "tenant"))
-    mocker.patch.object(mcp.MCPAppApi, "_get_user_input_form", return_value=[])
-    expected_body = b'{"jsonrpc": "2.0", "id": 2, "result": {}}'
-    process = mocker.patch.object(
-        mcp.MCPAppApi,
-        "_handle_request",
-        return_value=Response(expected_body, content_type="application/json"),
-    )
+def test_existing_mcp_keeps_normal_large_payload_and_response(mcp_client: MCPClient, sqlite_session: Session) -> None:
+    client, _execute, end_user = mcp_client
+    app = _app("existing-app", "tenant")
+    config = AppModelConfig(app_id=app.id, user_input_form="[]")
+    sqlite_session.add(config)
+    sqlite_session.flush()
+    app.app_model_config_id = config.id
+    _persist(sqlite_session, _mcp_server("existing-app", "existing-fixture"), app)
     payload = {
         "jsonrpc": "2.0",
         "method": "initialize",
@@ -418,9 +422,10 @@ def test_existing_mcp_keeps_normal_large_payload_and_response(
     }
     response = client.post("/mcp/server/existing-fixture/mcp", json=payload)
     assert response.status_code == 200
-    assert response.data == expected_body
+    assert response.get_json()["id"] == 2
+    assert response.get_json()["result"]["protocolVersion"] == "2024-11-05"
     assert "Cache-Control" not in response.headers
-    process.assert_called_once()
+    end_user.assert_called_once()
 
 
 def test_existing_mcp_still_validates_malformed_payload(mcp_client: MCPClient, sqlite_session: Session) -> None:
@@ -461,6 +466,10 @@ def test_mcp_reads_body_outside_sessions_and_rechecks_identity_before_execution(
     server = _mcp_server("app", "fixture")
     app = _app("app", "tenant")
     if change != "initial-missing":
+        config = AppModelConfig(app_id=app.id, user_input_form="[]")
+        sqlite_session.add(config)
+        sqlite_session.flush()
+        app.app_model_config_id = config.id
         _persist(sqlite_session, server, app)
 
     def change_identity() -> None:
@@ -502,20 +511,9 @@ def test_mcp_reads_body_outside_sessions_and_rechecks_identity_before_execution(
 
     maker = sessionmaker()
     mocker.patch.object(maker, "class_", side_effect=create_session)
-    monkeypatch.setattr(mcp.session_factory, "get_session_maker", lambda: maker)
-    form = mocker.patch.object(mcp.MCPAppApi, "_get_user_input_form", return_value=[])
-    process = mocker.patch.object(
-        mcp.MCPAppApi,
-        "_handle_request",
-        return_value=Response('{"jsonrpc":"2.0","id":1,"result":{}}', content_type="application/json"),
-    )
-    attached_to: list[Session | None] = []
-
-    def process_message(*args: object) -> Response:
-        attached_to.extend(object_session(record) for record in args[2:4])
-        return Response("ok", status=200)
-
-    process = mocker.patch.object(mcp.MCPAppApi, "_process_mcp_message", side_effect=process_message)
+    graph = client.application.extensions["application_services"]
+    runtime = replace(graph.app_mcp_runtime, servers=AppMCPServerRepository(session_factory=maker))
+    client.application.extensions["application_services"] = replace(graph, app_mcp_runtime=runtime)
     original_error = mcp.mcp_server_not_found_response
 
     def error_response() -> Response:
@@ -546,17 +544,11 @@ def test_mcp_reads_body_outside_sessions_and_rechecks_identity_before_execution(
     assert len(opened) == (1 if change == "initial-missing" else 2)
     if change == "unchanged":
         assert response.status_code == 200
-        execution = opened[1]
-        fresh_app = process.call_args.args[2]
-        form.assert_called_once_with(fresh_app, session=execution)
-        assert (fresh_app.id, process.call_args.args[3].id) == ("app", "server")
-        assert process.call_args.args[5] is execution
-        assert attached_to == [execution, execution]
+        assert response.get_json()["id"] == 900719925474099312345678901234567890
+        assert response.get_json()["result"] == {}
     else:
         assert response.status_code == 404
         assert b'"id":900719925474099312345678901234567890,' in response.data
-        form.assert_not_called()
-        process.assert_not_called()
     execute.assert_not_called()
     end_user.assert_not_called()
     assert writes == []

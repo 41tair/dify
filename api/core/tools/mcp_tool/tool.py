@@ -9,11 +9,18 @@ from typing import Any, cast, override
 
 from sqlalchemy.orm import Session
 
+from clients.mcp.auth_client import MCPClientWithAuthRetry
+from clients.mcp.error import MCPConnectionError
 from configs import dify_config
 from core.entities.mcp_provider import IdentityMode
-from core.mcp.auth_client import MCPClientWithAuthRetry
-from core.mcp.error import MCPConnectionError
-from core.mcp.types import (
+from core.tools.__base.tool import Tool
+from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolProviderType
+from core.tools.errors import ToolInvokeError
+from enums import DeploymentEdition
+from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
+from runtime_contracts.mcp.types import (
+    FORWARDED_IDENTITY_HEADER,
     AudioContent,
     BlobResourceContents,
     CallToolResult,
@@ -22,19 +29,8 @@ from core.mcp.types import (
     TextContent,
     TextResourceContents,
 )
-from core.tools.__base.tool import Tool
-from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolProviderType
-from core.tools.errors import ToolInvokeError
-from enums import DeploymentEdition
-from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
 
 logger = logging.getLogger(__name__)
-
-# Custom header used to carry the forwarded SSO access token. Picked to avoid
-# stomping on the workspace-scoped Authorization header (provider OAuth /
-# user-supplied custom credentials), which would silently break those flows.
-FORWARDED_IDENTITY_HEADER = "X-Dify-SSO-Token"
 
 
 def schema_accepts_multiple_types(schema: Mapping[str, Any]) -> bool:

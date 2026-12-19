@@ -126,12 +126,12 @@ def preload() -> tuple[bool, dict[str, tuple[int, int, int]]]:
         # of the snapshot. These pure model dependencies account for much of startup.
         import dify_agent.protocol.schemas
 
-        import core.mcp.types
         import graphon.nodes.parameter_extractor.entities
         import models
+        import runtime_contracts.mcp.types
         import services.knowledge_fs.product_dto
 
-        _ = core.mcp.types, dify_agent.protocol.schemas, graphon.nodes.parameter_extractor.entities
+        _ = runtime_contracts.mcp.types, dify_agent.protocol.schemas, graphon.nodes.parameter_extractor.entities
         _ = models, services.knowledge_fs.product_dto
         safe = not any(name.startswith("controllers.") for name in sys.modules) and single_threaded()
     except Exception:

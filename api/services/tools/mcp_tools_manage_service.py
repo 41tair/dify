@@ -13,18 +13,18 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from clients.mcp.auth.auth_flow import auth
+from clients.mcp.auth_client import MCPClientWithAuthRetry
+from clients.mcp.entities import AuthActionType, AuthResult
+from clients.mcp.error import MCPAuthError, MCPError
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.mcp.auth.auth_flow import auth
-from core.mcp.auth_client import MCPClientWithAuthRetry
-from core.mcp.entities import AuthActionType, AuthResult
-from core.mcp.error import MCPAuthError, MCPError
-from core.mcp.types import Tool as MCPTool
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.utils.encryption import ProviderConfigEncrypter
 from models.tools import MCPToolProvider
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from runtime_contracts.mcp.types import Tool as MCPTool
 from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
@@ -732,7 +732,7 @@ class MCPToolManageService:
         Attempt to connect to MCP server with given URL.
         This is a static method that performs network I/O without database access.
         """
-        from core.mcp.mcp_client import MCPClient
+        from clients.mcp.mcp_client import MCPClient
 
         try:
             with MCPClient(

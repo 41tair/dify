@@ -19,9 +19,9 @@ from controllers.openapi._mcp_call import OpCall, OpResult
 from controllers.openapi._mcp_tools import MCP_INSTRUCTIONS, SKILL_TOOL
 from controllers.openapi.auth import grant_access as grant_access_module
 from controllers.openapi.mcp import MCP_MAX_BODY_BYTES
-from core.mcp import types as mcp_types
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
+from runtime_contracts.mcp import types as mcp_types
 from services.authorization_server.contracts import BearerVerifier, VerifiedBearer
 from services.enterprise.enterprise_service import EnterpriseService
 from tests.helpers.unit.controllers.openapi.auth._world import use_verifier

@@ -15,6 +15,8 @@ from flask import Flask
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.mcp.entities import AuthAction, AuthActionType, AuthResult, OAuthCallbackState
+from clients.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from controllers.console.workspace.tool_providers import (
     MCPAuthPayload,
     MCPAuthResponse,
@@ -32,14 +34,12 @@ from controllers.console.workspace.tool_providers import (
 )
 from core.entities.mcp_provider import MCPProviderEntity
 from core.helper import encrypter
-from core.mcp.entities import AuthAction, AuthActionType, AuthResult, OAuthCallbackState
-from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
-from core.mcp.types import OAuthClientInformation, OAuthTokens, Tool
 from extensions.ext_key_provider import key_provider_manager
 from extensions.ext_storage import storage
 from models.account import Account, Tenant
 from models.engine import db
 from models.tools import MCPToolProvider
+from runtime_contracts.mcp.types import OAuthClientInformation, OAuthTokens, Tool
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from tests.helpers.unit.config_override import config_overrides_context
 

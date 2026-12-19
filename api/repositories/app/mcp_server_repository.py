@@ -3,13 +3,17 @@
 import json
 from typing import override
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.app import AppMode
 from models.enums import AppStatus
 from models.model import App, AppMCPServer
+from models.workflow import Workflow
 from repositories.app.console_visibility import console_visible_condition
+from repositories.app_definition_query_repository import load_app_model_config
+from services.app.mcp_runtime import MCPApp, MCPIdentity, ServerUnavailableError
 from services.app.mcp_server_service import (
     AppMCPServerAlreadyExistsError,
     AppMCPServerDraft,
@@ -29,9 +33,63 @@ def app_mcp_server_query(workspace_id: str, app_id: str) -> Select[tuple[AppMCPS
     return select(AppMCPServer).where(AppMCPServer.tenant_id == workspace_id, AppMCPServer.app_id == app_id)
 
 
+def active_binding(server_code: str) -> Select[tuple[AppMCPServer, App]]:
+    """Only return an active code paired with its own tenant's app, independent of Console visibility."""
+    return (
+        select(AppMCPServer, App)
+        .join(App, and_(App.id == AppMCPServer.app_id, App.tenant_id == AppMCPServer.tenant_id))
+        .where(AppMCPServer.server_code == server_code, AppMCPServer.status == AppMCPServerStatus.ACTIVE)
+    )
+
+
+def require_active_binding(session: Session, identity: MCPIdentity, *, lock: bool = False) -> tuple[AppMCPServer, App]:
+    """Check the complete preflight identity in the caller transaction, locking only for provisioning."""
+    statement = active_binding(identity.server_code).where(
+        AppMCPServer.id == identity.server_id,
+        AppMCPServer.tenant_id == identity.tenant_id,
+        AppMCPServer.app_id == identity.app_id,
+    )
+    if lock:
+        statement = statement.with_for_update()
+    row = session.execute(statement).one_or_none()
+    if row is None:
+        raise ServerUnavailableError
+    return row[0], row[1]
+
+
 class AppMCPServerRepository(AppMCPServerStore):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def identify(self, server_code: str) -> MCPIdentity:
+        """Preflight a code in a short read. No session survives when the request body is read."""
+        with self._session_factory() as session:
+            row = session.execute(
+                active_binding(server_code).with_only_columns(
+                    AppMCPServer.id, AppMCPServer.tenant_id, AppMCPServer.app_id
+                )
+            ).one_or_none()
+            if row is None:
+                raise ServerUnavailableError
+            return MCPIdentity(server_code, row.id, row.tenant_id, row.app_id)
+
+    def load(self, identity: MCPIdentity) -> MCPApp:
+        """Resolve current configuration only after verifying the server, tenant and app again."""
+        with self._session_factory() as session:
+            server, app = require_active_binding(session, identity)
+            if app.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
+                workflow = session.scalar(
+                    select(Workflow).where(
+                        Workflow.id == app.workflow_id,
+                        Workflow.tenant_id == identity.tenant_id,
+                        Workflow.app_id == identity.app_id,
+                    )
+                )
+                form = workflow.user_input_form(to_old_structure=True) if workflow else None
+            else:
+                config = load_app_model_config(app, session=session)
+                form = config.user_input_form_list if config else None
+            return MCPApp(app.name, app.mode, server.description, server.parameters, form)
 
     @override
     def find_app(self, *, workspace_id: str, app_id: str) -> PublishedApp | None:

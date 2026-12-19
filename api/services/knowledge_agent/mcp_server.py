@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from core.mcp import types as mcp_types
 from machinery.context import RequestContext
+from runtime_contracts.mcp import types as mcp_types
 from services.knowledge_agent.contracts import KnowledgeAgentPrincipal
 from services.knowledge_agent.oauth import MAX_GRANT_KNOWLEDGE_BASES
 from services.knowledge_agent.profile import KNOWLEDGE_RESOURCE
