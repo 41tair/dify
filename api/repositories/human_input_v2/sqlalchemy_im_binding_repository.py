@@ -10,15 +10,14 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, IMIdentityId, TenantId
+from domain.human_input_v2.values import AccountId, ContactId, IMBindingId, IMChannelId, IMIdentityId, TenantId
 from libs.datetime_utils import ensure_naive_utc
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import (
     HumanInputIMBinding,
     HumanInputIMBindingWorkspaceOverride,
 )
-
-from .im_binding_repository import (
+from services.human_input_v2.binding_contracts import (
     IMBinding,
     IMBindingAssignment,
     IMBindingConflictError,
@@ -26,7 +25,7 @@ from .im_binding_repository import (
     IMBindingKind,
     IMBindingRepository,
 )
-from .im_channel_repository import IMChannelId
+
 from .sqlalchemy_im_identity_repository import _lock_current_identity
 
 # TODO(QuantumGhost): this does not seems right...

@@ -14,14 +14,13 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import EmailProviderType, IMProvider
-from core.human_input_v2.shared import AccountId, TenantId
+from domain.human_input_v2.entities import EmailProviderType, IMProvider
+from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from models.human_input_v2 import HumanInputEmailProvider, HumanInputIMChannel
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.im_channel_repository import (
     IMChannel,
     IMChannelAlreadyConfiguredError,
-    IMChannelId,
     IMChannelReader,
     IMChannelStatus,
     IMChannelWriter,

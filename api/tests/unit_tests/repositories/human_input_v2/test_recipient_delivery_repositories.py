@@ -18,9 +18,7 @@ from sqlalchemy.exc import IntegrityError, MultipleResultsFound, OperationalErro
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import ConnectionPoolEntry
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-from core.human_input_v2.shared.values import ContactId, IMBindingId, NormalizedEmail, RecipientId, TenantId
 from core.workflow.nodes.human_input_v2.entities import (
     AllWorkspaceContacts,
     Contact,
@@ -28,6 +26,8 @@ from core.workflow.nodes.human_input_v2.entities import (
     Initiator,
     OnetimeEmail,
 )
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import ContactId, IMBindingId, NormalizedEmail, RecipientId, TenantId
 from models.human_input_v2 import (
     HumanInputDelivery,
     HumanInputDeliveryAttempt,

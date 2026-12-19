@@ -13,7 +13,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import MessageLocator
 from core.human_input_v2.im_integration.adapters import dingtalk as dingtalk_module
 from core.human_input_v2.im_integration.adapters import feishu_lark as feishu_lark_module
@@ -21,6 +20,7 @@ from core.human_input_v2.im_integration.adapters import ms_teams as ms_teams_mod
 from core.human_input_v2.im_integration.adapters import slack as slack_module
 from core.human_input_v2.im_integration.adapters import wecom as wecom_module
 from core.human_input_v2.im_integration.adapters.message_locator import _Base64JSONLocatorPayload
+from domain.human_input_v2.entities import IMProvider
 
 _URLSAFE_BASE64_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 _ASCII_TEXT = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_:/.@"

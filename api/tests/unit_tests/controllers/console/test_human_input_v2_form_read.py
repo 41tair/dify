@@ -22,10 +22,10 @@ from core.human_input_v2.resolved_form import (
     ResolvedForm,
     UserAction,
 )
-from core.human_input_v2.shared.values import ContactId, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import Contact
 from dify_app import DifyApp
+from domain.human_input_v2.values import ContactId, TenantId
 from enums import DeploymentEdition
 from extensions.ext_login import DifyLoginManager
 from graphon.variables.segments import StringSegment

@@ -10,11 +10,11 @@ from typing import NewType
 
 from pydantic import ConfigDict, JsonValue, NaiveDatetime, TypeAdapter, ValidationError
 
-from core.human_input_v2.entities import IMProvider
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 from .message_locator import MessageLocator
 
-ProviderUserId = NewType("ProviderUserId", str)
 CorrelationToken = NewType("CorrelationToken", str)
 
 
@@ -68,24 +68,6 @@ class CredentialTestTimeoutError(IMProviderError):
 
     def __init__(self) -> None:
         super().__init__("The provider credential test request timed out.")
-
-
-@dataclass(frozen=True, slots=True)
-class Avatar:
-    """Downloaded provider image, independent of transport and credentials."""
-
-    mime_type: str
-    data: bytes
-
-
-@dataclass(frozen=True, slots=True)
-class DirectoryEntry:
-    """Provider identity and downloaded avatar from one directory snapshot."""
-
-    provider_user_id: ProviderUserId
-    display_name: str | None
-    email: str | None
-    avatar: Avatar | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +234,6 @@ class IMStreamStopError(Exception):
 
 __all__ = [
     "AuthenticatedIMEvent",
-    "Avatar",
     "CardAssessment",
     "CorrelationToken",
     "CredentialTestFailure",
@@ -260,7 +241,6 @@ __all__ = [
     "CredentialTestSuccess",
     "CredentialTestTimeoutError",
     "Directory",
-    "DirectoryEntry",
     "DirectoryReadFailure",
     "DynamicCardMessagingError",
     "EventAcceptance",
@@ -274,7 +254,6 @@ __all__ = [
     "MessageAccepted",
     "MessageSendingError",
     "MessageSendingResult",
-    "ProviderUserId",
     "ReplacementError",
     "ReplacementErrorKind",
     "StaticCardIntent",

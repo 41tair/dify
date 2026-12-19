@@ -3,46 +3,39 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.im_integration.adapters import IMProviderAdapter
 from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentials
 from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
-from core.human_input_v2.shared import DeploymentScope, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
+from domain.human_input_v2.values import DeploymentScope, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
 from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.human_input_v2.contact import Contact, ContactQuery, ContactType
 from repositories.human_input_v2.im_channel_repository import IMChannel
+from repositories.human_input_v2.im_integration.sync_store import SQLAlchemyIMSyncStore
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     DeploymentIMChannelReader,
     WorkspaceIMChannelReader,
 )
+from services.human_input_v2.contact_contracts import Contact, ContactQuery, ContactType
+from services.human_input_v2.im_contact_sync.errors import IMChannelNotConfiguredError
 from services.human_input_v2.im_credential_codec import BoundCredentialCipher, IMCredentialCodec, IMCredentialError
 from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 
-from .binding_service import ContactIMBindingService
 from .coordinator import (
     BoundContactReader,
     BoundContactReaderFactory,
     IMChannelAdapterFactory,
     IMChannelReconciliationService,
 )
-from .service import IMChannelNotConfiguredError, IMSyncService
+from .service import IMSyncService
 from .worker import IMContactSyncWorker
 
 _CONTACT_PAGE_LIMIT = 500
 _CREDENTIAL_UNAVAILABLE_MESSAGE = "IM credential configuration is unavailable"
-
-
-@dataclass(frozen=True, slots=True)
-class IMContactSyncApplication:
-    sync_service: IMSyncService
-    binding_service: ContactIMBindingService
-    worker: IMContactSyncWorker
 
 
 class DifyIMChannelAdapterFactory:
@@ -96,33 +89,6 @@ class _WorkspaceContactReader:
         return self._contacts
 
 
-def build_im_contact_sync_application(
-    *,
-    session_maker: sessionmaker[Session] | None = None,
-    deployment_contact_reader_factory: Callable[[Session], BoundContactReader] | None = None,
-    workspace_adapter_factory: IMChannelAdapterFactory | None = None,
-    deployment_adapter_factory: IMChannelAdapterFactory | None = None,
-) -> IMContactSyncApplication:
-    sessions = session_maker or sessionmaker(bind=db.engine, expire_on_commit=False)
-    sync_service = IMSyncService(
-        sessions, _resolve_channel, _dispatch, account_query=SQLAlchemyAccountRepository(sessions)
-    )
-    worker = IMContactSyncWorker(
-        sync_service,
-        _reconciliation_factory(
-            sessions,
-            deployment_contact_reader_factory,
-            workspace_adapter_factory,
-            deployment_adapter_factory,
-        ),
-    )
-    return IMContactSyncApplication(
-        sync_service=sync_service,
-        binding_service=ContactIMBindingService(sessions, _resolve_channel),
-        worker=worker,
-    )
-
-
 def build_im_contact_sync_worker(
     *,
     session_maker: sessionmaker[Session] | None = None,
@@ -130,20 +96,25 @@ def build_im_contact_sync_worker(
     workspace_adapter_factory: IMChannelAdapterFactory | None = None,
     deployment_adapter_factory: IMChannelAdapterFactory | None = None,
 ) -> IMContactSyncWorker:
-    return build_im_contact_sync_application(
-        session_maker=session_maker,
-        deployment_contact_reader_factory=deployment_contact_reader_factory,
-        workspace_adapter_factory=workspace_adapter_factory,
-        deployment_adapter_factory=deployment_adapter_factory,
-    ).worker
+    """Bind the worker to a single sync service and the owner's reconciliation adapters."""
+    sessions = session_maker or sessionmaker(bind=db.engine, expire_on_commit=False)
+    return IMContactSyncWorker(
+        build_im_sync_service(session_maker=sessions),
+        _reconciliation_factory(
+            sessions, deployment_contact_reader_factory, workspace_adapter_factory, deployment_adapter_factory
+        ),
+    )
 
 
 def build_im_sync_service(*, session_maker: sessionmaker[Session] | None = None) -> IMSyncService:
     sessions = session_maker or sessionmaker(bind=db.engine, expire_on_commit=False)
-    return IMSyncService(sessions, _resolve_channel, _dispatch, account_query=SQLAlchemyAccountRepository(sessions))
+    return IMSyncService(
+        SQLAlchemyIMSyncStore(sessions, resolve_channel), _dispatch, account_query=SQLAlchemyAccountRepository(sessions)
+    )
 
 
-def _resolve_channel(session: Session, owner_scope: DirectoryScope) -> IMChannel | None:
+def resolve_channel(session: Session, owner_scope: DirectoryScope) -> IMChannel | None:
+    """Resolve only the supplied workspace or deployment channel within the caller’s transaction."""
     if isinstance(owner_scope, WorkspaceScope):
         return WorkspaceIMChannelReader(session, owner_scope.id).get()
     if isinstance(owner_scope, DeploymentScope):
@@ -159,7 +130,7 @@ def _reconciliation_factory(
 ) -> Callable[[DirectoryScope], IMChannelReconciliationService]:
     def create(owner_scope: DirectoryScope) -> IMChannelReconciliationService:
         with sessions() as session:
-            channel = _resolve_channel(session, owner_scope)
+            channel = resolve_channel(session, owner_scope)
         if channel is None:
             raise IMChannelNotConfiguredError("Owner has no IM Channel")
         contact_reader_factory: BoundContactReaderFactory
@@ -209,8 +180,7 @@ def _unavailable_deployment_adapter(_channel: IMChannel) -> IMProviderAdapter:
 
 __all__ = [
     "DifyIMChannelAdapterFactory",
-    "IMContactSyncApplication",
-    "build_im_contact_sync_application",
     "build_im_contact_sync_worker",
     "build_im_sync_service",
+    "resolve_channel",
 ]

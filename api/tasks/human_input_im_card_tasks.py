@@ -6,7 +6,7 @@ from celery import shared_task
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.db.session_factory import session_factory
-from core.human_input_v2.shared.values import TenantId
+from domain.human_input_v2.values import TenantId
 from services.human_input_v2.im_card_service import HumanInputIMCardService, IMCardUpdateRetryableError
 from services.human_input_v2.im_credential_codec import IMCredentialError
 

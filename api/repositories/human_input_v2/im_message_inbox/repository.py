@@ -15,9 +15,9 @@ from core.human_input_v2.im_message_inbox.contracts import (
     canonicalize_inbox_event,
     validate_inbox_event,
 )
+from domain.human_input_v2.values import IMChannelId
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import IMMessageEvent
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 
 from .mappers import event_record, inbox_record_from_model
 

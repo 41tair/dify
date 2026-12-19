@@ -6,7 +6,7 @@ import logging
 
 from celery import shared_task
 
-from core.human_input_v2.shared import DeploymentScope, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
+from domain.human_input_v2.values import DeploymentScope, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
 from services.human_input_v2.im_contact_sync.coordinator import IMSyncRetryableError
 from services.human_input_v2.im_contact_sync.worker import IMContactSyncWorker
 

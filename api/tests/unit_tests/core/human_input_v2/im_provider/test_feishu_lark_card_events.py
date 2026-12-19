@@ -18,7 +18,6 @@ from lark_oapi.event.callback.model.p2_card_action_trigger import (
 from pydantic import JsonValue
 
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     AuthenticatedIMEvent,
     CardAssessment,
@@ -28,7 +27,6 @@ from core.human_input_v2.im_integration.adapters import (
     IMCardEvent,
     IMCardEventDecodingError,
     IMEventIngressKind,
-    ProviderUserId,
     UnrecognizedIMEvent,
     WebhookRequest,
     feishu_lark,
@@ -41,6 +39,8 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _FIXTURE_DIRECTORY = Path(__file__).with_name("fixtures")
 _WEBHOOK_FIXTURE = _FIXTURE_DIRECTORY / "feishu_lark_card_action_webhook.json"
@@ -1140,13 +1140,13 @@ def test_decoder_discovery_and_decode_do_not_cross_runtime_dependency_boundaries
         "models.human_input",
         "services.human_input",
         "core.workflow",
-        "repositories.human_input_v2.contact",
-        "core.human_input_v2.im_integration.binding",
+        "services.human_input_v2.contact_contracts",
+        "services.human_input_v2.binding_contracts",
         "repositories",
     )
     current_dependency_prefixes = {
-        "repositories.human_input_v2.contact",
-        "core.human_input_v2.im_integration.binding",
+        "services.human_input_v2.contact_contracts",
+        "services.human_input_v2.binding_contracts",
     }
     assert current_dependency_prefixes.issubset(forbidden_module_prefixes)
 
@@ -1204,7 +1204,7 @@ def test_decoder_discovery_and_decode_do_not_cross_runtime_dependency_boundaries
 
         forbidden_no_op = FunctionType(
             no_op.__code__,
-            {"__name__": "repositories.human_input_v2.contact.sentinel"},
+            {"__name__": "services.human_input_v2.contact_contracts.sentinel"},
         )
         with pytest.raises(AssertionError, match="executed forbidden module family"):
             run_with_runtime_audit(forbidden_no_op)

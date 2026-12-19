@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-from core.human_input_v2.shared.values import RecipientId, TenantId
+from domain.human_input_v2.values import RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import HumanInputDelivery

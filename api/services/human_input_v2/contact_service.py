@@ -2,41 +2,23 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
 
-from pydantic import NaiveDatetime
-
-from core.human_input_v2.shared import ContactId, TenantId
-from repositories.human_input_v2.contact import (
+from domain.human_input_v2.values import ContactId, TenantId
+from services.human_input_v2.contact_contracts import (
     Contact,
+    ContactDetails,
     ContactIMBindingRepository,
     ContactQuery,
     ContactRepository,
     ContactType,
+    ContactWithIMBindings,
     ExternalContact,
     IMBinding,
+    IMBindingDetail,
     Page,
 )
-from repositories.human_input_v2.im_identity_repository import IMIdentity, IMIdentityRepository
-
-
-@dataclass(frozen=True, slots=True)
-class ContactWithIMBindings:
-    contact: Contact
-    im_bindings: tuple[IMBinding, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class IMBindingDetail:
-    binding: IMBinding
-    identity: IMIdentity
-
-
-@dataclass(frozen=True, slots=True)
-class ContactDetails:
-    contact: ContactWithIMBindings
-    im_binding_details: tuple[IMBindingDetail, ...]
+from services.human_input_v2.identity_contracts import IMIdentityRepository
 
 
 class ContactManagementService:
@@ -99,54 +81,14 @@ class ContactManagementService:
             details.append(IMBindingDetail(binding, identity))
         return ContactDetails(contact, tuple(details))
 
-    def list_contact_options(
-        self,
-        tenant_id: TenantId,
-        *,
-        page: int,
-        limit: int,
-        keyword: str,
-    ) -> Page[ContactWithIMBindings]:
-        contact_page = self._contacts.list_contact(
-            tenant_id,
-            page,
-            limit,
-            ContactQuery(keyword=keyword),
-        )
-        return Page(self._with_bindings(tenant_id, contact_page.items), contact_page.page, contact_page.limit)
-
-    def get_contact_options(
+    def remove_contacts(
         self,
         tenant_id: TenantId,
         contact_ids: Sequence[ContactId],
-    ) -> tuple[ContactWithIMBindings, ...]:
-        return self._with_bindings(tenant_id, self._contacts.get_contacts_by_ids(tenant_id, contact_ids))
-
-    def create_external_contact(
-        self,
-        tenant_id: TenantId,
         *,
-        contact_id: ContactId,
-        name: str,
-        email: str,
-        avatar_file_id: str | None,
-        now: NaiveDatetime,
-    ) -> ContactWithIMBindings:
-        contact = self._contacts.save_external_contact(
-            tenant_id,
-            ExternalContact(contact_id, name, email, avatar_file_id, now),
-        )
-        return ContactWithIMBindings(contact, ())
-
-    def update_external_contact(
-        self,
-        tenant_id: TenantId,
-        external_contact: ExternalContact,
-    ) -> ContactWithIMBindings:
-        contact = self._contacts.save_external_contact(tenant_id, external_contact)
-        return ContactWithIMBindings(contact, ())
-
-    def remove_contacts(self, tenant_id: TenantId, contact_ids: Sequence[ContactId]) -> tuple[ContactId, ...]:
+        delete_platform: Callable[[TenantId, ContactId], None] | None = None,
+    ) -> tuple[ContactId, ...]:
+        """Remove the distinct visible contacts atomically. Only Enterprise can revoke platform visibility."""
         distinct_ids = tuple(dict.fromkeys(contact_ids))
         contacts = self._contacts.get_contacts_by_ids(tenant_id, distinct_ids)
         contacts_by_id = {contact.id: contact for contact in contacts}
@@ -157,7 +99,10 @@ class ContactManagementService:
             if contact.type is ContactType.WORKSPACE:
                 raise ValueError("workspace Contacts must be removed through membership management")
             if contact.type is ContactType.PLATFORM:
-                raise ValueError("Platform Contacts require the Enterprise Contact capability")
+                if delete_platform is None:
+                    raise ValueError("Platform Contacts require the Enterprise Contact capability")
+                delete_platform(tenant_id, contact.id)
+                continue
             if contact.email is None:
                 raise RuntimeError("External Contact is missing its required Email")
             self._contacts.delete_external_contact(
@@ -186,4 +131,4 @@ class ContactManagementService:
         )
 
 
-__all__ = ["ContactManagementService", "ContactWithIMBindings"]
+__all__ = ["ContactManagementService"]

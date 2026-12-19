@@ -8,10 +8,11 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration import ActiveRunDecisionKind
-from core.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
-from core.human_input_v2.shared import ContactId, IMIdentityId, IMSyncRunId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_integration import ActiveRunDecisionKind
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.values import ContactId, IMChannelId, IMIdentityId, IMSyncRunId
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
@@ -25,18 +26,13 @@ from models.human_input_v2 import (
     HumanInputIMSyncRun,
 )
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_binding_repository import IMBindingAssignment, IMBindingConflictError
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
-from repositories.human_input_v2.im_identity_repository import IMIdentityObservation, OpaqueProviderPayload
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import DeploymentIMChannelWriter
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.binding_contracts import IMBindingAssignment, IMBindingConflictError
+from services.human_input_v2.identity_contracts import IMIdentityObservation
 
 pytestmark = pytest.mark.usefixtures("flask_req_ctx_with_containers")
 

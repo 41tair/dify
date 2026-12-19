@@ -20,7 +20,6 @@ from lark_oapi.ws.pb.pbbp2_pb2 import Frame
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import feishu_lark as adapter_module
 from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials, LarkCredentials
 from core.human_input_v2.im_integration.adapters.entities import (
@@ -30,7 +29,6 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailureKind,
     CredentialTestSuccess,
     Directory,
-    DirectoryEntry,
     DirectoryReadFailure,
     EventAcceptance,
     IMCardEvent,
@@ -38,7 +36,6 @@ from core.human_input_v2.im_integration.adapters.entities import (
     IMStreamStartError,
     MessageAccepted,
     MessageSendingError,
-    ProviderUserId,
     ReplacementError,
     ReplacementErrorKind,
     StaticCardIntent,
@@ -46,6 +43,8 @@ from core.human_input_v2.im_integration.adapters.entities import (
 )
 from core.human_input_v2.im_integration.adapters.feishu_lark import FeishuIMProviderAdapter, LarkIMProviderAdapter
 from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "lark" / "sanitized_protocol.json"
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])

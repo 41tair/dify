@@ -7,8 +7,8 @@ import pytest
 from alibabacloud_dingtalk.oauth2_1_0.models import GetTokenRequest, GetTokenResponse, GetTokenResponseBody
 from redis import Redis
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import DingTalkCredentials, dingtalk_redis
+from domain.human_input_v2.entities import IMProvider
 
 
 class _FakeOAuthClient:

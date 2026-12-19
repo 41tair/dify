@@ -6,8 +6,9 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import get_type_hints
 
-from core.human_input_v2.shared import AccountId, ContactId, TenantId
-from repositories.human_input_v2.contact import (
+from domain.human_input_v2.values import AccountId, ContactId, TenantId
+from services.enterprise.human_input_contact_service import EnterpriseContactManagementService
+from services.human_input_v2.contact_contracts import (
     CandidateId,
     Contact,
     ContactIMBindingRepository,
@@ -20,7 +21,6 @@ from repositories.human_input_v2.contact import (
     OrganizationCandidate,
     Page,
 )
-from services.enterprise.human_input_contact_service import EnterpriseContactManagementService
 from services.human_input_v2.contact_service import ContactManagementService
 
 _NOW = datetime(2026, 8, 30, 8)
@@ -170,7 +170,6 @@ def test_public_service_constructors_expose_the_core_and_enterprise_ports_separa
     assert core_hints["contact_repository"] is ContactRepository
     assert core_hints["binding_repository"] is ContactIMBindingRepository
     assert EnterpriseContactRepository not in core_hints.values()
-    assert enterprise_hints["contacts"] is ContactRepository
     assert enterprise_hints["enterprise_contacts"] is EnterpriseContactRepository
 
 
@@ -187,7 +186,7 @@ def test_tenant_scoped_core_service_needs_only_contact_and_binding_read_ports() 
         query=ContactQuery(keyword="reviewer"),
     )
     selected = service.get_contact(_TENANT_ID, contact.id)
-    options = service.get_contact_options(_TENANT_ID, (contact.id,))
+    options = service.get_contacts(_TENANT_ID, (contact.id,))
 
     assert contact_page.items == (contact,)
     assert tuple(item.contact for item in contacts_with_bindings) == (contact,)
@@ -211,7 +210,7 @@ def test_candidate_id_round_trips_unchanged_through_the_enterprise_service_port(
     tenant_port = _TenantContactPort((_platform_contact(),))
     enterprise_port = _EnterpriseContactPort(candidate)
     query_service = ContactManagementService(tenant_port, _BindingReadPort(), None)
-    service = EnterpriseContactManagementService(tenant_port, enterprise_port, query_service)
+    service = EnterpriseContactManagementService(enterprise_port, query_service)
 
     listed = service.list_organization_candidates(page=1, limit=10, keyword="reviewer")
     count = service.count_organization_candidates("reviewer")

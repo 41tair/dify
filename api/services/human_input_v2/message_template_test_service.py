@@ -9,12 +9,13 @@ from pydantic import JsonValue, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import DebugChannel
-from core.human_input_v2.im_integration.adapters.entities import MessageSendingError, ProviderUserId
+from core.human_input_v2.im_integration.adapters.entities import MessageSendingError
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
-from core.human_input_v2.shared.values import AccountId, IMBindingId, TenantId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.values import AccountId, IMBindingId, TenantId
 from extensions.ext_mail import mail
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool

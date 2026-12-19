@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 import httpx
 import pytest
 
-from core.human_input_v2.shared import NormalizedEmail
+from domain.human_input_v2.values import NormalizedEmail
 from repositories.human_input_v2.email_channel import (
     EmailProviderOperationError,
     EmailProviderValidationError,

@@ -9,7 +9,7 @@ from typing import Protocol
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, IMIdentityId, TenantId
+from domain.human_input_v2.values import AccountId, ContactId, IMBindingId, IMIdentityId, TenantId
 
 
 class IMBindingKind(StrEnum):

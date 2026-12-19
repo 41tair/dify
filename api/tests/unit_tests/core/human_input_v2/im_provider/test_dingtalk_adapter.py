@@ -23,7 +23,6 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from Tea.exceptions import TeaException
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -34,7 +33,6 @@ from core.human_input_v2.im_integration.adapters import (
     EventAcceptance,
     MessageAccepted,
     MessageSendingError,
-    ProviderUserId,
 )
 from core.human_input_v2.im_integration.adapters import dingtalk as dingtalk_module
 from core.human_input_v2.im_integration.adapters.dingtalk import (
@@ -42,7 +40,9 @@ from core.human_input_v2.im_integration.adapters.dingtalk import (
     _DingTalkDirectory,
     _DingTalkMessaging,
 )
-from core.human_input_v2.im_integration.adapters.entities import Avatar, IMProviderError
+from core.human_input_v2.im_integration.adapters.entities import IMProviderError
+from domain.human_input_v2.directory import Avatar, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 
 class _ProviderError(Exception):

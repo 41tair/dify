@@ -17,13 +17,13 @@ from controllers.console import bp as console_bp
 from controllers.console.human_input_v2 import channel as channel_controller
 from controllers.console.human_input_v2.config_version import encode_email_config_version
 from controllers.console.wraps import _is_setup_completed
-from core.human_input_v2.entities import EmailProviderType, IMProvider
-from core.human_input_v2.shared import AccountId, DirectoryScope, EmailProviderId, WorkspaceScope
+from domain.human_input_v2.entities import EmailProviderType, IMProvider
+from domain.human_input_v2.values import AccountId, DirectoryScope, EmailProviderId, IMChannelId, WorkspaceScope
 from enums import DeploymentEdition
 from libs.exception import BaseHTTPException
 from models.account import Account, AccountStatus, TenantAccountRole
 from repositories.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot, ResendCandidate
-from repositories.human_input_v2.im_channel_repository import IMChannelId, IMChannelStatus
+from repositories.human_input_v2.im_channel_repository import IMChannelStatus
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,

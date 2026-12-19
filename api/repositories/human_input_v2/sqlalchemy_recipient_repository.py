@@ -8,7 +8,7 @@ from typing import assert_never, override
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared.values import ContactId, NormalizedEmail, RecipientId, TenantId
+from domain.human_input_v2.values import ContactId, NormalizedEmail, RecipientId, TenantId
 from models.human_input_v2 import HumanInputRecipient, RecipientSnapshot, RecipientSources, RecipientSubjectType
 
 from .recipient_repository import (

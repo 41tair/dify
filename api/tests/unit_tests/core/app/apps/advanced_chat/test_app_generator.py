@@ -45,10 +45,10 @@ from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.task_pipeline import message_cycle_manager
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.workflow import node_factory as node_factory_module
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
+from domain.human_input_v2.values import RecipientId, TenantId
 from graphon.engine import Engine as _pause_resume_Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import (

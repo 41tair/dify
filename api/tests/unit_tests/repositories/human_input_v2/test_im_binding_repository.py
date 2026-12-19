@@ -13,9 +13,20 @@ from sqlalchemy.engine import Engine, ExecutionContext
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.dml import Delete, Insert, Update
 
-from core.human_input_v2.shared import AccountId, ContactId, IMBindingId, IMIdentityId, IMSyncRunId, TenantId
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.values import (
+    AccountId,
+    ContactId,
+    IMBindingId,
+    IMChannelId,
+    IMIdentityId,
+    IMSyncRunId,
+    TenantId,
+)
 from models.human_input_v2 import HumanInputIMBinding, HumanInputIMBindingWorkspaceOverride
-from repositories.human_input_v2.im_binding_repository import (
+from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
+from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.binding_contracts import (
     IMBinding,
     IMBindingAssignment,
     IMBindingConflictError,
@@ -23,10 +34,7 @@ from repositories.human_input_v2.im_binding_repository import (
     IMBindingKind,
     IMBindingRepositoryError,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
-from repositories.human_input_v2.im_identity_repository import IMIdentityObservation, OpaqueProviderPayload
-from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
-from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.identity_contracts import IMIdentityObservation
 
 _NOW = datetime(2026, 9, 1, 8)
 _LATER = datetime(2026, 9, 1, 9)

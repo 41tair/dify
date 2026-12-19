@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 from configs import dify_config
-from core.human_input_v2.entities import IMProvider
+from domain.human_input_v2.entities import IMProvider
 
 if TYPE_CHECKING:
     from opentelemetry.metrics import Counter

@@ -19,9 +19,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import ContactId, NormalizedEmail, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import DynamicEmail, OnetimeEmail
+from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
 from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
@@ -36,7 +36,6 @@ from models.human_input_v2 import (
     OtpVerificationEvent,
 )
 from models.model import App, AppMode
-from repositories.human_input_v2.contact import ExternalContact
 from repositories.human_input_v2.delivery_repository import (
     Delivery,
     DeliveryCreateParams,
@@ -53,14 +52,9 @@ from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemy
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
-from services.human_input_v2.email_otp_service import (
-    EmailOtpError,
-    EmailOtpService,
-    OtpFailure,
-    OtpMail,
-    VerificationStatus,
-    VerifiedEmail,
-)
+from services.human_input_v2.contact_contracts import ExternalContact
+from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail, VerificationStatus, VerifiedEmail
+from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
 
 
 @dataclass
@@ -563,7 +557,7 @@ def test_redis_verification_outage_is_audited_without_logging_its_command(
 
 
 def test_deleted_tenant_email_channel_does_not_block_deployment_otp(context: Context) -> None:
-    from core.human_input_v2.entities import EmailProviderType
+    from domain.human_input_v2.entities import EmailProviderType
     from models.human_input_v2 import HumanInputEmailProvider
     from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 

@@ -8,10 +8,10 @@ from typing import override
 
 import pytest
 
-from core.human_input_v2.entities import IMProvider, IMSyncRunStatus
-from core.human_input_v2.im_integration import IMChannelRevision, IMSyncRun
-from core.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
-from core.human_input_v2.shared import IMSyncRunId, TenantId, WorkspaceScope
+from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
+from domain.human_input_v2.im_integration import IMChannelRevision, IMSyncRun
+from domain.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.values import IMSyncRunId, TenantId, WorkspaceScope
 from services.human_input_v2.im_contact_sync.coordinator import IMChannelReconciliationService, IMSyncRetryableError
 from services.human_input_v2.im_contact_sync.service import IMSyncService
 from services.human_input_v2.im_contact_sync.worker import IMContactSyncWorker

@@ -5,12 +5,13 @@ from datetime import datetime
 
 import pytest
 
-from core.human_input_v2.entities import (
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import (
     IMProvider,
     IMSyncRemovalReason,
     IMSyncResultType,
 )
-from core.human_input_v2.im_integration import (
+from domain.human_input_v2.im_integration import (
     IMBindingChangeSnapshot,
     IMChannelRevision,
     IMIdentityChangeSnapshot,
@@ -23,24 +24,23 @@ from core.human_input_v2.im_integration import (
     SyncIdentitySnapshot,
     SyncResultFact,
 )
-from core.human_input_v2.im_integration.adapters import ProviderUserId
-from core.human_input_v2.im_integration.sync_records import (
+from domain.human_input_v2.im_integration.sync_records import (
     AccountIMSyncInitiator,
     IMSyncInitiator,
     SysUserId,
     SysUserIMSyncInitiator,
 )
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMReconciliationChangeId,
     IMSyncResultId,
     IMSyncRunId,
     NormalizedEmail,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.im_integration.mappers import (
     reconciliation_change_from_record,
     reconciliation_change_to_record,

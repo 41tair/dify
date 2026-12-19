@@ -1,12 +1,12 @@
 import pytest
 
-from core.human_input_v2.shared.values import ContactId
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input_v2.migration import (
     MemberContactSnapshot,
     ResolvedMemberContact,
     convert_legacy_human_input_node_data,
 )
+from domain.human_input_v2.values import ContactId
 from graphon.enums import BuiltinNodeTypes
 
 _EMAIL_METHOD_ID = "11111111-1111-4111-8111-111111111111"

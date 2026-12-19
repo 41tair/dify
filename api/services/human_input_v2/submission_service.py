@@ -4,7 +4,7 @@ import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from enum import Enum, StrEnum, auto
+from enum import Enum, auto
 
 from kombu.exceptions import OperationalError
 from pydantic import JsonValue, TypeAdapter
@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
 from context.file_access import get_current_file_access_scope, grant_upload_file_access
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.resolved_form import FileInput, FileListInput, MarkdownFragment, ParagraphInput, SelectInput
-from core.human_input_v2.shared.values import AccountId, TenantId, WorkspaceScope
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import AccountId, IMChannelId, TenantId, WorkspaceScope
 from factories.file_factory import build_from_mapping
 from factories.human_input_v2_form_presentation import refresh_form_file_urls
 from graphon.enums import WorkflowExecutionStatus
@@ -23,7 +23,6 @@ from graphon.file import FileTransferMethod, FileUploadConfig
 from graphon.variables.factory import build_segment
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from libs.datetime_utils import naive_utc_now
-from repositories.human_input_v2.contact import ContactType
 from repositories.human_input_v2.delivery_repository import (
     Delivery,
     EmailTargetSnapshot,
@@ -32,7 +31,6 @@ from repositories.human_input_v2.delivery_repository import (
     SubmissionAuthType,
 )
 from repositories.human_input_v2.form_repository import Form, FormSubmissionFailure
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.recipient_repository import (
     ContactRecipientSubject,
     EmailRecipientSubject,
@@ -49,14 +47,14 @@ from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlc
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.file_reference import resolve_file_record_id
+from services.human_input_v2.contact_contracts import ContactType
 from services.human_input_v2.email_otp_service import (
-    EmailOtpError,
     EmailOtpService,
     EmailSubject,
     ExternalContactSubject,
-    OtpFailure,
     VerifiedEmail,
 )
+from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError, HumanInputFormErrorCode, OtpFailure
 
 _STRING = TypeAdapter(str)
 _FILE = TypeAdapter(dict[str, JsonValue])
@@ -67,24 +65,6 @@ logger = logging.getLogger(__name__)
 class _InputValidationMode(Enum):
     STRICT = auto()
     LEGACY_COMPATIBLE = auto()
-
-
-class HumanInputFormErrorCode(StrEnum):
-    NOT_FOUND = "not_found"
-    ALREADY_SUBMITTED = "already_submitted"
-    EXPIRED = "expired"
-    WORKFLOW_NOT_ACTIVE = "workflow_not_active"
-    INVALID_INPUT = "invalid_input"
-
-
-class HumanInputFormError(Exception):
-    """A rejection translated to an HTTP response by the owning transport."""
-
-    def __init__(self, code: HumanInputFormErrorCode, *, form_id: str | None = None):
-        self.code = code
-        # Unknown or unauthorized tokens have no form identity to expose.
-        self.form_id = form_id
-        super().__init__(code.value)
 
 
 @dataclass(frozen=True, slots=True)

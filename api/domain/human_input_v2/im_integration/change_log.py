@@ -7,17 +7,17 @@ from enum import StrEnum
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration.adapters.entities import ProviderUserId
-from core.human_input_v2.shared import (
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import (
     ContactId,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMReconciliationChangeId,
     IMSyncRunId,
     NormalizedEmail,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 
 
 class IMReconciliationSubjectKind(StrEnum):

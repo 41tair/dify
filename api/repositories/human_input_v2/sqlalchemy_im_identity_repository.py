@@ -10,7 +10,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared import IMIdentityId, IMSyncRunId
+from domain.human_input_v2.values import IMChannelId, IMIdentityId, IMSyncRunId
 from libs.datetime_utils import ensure_naive_utc
 from models.human_input_v2 import (
     HumanInputIMBinding,
@@ -18,9 +18,7 @@ from models.human_input_v2 import (
     HumanInputIMIdentity,
     IMIdentityRawPayload,
 )
-
-from .im_channel_repository import IMChannelId
-from .im_identity_repository import (
+from services.human_input_v2.identity_contracts import (
     IMIdentity,
     IMIdentityAlreadyExistsError,
     IMIdentityInUseError,

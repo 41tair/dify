@@ -18,7 +18,6 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
-from repositories.human_input_v2.contact import ContactError, ContactErrorCode
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services import account_errors
@@ -57,6 +56,7 @@ from services.entities.account_login_entities import (
     PasswordLoginCommand,
 )
 from services.errors.workspace import WorkspaceInvitationQuotaError
+from services.human_input_v2.contact_contracts import ContactError, ContactErrorCode
 from services.turnstile_service import TurnstileChallengeRejectedError, TurnstileUpstreamError
 from services.workspace import gateways
 from tests.helpers.unit.account_domain import AccountDomain

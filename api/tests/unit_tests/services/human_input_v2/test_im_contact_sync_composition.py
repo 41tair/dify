@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.entities import IMProvider, IMSyncRunStatus
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -27,29 +26,29 @@ from core.human_input_v2.im_integration.adapters import (
     SlackCredentials,
 )
 from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials, IMProviderCredentials
-from core.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
-from core.human_input_v2.shared import AccountId, ContactId, DeploymentScope, IMSyncRunId, TenantId, WorkspaceScope
+from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
+from domain.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.values import (
+    AccountId,
+    ContactId,
+    DeploymentScope,
+    IMChannelId,
+    IMSyncRunId,
+    TenantId,
+    WorkspaceScope,
+)
 from libs.uuid_utils import uuidv7
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.contact import Contact
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     DeploymentIMChannelWriter,
     WorkspaceIMChannelWriter,
 )
-from services.human_input_v2.im_contact_sync import (
-    ContactIMBindingService,
-    IMContactSyncWorker,
-    IMSyncService,
-    composition,
-)
+from services.human_input_v2.contact_contracts import Contact
+from services.human_input_v2.im_contact_sync import composition
 from services.human_input_v2.im_contact_sync.composition import DifyIMChannelAdapterFactory
+from services.human_input_v2.im_contact_sync.service import IMSyncService
 from services.human_input_v2.im_credential_codec import IMCredentialError
 
 _NOW = datetime(2026, 8, 11, 8)
@@ -203,17 +202,6 @@ def test_channel_factory_fails_safely_before_adapter_construction(failure: str) 
     assert "opaque-slack-ciphertext" not in str(error_info.value)
 
 
-def test_application_composition_wires_commands_queries_and_worker(sqlite_engine: Engine) -> None:
-    sessions = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-
-    application = composition.build_im_contact_sync_application(session_maker=sessions)
-
-    assert isinstance(application.sync_service, IMSyncService)
-    assert isinstance(application.binding_service, ContactIMBindingService)
-    assert isinstance(application.worker, IMContactSyncWorker)
-    assert "controllers" not in composition.__dict__
-
-
 def _seed_run(
     sessions: sessionmaker[Session],
     channel: IMChannel,
@@ -321,9 +309,9 @@ def test_composition_helpers_reject_unsupported_or_unconfigured_scopes(
     assert isinstance(composition.build_im_sync_service(session_maker=sessions), IMSyncService)
 
     with sessions() as session, pytest.raises(TypeError, match="unsupported IM Channel owner scope"):
-        composition._resolve_channel(session, object())  # type: ignore[arg-type]
+        composition.resolve_channel(session, object())  # type: ignore[arg-type]
 
-    monkeypatch.setattr(composition, "_resolve_channel", lambda _session, _scope: None)
+    monkeypatch.setattr(composition, "resolve_channel", lambda _session, _scope: None)
     create_reconciliation = composition._reconciliation_factory(sessions, None, None, None)
     with pytest.raises(composition.IMChannelNotConfiguredError, match="Owner has no IM Channel"):
         create_reconciliation(WorkspaceScope(id=_TENANT_ID))

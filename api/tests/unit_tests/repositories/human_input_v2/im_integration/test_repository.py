@@ -9,18 +9,13 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.entities import IMProvider, IMSyncResultType
-from core.human_input_v2.im_integration import IMChannelRevision, IMSyncRun, SyncResultFact
-from core.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
-from core.human_input_v2.shared import IMSyncResultId, IMSyncRunId
+from domain.human_input_v2.entities import IMProvider, IMSyncResultType
+from domain.human_input_v2.im_integration import IMChannelRevision, IMSyncRun, SyncResultFact
+from domain.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.values import IMChannelId, IMSyncResultId, IMSyncRunId
 from models.human_input_v2 import HumanInputIMSyncResult, HumanInputIMSyncRun
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 
 _NOW = datetime(2026, 8, 11, 8)

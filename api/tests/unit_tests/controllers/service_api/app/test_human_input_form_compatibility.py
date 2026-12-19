@@ -35,10 +35,10 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
-from core.human_input_v2.shared.values import TenantId
 from core.workflow.nodes.human_input.entities import FormDefinition
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import Initiator
+from domain.human_input_v2.values import TenantId
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from extensions.ext_storage import Storage

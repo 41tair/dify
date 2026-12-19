@@ -17,14 +17,10 @@ from azure.core.exceptions import AzureError
 from azure.identity import ClientSecretCredential
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration.adapters import (
-    Directory,
-    MessageAccepted,
-    MSTeamsCredentials,
-    ProviderUserId,
-)
+from core.human_input_v2.im_integration.adapters import Directory, MessageAccepted, MSTeamsCredentials
 from core.human_input_v2.im_integration.adapters.ms_teams import MSTeamsIMProviderAdapter
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 _GRAPH_SCOPE = "https://graph.microsoft.com/.default"
 _GRAPH_USERS_URL = "https://graph.microsoft.com/v1.0/users"

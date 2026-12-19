@@ -7,23 +7,23 @@ from typing import NewType
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.entities import (
+from domain.human_input_v2.entities import (
     IMIdentityBindingStatus,
     IMProvider,
     IMSyncRemovalReason,
     IMSyncResultType,
     IMSyncRunStatus,
 )
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     ContactId,
     IMBindingId,
+    IMChannelId,
     IMIdentityId,
     IMSyncResultId,
     IMSyncRunId,
     NormalizedEmail,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 
 from .records import OpaqueProviderPayload
 

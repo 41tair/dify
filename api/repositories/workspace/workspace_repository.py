@@ -8,7 +8,7 @@ from sqlalchemy import Select, case, func, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.shared import AccountId
+from domain.human_input_v2.values import AccountId
 from domain.plugins.permissions import PluginPermissions
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query

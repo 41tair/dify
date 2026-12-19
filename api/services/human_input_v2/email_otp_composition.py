@@ -13,7 +13,8 @@ from extensions.ext_mail import mail
 from extensions.ext_redis import redis_client
 from libs.email_i18n import EmailType, get_email_i18n_service
 from libs.helper import RateLimiter
-from services.human_input_v2.email_otp_service import EmailOtpError, EmailOtpService, OtpFailure, OtpMail
+from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail
+from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
 
 logger = logging.getLogger(__name__)
 

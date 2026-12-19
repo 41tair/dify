@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from core.human_input_v2 import im_integration
+from domain.human_input_v2 import im_integration
 
 _CHANGE_VALUE_TYPES = (
     im_integration.IMIdentityChangeSnapshot,

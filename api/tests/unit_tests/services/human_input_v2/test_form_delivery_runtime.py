@@ -20,10 +20,8 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
 
-from core.human_input_v2.entities import EmailProviderType, IMProvider
 from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, StaticCardIntent
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-from core.human_input_v2.shared.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -36,6 +34,8 @@ from core.workflow.nodes.human_input_v2.entities import (
 )
 from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from domain.human_input_v2.entities import EmailProviderType, IMProvider
+from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
@@ -777,10 +777,10 @@ def test_runtime_delivers_mixed_recipients_with_current_owner_scoped_targets(
         HumanInputIMIdentity,
         IMIdentityRawPayload,
     )
-    from repositories.human_input_v2.contact import ExternalContact
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from repositories.human_input_v2.im_channel_repository import IMChannel
     from services.feature_service import FeatureService
+    from services.human_input_v2.contact_contracts import ExternalContact
     from services.human_input_v2.delivery_service import HumanInputDeliveryService
     from services.human_input_v2.email_client import build_email_client
     from services.human_input_v2.runtime import DifyHumanInputRuntime
@@ -909,8 +909,8 @@ def test_delivery_skips_subjects_unavailable_when_the_round_starts(
     providers: tuple[Mock, EmailOutbox],
     subject_change: str,
 ) -> None:
-    from repositories.human_input_v2.contact import ExternalContact
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.contact_contracts import ExternalContact
     from services.human_input_v2.form_service import EndUserInitiator
 
     end_user_id = str(uuid4())
@@ -997,12 +997,9 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
     import re
 
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
     from services.human_input_v2.runtime import DifyHumanInputRuntime
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     provider_accept = providers[1].on_send
@@ -1119,8 +1116,8 @@ def test_delivery_is_independent_of_form_and_workflow_state(
 def test_debug_mode_uses_only_editor_and_selected_test_channels(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from core.human_input_v2.entities import DebugChannel
     from core.workflow.nodes.human_input_v2.entities import DebugModeConfig
+    from domain.human_input_v2.entities import DebugChannel
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.runtime import DifyHumanInputRuntime
 
@@ -1147,8 +1144,8 @@ def test_debug_mode_uses_only_editor_and_selected_test_channels(
 
 
 def test_production_invocation_does_not_activate_node_debug_mode(context: Context) -> None:
-    from core.human_input_v2.entities import DebugChannel
     from core.workflow.nodes.human_input_v2.entities import DebugModeConfig
+    from domain.human_input_v2.entities import DebugChannel
 
     node = _node(OnetimeEmail(email="production@example.com")).model_copy(
         update={
@@ -1618,7 +1615,7 @@ def test_delivery_rejects_recipient_from_another_form(context: Context, provider
 
     created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
     assert isinstance(created, CreatedForm)
-    from core.human_input_v2.shared.values import RecipientId
+    from domain.human_input_v2.values import RecipientId
 
     foreign = replace(created.recipients[0], id=RecipientId(str(uuid4())))
     with pytest.raises(HumanInputDeliveryError, match="Recipient does not belong to this form"):
@@ -2201,7 +2198,7 @@ def test_submission_fans_out_each_created_im_card_after_commit(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-    from core.human_input_v2.shared.values import IMBindingId
+    from domain.human_input_v2.values import IMBindingId
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.delivery_repository import (
         DeliveryCreateParams,
@@ -2402,7 +2399,7 @@ def test_im_card_updates_render_typed_inputs_and_skip_missing_values(
         ParagraphInput,
         SelectInput,
     )
-    from core.human_input_v2.shared.values import RecipientId
+    from domain.human_input_v2.values import RecipientId
     from graphon.file import File, FileTransferMethod, FileType
     from graphon.variables.segments import ArrayFileSegment, FileSegment, NoneSegment, StringSegment
     from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
@@ -2753,7 +2750,7 @@ def test_im_card_task_retries_unknown_outcome_with_the_same_static_content(
 def test_im_callback_redelivery_republishes_cards_after_workflow_resume(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
-    from repositories.human_input_v2.im_channel_repository import IMChannelId
+    from domain.human_input_v2.values import IMChannelId
     from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
 
     form_id, _, deliveries, adapter, published, resumed = created_im_cards
@@ -2845,11 +2842,8 @@ def test_console_approval_rejects_invalid_submission(
     action: str,
     inputs: dict[str, JsonValue],
 ) -> None:
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2875,11 +2869,8 @@ def test_console_approval_rejects_invalid_submission(
 def test_console_approval_requires_the_delivery_recipient(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2920,11 +2911,8 @@ def test_console_approval_requires_the_delivery_recipient(
 def test_console_approval_rejects_expiration(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, deadline: str
 ) -> None:
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2952,11 +2940,8 @@ def test_console_approval_preserves_first_submission(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from graphon.variables.segments import StringSegment
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2996,10 +2981,8 @@ def test_console_approval_requires_paused_workflow(
     status: WorkflowExecutionStatus,
     expected_code: str,
 ) -> None:
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3025,11 +3008,8 @@ def test_console_approval_requires_paused_workflow(
 def test_console_approval_requires_committed_active_pause(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, pause_state: str
 ) -> None:
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3077,11 +3057,8 @@ def test_console_approval_uses_frozen_select_options(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, choice: str | int
 ) -> None:
     from core.human_input_v2.resolved_form import SelectInput
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3116,11 +3093,8 @@ def test_console_approval_validates_files_and_persists_typed_segments(
     from graphon.file.enums import FileTransferMethod, FileType
     from graphon.variables.segments import ArrayFileSegment, FileSegment
     from models.model import UploadFile
-    from services.human_input_v2.submission_service import (
-        HumanInputFormError,
-        HumanInputFormErrorCode,
-        HumanInputSubmissionService,
-    )
+    from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3379,9 +3353,9 @@ def test_public_email_links_use_the_v2_form_page(
 ) -> None:
     """Deliver a public approval email and resolve its form using the rendered URL."""
     from models.model import App, AppMode
-    from repositories.human_input_v2.contact import ExternalContact
     from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.contact_contracts import ExternalContact
     from services.human_input_v2.submission_service import HumanInputSubmissionService
 
     with context.sessions.begin() as session:
@@ -3950,7 +3924,6 @@ def public_form_approval(
     from libs.external_api import ExternalApi
     from libs.helper import RateLimiter
     from models.model import App, AppMode
-    from repositories.human_input_v2.contact import ExternalContact
     from repositories.human_input_v2.delivery_repository import (
         DeliveryCreateParams,
         EmailTargetSnapshot,
@@ -3958,6 +3931,7 @@ def public_form_approval(
     )
     from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
+    from services.human_input_v2.contact_contracts import ExternalContact
     from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail
 
     with context.sessions.begin() as session:

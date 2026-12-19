@@ -10,7 +10,6 @@ from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.common import human_input_v2_migration as migration_boundary
-from core.human_input_v2.shared.values import AccountId, ContactId, TenantId
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input_v2.migration import (
     LegacyDeliveryParseIssue,
@@ -19,15 +18,16 @@ from core.workflow.nodes.human_input_v2.migration import (
     NodeMigrationConversion,
     convert_legacy_human_input_node_data,
 )
+from domain.human_input_v2.values import AccountId, ContactId, TenantId
 from models.account import Account, AccountStatus, TenantAccountJoin
 from models.human_input_v2 import (
     ContactSubjectType,
     HumanInputContactIdentity,
     HumanInputPlatformContactWorkspaceEntry,
 )
-from repositories.human_input_v2.contact import Contact, ContactRepository, ContactType
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from services.human_input_v2.composition import build_human_input_node_data_migration_service
+from services.human_input_v2.contact_contracts import Contact, ContactRepository, ContactType
 from services.human_input_v2.node_data_migration import (
     HumanInputNodeDataMigrationService,
     MigrationNode,

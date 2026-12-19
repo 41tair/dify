@@ -25,20 +25,21 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from core.human_input_v2.entities import (
-    ChannelKind,
-    DebugChannel,
-    EmailProviderType,
-    IMProvider,
-)
 from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestFailureKind,
     CredentialTestRejectedError,
     IMProviderError,
 )
-from core.human_input_v2.shared import (
+from domain.human_input_v2.entities import (
+    ChannelKind,
+    DebugChannel,
+    EmailProviderType,
+    IMProvider,
+)
+from domain.human_input_v2.values import (
     AccountId,
     EmailProviderId,
+    IMChannelId,
     NormalizedEmail,
     TenantId,
     WorkspaceScope,
@@ -50,7 +51,7 @@ from libs.login import login_required
 from models.account import Account
 from repositories.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot
 from repositories.human_input_v2.email_channel.entities import ResendCandidate
-from repositories.human_input_v2.im_channel_repository import IMChannelId, IMChannelStatus
+from repositories.human_input_v2.im_channel_repository import IMChannelStatus
 from services.feature_service import FeatureService
 from services.human_input_v2.credential_update import ResendChannelUpdate, Unchanged
 from services.human_input_v2.email_channel_management_composition import (

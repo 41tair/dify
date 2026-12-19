@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
-from core.human_input_v2.shared.values import AccountId, TenantId
+from domain.human_input_v2.values import AccountId, TenantId
 from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager
 from graphon.variable_loader import VariableLoader

@@ -18,7 +18,9 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, model_validator
 
 from controllers.common.human_input_v2_migration import LegacyHITLv1NodeData
-from core.human_input_v2.entities import (
+from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
+from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HITLv2NodeData
+from domain.human_input_v2.entities import (
     ContactId,
     DebugChannel,
     HumanInputContactType,
@@ -33,8 +35,6 @@ from core.human_input_v2.entities import (
     IMSyncRunStatus,
     OrganizationCandidateId,
 )
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
-from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HITLv2NodeData
 from fields.base import ResponseModel
 from fields.pagination import PaginationParamsMixin, PaginationResultMixin
 from fields.timestamp import Timestamp

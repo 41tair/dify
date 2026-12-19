@@ -6,7 +6,7 @@ from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.human_input_v2.shared import AccountId
+from domain.human_input_v2.values import AccountId
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantPluginAutoUpgradeStrategy
 from models.model import DifySetup
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository

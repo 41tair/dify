@@ -22,24 +22,23 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.helper import encrypter
-from core.human_input_v2.entities import DebugChannel
 from core.human_input_v2.im_integration.adapters import factory as im_adapter_factory_module
 from core.human_input_v2.im_integration.adapters.entities import (
     CorrelationToken,
     DynamicCardMessagingError,
     MessageAccepted,
     MessageSendingError,
-    ProviderUserId,
 )
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
-from core.human_input_v2.shared.values import ContactId, IMBindingId
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input_v2.entities import Initiator
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.values import ContactId, IMBindingId
 from extensions.ext_key_provider import key_provider_manager
 from models.model import EndUser
-from repositories.human_input_v2.contact import Contact, ContactType
 from repositories.human_input_v2.delivery_attempt_repository import (
     DeliveryAttempt,
     DeliveryAttemptCreateParams,
@@ -75,6 +74,7 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from services.feature_service import FeatureService
+from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.email_client import EmailClient
 from services.human_input_v2.im_credential_codec import IMCredentialCodec, IMCredentialError
 from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher

@@ -14,12 +14,12 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentials
 from core.human_input_v2.im_integration.adapters.entities import CredentialTestSuccess
-from core.human_input_v2.shared import AccountId, TenantId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from models.human_input_v2 import HumanInputIMChannel
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelId
+from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
 from services.human_input_v2 import im_channel_service as service_module
 from services.human_input_v2.im_channel_service_composition import build_workspace_im_channel_service

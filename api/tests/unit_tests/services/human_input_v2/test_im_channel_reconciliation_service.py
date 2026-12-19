@@ -12,12 +12,10 @@ from pytest_mock import MockerFixture
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.entities import IMProvider, IMSyncResultType, IMSyncRunStatus
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
     Directory,
-    DirectoryEntry,
     DirectoryReadFailure,
     IMCardEventDecoder,
     IMDynamicCardMessaging,
@@ -25,11 +23,11 @@ from core.human_input_v2.im_integration.adapters import (
     IMEventStream,
     IMMessaging,
     IMWebhookHandler,
-    ProviderUserId,
 )
-from core.human_input_v2.im_integration.adapters.entities import Avatar
-from core.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
-from core.human_input_v2.shared import AccountId, ContactId, IMSyncRunId, TenantId
+from domain.human_input_v2.directory import Avatar, DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider, IMSyncResultType, IMSyncRunStatus
+from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
+from domain.human_input_v2.values import AccountId, ContactId, IMChannelId, IMSyncRunId, TenantId
 from extensions.ext_storage import storage
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import CreatorUserRole
@@ -44,18 +42,13 @@ from models.human_input_v2 import (
 )
 from models.model import UploadFile
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.contact import Contact, ContactType
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelId,
-    IMChannelStatus,
-    WebhookId,
-)
+from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.im_contact_sync import coordinator as coordinator_module
 from services.human_input_v2.im_contact_sync.coordinator import IMChannelReconciliationService, IMSyncRetryableError
-from services.human_input_v2.im_contact_sync.service import IMSyncRunNotFoundError
+from services.human_input_v2.im_contact_sync.errors import IMSyncRunNotFoundError
 
 _NOW = datetime(2026, 8, 11, 8)
 _TENANT_ID = TenantId("00000000-0000-0000-0000-000000000101")

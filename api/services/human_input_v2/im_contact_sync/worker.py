@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from core.human_input_v2.im_integration import IMSyncRun
-from core.human_input_v2.shared import DirectoryScope, IMSyncRunId
+from domain.human_input_v2.im_integration import IMSyncRun
+from domain.human_input_v2.values import DirectoryScope, IMSyncRunId
+from services.human_input_v2.im_contact_sync.errors import IMSyncRunNotFoundError
 
 from .coordinator import IMChannelReconciliationService, IMSyncRetryableError
-from .service import IMSyncRunNotFoundError, IMSyncService
+from .service import IMSyncService
 
 type ReconciliationServiceFactory = Callable[[DirectoryScope], IMChannelReconciliationService]
 

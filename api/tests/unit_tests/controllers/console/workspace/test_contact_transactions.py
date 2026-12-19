@@ -13,6 +13,7 @@ from controllers.console.human_input_v2.contact import (
     WorkspaceExternalContactsApi,
 )
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole
 from models.human_input_v2 import HumanInputExternalContactProfile
@@ -22,7 +23,11 @@ _TENANT_ID = "00000000-0000-0000-0000-000000000101"
 
 
 @pytest.fixture
-def client(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> FlaskClient:
+def client(
+    application_service_graph: ApplicationServices,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> FlaskClient:
     with sqlite_session_factory.begin() as session:
         tenant = Tenant(name="Contact transaction test")
         tenant.id = _TENANT_ID
@@ -46,6 +51,7 @@ def client(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.Mo
         # Supply request identity; keep controller, service, repository and transaction handling real.
         g._login_user = account
 
+    app.extensions["application_services"] = application_service_graph
     return app.test_client()
 
 

@@ -3,11 +3,12 @@
 from datetime import datetime
 from unittest.mock import create_autospec
 
-from core.human_input_v2.entities import IMBindingScope, IMProvider
-from core.human_input_v2.shared import ContactId, IMBindingId, IMIdentityId, TenantId
-from repositories.human_input_v2.contact import (
+from domain.human_input_v2.entities import IMBindingScope, IMProvider
+from domain.human_input_v2.values import ContactId, IMBindingId, IMIdentityId, TenantId
+from services.human_input_v2.contact_contracts import (
     Contact,
     ContactIMBindingRepository,
+    ContactQuery,
     ContactRepository,
     ContactType,
     IMBinding,
@@ -40,11 +41,11 @@ def test_contact_options_include_effective_bindings_for_listed_and_resolved_cont
     bindings.get_im_bindings.return_value = (binding,)
     service = ContactManagementService(contacts, bindings, None)
 
-    page = service.list_contact_options(tenant_id, page=2, limit=10, keyword="reviewer")
-    resolved = service.get_contact_options(tenant_id, (contact.id,))
+    page, listed = service.list_contacts(tenant_id, page=2, limit=10, query=ContactQuery(keyword="reviewer"))
+    resolved = service.get_contacts(tenant_id, (contact.id,))
 
     assert (page.page, page.limit) == (2, 10)
-    assert len(page.items) == 1
-    assert page.items[0].contact == contact
-    assert page.items[0].im_bindings == (binding,)
-    assert resolved == page.items
+    assert len(listed) == 1
+    assert listed[0].contact == contact
+    assert listed[0].im_bindings == (binding,)
+    assert resolved == listed

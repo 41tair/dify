@@ -11,23 +11,22 @@ from pydantic import ValidationError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared import IMIdentityId, IMSyncRunId
+from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
+from domain.human_input_v2.values import IMChannelId, IMIdentityId, IMSyncRunId
 from models.human_input_v2 import (
     HumanInputIMBinding,
     HumanInputIMBindingWorkspaceOverride,
     HumanInputIMIdentity,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannelId
-from repositories.human_input_v2.im_identity_repository import (
+from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.identity_contracts import (
     IMIdentity,
     IMIdentityAlreadyExistsError,
     IMIdentityInUseError,
     IMIdentityNotFoundError,
     IMIdentityObservation,
     IMIdentityRepositoryError,
-    OpaqueProviderPayload,
 )
-from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 
 _NOW = datetime(2026, 9, 1, 8)
 _LATER = datetime(2026, 9, 1, 9)

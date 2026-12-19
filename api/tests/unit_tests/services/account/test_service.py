@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
 from models.model import DifySetup
-from repositories.human_input_v2.contact import ContactError, ContactErrorCode
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.installation_state_repository import InstallationStateRepository
 from services.account.contracts import SetupInput
@@ -27,6 +26,7 @@ from services.account_errors import (
 )
 from services.entities.account_entities import AccountSessionTokens
 from services.errors.workspace import WorkSpaceNotAllowedCreateError
+from services.human_input_v2.contact_contracts import ContactError, ContactErrorCode
 from tests.helpers.unit.account_domain import AccountDomain
 
 

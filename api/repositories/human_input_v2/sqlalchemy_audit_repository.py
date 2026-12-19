@@ -4,7 +4,7 @@ from typing import override
 
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared.values import RecipientId, TenantId
+from domain.human_input_v2.values import RecipientId, TenantId
 from models.human_input_v2 import (
     FormViewEvent,
     HumanInputAuditEvent,

@@ -69,6 +69,7 @@ from extensions.application_services.files import (
     build_tool_file_downloads,
     build_upload_file_delivery,
 )
+from extensions.application_services.human_input_contacts import HumanInputContacts, build_human_input_contacts
 from extensions.application_services.inner_api import build_inner_api_services
 from extensions.application_services.installation import build_installation_services
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
@@ -469,6 +470,7 @@ class ApplicationServices:
     feature_queries: FeatureQueryService
     file_grants: FileGrantService
     files: FileService
+    human_input_contacts: HumanInputContacts
     human_input_file_uploads: HumanInputFileUploadService
     message_feedbacks: MessageFeedbackService
     message_queries: MessageQueryService
@@ -1136,6 +1138,7 @@ def build_application_services(
             database_client=database_client, repository=file_grant_repository, files=file_service
         ),
         files=file_service,
+        human_input_contacts=build_human_input_contacts(database_client),
         human_input_file_uploads=HumanInputFileUploadService(
             uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=database_client),
             workflow_run_repository=workflow_run_query_repository,

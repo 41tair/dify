@@ -16,7 +16,6 @@ from requests.exceptions import Timeout as RequestsTimeout
 from wechatpy.enterprise import WeChatClient
 from wechatpy.exceptions import WeChatClientException
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
 from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import WeComCredentials
@@ -26,13 +25,11 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestSuccess,
     CredentialTestTimeoutError,
     Directory,
-    DirectoryEntry,
     DirectoryReadFailure,
     IMProviderError,
     MessageAccepted,
     MessageSendingError,
     MessageSendingResult,
-    ProviderUserId,
 )
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator, _Base64JSONLocatorPayload
 from core.human_input_v2.im_integration.adapters.protocols import (
@@ -44,6 +41,8 @@ from core.human_input_v2.im_integration.adapters.protocols import (
     IMMessaging,
     IMWebhookHandler,
 )
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 logger = logging.getLogger(__name__)
 

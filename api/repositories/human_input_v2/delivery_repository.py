@@ -8,9 +8,9 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, NaiveDatetime
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-from core.human_input_v2.shared.values import IMBindingId, RecipientId, TenantId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import IMBindingId, RecipientId, TenantId
 
 
 class SubmissionAuthType(StrEnum):

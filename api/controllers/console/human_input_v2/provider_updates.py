@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, ValidationInfo, field_validator
 
-from core.human_input_v2.entities import EmailProviderType, IMProvider
+from domain.human_input_v2.entities import EmailProviderType, IMProvider
 from services.human_input_v2.credential_update import (
     DingTalkCredentialsUpdate,
     FeishuCredentialsUpdate,

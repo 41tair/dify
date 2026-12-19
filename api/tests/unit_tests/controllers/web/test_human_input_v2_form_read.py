@@ -25,9 +25,9 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
-from core.human_input_v2.shared.values import ContactId, NormalizedEmail, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import Contact, DynamicEmail, OnetimeEmail
+from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.variables.segments import StringSegment
 from libs.external_api import ExternalApi
@@ -41,7 +41,6 @@ from models.human_input_v2 import (
     HumanInputRecipient,
 )
 from models.model import App, AppMode
-from repositories.human_input_v2.contact import ExternalContact
 from repositories.human_input_v2.delivery_repository import (
     DeliveryCreateParams,
     EmailTargetSnapshot,
@@ -59,6 +58,7 @@ from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemy
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
+from services.human_input_v2.contact_contracts import ExternalContact
 from services.human_input_v2.email_otp_service import EmailOtpService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant

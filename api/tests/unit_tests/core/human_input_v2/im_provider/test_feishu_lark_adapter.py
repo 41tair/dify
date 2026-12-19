@@ -14,20 +14,17 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     CorrelationToken,
     CredentialTestFailure,
     CredentialTestFailureKind,
     CredentialTestSuccess,
     Directory,
-    DirectoryEntry,
     DirectoryReadFailure,
     DynamicCardMessagingError,
     MessageAccepted,
     MessageLocator,
     MessageSendingError,
-    ProviderUserId,
     ReplacementError,
     ReplacementErrorKind,
     StaticCardIntent,
@@ -49,6 +46,8 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 
 class FakeSDKGateway:

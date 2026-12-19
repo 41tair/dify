@@ -5,7 +5,6 @@ from typing import Annotated, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Discriminator, Field, field_validator
 
-from core.human_input_v2.entities import DebugChannel
 from core.workflow.nodes.human_input.entities import (
     FormInputConfig,
     TimeoutUnit,
@@ -14,6 +13,7 @@ from core.workflow.nodes.human_input.entities import (
     validate_unique_action_ids,
     validate_unique_input_names,
 )
+from domain.human_input_v2.entities import DebugChannel
 from graphon.entities.base_node_data import BaseNodeData
 
 

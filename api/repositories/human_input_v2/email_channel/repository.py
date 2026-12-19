@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared import TenantId
+from domain.human_input_v2.values import TenantId
 from models.account import Tenant
 from models.human_input_v2 import HumanInputEmailProvider
 

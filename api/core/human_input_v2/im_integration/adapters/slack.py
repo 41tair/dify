@@ -45,7 +45,6 @@ from slack_sdk.web import WebClient
 from slack_sdk.web.slack_response import SlackResponse
 
 from core.human_input import ButtonStyle
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters._provider_logging import log_provider_failure
 from core.human_input_v2.im_integration.adapters.avatar import AvatarReadError, read_avatars
 from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
@@ -58,7 +57,6 @@ from core.human_input_v2.im_integration.adapters.entities import (
     CredentialTestSuccess,
     CredentialTestTimeoutError,
     Directory,
-    DirectoryEntry,
     DirectoryReadFailure,
     DynamicCardMessagingError,
     EventAcceptance,
@@ -72,7 +70,6 @@ from core.human_input_v2.im_integration.adapters.entities import (
     MessageAccepted,
     MessageSendingError,
     MessageSendingResult,
-    ProviderUserId,
     ReplacementError,
     ReplacementErrorKind,
     StaticCardIntent,
@@ -98,6 +95,8 @@ from core.human_input_v2.resolved_form import (
     ResolvedForm,
     SelectInput,
 )
+from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
+from domain.human_input_v2.entities import IMProvider
 
 logger = logging.getLogger(__name__)
 

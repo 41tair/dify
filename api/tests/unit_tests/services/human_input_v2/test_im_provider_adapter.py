@@ -6,8 +6,6 @@ import inspect
 
 import pytest
 
-from core.human_input_v2.entities import IMProvider
-from core.human_input_v2.im_integration import adapters
 from core.human_input_v2.im_integration.adapters import (
     DingTalkCredentials,
     FeishuCredentials,
@@ -26,6 +24,8 @@ from core.human_input_v2.im_integration.adapters.feishu_lark import (
 from core.human_input_v2.im_integration.adapters.ms_teams import MSTeamsIMProviderAdapter
 from core.human_input_v2.im_integration.adapters.slack import SlackIMProviderAdapter
 from core.human_input_v2.im_integration.adapters.wecom import WeComIMProviderAdapter
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_integration import adapters
 
 _CASES: tuple[tuple[IMProviderCredentials, type[object]], ...] = (
     (

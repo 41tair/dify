@@ -1892,10 +1892,10 @@ def test_mixed_human_input_versions_preserve_order_and_wire_payloads(sqlite_paus
     from pydantic import SecretStr
 
     from core.human_input_v2.resolved_form import ResolvedForm, SelectInput
-    from core.human_input_v2.shared.values import TenantId
     from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+    from domain.human_input_v2.values import TenantId
     from graphon.entities.pause_reason import SchedulingPause
     from repositories.human_input_v2.form_repository import Form
 

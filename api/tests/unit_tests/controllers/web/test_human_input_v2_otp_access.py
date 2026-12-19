@@ -43,7 +43,7 @@ def test_access_uses_page_locale_or_english_default(app: Flask, payload: dict[st
 
 def test_access_rate_limit_preserves_error_code_and_retry_after(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
 
-    from services.human_input_v2.email_otp_service import EmailOtpError, OtpFailure
+    from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
 
     def rate_limited(_self: EmailOtpService, form_token: str, *, ip_address: str | None = None) -> AccessChallenge:
         assert form_token == "form-token"

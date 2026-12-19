@@ -1,6 +1,5 @@
 """Infrastructure-free historical synchronization and reconciliation boundary."""
 
-from .binding_commands import ContactIMBindingView, IMBindingCommandError, IMBindingCommandErrorCode
 from .change_log import (
     IMBindingChangeSnapshot,
     IMIdentityChangeSnapshot,
@@ -9,12 +8,11 @@ from .change_log import (
     IMReconciliationSnapshot,
     IMReconciliationSubjectKind,
 )
-from .ports import (
+from .outcomes import (
     ActiveRunDecision,
     ActiveRunDecisionKind,
     ApplyReconciliationResult,
     ApplyReconciliationStatus,
-    IMSyncRepository,
     ResolvedReconciliationWarning,
 )
 from .records import OpaqueProviderPayload
@@ -63,15 +61,12 @@ __all__ = [
     "ApplyReconciliationStatus",
     "BlockedReconciliation",
     "ContactEmailMatchState",
-    "ContactIMBindingView",
     "CreateIMBinding",
     "CurrentIMBindingState",
     "CurrentIMIdentityState",
     "DeleteIMBinding",
     "ExistingIMIdentityRef",
     "IMBindingChangeSnapshot",
-    "IMBindingCommandError",
-    "IMBindingCommandErrorCode",
     "IMBindingMutation",
     "IMChannelRevision",
     "IMIdentityChangeSnapshot",
@@ -83,7 +78,6 @@ __all__ = [
     "IMReconciliationOperation",
     "IMReconciliationSnapshot",
     "IMReconciliationSubjectKind",
-    "IMSyncRepository",
     "IMSyncRun",
     "NewIMIdentityRef",
     "OpaqueProviderPayload",

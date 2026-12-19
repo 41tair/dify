@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import NaiveDatetime
 
-from core.human_input_v2.shared import (
+from domain.human_input_v2.values import (
     AccountId,
     EmailProviderId,
     NormalizedEmail,

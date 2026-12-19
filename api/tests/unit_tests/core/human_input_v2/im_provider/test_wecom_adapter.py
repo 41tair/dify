@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from wechatpy.enterprise import WeChatClient
 from wechatpy.exceptions import WeChatClientException
 
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.im_integration.adapters import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -19,6 +18,7 @@ from core.human_input_v2.im_integration.adapters import (
     WeComCredentials,
 )
 from core.human_input_v2.im_integration.adapters.entities import IMProviderError
+from domain.human_input_v2.entities import IMProvider
 
 
 class _Consumer:

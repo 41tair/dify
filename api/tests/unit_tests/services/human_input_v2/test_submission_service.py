@@ -14,25 +14,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from context.file_access import FileAccessScope, bind_file_access_scope
-from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.resolved_form import ResolvedForm
-from core.human_input_v2.shared.values import RecipientId, TenantId
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.values import IMChannelId, RecipientId, TenantId
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
 from repositories.human_input_v2.delivery_repository import DeliveryCreateParams
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
-from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.human_input_v2.email_otp_service import EmailOtpError
+from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError
 from services.human_input_v2.form_service import AccountInitiator
 from services.human_input_v2.submission_service import (
-    HumanInputFormError,
     HumanInputSubmissionService,
     IMFormActor,
     ServiceAPIFormActor,

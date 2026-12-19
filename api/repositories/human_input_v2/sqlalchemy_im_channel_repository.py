@@ -11,13 +11,12 @@ from sqlalchemy.engine import CursorResult, Result
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.shared import AccountId, DeploymentScope, TenantId, WorkspaceScope
+from domain.human_input_v2.values import AccountId, DeploymentScope, IMChannelId, TenantId, WorkspaceScope
 from models.human_input_v2 import HumanInputIMChannel
 
 from .im_channel_repository import (
     IMChannel,
     IMChannelAlreadyConfiguredError,
-    IMChannelId,
     IMWebhookChannelRoute,
     StaleIMChannelWriteError,
     WebhookId,

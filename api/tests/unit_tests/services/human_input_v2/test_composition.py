@@ -11,12 +11,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.entities.app_invoke_entities import build_dify_run_context
 from core.db.session_factory import session_factory
 from core.helper import encrypter
-from core.human_input_v2.shared.values import AccountId, TenantId
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
+from domain.human_input_v2.values import AccountId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from graphon.engine import Engine

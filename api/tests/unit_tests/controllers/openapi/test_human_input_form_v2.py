@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from constants.oauth_bearer import TokenType
 from controllers.openapi.auth.data import AuthContext
 from core.human_input_v2.resolved_form import ParagraphInput, ResolvedForm, UserAction
-from core.human_input_v2.shared.values import ContactId, TenantId
 from core.workflow.nodes.human_input.enums import ButtonStyle, HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import Initiator
+from domain.human_input_v2.values import ContactId, TenantId
 from enums import DeploymentEdition, WebAppAccessMode
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now

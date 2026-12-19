@@ -6,7 +6,7 @@ import pytest
 from cryptography.fernet import Fernet
 from pydantic import JsonValue
 
-from core.human_input_v2.entities import IMProvider
+from domain.human_input_v2.entities import IMProvider
 from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from services.human_input_v2.im_credential_codec import IMCredentialCodec, IMCredentialError
 
