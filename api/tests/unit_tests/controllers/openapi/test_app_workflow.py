@@ -61,7 +61,7 @@ from models.account import Account, Tenant
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowType
-from services.entities.upload_file import FileUploadActor
+from services.entities.upload_file import FileUploadActor, FileUploadContext
 from services.errors.evaluation import EvaluationDisabledError, EvaluationPlanRequiredError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.graph_diff import draft_token
@@ -447,10 +447,9 @@ def test_run_draft_node_merges_local_files_into_the_inputs(
         inputs: object,
         files: object,
         *,
-        actor: FileUploadActor,
-        tenant_id: str,
+        uploader: FileUploadContext,
     ) -> dict[str, object]:
-        merges.append((inputs, files, actor, tenant_id))
+        merges.append((inputs, files, uploader.actor, uploader.tenant_id))
         return {"x": 1, "doc": {"id": "file-1"}}
 
     node_runs: list[dict[str, object]] = []

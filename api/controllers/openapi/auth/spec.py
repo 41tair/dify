@@ -19,7 +19,7 @@ from constants.oauth_bearer import Scope, TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
 
-type AdmissionContext = Literal["orm", "workspace", "app"]
+type AdmissionContext = Literal["orm", "workspace", "app", "upload"]
 
 
 class Kind(StrEnum):
@@ -111,7 +111,8 @@ class EndpointSpec:
 
     `context` selects the handler's `ctx` argument and admission Session lifetime.
     `"orm"` keeps the Session open for the handler; all other values commit and
-    close it before the handler runs. `None` omits the `ctx` argument; admission
+    close it before the handler runs. `"upload"` binds the resolved file creator and tenant,
+    including an app-scoped EndUser for SSO. `None` omits the `ctx` argument; admission
     requirements still run for every endpoint.
     """
 

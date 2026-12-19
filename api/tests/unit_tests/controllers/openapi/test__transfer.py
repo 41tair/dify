@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -15,23 +15,22 @@ from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_FILE_RESULT
 from constants.oauth_bearer import TokenType
-from controllers.openapi._errors import OpenApiErrorCode, UploadTooLarge
+from controllers.openapi._errors import OpenApiErrorCode, TransfersBusy, UploadTooLarge
 from controllers.openapi._transfer import FileResult, answers_file_as_transfer
 from controllers.openapi.auth.data import AuthContext
 from models import Account
 from services.skill_management_service import PublishedSkillArchive, SkillManagementService
+from tests.unit_tests.controllers.openapi.conftest import RecordingFiles
 from tests.unit_tests.controllers.openapi.test_transfers import (
     _HOST,
     _LIMITS,
     TransferWorld,
-    _RecordingFiles,
     _uploaded_with_json,
     as_login,
-    recording_files,
     world,
 )
 
-__all__ = ["recording_files", "world"]
+__all__ = ["world"]
 
 _SKILL_ID = "11111111-1111-4111-8111-111111111111"
 _ZIP = b"PK\x05\x06" + b"\0" * 18
@@ -112,7 +111,7 @@ def test_the_result_id_goes_straight_into_a_file_field(
     world: TransferWorld,
     openapi_app: Flask,
     caller_id: uuid.UUID,
-    recording_files: _RecordingFiles,
+    recording_files: RecordingFiles,
 ) -> None:
     with _as_caller(openapi_app, caller_id, _ASK_FOR_TRANSFER):
         result, _status = answers_file_as_transfer(lambda: _attachment(b"pkg", "pkg.zip"))()
@@ -148,6 +147,30 @@ def test_close_callbacks_run_after_parking(world: TransferWorld, openapi_app: Fl
 
     assert blobs_at_close == [0]
     assert len(world.blobs.files) == 1
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_parking_always_closes_the_file_on_read_or_slot_failure(
+    world: TransferWorld, openapi_app: Flask, caller_id: uuid.UUID, busy: bool
+) -> None:
+    """A failed transfer must close the source response even before its first byte."""
+    events: list[str] = []
+
+    def chunks() -> Iterator[bytes]:
+        events.append("read")
+        yield b"partial"
+        raise OSError("read failed")
+
+    response = Response(chunks(), direct_passthrough=True)
+    response.call_on_close(lambda: events.append("closed"))
+    if busy:
+        for _ in range(_LIMITS.max_active):
+            assert world.service.take_slot()
+    with _as_caller(openapi_app, caller_id, _ASK_FOR_TRANSFER):
+        with pytest.raises(TransfersBusy if busy else OSError):
+            answers_file_as_transfer(lambda: response)()
+    assert events == (["closed"] if busy else ["read", "closed"])
+    assert world.blobs.files == {}
 
 
 def test_a_file_above_the_limit_is_refused_with_the_limit(

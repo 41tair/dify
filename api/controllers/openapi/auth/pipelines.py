@@ -12,7 +12,7 @@ from werkzeug.exceptions import Forbidden
 
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.context import Context, file_upload_context
 from controllers.openapi.auth.data import reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
 from controllers.openapi.auth.loaders import load_caller, route_has_app
@@ -66,6 +66,8 @@ class Pipeline:
                     handler_call = partial(call, ctx=ctx)
                 case "workspace":
                     handler_call = partial(call, ctx=ctx.request_context)
+                case "upload":
+                    handler_call = partial(call, ctx=file_upload_context(ctx))
                 case "app":
                     app_context = AppRequestContext(tenant_id=ctx.app.tenant_id, app_id=ctx.app.id)
                     handler_call = partial(call, ctx=app_context)

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 
 from controllers.openapi._models import FileUploadPayload
+from controllers.openapi.auth.context import end_read_transaction, file_upload_context
 from controllers.openapi.auth.requirements import CheckWorkspaceMember
 from controllers.openapi.files import AppFileUploadApi
 from models import Account, App
@@ -47,17 +48,16 @@ class TestAppFileUpload:
             file=FileStorage(stream=BytesIO(content), filename="note.txt", content_type="text/plain")
         )
         with app.test_request_context(f"/openapi/v1/apps/{app_model.id}/files", method="POST"):
-            result = vars(api.post)["__handler__"](
-                api,
-                context_for(
-                    account,
-                    session=db_session_with_containers,
-                    view_args={"app_id": app_model.id},
-                    requirements=(CheckWorkspaceMember(),),
-                ),
-                app_model.id,
-                body=body,
+            app_id = app_model.id
+            admission = context_for(
+                account,
+                session=db_session_with_containers,
+                view_args={"app_id": app_id},
+                requirements=(CheckWorkspaceMember(),),
             )
+            uploader = file_upload_context(admission)
+            end_read_transaction(admission)
+            result = vars(api.post)["__handler__"](api, uploader, app_id, body=body)
 
         assert result.id
         assert result.name == "note.txt"

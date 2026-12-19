@@ -121,6 +121,11 @@ class SystemFeatureService:
         return deployment_edition == DeploymentEdition.CLOUD
 
     @staticmethod
+    def supports_openapi_file_transfers() -> bool:
+        """Enable transfer preparation, byte routes and file references exactly while OpenAPI MCP is on."""
+        return dify_config.OPENAPI_MCP_ENABLED
+
+    @staticmethod
     def supports_openapi_external_sso() -> bool:
         """Return the deployment capability without consulting a license or a caller.
 

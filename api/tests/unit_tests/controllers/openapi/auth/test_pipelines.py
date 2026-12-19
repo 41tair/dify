@@ -41,6 +41,7 @@ from machinery.context import AppRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED
 from services.app_service import AppService
 from services.enterprise.enterprise_service import WebAppAccessMode
+from services.entities.upload_file import FileUploadActor, FileUploadContext
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
@@ -272,7 +273,7 @@ def test_every_registrable_subject_has_a_pipeline() -> None:
 
 
 @pytest.mark.parametrize("handler_raises", [False, True])
-@pytest.mark.parametrize("context_kind", ["orm", "workspace", "app", None])
+@pytest.mark.parametrize("context_kind", ["orm", "workspace", "app", "upload", None])
 def test_context_injection_and_admission_session_lifetime(
     app: Flask,
     sqlite_session: Session,
@@ -303,6 +304,10 @@ def test_context_injection_and_admission_session_lifetime(
             assert isinstance(ctx, RequestContext)
             assert (ctx.account_id, ctx.active_workspace_id) == (ACCOUNT_ID, TENANT_ID)
             assert (ctx.request_id, ctx.trace_id) == ("admission-request", "admission-trace")
+        elif context_kind == "upload":
+            assert ctx == FileUploadContext(
+                actor=FileUploadActor(id=ACCOUNT_ID, creator_role=subject.caller_role), tenant_id=TENANT_ID
+            )
         elif context_kind == "app":
             assert isinstance(ctx, AppRequestContext)
             assert (ctx.app_id, ctx.tenant_id) == (APP_ID, TENANT_ID)

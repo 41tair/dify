@@ -1,7 +1,6 @@
 """Composition root for application services used by transport adapters."""
 
 import logging
-import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -69,10 +68,12 @@ from extensions.application_services.external_agents import ExternalAgentService
 from extensions.application_services.file_scans import FileScanServices, build_file_scans
 from extensions.application_services.files import (
     build_file_grant_service,
+    build_file_transfer_service,
     build_plugin_file_uploads,
     build_remote_file_service,
     build_tool_file_downloads,
     build_upload_file_delivery,
+    input_file_limits,
     upload_limits,
 )
 from extensions.application_services.human_input_channels import build_human_input_channels
@@ -143,7 +144,6 @@ from repositories.conversation_variable_repository import ConversationVariableRe
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
-from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
@@ -241,14 +241,7 @@ from services.file_adapters import build_file_service
 from services.file_grant_service import FileGrantService
 from services.file_request_service import FileRequestService
 from services.file_service import FileService
-from services.file_transfer import (
-    BUSY_RETRY_AFTER,
-    DOWNLOAD_LINK_LIFE,
-    MAX_UNPACKED_FILES,
-    UPLOAD_LINK_LIFE,
-    FileTransferService,
-    TransferLimits,
-)
+from services.file_transfer import FileTransferService
 from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.human_input_v2.workspace_channels import WorkspaceChannels
 from services.init_validation_service import InitValidationService
@@ -378,7 +371,6 @@ from tasks.mail_inner_task import enqueue_inner_mail
 from tasks.mail_log_export_task import dispatch_log_export_email
 
 _EXTENSION_KEY = "application_services"
-_TRANSFER_TOKEN_BYTES = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,6 +478,7 @@ class ApplicationServices:
     step_by_step_tour: StepByStepTourService
     recommended_app_queries: RecommendedAppQueryService
     recommended_app_packages: RecommendedAppPackageService
+    input_file_limits: Callable[[int], dict[str, int]]
     upload_limits: Callable[[str], dict[str, int]]
     remote_files: RemoteFileService
     saved_messages: SavedMessageService
@@ -555,26 +548,6 @@ def _build_oauth_device_service(
         ),
         external_approval_limiter=RedisExternalApprovalLimiter(redis=redis),
         settings=DifyConfigOAuthDeviceSettings(),
-    )
-
-
-def _build_file_transfer_service(*, database_client: sessionmaker[Session]) -> FileTransferService:
-    return FileTransferService(
-        transfers=SQLAlchemyFileTransferRepository(session_factory=database_client),
-        blobs=storage,
-        limits=TransferLimits(
-            ttl=timedelta(seconds=dify_config.FILE_TRANSFER_TTL_SECONDS),
-            upload_link_life=UPLOAD_LINK_LIFE,
-            download_link_life=DOWNLOAD_LINK_LIFE,
-            max_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
-            max_unpacked_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
-            max_unpacked_files=MAX_UNPACKED_FILES,
-            max_per_owner=dify_config.FILE_TRANSFER_MAX_PER_OWNER,
-            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
-            busy_retry_after=BUSY_RETRY_AFTER,
-        ),
-        now=naive_utc_now,
-        new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
     )
 
 
@@ -1114,6 +1087,7 @@ def build_application_services(
         files=file_service,
         human_input_channels=build_human_input_channels(database_client),
         human_input_contacts=build_human_input_contacts(database_client),
+        input_file_limits=input_file_limits,
         upload_limits=upload_limits,
         human_input_file_uploads=HumanInputFileUploadService(
             uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=database_client),
@@ -1189,7 +1163,7 @@ def build_application_services(
             run_time_limit=timedelta(seconds=dify_config.WORKFLOW_MAX_EXECUTION_TIME),
             paused_job_life=timedelta(seconds=dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS),
         ),
-        file_transfers=_build_file_transfer_service(database_client=database_client),
+        file_transfers=build_file_transfer_service(database_client=database_client),
         trial_apps=build_trial_app_services(
             trial_apps=trial_apps,
             app_generation=app_generation,

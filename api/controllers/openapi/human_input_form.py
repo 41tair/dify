@@ -23,7 +23,7 @@ from controllers.common.human_input_v2_errors import (
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint, op_of
 from controllers.openapi._errors import HumanInputFormNotFound, RecipientSurfaceMismatch
-from controllers.openapi._files import end_read_transaction, merge_files
+from controllers.openapi._files import merge_files
 from controllers.openapi._hints import attach_stream_hints
 from controllers.openapi._models import (
     FormSubmitResponse,
@@ -31,7 +31,7 @@ from controllers.openapi._models import (
     HumanInputFormDefinitionResponse,
     OpenApiFormSubmitPayload,
 )
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context
 from controllers.openapi.auth.loaders import PathParam, load_app
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
@@ -52,7 +52,6 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
 from models.model import App
-from services.entities.upload_file import FileUploadActor
 from services.human_input_service import FormNotFoundError, HumanInputService
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.human_input_v2.submission_service import HumanInputSubmissionService, WebAppFormActor
@@ -245,13 +244,8 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
                 v2_form = v2_service.authorize_openapi_form(actor=actor, form_token=form_token)
                 _ensure_form_belongs_to_app(v2_form, ctx.app)
                 if body.files:
-                    end_read_transaction(ctx.session)
-                inputs = merge_files(
-                    body.inputs,
-                    body.files,
-                    actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-                    tenant_id=ctx.workspace.id,
-                )
+                    end_read_transaction(ctx)
+                inputs = merge_files(body.inputs, body.files, uploader=file_upload_context(ctx))
                 submitted_form = v2_service.submit_openapi_form(
                     actor=actor, form_token=form_token, action=body.action, inputs=inputs
                 )
@@ -273,13 +267,8 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
             raise BadRequest("Form recipient type is invalid")
 
         if body.files:
-            end_read_transaction(ctx.session)
-        inputs = merge_files(
-            body.inputs,
-            body.files,
-            actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-            tenant_id=ctx.workspace.id,
-        )
+            end_read_transaction(ctx)
+        inputs = merge_files(body.inputs, body.files, uploader=file_upload_context(ctx))
 
         try:
             service.submit_form_by_token(

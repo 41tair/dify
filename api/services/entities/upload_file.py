@@ -15,6 +15,14 @@ class FileUploadActor:
 
 
 @dataclass(frozen=True, slots=True)
+class FileUploadContext:
+    """The admitted resource tenant and actual creator, which can differ from the token owner."""
+
+    actor: FileUploadActor
+    tenant_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class UploadFileRecord:
     """Detached UploadFile values shared by services and persistence adapters."""
 

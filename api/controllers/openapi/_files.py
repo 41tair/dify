@@ -1,15 +1,7 @@
-"""Turn ``UploadPart`` values into the file mappings the core expects.
+"""Map validated OpenAPI file parts to inputs without reading an app or its variable configuration.
 
-The part name says where a file goes; nothing here reads the app. ``files[<name>]``
-becomes ``inputs[<name>]``, and the ``[]`` list marker on the part name is what makes
-a list. The core validates the result against the variable's own config, exactly as
-it does for a hand-written mapping. Remote URLs and reused upload ids are sent as
-mappings inside ``inputs``, the same as on every other Dify API.
-
-Every mapping carries a ``type``: ``build_from_mapping`` validates ``mapping["type"]
-or FileType.CUSTOM`` against the variable's upload config, and ``custom`` is refused
-by every normally configured file variable. The type comes from the core's own
-``standardize_file_type`` over the stored upload row.
+The multipart parser preserves scalar versus list placement. Check names and upload in request order,
+so a later conflict does not read the conflicting stream or undo earlier uploads.
 """
 
 from __future__ import annotations
@@ -17,31 +9,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest
 
-import services
 from controllers.common.errors import BlockedFileExtensionError, FileTooLargeError, UnsupportedFileTypeError
 from controllers.openapi._errors import FilenameNotExists, InvalidFilePart
 from extensions.ext_application_services import application_services
-from graphon.file import FileTransferMethod, standardize_file_type
-from services.entities.upload_file import FileUploadActor, UploadFileRecord
-
-FileMapping = dict[str, Any]
-
-
-def end_read_transaction(session: Session) -> None:
-    """Close the transaction the router's loaders opened before a handler writes to object storage.
-
-    `api/AGENTS.md` keeps external I/O out of open transactions. The router's sessions do
-    not expire on commit, so the rows the requirements loaded stay readable afterwards,
-    and the service that runs next begins its own transaction on the same session.
-    """
-    session.commit()
+from services.entities.upload_file import FileUploadContext, UploadFileRecord
+from services.errors import file as upload_errors
+from services.file_service import local_file_input
 
 
-def upload(part: FileStorage, *, actor: FileUploadActor, tenant_id: str) -> UploadFileRecord:
+def upload(part: FileStorage, *, uploader: FileUploadContext) -> UploadFileRecord:
     """Upload under the creator and resource tenant resolved by admission."""
     if not part.mimetype:
         raise UnsupportedFileTypeError()
@@ -52,49 +31,47 @@ def upload(part: FileStorage, *, actor: FileUploadActor, tenant_id: str) -> Uplo
             filename=part.filename,
             content=part.stream.read(),
             mimetype=part.mimetype,
-            actor=actor,
-            tenant_id=tenant_id,
+            actor=uploader.actor,
+            tenant_id=uploader.tenant_id,
         )
-    except services.errors.file.FileTooLargeError as exc:
+    except upload_errors.FileTooLargeError as exc:
         raise FileTooLargeError(exc.description) from exc
-    except services.errors.file.UnsupportedFileTypeError as exc:
+    except upload_errors.UnsupportedFileTypeError as exc:
         raise UnsupportedFileTypeError() from exc
-    except services.errors.file.BlockedFileExtensionError as exc:
+    except upload_errors.BlockedFileExtensionError as exc:
         raise BlockedFileExtensionError(exc.description) from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
 
 
-def _mapping(part: FileStorage, *, actor: FileUploadActor, tenant_id: str) -> FileMapping:
-    uploaded = upload(part, actor=actor, tenant_id=tenant_id)
-    mime_type = uploaded.mime_type or part.mimetype
-    if mime_type is None:
-        raise UnsupportedFileTypeError()
-    return {
-        "transfer_method": FileTransferMethod.LOCAL_FILE,
-        "upload_file_id": uploaded.id,
-        "type": standardize_file_type(extension="." + uploaded.extension, mime_type=mime_type),
-    }
+def _mapping(part: FileStorage, *, uploader: FileUploadContext) -> dict[str, str]:
+    """Use persisted upload metadata, falling back to the validated part MIME for older records."""
+    uploaded = upload(part, uploader=uploader)
+    try:
+        return local_file_input(uploaded, fallback_mime=part.mimetype)
+    except upload_errors.UnsupportedFileTypeError as error:
+        raise UnsupportedFileTypeError() from error
 
 
 def materialize(
-    value: FileStorage | list[FileStorage], *, actor: FileUploadActor, tenant_id: str
-) -> FileMapping | list[FileMapping]:
+    value: FileStorage | list[FileStorage], *, uploader: FileUploadContext
+) -> dict[str, str] | list[dict[str, str]]:
+    """Upload each part once, preserving the list marker even on a single element."""
     if isinstance(value, list):
-        return [_mapping(part, actor=actor, tenant_id=tenant_id) for part in value]
-    return _mapping(value, actor=actor, tenant_id=tenant_id)
+        return [_mapping(part, uploader=uploader) for part in value]
+    return _mapping(value, uploader=uploader)
 
 
 def merge_files(
     inputs: Mapping[str, Any],
     files: Mapping[str, FileStorage | list[FileStorage]] | None,
     *,
-    actor: FileUploadActor,
-    tenant_id: str,
+    uploader: FileUploadContext,
 ) -> dict[str, Any]:
+    """Copy input values and upload each non-conflicting name in order."""
     merged = dict(inputs)
     for name, value in (files or {}).items():
         if name in merged:
             raise InvalidFilePart(f"files[{name}]: {name} is also given in inputs")
-        merged[name] = materialize(value, actor=actor, tenant_id=tenant_id)
+        merged[name] = materialize(value, uploader=uploader)
     return merged

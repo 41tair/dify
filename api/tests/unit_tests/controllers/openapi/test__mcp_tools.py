@@ -46,16 +46,14 @@ from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSu
 from controllers.openapi.transfers import PREPARE_UPLOAD_OP
 from core.mcp import types as mcp_types
 from services.skill_management_service import PublishedSkillArchive, SkillManagementService
-from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld, RecordingFiles
 from tests.unit_tests.controllers.openapi.test_transfers import (
     _HOST,
     TransferWorld,
-    _RecordingFiles,
-    recording_files,
     world,
 )
 
-__all__ = ["recording_files", "world"]
+__all__ = ["world"]
 
 _PERSONAL = "dpat_x"
 _WORKSPACE = "sk-x"
@@ -732,7 +730,7 @@ def test_a_file_result_reaches_the_agent_as_json(
 
 
 def test_send_use_and_fetch_through_the_four_tools(
-    openapi_app: Flask, world: TransferWorld, recording_files: _RecordingFiles
+    openapi_app: Flask, world: TransferWorld, recording_files: RecordingFiles
 ) -> None:
     with openapi_app.test_request_context(base_url=_HOST):
         prepared = json.loads(_text(_run(CallTool.WRITE, {"op": PREPARE_UPLOAD_OP, "input": {}})))

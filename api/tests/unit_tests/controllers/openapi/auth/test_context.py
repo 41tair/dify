@@ -6,13 +6,15 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
-from controllers.openapi.auth.context import Context, RouteContractError
+from controllers.openapi.auth.context import Context, RouteContractError, file_upload_context
 from controllers.openapi.auth.requirements import CheckWorkspaceMember
+from enums.creator import CreatorUserRole
 from machinery.context import RequestContext
 from machinery.logging_context import clear_request_context, init_request_context
 from models import TenantAccountJoin
 from models.account import TenantAccountRole
 from models.model import EndUser
+from services.entities.upload_file import FileUploadActor, FileUploadContext
 from tests.e2e_tests.containers.controllers.openapi.conftest import context_for
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -25,6 +27,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     make_membership,
     make_tenant,
     persist,
+    sso_subject,
 )
 
 """The store hands handlers what the route loaded, and nothing else."""
@@ -35,6 +38,7 @@ READERS: dict[str, Callable[[Context], object]] = {
     "workspace": lambda ctx: ctx.workspace,
     "workspace_role": lambda ctx: ctx.workspace_role,
     "caller": lambda ctx: ctx.caller,
+    "file_upload": file_upload_context,
     "account": lambda ctx: ctx.account,
     "end_user": lambda ctx: ctx.end_user,
     "request_context": lambda ctx: ctx.request_context,
@@ -46,6 +50,20 @@ def test_an_unloaded_slot_is_an_error_not_a_fetch(sqlite_session: Session, read:
     ctx = make_ctx(sqlite_session)
     with pytest.raises(RouteContractError, match="was not loaded"):
         read(ctx)
+
+
+def test_external_upload_uses_the_resolved_app_end_user_after_admission_closes(sqlite_session: Session) -> None:
+    """The token owns transfers, while a persisted upload belongs to the resolved app user."""
+    ctx = make_ctx(sqlite_session, sso_subject(), app_id=APP_ID)
+    ctx._workspace = make_tenant()
+    ctx._caller = EndUser(id="app-end-user")
+    uploader = file_upload_context(ctx)
+    sqlite_session.close()
+
+    assert uploader == FileUploadContext(
+        actor=FileUploadActor(id="app-end-user", creator_role=CreatorUserRole.END_USER), tenant_id=TENANT_ID
+    )
+    assert uploader.actor.id != ctx.caller_identity.account_id
 
 
 def test_the_caller_is_read_as_what_it_is(sqlite_session: Session) -> None:

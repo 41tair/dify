@@ -26,7 +26,7 @@ from werkzeug.test import TestResponse
 
 from constants import BYTES_PER_MIB, HEADER_NAME_IDEMPOTENCY_KEY
 from constants.oauth_bearer import TokenType
-from controllers.openapi import _files, _transfer, transfers
+from controllers.openapi import _transfer, transfers
 from controllers.openapi._catalog import current_catalog
 from controllers.openapi._contract import accepts
 from controllers.openapi._errors import (
@@ -53,7 +53,6 @@ from machinery.context import RequestContext
 from models.account import Account
 from models.model import AppMode
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
-from services.entities.upload_file import FileUploadActor
 from services.file_transfer import (
     FileTransferService,
     IncomingFile,
@@ -65,7 +64,7 @@ from services.run_job import RunResult
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
 from services.skill_management_service import SkillManagementService
 from tests.helpers.unit.libs.zip_builder import zip_bytes
-from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, RecordingFiles
 from tests.unit_tests.controllers.openapi.test__stream_result import (
     AS_JOB,
     STREAMED_RUN_ID,
@@ -181,6 +180,24 @@ def test_prepare_returns_an_id_a_url_on_the_callers_host_and_both_commands(world
     assert body["upload_before"] == to_utc_iso(world.clock.current + _LIMITS.upload_link_life)
     assert body["expires_at"] == to_utc_iso(world.clock.current + _LIMITS.ttl)
     assert body["upload_before"].endswith("Z")
+
+
+def test_prepare_reports_the_current_upload_policy_capped_by_the_transfer(
+    world: TransferWorld, config_overrides: Callable[..., None]
+) -> None:
+    world.install(dataclasses.replace(_LIMITS, max_bytes=4 * BYTES_PER_MIB))
+    config_overrides(
+        UPLOAD_IMAGE_FILE_SIZE_LIMIT=1,
+        UPLOAD_AUDIO_FILE_SIZE_LIMIT=2,
+        UPLOAD_VIDEO_FILE_SIZE_LIMIT=5,
+        UPLOAD_FILE_SIZE_LIMIT=3,
+    )
+    assert world.prepare().get_json()["app_file_max_bytes"] == {
+        "image": BYTES_PER_MIB,
+        "audio": 2 * BYTES_PER_MIB,
+        "video": 4 * BYTES_PER_MIB,
+        "other": 3 * BYTES_PER_MIB,
+    }
 
 
 def test_prepare_for_a_folder_streams_the_zip_into_the_send_command(world: TransferWorld) -> None:
@@ -419,36 +436,6 @@ class _Named(BaseModel):
     note: str = ""
 
 
-@dataclass(frozen=True)
-class _StoredUpload:
-    id: str
-    name: str
-    size: int
-    mime_type: str
-
-    @property
-    def extension(self) -> str:
-        return self.name.rpartition(".")[2]
-
-
-@dataclass
-class _RecordingFiles:
-    received: list[tuple[str, bytes, str]] = field(default_factory=list)
-    uploaders: list[tuple[str, CreatorUserRole, str]] = field(default_factory=list)
-
-    def upload_file(
-        self, *, filename: str, content: bytes, mimetype: str, actor: FileUploadActor, tenant_id: str
-    ) -> _StoredUpload:
-        self.received.append((filename, content, mimetype))
-        self.uploaders.append((actor.id, actor.creator_role, tenant_id))
-        return _StoredUpload(id=str(uuid.UUID(int=9)), name=filename, size=len(content), mime_type=mimetype)
-
-
-@dataclass(frozen=True)
-class _FilesOnly:
-    files: _RecordingFiles
-
-
 def _received(world: TransferWorld, content: bytes, name: str, *, folder: bool = False) -> str:
     """Postcondition: the id of a transfer of ``_OWNER`` holding ``content``."""
     ticket = world.service.prepare(str(_OWNER), folder=folder)
@@ -480,15 +467,8 @@ def _uploaded_with_json(world: TransferWorld, body: dict[str, object]) -> TestRe
     return world.post(f"/openapi/v1/apps/{world.caller.app_id}/files", json=body, headers=world.caller.headers)
 
 
-@pytest.fixture
-def recording_files(monkeypatch: pytest.MonkeyPatch) -> _RecordingFiles:
-    files = _RecordingFiles()
-    monkeypatch.setattr(_files, "application_services", lambda: _FilesOnly(files=files))
-    return files
-
-
 def test_json_file_field_takes_a_file_transfer(
-    world: TransferWorld, recording_files: _RecordingFiles, sqlite_session: Session
+    world: TransferWorld, recording_files: RecordingFiles, sqlite_session: Session
 ) -> None:
     prepared = world.prepare().get_json()
     world.upload(prepared["upload_url"], content=b"%PDF", name="r.pdf")
@@ -529,7 +509,7 @@ def test_a_folder_transfer_becomes_a_path_mapping(world: TransferWorld, openapi_
 
 
 def test_a_folder_id_in_a_single_file_field_is_a_400_that_says_what_to_send(
-    world: TransferWorld, recording_files: _RecordingFiles
+    world: TransferWorld, recording_files: RecordingFiles
 ) -> None:
     world.install(_ZIP_LIMITS)
     prepared = world.prepare(folder=True).get_json()
@@ -661,7 +641,7 @@ def test_the_read_transaction_is_ended_before_a_transfer_is_loaded(
 
 @pytest.mark.usefixtures("every_slot_taken")
 def test_an_operation_that_reads_a_transfer_gets_429_when_no_slot_is_free(
-    world: TransferWorld, recording_files: _RecordingFiles
+    world: TransferWorld, recording_files: RecordingFiles
 ) -> None:
     doc = world.service.prepare("anyone", folder=False).transfer.id
 
@@ -780,7 +760,7 @@ def test_with_transfers_off_the_byte_route_answers_503_and_moves_no_bytes(
 
 def test_with_transfers_off_an_id_in_a_file_field_answers_503_and_the_operation_does_not_run(
     world: TransferWorld,
-    recording_files: _RecordingFiles,
+    recording_files: RecordingFiles,
     config_overrides: Callable[..., None],
 ) -> None:
     prepared = world.prepare().get_json()
@@ -804,7 +784,7 @@ _DOC_NAME = "r.pdf"
 class _StreamWorld:
     transfers: TransferWorld
     jobs: JobWorld
-    recording_files: _RecordingFiles
+    recording_files: RecordingFiles
     slot_free_when_read: list[bool] = field(default_factory=list)
 
     def received_id(self) -> str:
@@ -852,7 +832,7 @@ class _StreamWorld:
 @pytest.fixture
 def stream_world(
     world: TransferWorld,
-    recording_files: _RecordingFiles,
+    recording_files: RecordingFiles,
     account_application_services: ApplicationServices,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,

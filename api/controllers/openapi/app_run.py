@@ -34,7 +34,7 @@ from controllers.openapi._errors import (
     TestCredentialsNotReady,
     require_uuid,
 )
-from controllers.openapi._files import end_read_transaction, materialize, merge_files
+from controllers.openapi._files import materialize, merge_files
 from controllers.openapi._hints import attach_stream_hints
 from controllers.openapi._models import (
     AdvancedChatRunPayload,
@@ -46,7 +46,7 @@ from controllers.openapi._models import (
     TaskStopResponse,
     WorkflowRunPayload,
 )
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppAccess,
@@ -81,7 +81,6 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
 from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import WorkflowStopOutcome
-from services.entities.upload_file import FileUploadActor
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -193,13 +192,12 @@ def _generate(
 
 def generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[str] = ()) -> dict[str, Any]:
     args = payload.model_dump(exclude={"files", "attachments", *exclude}, exclude_none=True)
-    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
-    tenant_id = ctx.workspace.id
+    uploader = file_upload_context(ctx)
     if payload.files or payload.attachments:
-        end_read_transaction(ctx.session)
-    args["inputs"] = merge_files(payload.inputs, payload.files, actor=actor, tenant_id=tenant_id)
+        end_read_transaction(ctx)
+    args["inputs"] = merge_files(payload.inputs, payload.files, uploader=uploader)
     if payload.attachments:
-        args["files"] = materialize(payload.attachments, actor=actor, tenant_id=tenant_id)
+        args["files"] = materialize(payload.attachments, uploader=uploader)
     return args
 
 

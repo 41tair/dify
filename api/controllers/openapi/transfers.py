@@ -16,7 +16,6 @@ from flask import Response, request
 from flask_restx import Resource
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from constants import BYTES_PER_MIB
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint, multipart_header_allowance
@@ -43,7 +42,6 @@ from controllers.openapi.auth.requirements import CheckFileTransfersEnabled, Che
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
 from extensions.ext_application_services import application_services
 from services.file_transfer import FileTransferError, IncomingFile, StoredFile, Transfer, TransferTooLargeError
-from services.file_upload_policy import configured_file_upload_policy
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +101,8 @@ class UploadPrepareApi(Resource):
         its upload link and commands. Nothing is stored until a file is sent to the link. 503 while file
         transfers are off, checked before any other guard.
         """
-        transfers = application_services().file_transfers
+        services = application_services()
+        transfers = services.file_transfers
         ticket = transfers.prepare(transfer_owner_id(), folder=body.folder)
         url = transfer_url(ticket.transfer.id, ticket.token)
         return UploadPrepared(
@@ -113,23 +112,8 @@ class UploadPrepareApi(Resource):
             upload_before=ticket.link_expires_at,
             expires_at=ticket.transfer.expires_at,
             max_bytes=transfers.limits.max_bytes,
-            app_file_max_bytes=_app_file_max_bytes(transfers.limits.max_bytes),
+            app_file_max_bytes=AppFileMaxBytes.model_validate(services.input_file_limits(transfers.limits.max_bytes)),
         )
-
-
-def _app_file_max_bytes(transfer_max_bytes: int) -> AppFileMaxBytes:
-    """Postcondition: per file type, the size FileService allows an app's file, capped at ``transfer_max_bytes``."""
-    policy = configured_file_upload_policy()
-
-    def capped(limit_mib: int) -> int:
-        return min(limit_mib * BYTES_PER_MIB, transfer_max_bytes)
-
-    return AppFileMaxBytes(
-        image=capped(policy.image_size_limit_mib),
-        audio=capped(policy.audio_size_limit_mib),
-        video=capped(policy.video_size_limit_mib),
-        other=capped(policy.file_size_limit_mib),
-    )
 
 
 @openapi_ns.route("/transfers/<string:transfer_id>", endpoint=TRANSFER_BYTES_ENDPOINT)

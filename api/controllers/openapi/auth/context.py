@@ -23,6 +23,7 @@ from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import UNRESTRICTED, IdScope
 from models.account import Account, Tenant, TenantAccountRole
 from models.model import App, EndUser
+from services.entities.upload_file import FileUploadActor, FileUploadContext
 from services.run_job import RunPlan
 
 type Caller = Account | EndUser
@@ -100,6 +101,25 @@ class Context:
     @property
     def end_user(self) -> EndUser:
         return _narrowed(self.caller, EndUser)
+
+
+def file_upload_context(ctx: Context) -> FileUploadContext:
+    """Snapshot the resolved caller and workspace before releasing admission for storage I/O.
+
+    An external caller uploads as the app's EndUser. The bearer token only owns temporary transfers.
+    """
+    return FileUploadContext(
+        actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
+        tenant_id=ctx.workspace.id,
+    )
+
+
+def end_read_transaction(ctx: Context) -> None:
+    """Release the router's connection before reading files, calling storage or waiting for a job.
+
+    Only handlers sharing the router session need this. Its non-expiring rows remain readable after commit.
+    """
+    ctx.session.commit()
 
 
 def _loaded[T](value: T | None, name: str) -> T:

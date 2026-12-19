@@ -10,7 +10,6 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
 from controllers.openapi._files import upload
 from controllers.openapi._models import FileUploadPayload
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
     CheckAppApiEnabled,
@@ -20,7 +19,7 @@ from controllers.openapi.auth.requirements import (
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from fields.file_fields import FileResponse
-from services.entities.upload_file import FileUploadActor
+from services.entities.upload_file import FileUploadContext
 
 
 @openapi_ns.route("/apps/<string:app_id>/files")
@@ -51,15 +50,10 @@ class AppFileUploadApi(Resource):
             CheckScope(Scope.APPS_RUN),
             CheckAppAccess(),
         ),
+        context="upload",
         body=FileUploadPayload,
         returns=(201, FileResponse, "File uploaded"),
     )
-    def post(self, ctx: Context, app_id: str, *, body: FileUploadPayload):
-        return FileResponse.model_validate(
-            upload(
-                body.file,
-                actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-                tenant_id=ctx.workspace.id,
-            ),
-            from_attributes=True,
-        )
+    def post(self, ctx: FileUploadContext, app_id: str, *, body: FileUploadPayload):
+        """Upload the validated file for the admitted creator after the admission session closes."""
+        return FileResponse.model_validate(upload(body.file, uploader=ctx), from_attributes=True)

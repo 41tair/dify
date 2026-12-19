@@ -16,11 +16,10 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
 from controllers.openapi._errors import AppModeMismatch, JobNotFound, JobNotSupported, require_uuid
-from controllers.openapi._files import end_read_transaction
 from controllers.openapi._models import Hint, JobState
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.app_run import JOB_GUARDS, reply_hint, takes_reply
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.context import Context, end_read_transaction
 from controllers.openapi.human_input_form import (
     OpenApiWorkflowHumanInputFormSubmitApi,
     form_hints,
@@ -204,10 +203,10 @@ def start_job(
         return handler()
 
     def after_launch() -> None:
-        end_read_transaction(ctx.session)
+        end_read_transaction(ctx)
         let_go_of_transfer_inputs()
 
-    end_read_transaction(ctx.session)
+    end_read_transaction(ctx)
     try:
         view = application_services().run_jobs.start(
             opening, launch, wait_seconds=fields.wait_seconds, after_launch=after_launch
@@ -243,7 +242,7 @@ class JobWaitApi(Resource):
         """
         valid_id = require_uuid(job_id, not_found=JobNotFound)
         owner = job_owner(ctx)
-        end_read_transaction(ctx.session)
+        end_read_transaction(ctx)
         run_jobs = application_services().run_jobs
         return job_state_from(
             lambda: run_jobs.wait(owner, valid_id, wait_seconds=query.wait_seconds), app_id=ctx.app.id
@@ -271,5 +270,5 @@ class JobStopApi(Resource):
         """
         valid_id = require_uuid(job_id, not_found=JobNotFound)
         owner = job_owner(ctx)
-        end_read_transaction(ctx.session)
+        end_read_transaction(ctx)
         return job_state_from(lambda: application_services().run_jobs.stop(owner, valid_id), app_id=ctx.app.id)

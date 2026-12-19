@@ -18,7 +18,6 @@ from flask import Response, after_this_request, current_app, g, request, url_for
 from werkzeug.datastructures import FileStorage
 from werkzeug.http import parse_options_header
 
-from configs import dify_config
 from constants import BYTES_PER_MIB, HEADER_NAME_FILE_RESULT
 from controllers.openapi._errors import (
     DownloadLinkExpired,
@@ -57,6 +56,7 @@ from services.file_transfer import (
     TransferTicket,
     TransferTooLargeError,
 )
+from services.system_feature_service import SystemFeatureService
 
 
 class FileResult(StrEnum):
@@ -71,14 +71,12 @@ CONTENT_DISPOSITION_HEADER: Final = "Content-Disposition"
 DEFAULT_MIME_TYPE: Final = "application/octet-stream"
 _FILENAME_OPTION: Final = "filename"
 _SLOT: Final = "file_transfer_slot"
-# What this request may still hold of the transfers it loads, in bytes; absent until its first load.
-_BYTES_LEFT: Final = "file_transfer_bytes_left"
 
 
 def require_file_transfers() -> None:
     """Postcondition: returns while file transfers are on, which is exactly while ``OPENAPI_MCP_ENABLED`` is true;
     raises ``FileTransfersDisabled`` (503) otherwise."""
-    if not dify_config.OPENAPI_MCP_ENABLED:
+    if not SystemFeatureService.supports_openapi_file_transfers():
         raise FileTransfersDisabled()
 
 
@@ -102,6 +100,7 @@ class _HeldSlot:
     """One request's slot for transfer bytes, and the file parts it loaded from transfers."""
 
     transfers: FileTransferService
+    bytes_left: int
     parts: list[FileStorage] = field(default_factory=list)
     freed: bool = False
 
@@ -129,7 +128,7 @@ def hold_slot() -> _HeldSlot:
     transfers = application_services().file_transfers
     if not transfers.take_slot():
         raise TransfersBusy(retry_after_seconds=int(transfers.limits.busy_retry_after.total_seconds()))
-    held = _HeldSlot(transfers=transfers)
+    held = _HeldSlot(transfers=transfers, bytes_left=transfers.limits.max_bytes)
     setattr(g, _SLOT, held)
 
     @after_this_request
@@ -160,7 +159,7 @@ def answers_file_as_transfer(view: Callable[..., Any]) -> Callable[..., Any]:
     503 ``FileTransfersDisabled`` and the view does not run. With it otherwise, a result of status 300 or
     above untouched; any other is read whole, its response closed (so its close callbacks run), and the file
     parked for the caller: 200 with ``FileResultResponse``. Holds this request's slot while the bytes are held;
-    a file above the transfer limit is refused with that limit.
+    a file above the transfer limit is refused with that limit. Close the source even if the slot or read fails.
     """
 
     @wraps(view)
@@ -172,14 +171,15 @@ def answers_file_as_transfer(view: Callable[..., Any]) -> Callable[..., Any]:
         response = current_app.make_response(result)
         if response.status_code >= HTTPStatus.MULTIPLE_CHOICES:
             return response
-        hold_slot()
-        response.direct_passthrough = False
-        content = response.get_data()
-        response.close()
-        _, options = parse_options_header(response.headers.get(CONTENT_DISPOSITION_HEADER))
-        transfers = application_services().file_transfers
         try:
-            ticket = transfers.park(
+            held = hold_slot()
+            response.direct_passthrough = False
+            content = response.get_data()
+        finally:
+            response.close()
+        _, options = parse_options_header(response.headers.get(CONTENT_DISPOSITION_HEADER))
+        try:
+            ticket = held.transfers.park(
                 transfer_owner_id(),
                 name=options.get(_FILENAME_OPTION, ""),
                 mime_type=response.mimetype or DEFAULT_MIME_TYPE,
@@ -221,13 +221,11 @@ def parts_of(transfer_id: str, *, field: str, folder: bool) -> FileStorage | dic
     """
     require_file_transfers()
     held = hold_slot()
-    transfers = application_services().file_transfers
-    bytes_left: int = g.get(_BYTES_LEFT, transfers.limits.max_bytes)
     try:
-        loaded = transfers.load(transfer_owner_id(), transfer_id, may_hold=bytes_left, folder=folder)
+        loaded = held.transfers.load(transfer_owner_id(), transfer_id, may_hold=held.bytes_left, folder=folder)
     except FileTransferError as error:
         raise refusal_of(error, field=field) from None
-    setattr(g, _BYTES_LEFT, bytes_left - loaded.held_bytes)
+    held.bytes_left -= loaded.held_bytes
     parts = [_part(file) for file in loaded.files]
     held.parts.extend(parts)
     if loaded.transfer.folder:
