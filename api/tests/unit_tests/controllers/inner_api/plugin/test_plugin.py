@@ -1,584 +1,217 @@
-"""
-Unit tests for inner_api plugin endpoints
-
-Tests endpoint structure (method existence) for all plugin APIs, plus
-handler-level logic tests for representative non-streaming endpoints.
-Auth/setup decorators are tested separately in test_auth_wraps.py;
-handler tests use inspect.unwrap() to bypass them.
-"""
+"""Plugin callbacks use admitted IDs and retain the daemon envelope and signed URI behavior."""
 
 import inspect
+import json
 from contextlib import nullcontext
-from dataclasses import dataclass
-from unittest.mock import MagicMock, create_autospec, patch
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
 
-from controllers.inner_api.plugin import plugin as plugin_module
 from controllers.inner_api.plugin.plugin import (
     PluginDownloadFileRequestApi,
     PluginFetchAppInfoApi,
     PluginInvokeAppApi,
-    PluginInvokeDatasourceApi,
     PluginInvokeEncryptApi,
-    PluginInvokeLLMApi,
-    PluginInvokeLLMWithStructuredOutputApi,
-    PluginInvokeModerationApi,
-    PluginInvokeMultimodalEmbeddingApi,
-    PluginInvokeParameterExtractorNodeApi,
-    PluginInvokeQuestionClassifierNodeApi,
-    PluginInvokeRerankApi,
-    PluginInvokeSpeech2TextApi,
-    PluginInvokeSummaryApi,
     PluginInvokeTextEmbeddingApi,
-    PluginInvokeToolApi,
-    PluginInvokeTTSApi,
     PluginModelCatalogApi,
     PluginUploadFileRequestApi,
-)
-from core.datasource.entities.datasource_entities import DatasourceProviderType
-from core.plugin.entities.request import (
-    RequestInvokeApp,
-    RequestInvokeDatasource,
-    RequestInvokeTextEmbedding,
-    RequestListModels,
-    RequestRequestDownloadFile,
 )
 from core.workflow.file_reference import build_file_reference
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.model_entities import ModelType
+from services.entities.file_request import RequestRequestDownloadFile, RequestRequestUploadFile
 from services.file_request_service import DownloadFileRequestResult
-from services.plugin.app_invocation import PluginAppInvocationService
+from services.plugin.invocation_contracts import (
+    RequestFetchAppInfo,
+    RequestInvokeApp,
+    RequestInvokeEncrypt,
+    RequestInvokeTextEmbedding,
+    RequestListModels,
+)
+from services.plugin.upload_signature import verify_plugin_file_signature
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_tenant
 
 
-@dataclass(frozen=True, slots=True)
-class _ApplicationServicesStub:
-    plugin_apps: PluginAppInvocationService
-
-
-def _text_embedding_payload() -> RequestInvokeTextEmbedding:
-    return RequestInvokeTextEmbedding(provider="openai", model="text-embedding-3-small", texts=["hello"])
-
-
-class TestPluginInvokeLLMApi:
-    """Test PluginInvokeLLMApi endpoint structure"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeLLMApi:
-        return PluginInvokeLLMApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeLLMApi) -> None:
-        """Test that endpoint has post method"""
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeLLMWithStructuredOutputApi:
-    """Test PluginInvokeLLMWithStructuredOutputApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeLLMWithStructuredOutputApi:
-        return PluginInvokeLLMWithStructuredOutputApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeLLMWithStructuredOutputApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeTextEmbeddingApi:
-    """Test PluginInvokeTextEmbeddingApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeTextEmbeddingApi:
-        return PluginInvokeTextEmbeddingApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeTextEmbeddingApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-    @patch("controllers.inner_api.plugin.plugin.PluginModelBackwardsInvocation")
-    def test_post_classifies_rate_limit_for_internal_consumers(
-        self, mock_invocation: MagicMock, api_instance: PluginInvokeTextEmbeddingApi
-    ) -> None:
-        mock_invocation.invoke_text_embedding.side_effect = RuntimeError(
-            "Connection Error, 429 RESOURCE_EXHAUSTED. Please try again later."
-        )
-        raw_post = inspect.unwrap(PluginInvokeTextEmbeddingApi.post)
-
-        result = raw_post(
-            api_instance,
-            user_id="user-id",
-            tenant_id="tenant-id",
-            payload=_text_embedding_payload(),
-        )
-
-        assert result == {
-            "data": None,
-            "error": "Connection Error, 429 RESOURCE_EXHAUSTED. Please try again later.",
-            "error_code": "rate_limited",
-            "retryable": True,
-            "status": 429,
-        }
-
-    @patch("controllers.inner_api.plugin.plugin.PluginModelBackwardsInvocation")
-    def test_post_keeps_unknown_failures_non_retryable(
-        self, mock_invocation: MagicMock, api_instance: PluginInvokeTextEmbeddingApi
-    ) -> None:
-        mock_invocation.invoke_text_embedding.side_effect = ValueError("invalid model input")
-        raw_post = inspect.unwrap(PluginInvokeTextEmbeddingApi.post)
-
-        result = raw_post(
-            api_instance,
-            user_id="user-id",
-            tenant_id="tenant-id",
-            payload=_text_embedding_payload(),
-        )
-
-        assert result == {
-            "data": None,
-            "error": "invalid model input",
-            "error_code": "invocation_failed",
-            "retryable": False,
-        }
-
-
-class TestPluginInvokeMultimodalEmbeddingApi:
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeMultimodalEmbeddingApi:
-        return PluginInvokeMultimodalEmbeddingApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeMultimodalEmbeddingApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeRerankApi:
-    """Test PluginInvokeRerankApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeRerankApi:
-        return PluginInvokeRerankApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeRerankApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginModelCatalogApi:
-    @pytest.fixture
-    def api_instance(self) -> PluginModelCatalogApi:
-        return PluginModelCatalogApi()
-
-    @patch("controllers.inner_api.plugin.plugin.PluginModelBackwardsInvocation")
-    def test_post_lists_models_in_the_resolved_tenant_scope(
-        self, mock_invocation: MagicMock, api_instance: PluginModelCatalogApi, app: Flask
-    ) -> None:
-        mock_invocation.list_models.return_value = {"items": list[object](), "next_offset": None}
-        mock_payload = RequestListModels(model_type=ModelType.LLM)
-
-        raw_post = inspect.unwrap(PluginModelCatalogApi.post)
-        result = raw_post(
-            api_instance,
-            user_id="user-id",
-            tenant_id="tenant-id",
-            payload=mock_payload,
-        )
-
-        mock_invocation.list_models.assert_called_once_with(
-            tenant_id="tenant-id",
-            user_id="user-id",
-            payload=mock_payload,
-        )
-        assert result == {"data": {"items": [], "next_offset": None}, "error": ""}
-
-
-class TestPluginInvokeDatasourceApi:
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeDatasourceApi:
-        return PluginInvokeDatasourceApi()
-
-    @patch("controllers.inner_api.plugin.plugin.length_prefixed_response")
-    @patch("controllers.inner_api.plugin.plugin.PluginDatasourceBackwardsInvocation")
-    def test_post_delegates_to_dify_datasource_runtime(
-        self,
-        mock_invocation: MagicMock,
-        mock_length_prefixed_response: MagicMock,
-        api_instance: PluginInvokeDatasourceApi,
-        app: Flask,
-    ) -> None:
-        mock_payload = RequestInvokeDatasource(
-            tenant_id="tenant-id",
-            user_id="user-id",
-            provider="langgenius/notion_datasource/notion_datasource",
-            datasource="notion_datasource",
-            datasource_type=DatasourceProviderType.ONLINE_DOCUMENT,
-            credential_id="credential-id",
-            operation="get_online_document_pages",
-        )
-        invocation = object()
-        stream = object()
-        mock_invocation.invoke.return_value = invocation
-        mock_invocation.convert_to_event_stream.return_value = stream
-        mock_length_prefixed_response.return_value = "response"
-
-        raw_post = inspect.unwrap(PluginInvokeDatasourceApi.post)
-        result = raw_post(
-            api_instance,
-            user_id="user-id",
-            tenant_id="tenant-id",
-            payload=mock_payload,
-        )
-
-        assert result == "response"
-        mock_invocation.invoke.assert_called_once_with(
-            user_id="user-id",
-            tenant_id="tenant-id",
-            payload=mock_payload,
-        )
-        mock_invocation.convert_to_event_stream.assert_called_once_with(invocation)
-        mock_length_prefixed_response.assert_called_once_with(0xF, stream)
-
-
-class TestPluginInvokeTTSApi:
-    """Test PluginInvokeTTSApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeTTSApi:
-        return PluginInvokeTTSApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeTTSApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeSpeech2TextApi:
-    """Test PluginInvokeSpeech2TextApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeSpeech2TextApi:
-        return PluginInvokeSpeech2TextApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeSpeech2TextApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeModerationApi:
-    """Test PluginInvokeModerationApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeModerationApi:
-        return PluginInvokeModerationApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeModerationApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeToolApi:
-    """Test PluginInvokeToolApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeToolApi:
-        return PluginInvokeToolApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeToolApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeParameterExtractorNodeApi:
-    """Test PluginInvokeParameterExtractorNodeApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeParameterExtractorNodeApi:
-        return PluginInvokeParameterExtractorNodeApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeParameterExtractorNodeApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeQuestionClassifierNodeApi:
-    """Test PluginInvokeQuestionClassifierNodeApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeQuestionClassifierNodeApi:
-        return PluginInvokeQuestionClassifierNodeApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeQuestionClassifierNodeApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginInvokeAppApi:
-    """Test PluginInvokeAppApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeAppApi:
-        return PluginInvokeAppApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeAppApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-    def test_post_uses_composed_app_invocation_service(
-        self,
-        api_instance: PluginInvokeAppApi,
-        app: Flask,
-    ) -> None:
-        plugin_apps = create_autospec(PluginAppInvocationService, instance=True, spec_set=True)
-        services = _ApplicationServicesStub(plugin_apps=plugin_apps)
-        payload = RequestInvokeApp(
-            app_id="app-id",
-            conversation_id="conversation-id",
-            query="query",
-            response_mode="streaming",
-            inputs={"input": "value"},
-            files=[],
-        )
-        response = {"answer": "ok"}
-        event_stream = iter([b"event"])
-        encoded_response = object()
-
-        with (
-            patch.object(plugin_module, "application_services", return_value=services),
-            patch.object(
-                plugin_apps,
-                "invoke_app",
-                return_value=nullcontext(response),
-            ) as invoke_app,
-            patch.object(
-                plugin_module.BaseBackwardsInvocation,
-                "convert_to_event_stream",
-                return_value=event_stream,
-            ) as convert_to_event_stream,
-            patch.object(plugin_module, "length_prefixed_response", return_value=encoded_response) as encode,
-        ):
-            raw_post = inspect.unwrap(PluginInvokeAppApi.post)
-            result = raw_post(
-                api_instance,
-                user_id="user-id",
-                tenant_id="tenant-id",
-                payload=payload,
-            )
-
-        assert result is encoded_response
-        assert "session" not in invoke_app.call_args.kwargs
-        assert invoke_app.call_args.kwargs["app_id"] == "app-id"
-        assert "knowledge_retrieval" not in invoke_app.call_args.kwargs
-        convert_to_event_stream.assert_called_once_with(response)
-        encode.assert_called_once_with(0xF, event_stream)
-
-
-class TestPluginInvokeEncryptApi:
-    """Test PluginInvokeEncryptApi endpoint structure and handler logic"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeEncryptApi:
-        return PluginInvokeEncryptApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeEncryptApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-    @patch("controllers.inner_api.plugin.plugin.PluginEncrypter")
-    def test_post_returns_encrypted_data(
-        self, mock_encrypter: MagicMock, api_instance: PluginInvokeEncryptApi, app: Flask
-    ) -> None:
-        """Test that post() delegates to PluginEncrypter and returns model_dump output"""
-        # Arrange
-        mock_encrypter.invoke_encrypt.return_value = {"encrypted": "data"}
-        mock_payload = MagicMock()
-
-        # Act — extract raw post() bypassing all decorators including plugin_data
-        raw_post = inspect.unwrap(PluginInvokeEncryptApi.post)
-        result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
-
-        # Assert
-        mock_encrypter.invoke_encrypt.assert_called_once_with("tenant-id", mock_payload)
-        assert result["data"] == {"encrypted": "data"}
-        assert result.get("error") == ""
-
-    @patch("controllers.inner_api.plugin.plugin.PluginEncrypter")
-    def test_post_returns_error_on_exception(
-        self, mock_encrypter: MagicMock, api_instance: PluginInvokeEncryptApi, app: Flask
-    ) -> None:
-        """Test that post() catches exceptions and returns error response"""
-        # Arrange
-        mock_encrypter.invoke_encrypt.side_effect = RuntimeError("encrypt failed")
-        mock_payload = MagicMock()
-
-        # Act
-        raw_post = inspect.unwrap(PluginInvokeEncryptApi.post)
-        result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
-
-        # Assert
-        assert "encrypt failed" in result["error"]
-
-
-class TestPluginInvokeSummaryApi:
-    """Test PluginInvokeSummaryApi endpoint"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginInvokeSummaryApi:
-        return PluginInvokeSummaryApi()
-
-    def test_has_post_method(self, api_instance: PluginInvokeSummaryApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-
-class TestPluginUploadFileRequestApi:
-    """Test PluginUploadFileRequestApi endpoint structure and handler logic"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginUploadFileRequestApi:
-        return PluginUploadFileRequestApi()
-
-    def test_has_post_method(self, api_instance: PluginUploadFileRequestApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-    @patch("controllers.inner_api.plugin.plugin.get_signed_file_uri_for_plugin")
-    def test_post_returns_signed_url(
-        self,
-        mock_get_uri: MagicMock,
-        api_instance: PluginUploadFileRequestApi,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Test that post() generates a signed URL and returns it"""
-        # Arrange
-        mock_get_uri.return_value = "/files/upload/for-plugin?sign=1"
-        apply_config_overrides(monkeypatch, INTERNAL_FILES_URL="http://api:5001")
-        mock_payload = MagicMock()
-        mock_payload.filename = "test.pdf"
-        mock_payload.mimetype = "application/pdf"
-        mock_payload.conversation_id = "conversation-id"
-
-        # Act
-        raw_post = inspect.unwrap(PluginUploadFileRequestApi.post)
-        result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
-
-        # Assert
-        mock_get_uri.assert_called_once_with(
-            filename="test.pdf",
-            mimetype="application/pdf",
-            tenant_id="tenant-id",
-            user_id="user-id",
-            conversation_id="conversation-id",
-        )
-        assert result["data"]["url"] == "http://api:5001/files/upload/for-plugin?sign=1"
-
-
-class TestPluginDownloadFileRequestApi:
-    """Test PluginDownloadFileRequestApi endpoint structure and handler logic"""
-
-    @pytest.fixture
-    def api_instance(self) -> PluginDownloadFileRequestApi:
-        return PluginDownloadFileRequestApi()
-
-    def test_has_post_method(self, api_instance: PluginDownloadFileRequestApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-    @pytest.mark.parametrize(
-        ("for_external", "expected_url"),
-        [
-            (True, "https://files.example.com/files/tools/report.pdf?sign=1"),
-            (False, "http://api:5001/files/tools/report.pdf?sign=1"),
-        ],
+@pytest.fixture(autouse=True)
+def _services(app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+
+
+@pytest.mark.parametrize(
+    ("message", "code", "status"),
+    [
+        ("Connection Error, 429 RESOURCE_EXHAUSTED. Please try again later.", "rate_limited", 429),
+        ("timed out", "timeout", 504),
+        ("temporarily unavailable", "unavailable", 503),
+        ("invalid model input", "invocation_failed", None),
+    ],
+)
+def test_embedding_error_classification(
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+    code: str,
+    status: int | None,
+) -> None:
+    def reject(**_kwargs: object) -> None:
+        raise ValueError(message)
+
+    monkeypatch.setattr(application_service_graph.plugin_bridge.models, "invoke_text_embedding", reject)
+    result = inspect.unwrap(PluginInvokeTextEmbeddingApi.post)(
+        PluginInvokeTextEmbeddingApi(),
+        user_id="user",
+        tenant_id="tenant",
+        payload=RequestInvokeTextEmbedding(provider="openai", model="embedding", texts=["hello"]),
     )
-    def test_post_returns_signed_download_url(
-        self,
-        application_service_graph: ApplicationServices,
-        api_instance: PluginDownloadFileRequestApi,
-        app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        for_external: bool,
-        expected_url: str,
-    ) -> None:
-        tenant = make_tenant(tenant_id=None)
-        sqlite_session.add(tenant)
-        sqlite_session.commit()
-        monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
-        apply_config_overrides(monkeypatch, FILES_URL="https://files.example.com", INTERNAL_FILES_URL="http://api:5001")
-        reference = build_file_reference(record_id="tool-file-1")
-        mapping = {"transfer_method": "tool_file", "reference": reference}
-        payload = RequestRequestDownloadFile.model_validate(
-            {
-                "tenant_id": tenant.id,
-                "user_id": "user-id",
-                "user_from": "account",
-                "invoke_from": "debugger",
-                "file": mapping,
-                "for_external": for_external,
-            }
+    assert result == {
+        "data": None,
+        "error": message,
+        "error_code": code,
+        "retryable": status is not None,
+        **({"status": status} if status else {}),
+    }
+
+
+def test_model_catalog_receives_resolved_ids(
+    application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def catalog(*, tenant_id: str, user_id: str, payload: RequestListModels) -> dict[str, object]:
+        assert (tenant_id, user_id, payload.model_type) == ("tenant", "user", ModelType.LLM)
+        return {"items": [], "next_offset": None}
+
+    monkeypatch.setattr(application_service_graph.plugin_bridge.models, "list_models", catalog)
+    result = inspect.unwrap(PluginModelCatalogApi.post)(
+        PluginModelCatalogApi(), user_id="user", tenant_id="tenant", payload=RequestListModels(model_type=ModelType.LLM)
+    )
+    assert result == {"data": {"items": [], "next_offset": None}, "error": ""}
+
+
+def test_app_stream_ignores_untrusted_payload_user(
+    application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch, app: Flask
+) -> None:
+    def invoke(**kwargs: object) -> nullcontext[dict[str, str]]:
+        assert kwargs["user_id"] == "admitted"
+        assert kwargs["tenant_id"] == "tenant"
+        assert kwargs["app_id"] == "app-id"
+        assert "session" not in kwargs
+        return nullcontext({"answer": "ok"})
+
+    monkeypatch.setattr(application_service_graph.plugin_apps, "invoke_app", invoke)
+    payload = RequestInvokeApp(app_id="app-id", query="hi", inputs={}, response_mode="streaming", user="other")
+    with app.test_request_context("/invoke/app"):
+        result = inspect.unwrap(PluginInvokeAppApi.post)(
+            PluginInvokeAppApi(), user_id="admitted", tenant_id="tenant", payload=payload
+        )
+        assert json.loads(result.get_data()[14:]) == {"data": {"answer": "ok"}, "error": ""}
+        result.close()
+
+
+def test_fetch_app_info_rejects_unknown_app() -> None:
+    with pytest.raises(ValueError, match="app not found"):
+        inspect.unwrap(PluginFetchAppInfoApi.post)(
+            PluginFetchAppInfoApi(), user_id="user", tenant_id="tenant", payload=RequestFetchAppInfo(app_id="unknown")
         )
 
-        def download(**kwargs: object) -> DownloadFileRequestResult:
-            assert kwargs == {
-                "tenant_id": tenant.id,
-                "user_id": "user-id",
-                "user_from": "account",
-                "invoke_from": "debugger",
-                "file_mapping": mapping,
-            }
-            return DownloadFileRequestResult(
-                filename="report.pdf",
-                mime_type="application/pdf",
-                size=123,
-                download_uri="/files/tools/report.pdf?sign=1",
-            )
 
-        monkeypatch.setattr(application_service_graph.file_requests, "request_download", download)
-        raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
-        result = raw_post(api_instance, payload=payload)
-        assert result["data"] == {
-            "filename": "report.pdf",
-            "mime_type": "application/pdf",
-            "size": 123,
-            "download_url": expected_url,
+def test_encrypt_preserves_nested_envelope() -> None:
+    payload = RequestInvokeEncrypt(opt="encrypt", namespace="endpoint", identity="plugin", data={"plain": "value"})
+    result = inspect.unwrap(PluginInvokeEncryptApi.post)(PluginInvokeEncryptApi(), "user", "tenant", payload)
+    assert result == {"data": {"data": {"plain": "value"}}, "error": ""}
+
+
+def test_upload_uses_the_admitted_end_user_and_internal_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    apply_config_overrides(monkeypatch, FILES_URL="https://public", INTERNAL_FILES_URL="https://internal")
+    payload = RequestRequestUploadFile(filename="image.png", mimetype="image/png", conversation_id="conversation")
+    result = inspect.unwrap(PluginUploadFileRequestApi.post)(PluginUploadFileRequestApi(), "owner", "tenant", payload)
+    url = urlsplit(result["data"]["url"])
+    assert (url.netloc, url.path) == ("internal", "/files/upload/for-plugin")
+    query = parse_qs(url.query)
+    assert query["tenant_id"] == ["tenant"]
+    assert query["user_id"] == ["owner"]
+    assert "user_from" not in query
+    assert "max_size" not in query
+    assert verify_plugin_file_signature(
+        tenant_id="tenant",
+        user_id="owner",
+        filename=payload.filename,
+        mimetype=payload.mimetype,
+        conversation_id="conversation",
+        timestamp=query["timestamp"][0],
+        nonce=query["nonce"][0],
+        sign=query["sign"][0],
+    )
+
+
+@pytest.mark.parametrize(
+    ("for_external", "expected_url"),
+    [
+        (True, "https://files.example.com/files/tools/report.pdf?sign=1"),
+        (False, "http://api:5001/files/tools/report.pdf?sign=1"),
+    ],
+)
+def test_post_returns_signed_download_url(
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    for_external: bool,
+    expected_url: str,
+) -> None:
+    tenant = make_tenant(tenant_id=None)
+    sqlite_session.add(tenant)
+    sqlite_session.commit()
+    apply_config_overrides(monkeypatch, FILES_URL="https://files.example.com", INTERNAL_FILES_URL="http://api:5001")
+    reference = build_file_reference(record_id="tool-file-1")
+    mapping = {"transfer_method": "tool_file", "reference": reference}
+    payload = RequestRequestDownloadFile.model_validate(
+        {
+            "tenant_id": tenant.id,
+            "user_id": "user-id",
+            "user_from": "account",
+            "invoke_from": "debugger",
+            "file": mapping,
+            "for_external": for_external,
         }
+    )
+
+    def download(**kwargs: object) -> DownloadFileRequestResult:
+        assert kwargs == {
+            "tenant_id": tenant.id,
+            "user_id": "user-id",
+            "user_from": "account",
+            "invoke_from": "debugger",
+            "file_mapping": mapping,
+        }
+        return DownloadFileRequestResult(
+            filename="report.pdf",
+            mime_type="application/pdf",
+            size=123,
+            download_uri="/files/tools/report.pdf?sign=1",
+        )
+
+    monkeypatch.setattr(application_service_graph.file_requests, "request_download", download)
+    raw_post = inspect.unwrap(PluginDownloadFileRequestApi.post)
+    result = raw_post(PluginDownloadFileRequestApi(), payload=payload)
+    assert result["data"] == {
+        "filename": "report.pdf",
+        "mime_type": "application/pdf",
+        "size": 123,
+        "download_url": expected_url,
+    }
 
 
-class TestPluginFetchAppInfoApi:
-    """Test PluginFetchAppInfoApi endpoint structure and handler logic"""
+def test_download_rejects_unknown_tenant_before_file_lookup() -> None:
+    payload = RequestRequestDownloadFile.model_validate(
+        {
+            "tenant_id": "missing",
+            "user_id": "other",
+            "user_from": "end-user",
+            "invoke_from": "web-app",
+            "file": {"transfer_method": "remote_url", "url": "https://example.com/docs"},
+        }
+    )
 
-    @pytest.fixture
-    def api_instance(self) -> PluginFetchAppInfoApi:
-        return PluginFetchAppInfoApi()
-
-    def test_has_post_method(self, api_instance: PluginFetchAppInfoApi) -> None:
-        assert hasattr(api_instance, "post")
-        assert callable(api_instance.post)
-
-    def test_post_returns_app_info(self, api_instance: PluginFetchAppInfoApi, app: Flask) -> None:
-        """Test that post() fetches app info and returns it"""
-        # Arrange
-        plugin_apps = create_autospec(PluginAppInvocationService, instance=True, spec_set=True)
-        services = _ApplicationServicesStub(plugin_apps=plugin_apps)
-        mock_payload = MagicMock()
-        mock_payload.app_id = "app-123"
-
-        # Act
-        with (
-            patch.object(plugin_module, "application_services", return_value=services),
-            patch.object(
-                plugin_apps,
-                "fetch_app_info",
-                return_value={"app_name": "My App", "mode": "chat"},
-            ) as fetch_app_info,
-        ):
-            raw_post = inspect.unwrap(PluginFetchAppInfoApi.post)
-            result = raw_post(api_instance, user_id="user-id", tenant_id="tenant-id", payload=mock_payload)
-
-        # Assert
-        fetch_app_info.assert_called_once_with("app-123", "tenant-id")
-        assert result["data"] == {"app_name": "My App", "mode": "chat"}
+    with pytest.raises(ValueError, match="tenant not found"):
+        inspect.unwrap(PluginDownloadFileRequestApi.post)(PluginDownloadFileRequestApi(), payload=payload)

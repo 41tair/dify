@@ -10,7 +10,6 @@ from clients.agent_backend.factory import create_home_snapshot_client, create_wo
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
 from core.helper.encrypter import encrypt_token
-from core.tools.signature import get_signed_file_uri_for_plugin
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_storage import storage
@@ -91,6 +90,7 @@ from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingMa
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
+from services.plugin.upload_signature import get_signed_file_uri_for_plugin
 from services.rbac.agent_list_gateway import AgentListVisibilityGateway
 from services.rbac.members import MemberService
 from services.skill_management_service import SkillManagementService

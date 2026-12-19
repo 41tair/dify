@@ -1870,6 +1870,86 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:plugin-bridge-controllers]
+name = Plugin callbacks use composed services and transport contracts
+type = forbidden
+source_modules =
+    controllers.inner_api.plugin.plugin
+    controllers.inner_api.plugin.response
+    controllers.inner_api.plugin.agent_config
+    controllers.inner_api.plugin.wraps
+forbidden_modules =
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    libs.login
+    models
+    repositories
+    services.file_request_service
+    services.plugin.app_invocation
+    services.plugin.datasource_backwards_invocation
+    services.plugin.encryption_gateway
+    services.plugin.file_requests
+    services.plugin.model_gateway
+    services.plugin.model_invocation
+    services.plugin.node_invocation
+    services.plugin.tool_invocation
+    services.plugin.upload_signature
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:plugin-bridge-services]
+name = Plugin model and file policies stay independent of transport and persistence
+type = forbidden
+source_modules =
+    services.entities.file_request
+    services.plugin.file_requests
+    services.plugin.invocation_contracts
+    services.plugin.model_invocation
+forbidden_modules =
+    celery
+    configs
+    controllers
+    core.db
+    core.plugin
+    core.tools
+    extensions
+    flask
+    models
+    repositories
+    services.plugin.encryption_gateway
+    services.plugin.model_gateway
+    services.plugin.upload_signature
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:plugin-bridge-runtime]
+name = Plugin callback runtimes do not depend on request globals or application composition
+type = forbidden
+source_modules =
+    services.plugin.app_invocation
+    services.plugin.datasource_backwards_invocation
+    services.plugin.encryption_gateway
+    services.plugin.model_gateway
+    services.plugin.node_invocation
+    services.plugin.tool_invocation
+    services.plugin.upload_signature
+forbidden_modules =
+    controllers
+    core.db
+    extensions.application_services
+    extensions.ext_application_services
+    extensions.ext_database
+    flask
+    libs.login
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-file-request-controllers]
 name = Agent file request handlers reach persistence through the composition root
 type = forbidden

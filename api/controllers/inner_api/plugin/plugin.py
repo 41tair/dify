@@ -2,15 +2,20 @@ import re
 
 from flask_restx import Resource
 
-from configs import dify_config
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
+from controllers.inner_api.plugin.response import PluginResponse, plugin_stream
 from controllers.inner_api.plugin.wraps import get_user_tenant, plugin_data
 from controllers.inner_api.wraps import plugin_inner_api_only
-from core.plugin.backwards_invocation.base import BaseBackwardsInvocation, BaseBackwardsInvocationResponse
-from core.plugin.backwards_invocation.encrypt import PluginEncrypter
-from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
-from core.plugin.entities.request import (
+from extensions.ext_application_services import application_services
+from graphon.model_runtime.errors.invoke import (
+    InvokeConnectionError,
+    InvokeRateLimitError,
+    InvokeServerUnavailableError,
+)
+from graphon.model_runtime.utils.encoders import jsonable_encoder
+from services.entities.file_request import RequestRequestDownloadFile, RequestRequestUploadFile
+from services.plugin.invocation_contracts import (
     RequestFetchAppInfo,
     RequestInvokeApp,
     RequestInvokeDatasource,
@@ -28,20 +33,7 @@ from core.plugin.entities.request import (
     RequestInvokeTool,
     RequestInvokeTTS,
     RequestListModels,
-    RequestRequestDownloadFile,
-    RequestRequestUploadFile,
 )
-from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
-from extensions.ext_application_services import application_services
-from graphon.model_runtime.errors.invoke import (
-    InvokeConnectionError,
-    InvokeRateLimitError,
-    InvokeServerUnavailableError,
-)
-from graphon.model_runtime.utils.encoders import jsonable_encoder
-from libs.helper import length_prefixed_response
-from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
 
 
 def _model_invocation_error_response(error: Exception) -> dict[str, object]:
@@ -102,11 +94,7 @@ class PluginInvokeLLMApi(Resource):
         }
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeLLM):
-        def generator():
-            response = PluginModelBackwardsInvocation.invoke_llm(user_id, tenant_id, payload)
-            return PluginModelBackwardsInvocation.convert_to_event_stream(response)
-
-        return length_prefixed_response(0xF, generator())
+        return plugin_stream(application_services().plugin_bridge.models.invoke_llm(user_id, tenant_id, payload))
 
 
 @inner_api_ns.route("/invoke/llm/structured-output")
@@ -125,11 +113,9 @@ class PluginInvokeLLMWithStructuredOutputApi(Resource):
         }
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeLLMWithStructuredOutput):
-        def generator():
-            response = PluginModelBackwardsInvocation.invoke_llm_with_structured_output(user_id, tenant_id, payload)
-            return PluginModelBackwardsInvocation.convert_to_event_stream(response)
-
-        return length_prefixed_response(0xF, generator())
+        return plugin_stream(
+            application_services().plugin_bridge.models.invoke_llm_with_structured_output(user_id, tenant_id, payload)
+        )
 
 
 @inner_api_ns.route("/invoke/text-embedding")
@@ -150,8 +136,8 @@ class PluginInvokeTextEmbeddingApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeTextEmbedding):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
-                    data=PluginModelBackwardsInvocation.invoke_text_embedding(
+                PluginResponse(
+                    data=application_services().plugin_bridge.models.invoke_text_embedding(
                         user_id=user_id,
                         tenant_id=tenant_id,
                         payload=payload,
@@ -180,8 +166,8 @@ class PluginInvokeMultimodalEmbeddingApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeMultimodalEmbedding):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
-                    data=PluginModelBackwardsInvocation.invoke_multimodal_embedding(
+                PluginResponse(
+                    data=application_services().plugin_bridge.models.invoke_multimodal_embedding(
                         user_id=user_id,
                         tenant_id=tenant_id,
                         payload=payload,
@@ -189,7 +175,7 @@ class PluginInvokeMultimodalEmbeddingApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/rerank")
@@ -206,8 +192,8 @@ class PluginInvokeRerankApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeRerank):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
-                    data=PluginModelBackwardsInvocation.invoke_rerank(
+                PluginResponse(
+                    data=application_services().plugin_bridge.models.invoke_rerank(
                         user_id=user_id,
                         tenant_id=tenant_id,
                         payload=payload,
@@ -215,7 +201,7 @@ class PluginInvokeRerankApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/model-catalog")
@@ -236,8 +222,8 @@ class PluginModelCatalogApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestListModels):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
-                    data=PluginModelBackwardsInvocation.list_models(
+                PluginResponse(
+                    data=application_services().plugin_bridge.models.list_models(
                         tenant_id=tenant_id,
                         user_id=user_id,
                         payload=payload,
@@ -245,7 +231,7 @@ class PluginModelCatalogApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/datasource")
@@ -271,15 +257,12 @@ class PluginInvokeDatasourceApi(Resource):
         tenant_id: str,
         payload: RequestInvokeDatasource,
     ):
-        response = PluginDatasourceBackwardsInvocation.invoke(
+        response = application_services().plugin_bridge.datasources.invoke(
             user_id=user_id,
             tenant_id=tenant_id,
             payload=payload,
         )
-        return length_prefixed_response(
-            0xF,
-            PluginDatasourceBackwardsInvocation.convert_to_event_stream(response),
-        )
+        return plugin_stream(response)
 
 
 @inner_api_ns.route("/invoke/tts")
@@ -298,15 +281,7 @@ class PluginInvokeTTSApi(Resource):
         }
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeTTS):
-        def generator():
-            response = PluginModelBackwardsInvocation.invoke_tts(
-                user_id=user_id,
-                tenant_id=tenant_id,
-                payload=payload,
-            )
-            return PluginModelBackwardsInvocation.convert_to_event_stream(response)
-
-        return length_prefixed_response(0xF, generator())
+        return plugin_stream(application_services().plugin_bridge.models.invoke_tts(user_id, tenant_id, payload))
 
 
 @inner_api_ns.route("/invoke/speech2text")
@@ -323,8 +298,8 @@ class PluginInvokeSpeech2TextApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeSpeech2Text):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
-                    data=PluginModelBackwardsInvocation.invoke_speech2text(
+                PluginResponse(
+                    data=application_services().plugin_bridge.models.invoke_speech2text(
                         user_id=user_id,
                         tenant_id=tenant_id,
                         payload=payload,
@@ -332,7 +307,7 @@ class PluginInvokeSpeech2TextApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/moderation")
@@ -349,8 +324,8 @@ class PluginInvokeModerationApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeModeration):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
-                    data=PluginModelBackwardsInvocation.invoke_moderation(
+                PluginResponse(
+                    data=application_services().plugin_bridge.models.invoke_moderation(
                         user_id=user_id,
                         tenant_id=tenant_id,
                         payload=payload,
@@ -358,7 +333,7 @@ class PluginInvokeModerationApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/tool")
@@ -381,13 +356,13 @@ class PluginInvokeToolApi(Resource):
         with application_services().plugin_tools.invoke_tool(
             tenant_id=tenant_id,
             user_id=user_id,
-            tool_type=ToolProviderType.value_of(payload.tool_type),
+            tool_type=payload.tool_type,
             provider=payload.provider,
             tool_name=payload.tool,
             tool_parameters=payload.tool_parameters,
             credential_id=payload.credential_id,
         ) as response:
-            return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
+            return plugin_stream(response)
 
 
 @inner_api_ns.route("/invoke/parameter-extractor")
@@ -408,7 +383,7 @@ class PluginInvokeParameterExtractorNodeApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeParameterExtractorNode):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
+                PluginResponse(
                     data=application_services().plugin_nodes.invoke_parameter_extractor(
                         tenant_id=tenant_id,
                         user_id=user_id,
@@ -420,7 +395,7 @@ class PluginInvokeParameterExtractorNodeApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/question-classifier")
@@ -441,7 +416,7 @@ class PluginInvokeQuestionClassifierNodeApi(Resource):
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeQuestionClassifierNode):
         try:
             return jsonable_encoder(
-                BaseBackwardsInvocationResponse(
+                PluginResponse(
                     data=application_services().plugin_nodes.invoke_question_classifier(
                         tenant_id=tenant_id,
                         user_id=user_id,
@@ -453,7 +428,7 @@ class PluginInvokeQuestionClassifierNodeApi(Resource):
                 )
             )
         except Exception as e:
-            return jsonable_encoder(BaseBackwardsInvocationResponse(error=str(e)))
+            return jsonable_encoder(PluginResponse(error=str(e)))
 
 
 @inner_api_ns.route("/invoke/app")
@@ -483,7 +458,7 @@ class PluginInvokeAppApi(Resource):
             inputs=payload.inputs,
             files=payload.files,
         ) as response:
-            return length_prefixed_response(0xF, BaseBackwardsInvocation.convert_to_event_stream(response))
+            return plugin_stream(response)
 
 
 @inner_api_ns.route("/invoke/encrypt")
@@ -506,9 +481,9 @@ class PluginInvokeEncryptApi(Resource):
         encrypt or decrypt data
         """
         try:
-            return BaseBackwardsInvocationResponse(data=PluginEncrypter.invoke_encrypt(tenant_id, payload)).model_dump()
+            return PluginResponse(data=application_services().plugin_bridge.encrypt(tenant_id, payload)).model_dump()
         except Exception as e:
-            return BaseBackwardsInvocationResponse(error=str(e)).model_dump()
+            return PluginResponse(error=str(e)).model_dump()
 
 
 @inner_api_ns.route("/invoke/summary")
@@ -528,9 +503,9 @@ class PluginInvokeSummaryApi(Resource):
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeSummary):
         try:
-            return BaseBackwardsInvocationResponse(
+            return PluginResponse(
                 data={
-                    "summary": PluginModelBackwardsInvocation.invoke_summary(
+                    "summary": application_services().plugin_bridge.models.invoke_summary(
                         user_id=user_id,
                         tenant_id=tenant_id,
                         payload=payload,
@@ -538,7 +513,7 @@ class PluginInvokeSummaryApi(Resource):
                 }
             ).model_dump()
         except Exception as e:
-            return BaseBackwardsInvocationResponse(error=str(e)).model_dump()
+            return PluginResponse(error=str(e)).model_dump()
 
 
 @inner_api_ns.route("/upload/file/request")
@@ -557,16 +532,9 @@ class PluginUploadFileRequestApi(Resource):
         }
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestRequestUploadFile):
-        # generate signed url
-        uri = get_signed_file_uri_for_plugin(
-            filename=payload.filename,
-            mimetype=payload.mimetype,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            conversation_id=payload.conversation_id,
-        )
-        url = bind_file_uri(uri, dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
-        return BaseBackwardsInvocationResponse(data={"url": url}).model_dump()
+        """Return a signed internal URL for the admitted plugin user."""
+        url = application_services().plugin_bridge.files.upload(tenant_id, user_id, payload)
+        return PluginResponse(data={"url": url}).model_dump()
 
 
 @inner_api_ns.route("/download/file/request")
@@ -584,31 +552,14 @@ class PluginDownloadFileRequestApi(Resource):
         }
     )
     def post(self, payload: RequestRequestDownloadFile):
-        """Adapt a shared file request result to the Plugin backward contract.
-
-        ``FileRequestService`` rebuilds the caller's ``FileAccessScope`` and
-        resolves one origin-free signed URI. This controller binds that URI to
-        the Plugin-selected external or internal files base URL, then returns
-        the existing backward-invocation envelope.
-        """
-        services = application_services()
-        tenant_id = services.inner_admission.require_tenant(payload.tenant_id)
-        result = services.file_requests.request_download(
-            tenant_id=tenant_id,
-            user_id=payload.user_id,
-            user_from=payload.user_from,
-            invoke_from=payload.invoke_from,
-            file_mapping=payload.file.model_dump(mode="python", exclude_none=True),
-        )
-        base_url = (
-            dify_config.FILES_URL if payload.for_external else (dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
-        )
-        return BaseBackwardsInvocationResponse(
+        """Map the authorized download to the daemon envelope without provisioning an EndUser."""
+        result = application_services().plugin_bridge.files.download(payload)
+        return PluginResponse(
             data={
                 "filename": result.filename,
                 "mime_type": result.mime_type,
                 "size": result.size,
-                "download_url": bind_file_uri(result.download_uri, base_url),
+                "download_url": result.download_url,
             }
         ).model_dump()
 
@@ -629,6 +580,6 @@ class PluginFetchAppInfoApi(Resource):
         }
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestFetchAppInfo):
-        return BaseBackwardsInvocationResponse(
+        return PluginResponse(
             data=application_services().plugin_apps.fetch_app_info(payload.app_id, tenant_id)
         ).model_dump()

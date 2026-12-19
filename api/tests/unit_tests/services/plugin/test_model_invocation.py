@@ -7,8 +7,10 @@ from unittest.mock import patch
 import httpx
 import pytest
 from pydantic import BaseModel
+from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from controllers.inner_api.plugin.response import plugin_events
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.entities.provider_entities import (
@@ -20,17 +22,6 @@ from core.entities.provider_entities import (
 )
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
-from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
-from core.plugin.entities.request import (
-    InvokableModelTokenLimits,
-    RequestInvokeLLM,
-    RequestInvokeMultimodalEmbedding,
-    RequestInvokeRerank,
-    RequestInvokeSummary,
-    RequestInvokeTextEmbedding,
-    RequestInvokeTTS,
-    RequestListModels,
-)
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -52,7 +43,24 @@ from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.provider import ProviderType
 from runtime_contracts.audio_mime import TTSAudioChunk
 from services.billing_client import transport
+from services.plugin.invocation_contracts import (
+    InvokableModelTokenLimits,
+    RequestInvokeLLM,
+    RequestInvokeMultimodalEmbedding,
+    RequestInvokeRerank,
+    RequestInvokeSummary,
+    RequestInvokeTextEmbedding,
+    RequestInvokeTTS,
+    RequestListModels,
+)
+from services.plugin.model_gateway import PluginModelGateway
+from services.plugin.model_invocation import PluginModelInvocationService
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
+
+
+@pytest.fixture
+def models(sqlite_session_factory: sessionmaker[Session]) -> PluginModelInvocationService:
+    return PluginModelInvocationService(PluginModelGateway(sqlite_session_factory))
 
 
 def _tts_model_instance() -> ModelInstance:
@@ -96,17 +104,17 @@ def _tts_schema(audio_type: str) -> AIModelEntity:
 def test_system_model_helpers_forward_user_id() -> None:
     with (
         patch(
-            "core.plugin.backwards_invocation.model.ModelInvocationUtils.get_max_llm_context_tokens",
+            "services.plugin.model_gateway.ModelInvocationUtils.get_max_llm_context_tokens",
             return_value=4096,
         ) as mock_max_tokens,
         patch(
-            "core.plugin.backwards_invocation.model.ModelInvocationUtils.calculate_tokens",
+            "services.plugin.model_gateway.ModelInvocationUtils.calculate_tokens",
             return_value=7,
         ) as mock_prompt_tokens,
     ):
-        assert PluginModelBackwardsInvocation.get_system_model_max_tokens("tenant-1", user_id="user-1") == 4096
+        assert PluginModelGateway.get_system_model_max_tokens("tenant-1", user_id="user-1") == 4096
         assert (
-            PluginModelBackwardsInvocation.get_prompt_tokens(
+            PluginModelGateway.get_prompt_tokens(
                 "tenant-1",
                 [UserPromptMessage(content="hello")],
                 user_id="user-1",
@@ -122,22 +130,24 @@ def test_system_model_helpers_forward_user_id() -> None:
     )
 
 
-def test_invoke_summary_uses_same_user_scope_for_token_helpers() -> None:
+def test_invoke_summary_uses_same_user_scope_for_token_helpers(
+    models: PluginModelInvocationService,
+) -> None:
     payload = RequestInvokeSummary(text="short", instruction="keep it concise")
 
     with (
         patch.object(
-            PluginModelBackwardsInvocation,
+            PluginModelGateway,
             "get_system_model_max_tokens",
             return_value=100,
         ) as mock_max_tokens,
         patch.object(
-            PluginModelBackwardsInvocation,
+            PluginModelGateway,
             "get_prompt_tokens",
             return_value=10,
         ) as mock_prompt_tokens,
     ):
-        assert PluginModelBackwardsInvocation.invoke_summary("user-1", "tenant-1", payload) == "short"
+        assert models.invoke_summary("user-1", "tenant-1", payload) == "short"
 
     mock_max_tokens.assert_called_once_with(tenant_id="tenant-1", user_id="user-1")
     mock_prompt_tokens.assert_called_once_with(
@@ -231,7 +241,9 @@ class _SchemaModelInstance:
         return self.schema
 
 
-def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> None:
+def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance(
+    models: PluginModelInvocationService,
+) -> None:
     payload = RequestInvokeTextEmbedding(
         provider="langgenius/openai/openai",
         model="text-embedding-3-small",
@@ -241,11 +253,11 @@ def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> 
     model_instance = _RecordingModelInstance(result="embedding-result")
 
     with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
+        PluginModelGateway,
+        "bind_model",
         return_value=model_instance,
     ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_text_embedding("user-1", "tenant-1", payload)
+        result = models.invoke_text_embedding("user-1", "tenant-1", payload)
 
     assert result == "embedding-result"
     mock_get_model.assert_called_once_with(
@@ -261,7 +273,9 @@ def test_invoke_text_embedding_forwards_input_type_to_bound_model_instance() -> 
     ]
 
 
-def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
+def test_invoke_multimodal_embedding_uses_bound_model_instance(
+    models: PluginModelInvocationService,
+) -> None:
     documents = [{"content": "AQID", "content_type": "image", "file_id": "asset.png"}]
     payload = RequestInvokeMultimodalEmbedding(
         provider="langgenius/clip/clip",
@@ -272,11 +286,11 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
     model_instance = _RecordingModelInstance(result="embedding-result")
 
     with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
+        PluginModelGateway,
+        "bind_model",
         return_value=model_instance,
     ) as mock_get_model:
-        result = PluginModelBackwardsInvocation.invoke_multimodal_embedding("user-1", "tenant-1", payload)
+        result = models.invoke_multimodal_embedding("user-1", "tenant-1", payload)
 
     assert result == "embedding-result"
     mock_get_model.assert_called_once_with(
@@ -295,7 +309,9 @@ def test_invoke_multimodal_embedding_uses_bound_model_instance() -> None:
     ]
 
 
-def test_invoke_rerank_accepts_omitted_threshold_and_top_n() -> None:
+def test_invoke_rerank_accepts_omitted_threshold_and_top_n(
+    models: PluginModelInvocationService,
+) -> None:
     payload = RequestInvokeRerank(
         provider="langgenius/cohere/cohere",
         model="rerank-v3.5",
@@ -305,11 +321,11 @@ def test_invoke_rerank_accepts_omitted_threshold_and_top_n() -> None:
     model_instance = _RecordingModelInstance(result="rerank-result")
 
     with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
+        PluginModelGateway,
+        "bind_model",
         return_value=model_instance,
     ):
-        result = PluginModelBackwardsInvocation.invoke_rerank("user-1", "tenant-1", payload)
+        result = models.invoke_rerank("user-1", "tenant-1", payload)
 
     assert result == "rerank-result"
     assert model_instance.calls == [
@@ -325,7 +341,7 @@ def test_invoke_rerank_accepts_omitted_threshold_and_top_n() -> None:
     [(ModelType.TEXT_EMBEDDING, False), (ModelType.LLM, False), (ModelType.LLM, True)],
 )
 def test_list_models_returns_only_active_tenant_models_with_installed_identity(
-    model_type: Literal[ModelType.LLM, ModelType.TEXT_EMBEDDING], selected: bool
+    models: PluginModelInvocationService, model_type: Literal[ModelType.LLM, ModelType.TEXT_EMBEDDING], selected: bool
 ) -> None:
     model_name = "selected-model"
     payload = RequestListModels(model_type=model_type, model=model_name if selected else None, limit=10)
@@ -350,19 +366,19 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
 
     with (
         patch(
-            "core.plugin.backwards_invocation.model.create_plugin_provider_manager",
+            "services.plugin.model_gateway.create_plugin_provider_manager",
             return_value=provider_manager,
         ),
-        patch("core.plugin.backwards_invocation.model.PluginService.list", return_value=[installed_plugin]),
+        patch("services.plugin.model_gateway.PluginService.list", return_value=[installed_plugin]),
         patch.object(
-            PluginModelBackwardsInvocation,
+            PluginModelInvocationService,
             "_model_token_limits",
             return_value=InvokableModelTokenLimits(
                 context_tokens=32768, max_output_tokens=8192, output_parameter="maxtoken"
             ),
         ) as resolve_limits,
     ):
-        result = PluginModelBackwardsInvocation.list_models("tenant-1", "user-1", payload)
+        result = models.list_models("tenant-1", "user-1", payload)
 
     assert result.next_offset is None
     assert [item.model for item in result.items] == [model_name]
@@ -386,14 +402,16 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
 
 
 @pytest.mark.parametrize("parameter", ["max_tokens", "max_completion_tokens", "maxtoken", "custom_limit"])
-def test_model_token_limits_use_schema_maximum_not_default(parameter: str) -> None:
+def test_model_token_limits_use_schema_maximum_not_default(
+    models: PluginModelInvocationService, parameter: str
+) -> None:
     schema = _ModelSchema(
         model_properties={"context_size": 131072},
         parameter_rules=[_ParameterRule(name=parameter, use_template="max_tokens", max=32768.0, default=1024)],
     )
     instance = _SchemaModelInstance(schema=schema)
-    with patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=instance) as bound:
-        limits = PluginModelBackwardsInvocation._model_token_limits(
+    with patch.object(PluginModelGateway, "bind_model", return_value=instance) as bound:
+        limits = models._model_token_limits(
             tenant_id="tenant-1", user_id="user-1", provider="plugin/provider", model="selected-model"
         )
     assert limits is not None
@@ -410,17 +428,19 @@ def test_model_token_limits_use_schema_maximum_not_default(parameter: str) -> No
 
 
 @pytest.mark.parametrize("maximum", [None, 0, -1, True, float("inf"), float("nan"), 10**400, 12.5, "32768"])
-def test_model_token_limits_do_not_invent_unknown_output_capacity(maximum: object) -> None:
+def test_model_token_limits_do_not_invent_unknown_output_capacity(
+    models: PluginModelInvocationService, maximum: object
+) -> None:
     schema = _ModelSchema(
         model_properties={"context_size": 8192},
         parameter_rules=[_ParameterRule(name="max_tokens", use_template=None, max=maximum, default=4096)],
     )
     with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
+        PluginModelGateway,
+        "bind_model",
         return_value=_SchemaModelInstance(schema=schema),
     ):
-        limits = PluginModelBackwardsInvocation._model_token_limits(
+        limits = models._model_token_limits(
             tenant_id="tenant-1", user_id="user-1", provider="plugin/provider", model="selected-model"
         )
     assert limits is not None
@@ -428,7 +448,9 @@ def test_model_token_limits_do_not_invent_unknown_output_capacity(maximum: objec
     assert limits.max_output_tokens is None
 
 
-def test_model_token_limits_respect_the_tighter_declared_alias() -> None:
+def test_model_token_limits_respect_the_tighter_declared_alias(
+    models: PluginModelInvocationService,
+) -> None:
     schema = _ModelSchema(
         model_properties={},
         parameter_rules=[
@@ -437,11 +459,11 @@ def test_model_token_limits_respect_the_tighter_declared_alias() -> None:
         ],
     )
     with patch.object(
-        PluginModelBackwardsInvocation,
-        "_get_bound_model_instance",
+        PluginModelGateway,
+        "bind_model",
         return_value=_SchemaModelInstance(schema=schema),
     ):
-        limits = PluginModelBackwardsInvocation._model_token_limits(
+        limits = models._model_token_limits(
             tenant_id="tenant-1", user_id="user-1", provider="plugin/provider", model="selected-model"
         )
     assert limits is not None
@@ -449,7 +471,9 @@ def test_model_token_limits_respect_the_tighter_declared_alias() -> None:
     assert limits.output_parameter == "max_output_tokens"
 
 
-def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> None:
+def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation(
+    models: PluginModelInvocationService,
+) -> None:
     model_instance = _tts_model_instance()
     payload = RequestInvokeTTS(
         provider="provider-a",
@@ -459,7 +483,7 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
     )
 
     with (
-        patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance),
+        patch.object(PluginModelGateway, "bind_model", return_value=model_instance),
         patch.object(
             model_instance.model_type_instance,
             "invoke",
@@ -467,7 +491,7 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
         ),
         patch.object(model_instance.model_type_instance, "get_model_schema", return_value=_tts_schema("wav")),
     ):
-        result = list(PluginModelBackwardsInvocation.invoke_tts("user-1", "tenant-1", payload))
+        result = list(models.invoke_tts("user-1", "tenant-1", payload))
 
     assert result == [
         {
@@ -477,7 +501,9 @@ def test_invoke_tts_emits_the_verified_mime_type_for_backwards_invocation() -> N
     ]
 
 
-def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consumed() -> None:
+def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consumed(
+    models: PluginModelInvocationService,
+) -> None:
     model_instance = _tts_model_instance()
     payload = RequestInvokeTTS(
         provider="provider-a",
@@ -487,19 +513,21 @@ def test_invoke_tts_defers_provider_errors_until_the_response_generator_is_consu
     )
 
     with (
-        patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance),
+        patch.object(PluginModelGateway, "bind_model", return_value=model_instance),
         patch.object(
             model_instance.model_type_instance, "invoke", side_effect=RuntimeError("provider failed")
         ) as invoke,
     ):
-        response = PluginModelBackwardsInvocation.invoke_tts("user-1", "tenant-1", payload)
+        response = models.invoke_tts("user-1", "tenant-1", payload)
 
         invoke.assert_not_called()
         with pytest.raises(RuntimeError, match="provider failed"):
             next(response)
 
 
-def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
+def test_backwards_event_stream_serializes_a_deferred_mime_error(
+    models: PluginModelInvocationService,
+) -> None:
     model_instance = _tts_model_instance()
     payload = RequestInvokeTTS(
         provider="provider-a",
@@ -509,7 +537,7 @@ def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
     )
 
     with (
-        patch.object(PluginModelBackwardsInvocation, "_get_bound_model_instance", return_value=model_instance),
+        patch.object(PluginModelGateway, "bind_model", return_value=model_instance),
         patch.object(
             model_instance.model_type_instance,
             "invoke",
@@ -522,8 +550,8 @@ def test_backwards_event_stream_serializes_a_deferred_mime_error() -> None:
         ),
         patch.object(model_instance.model_type_instance, "get_model_schema", return_value=_tts_schema("mp3")),
     ):
-        response = PluginModelBackwardsInvocation.invoke_tts("user-1", "tenant-1", payload)
-        chunks = list(PluginModelBackwardsInvocation.convert_to_event_stream(response))
+        response = models.invoke_tts("user-1", "tenant-1", payload)
+        chunks = list(plugin_events(response))
 
     assert json.loads(chunks[0])["error"].startswith("TTS provider output MIME does not match")
 
@@ -590,28 +618,28 @@ def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
     [
         (
             RequestInvokeLLM,
-            PluginModelBackwardsInvocation.invoke_llm,
+            PluginModelInvocationService.invoke_llm,
             "invoke_llm",
             ModelType.LLM,
             {"mode": "chat", "stream": True},
         ),
         (
             RequestInvokeTextEmbedding,
-            PluginModelBackwardsInvocation.invoke_text_embedding,
+            PluginModelInvocationService.invoke_text_embedding,
             "invoke_text_embedding",
             ModelType.TEXT_EMBEDDING,
             {"texts": ["query"], "input_type": "query"},
         ),
         (
             RequestInvokeMultimodalEmbedding,
-            PluginModelBackwardsInvocation.invoke_multimodal_embedding,
+            PluginModelInvocationService.invoke_multimodal_embedding,
             "invoke_multimodal_embedding",
             ModelType.TEXT_EMBEDDING,
             {"documents": [{"content": "AQID", "content_type": "image"}]},
         ),
         (
             RequestInvokeRerank,
-            PluginModelBackwardsInvocation.invoke_rerank,
+            PluginModelInvocationService.invoke_rerank,
             "invoke_rerank",
             ModelType.RERANK,
             {"query": "query", "docs": ["doc"]},
@@ -624,6 +652,7 @@ def _hosted_bundle(model_type: ModelType) -> ProviderModelBundle:
     ids=["indexing", "retrieval", "answer", "legacy-plugin"],
 )
 def test_model_invocation_preserves_billing_origin(
+    models: PluginModelInvocationService,
     payload_type: type[BaseModel],
     invoke_method: Callable[..., object],
     provider_method: str,
@@ -667,7 +696,7 @@ def test_model_invocation_preserves_billing_origin(
         patch.object(ModelInstance, runtime_method, return_value=provider_result),
         patch.object(transport, "_send", side_effect=billing_transport),
     ):
-        response = invoke_method("synthetic-end-user", "tenant-1", payload)
+        response = invoke_method(models, "synthetic-end-user", "tenant-1", payload)
         assert get_credit_usage_metadata() is None
         if model_type == ModelType.LLM:
             assert isinstance(response, Iterator)

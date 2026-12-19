@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from typing import IO, Literal, Protocol
 
-from core.tools.signature import verify_plugin_file_signature
 from services.errors.file import FileTooLargeError
+from services.plugin.upload_signature import verify_plugin_file_signature
 
 PluginUploadUserFrom = Literal["account", "end-user"] | None
 

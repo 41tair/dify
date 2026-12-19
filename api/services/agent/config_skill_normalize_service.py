@@ -8,7 +8,8 @@ returns the persisted Soul reference metadata used by ``AgentConfigService``.
 from __future__ import annotations
 
 from core.tools.tool_file_manager import ToolFileManager
-from models.agent_config_entities import AgentConfigSkillRefConfig, validate_config_skill_name
+from domain.agent.config_names import validate_config_skill_name
+from models.agent_config_entities import AgentConfigSkillRefConfig
 from services.agent.skill_package_service import SkillPackageError, SkillPackageService
 
 

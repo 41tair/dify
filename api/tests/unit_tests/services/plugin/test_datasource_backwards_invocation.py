@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
+from controllers.inner_api.plugin.response import plugin_events
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
     GetOnlineDocumentPageContentRequest,
@@ -15,8 +16,8 @@ from core.datasource.entities.datasource_entities import (
     OnlineDriveDownloadFileRequest,
     OnlineDriveDownloadMessage,
 )
-from core.plugin.entities.request import RequestInvokeDatasource
-from services.plugin.datasource_backwards_invocation import PluginDatasourceBackwardsInvocation
+from extensions.ext_application_services import ApplicationServices
+from services.plugin.invocation_contracts import RequestInvokeDatasource
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
 
 
@@ -108,7 +109,9 @@ def test_request_rejects_operation_and_datasource_type_mismatch() -> None:
         datasource_payload(datasource_type=DatasourceProviderType.ONLINE_DRIVE)
 
 
-def test_invoke_online_document_uses_dify_bound_runtime_and_credential() -> None:
+def test_invoke_online_document_uses_dify_bound_runtime_and_credential(
+    application_service_graph: ApplicationServices,
+) -> None:
     payload = datasource_payload()
     message = OnlineDocumentPagesMessage(result=[])
     runtime = _FakeDatasource(DatasourceProviderType.ONLINE_DOCUMENT, messages=[message])
@@ -125,7 +128,7 @@ def test_invoke_online_document_uses_dify_bound_runtime_and_credential() -> None
         ) as get_credentials,
     ):
         result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,
@@ -182,17 +185,14 @@ def test_online_document_tree_preview_metadata_survives_plugin_stream() -> None:
         }
     )
 
-    events = [
-        json.loads(event.decode())
-        for event in PluginDatasourceBackwardsInvocation.convert_to_event_stream(message for _ in range(1))
-    ]
+    events = [json.loads(event.decode()) for event in plugin_events(message for _ in range(1))]
 
     assert events[0]["data"]["next_cursor"] == "10"
     assert events[0]["data"]["result"][0]["next_cursor"] == "10"
     assert events[0]["data"]["result"][0]["pages"][0]["has_children"] is True
 
 
-def test_validate_credentials_uses_resolved_provider_controller() -> None:
+def test_validate_credentials_uses_resolved_provider_controller(application_service_graph: ApplicationServices) -> None:
     payload = datasource_payload(
         datasource_parameters={},
         operation="validate_credentials",
@@ -211,7 +211,7 @@ def test_validate_credentials_uses_resolved_provider_controller() -> None:
         ),
     ):
         result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,
@@ -223,7 +223,7 @@ def test_validate_credentials_uses_resolved_provider_controller() -> None:
     assert runtime.calls == []
 
 
-def test_invoke_website_crawl_uses_the_bound_datasource_plugin() -> None:
+def test_invoke_website_crawl_uses_the_bound_datasource_plugin(application_service_graph: ApplicationServices) -> None:
     payload = datasource_payload(
         datasource="crawl",
         datasource_parameters={"url": "https://example.com"},
@@ -246,7 +246,7 @@ def test_invoke_website_crawl_uses_the_bound_datasource_plugin() -> None:
         ),
     ):
         result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,
@@ -267,7 +267,9 @@ def test_invoke_website_crawl_uses_the_bound_datasource_plugin() -> None:
     ]
 
 
-def test_invoke_online_document_content_builds_the_dify_request_entity() -> None:
+def test_invoke_online_document_content_builds_the_dify_request_entity(
+    application_service_graph: ApplicationServices,
+) -> None:
     page = GetOnlineDocumentPageContentRequest(workspace_id="workspace-1", page_id="page-1", type="page")
     payload = datasource_payload(
         datasource_parameters={},
@@ -289,7 +291,7 @@ def test_invoke_online_document_content_builds_the_dify_request_entity() -> None
         ),
     ):
         result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,
@@ -327,6 +329,7 @@ def test_invoke_online_document_content_builds_the_dify_request_entity() -> None
     ],
 )
 def test_invoke_online_drive_builds_typed_dify_requests(
+    application_service_graph: ApplicationServices,
     operation: str,
     request_data: dict[str, object],
     request_type: type[OnlineDriveBrowseFilesRequest] | type[OnlineDriveDownloadFileRequest],
@@ -355,7 +358,7 @@ def test_invoke_online_drive_builds_typed_dify_requests(
         ),
     ):
         result = list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,
@@ -430,9 +433,7 @@ def test_online_drive_metadata_and_binary_survive_the_inner_event_stream() -> No
         yield blob
         yield chunk
 
-    events = [
-        json.loads(event.decode()) for event in PluginDatasourceBackwardsInvocation.convert_to_event_stream(responses())
-    ]
+    events = [json.loads(event.decode()) for event in plugin_events(responses())]
 
     assert events[0]["data"]["result"][0]["files"][0]["remote_metadata"] == {
         "version_id": "browse-v2",
@@ -465,7 +466,7 @@ def test_online_drive_metadata_and_binary_survive_the_inner_event_stream() -> No
     }
 
 
-def test_invoke_rejects_missing_required_credential() -> None:
+def test_invoke_rejects_missing_required_credential(application_service_graph: ApplicationServices) -> None:
     payload = datasource_payload()
     controller = _controller(_FakeDatasource(DatasourceProviderType.ONLINE_DOCUMENT))
 
@@ -481,7 +482,7 @@ def test_invoke_rejects_missing_required_credential() -> None:
         pytest.raises(ValueError, match="Datasource credential not found"),
     ):
         list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,
@@ -489,7 +490,7 @@ def test_invoke_rejects_missing_required_credential() -> None:
         )
 
 
-def test_invoke_rejects_provider_declaration_type_mismatch() -> None:
+def test_invoke_rejects_provider_declaration_type_mismatch(application_service_graph: ApplicationServices) -> None:
     payload = datasource_payload()
     controller = _FakeController(entity=_ProviderEntity(DatasourceProviderType.ONLINE_DRIVE))
 
@@ -501,7 +502,7 @@ def test_invoke_rejects_provider_declaration_type_mismatch() -> None:
         pytest.raises(ValueError, match="Datasource provider type mismatch"),
     ):
         list(
-            PluginDatasourceBackwardsInvocation.invoke(
+            application_service_graph.plugin_bridge.datasources.invoke(
                 user_id="user-1",
                 tenant_id="tenant-1",
                 payload=payload,

@@ -19,11 +19,11 @@ from controllers.inner_api.agent.errors import (
     InvalidAgentRequestError,
 )
 from controllers.inner_api.wraps import agent_inner_api_only
-from core.plugin.entities.request import RequestDownloadFileMapping, RequestRequestUploadFile
 from core.tools.signature import bind_file_uri
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
+from services.entities.file_request import RequestDownloadFileMapping, RequestRequestUploadFile
 from services.errors.agent_inner import (
     AgentFileDownloadUnavailableError,
     AgentFileTenantNotFoundError,
