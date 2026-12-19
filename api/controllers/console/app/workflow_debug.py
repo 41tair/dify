@@ -3,7 +3,6 @@ from collections.abc import Callable
 from typing import Any, Literal
 from uuid import UUID
 
-from core.workflow.nodes.human_input.entities import FormInputConfig
 from flask import request
 from flask_restx import Resource
 from pydantic import (
@@ -38,7 +37,7 @@ from controllers.console.wraps import (
     rbac_permission_required,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from domain.human_input.node import UserActionConfig
+from domain.human_input.node import FormInputConfig, UserActionConfig
 from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel

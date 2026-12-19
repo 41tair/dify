@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.snippet.dsl import SnippetDslService
 from adapters.snippet.generation import SnippetGenerateService
-from core.workflow.node_factory import LATEST_VERSION, NODE_TYPE_CLASSES_MAPPING
+from adapters.workflow.node_registry import LATEST_VERSION, get_node_type_classes_mapping
 from extensions.ext_redis import RedisClientWrapper
 from machinery.context import RequestContext
 from models.account import Account
@@ -166,7 +166,7 @@ class ConsoleExecution:
         :return: List of default configurations
         """
         default_block_configs: list[dict[str, Any]] = []
-        for node_class_mapping in NODE_TYPE_CLASSES_MAPPING.values():
+        for node_class_mapping in get_node_type_classes_mapping().values():
             node_class = node_class_mapping[LATEST_VERSION]
             default_config = node_class.get_default_config()
             if default_config:

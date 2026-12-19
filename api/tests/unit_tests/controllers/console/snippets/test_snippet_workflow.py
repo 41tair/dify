@@ -248,8 +248,8 @@ def test_default_configs_skip_empty_values(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(
         console,
-        "NODE_TYPE_CLASSES_MAPPING",
-        {
+        "get_node_type_classes_mapping",
+        lambda: {
             "llm": {console.LATEST_VERSION: Node},
             "empty": {console.LATEST_VERSION: Empty},
         },

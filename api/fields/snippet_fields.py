@@ -3,11 +3,11 @@ from typing import Any
 
 from pydantic import Field, field_validator
 
-from core.plugin.entities.plugin import PluginDependency
 from fields.base import ResponseModel
 from fields.member_fields import SimpleAccountResponse
 from libs.helper import to_timestamp
 from models.snippet import SnippetType
+from runtime_contracts.plugin.dependencies import PluginDependency
 
 
 class SnippetTagResponse(ResponseModel):
