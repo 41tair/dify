@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_runtime import (
     apply_dify_debug_email_recipient,
+    resolve_form_input_options,
 )
 from core.workflow.human_input_adapter import (
     DeliveryChannelConfig,
@@ -67,7 +68,7 @@ class DebugForms:
         inputs: Mapping[str, Any],
         action: FormSubmission | DeliveryTest | None,
     ) -> Mapping[str, Any]:
-        """Use a captured draft for the entire operation. Commit test recipients before sending mail."""
+        """Resolve draft options before preview, test delivery or validation. Reject invalid choices before saving."""
         node_config = draft_workflow.get_node_config_by_id(node_id)
         if node_config["data"].type != BuiltinNodeTypes.HUMAN_INPUT:
             raise ValueError("Node type must be human-input.")
@@ -91,6 +92,11 @@ class DebugForms:
             manual_inputs=inputs,
             user_id=account.id,
         )
+        try:
+            resolved_inputs = resolve_form_input_options(node_data.inputs, variable_pool=variable_pool)
+        except TypeError as error:
+            raise ValueError("Select options must be a list of strings.") from error
+        node_data = node_data.model_copy(update={"inputs": resolved_inputs})
         normalized_form_inputs: Mapping[str, Any] = {}
         if isinstance(action, FormSubmission):
             normalized_form_inputs = HumanInputService.validate_and_normalize_submission(

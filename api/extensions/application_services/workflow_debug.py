@@ -6,6 +6,7 @@ from adapters.app.generation import AppGenerateService
 from adapters.files.access import DatabaseFileAccessController
 from adapters.workflow.debug import WorkflowDebugRuntime
 from adapters.workflow.debug_forms import DebugForms
+from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from services.app.console_admission import ConsoleAppAdmission
 from services.human_input_delivery_test_service import (
     DeliveryTestRegistry,
@@ -21,6 +22,8 @@ def build_workflow_debug(
     *,
     sessions: sessionmaker[Session],
     generation: AppGenerateService,
+    workflows: WorkflowService,
+    nodes: DifyAPIWorkflowNodeExecutionRepository,
     retrieval: KnowledgeRetriever,
     admission: ConsoleAppAdmission,
     tasks: WorkflowTasks,
@@ -29,6 +32,12 @@ def build_workflow_debug(
     """Share configured sessions and dispatchers without opening a transaction during composition."""
     delivery = HumanInputDeliveryTestService(DeliveryTestRegistry([EmailDeliveryTestHandler(sessions)]))
     runtime = WorkflowDebugRuntime(
-        sessions, generation, retrieval, DebugForms(sessions, delivery), DatabaseFileAccessController()
+        sessions=sessions,
+        engine=generation,
+        retrieval=retrieval,
+        forms=DebugForms(sessions, delivery),
+        access=DatabaseFileAccessController(),
+        workflows=workflows,
+        nodes=nodes,
     )
-    return WorkflowDebug(runtime, triggers, admission, tasks, WorkflowService)
+    return WorkflowDebug(runtime, triggers, admission, tasks, workflows)

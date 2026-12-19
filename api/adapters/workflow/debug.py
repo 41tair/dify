@@ -18,8 +18,8 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from machinery.context import AppRequestContext, RequestContext
 from models import Account, App
 from models.workflow import Workflow, WorkflowNodeExecutionModel
+from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.app.console_repository import console_app_actor, require_console_app
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.run_queries import detach_trace_creator
 from repositories.workflow.version_repository import find_draft_workflow
 from runtime_contracts.generation import InvokeFrom
@@ -46,6 +46,8 @@ class WorkflowDebugRuntime:
     retrieval: KnowledgeRetriever
     forms: DebugForms
     access: DatabaseFileAccessController
+    workflows: WorkflowService
+    nodes: DifyAPIWorkflowNodeExecutionRepository
 
     def generate(
         self,
@@ -107,8 +109,7 @@ class WorkflowDebugRuntime:
             if workflow is None:
                 raise DebugRunMissingError("Workflow not found")
             draft_id = workflow.id
-        reader = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(self.sessions)
-        row = reader.get_node_last_execution(
+        row = self.nodes.get_node_last_execution(
             tenant_id=app.tenant_id, app_id=app.app_id, workflow_id=draft_id, node_id=node_id
         )
         if row is None:
@@ -148,7 +149,7 @@ class DraftExecution:
         self, node_id: str, inputs: Mapping[str, Any], query: str, files: Sequence[File]
     ) -> WorkflowNodeExecutionModel:
         """Execute the same draft used to resolve inputs before returning the persisted row."""
-        return WorkflowService(self.runtime.sessions).run_draft_workflow_node(
+        return self.runtime.workflows.run_draft_workflow_node(
             knowledge_retrieval=self.runtime.retrieval,
             app_model=self.app,
             draft_workflow=self.workflow,

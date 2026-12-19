@@ -1,6 +1,7 @@
 """Exercise the real Console workflow debugger against SQLite with isolated external effects."""
 
 import inspect
+import json
 from collections.abc import Callable, Iterator, Mapping
 from uuid import UUID, uuid4
 
@@ -18,6 +19,7 @@ from controllers.console.app.error import AppNotFoundError
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.human_input_adapter import EmailDeliveryMethod
+from domain.human_input.submission import HumanInputSubmissionValidationError
 from enums import DeploymentEdition
 from enums.app import AppMode
 from enums.creator import CreatorUserRole
@@ -162,6 +164,41 @@ def test_form_preview_and_submit(sqlite_session: Session) -> None:
         "__action_value": "Approve",
         "__rendered_content": "Hello Alice",
     }
+
+
+@pytest.mark.usefixtures("editor")
+def test_dynamic_form_options_are_previewed_and_enforced_on_submit(sqlite_session: Session) -> None:
+    """The captured form resolves select inputs for both operations without altering the draft."""
+    _draft(sqlite_session)
+    workflow = sqlite_session.scalar(select(Workflow))
+    assert workflow is not None
+    graph = json.loads(workflow.graph or "{}")
+    graph["nodes"][-1]["data"]["inputs"] = [
+        {
+            "type": "select",
+            "output_variable_name": "choice",
+            "option_source": {"type": "variable", "selector": ["source", "choices"], "value": []},
+        }
+    ]
+    workflow.graph = json.dumps(graph)
+    sqlite_session.commit()
+    values = {"#source.object.name#": "Alice", "#source.choices#": ["green", "blue"]}
+    preview = routes.WorkflowDraftHumanInputFormPreviewApi()
+    invalid = routes.HumanInputFormPreviewPayload(inputs=values | {"#source.choices#": [1, 2]})
+    with pytest.raises(ValueError, match="Select options must be a list of strings"):
+        inspect.unwrap(preview.post)(preview, invalid, _CONTEXT, _SCOPE, "ask")
+    body = routes.HumanInputFormPreviewPayload(inputs=values)
+    result = inspect.unwrap(preview.post)(preview, body, _CONTEXT, _SCOPE, "ask")
+    assert result["inputs"][0]["option_source"] == {"type": "constant", "value": ["green", "blue"], "selector": []}
+
+    submit = routes.WorkflowDraftHumanInputFormRunApi()
+    request = routes.HumanInputFormPreviewSubmitPayload(inputs=values, action="approve", form_inputs={"choice": "red"})
+    with pytest.raises(HumanInputSubmissionValidationError, match="Invalid value for select"):
+        inspect.unwrap(submit.post)(submit, request, _CONTEXT, _SCOPE, "ask")
+    request.form_inputs["choice"] = "green"
+    assert inspect.unwrap(submit.post)(submit, request, _CONTEXT, _SCOPE, "ask")["choice"] == "green"
+    sqlite_session.refresh(workflow)
+    assert json.loads(workflow.graph or "{}") == graph
 
 
 @pytest.mark.parametrize(("enabled", "debug"), [(False, False), (True, False), (True, True)])

@@ -1259,6 +1259,8 @@ def build_application_services(
         workflow_app_logs=workflow_app_logs,
         workflow_log_exports=retention.workflows,
         workflow_debug=build_workflow_debug(
+            nodes=workflow_node_execution_repository,
+            workflows=workflow_service,
             sessions=database_client,
             generation=app_generation,
             retrieval=knowledge.retrieval,

@@ -60,6 +60,25 @@ def resolve_variable_select_input_options(
     return [_resolve_options(form_input, variable_pool) for form_input in inputs]
 
 
+def resolve_form_input_options(
+    inputs: Sequence[FormInputConfig], *, variable_pool: ReadOnlyVariablePool | None
+) -> list[FormInputConfig]:
+    """Freeze select options for display and validation. Missing variables retain only the declared fallback."""
+    inputs = resolve_variable_select_input_options(inputs, variable_pool=variable_pool)
+    return [
+        form_input.model_copy(
+            update={
+                "option_source": form_input.option_source.model_copy(
+                    update={"type": ValueSourceType.CONSTANT, "selector": ()}
+                )
+            }
+        )
+        if isinstance(form_input, SelectInputConfig) and form_input.option_source.type == ValueSourceType.VARIABLE
+        else form_input
+        for form_input in inputs
+    ]
+
+
 def _resolve_options(form_input: FormInputConfig, pool: ReadOnlyVariablePool) -> FormInputConfig:
     """Leave absent selectors untouched, freeze string arrays and reject incompatible runtime values."""
     if not isinstance(form_input, SelectInputConfig) or form_input.option_source.type != ValueSourceType.VARIABLE:
