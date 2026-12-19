@@ -3,7 +3,12 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from constants.resource_access_token import TOKEN_PREFIX, ResourceAccessTokenResourceType
+from constants.resource_access_token import (
+    TOKEN_PREFIX,
+    VISIBLE_PREFIX_LENGTH,
+    VISIBLE_SUFFIX_LENGTH,
+    ResourceAccessTokenResourceType,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +91,6 @@ def is_resource_access_token(token: str) -> bool:
 
 
 def mask_token(token: str) -> str:
-    if len(token) <= 12:
+    if len(token) <= VISIBLE_PREFIX_LENGTH + VISIBLE_SUFFIX_LENGTH:
         return token
-    return f"{token[:8]}...{token[-4:]}"
+    return f"{token[:VISIBLE_PREFIX_LENGTH]}...{token[-VISIBLE_SUFFIX_LENGTH:]}"

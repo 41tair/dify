@@ -150,6 +150,15 @@ def test_list_paginates_and_counts_tokens_not_relations(
     assert len(resource_search.data) == 2
     assert {row.token_id for row in resource_search.data} == {newest.token_id}
 
+    context = RequestContext("test", None, owner.id, tenant.id)
+    for visible in (newest.token, newest.rows[0].masked_token):
+        match = service.list_rows(context, page=1, limit=20, keyword=visible)
+        assert {row.token_id for row in match.data} == {newest.token_id}
+        assert all(row.token is None for row in match.data)
+    hidden = service.list_rows(context, page=1, limit=20, keyword=newest.token[8:-4])
+    assert hidden.total == 0
+    assert not hidden.data
+
 
 @pytest.mark.parametrize(
     "sqlite_session",
