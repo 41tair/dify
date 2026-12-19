@@ -23,7 +23,6 @@ from models.oauth import OAuthAccessToken
 from services.enterprise.enterprise_service import EnterpriseService
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
-    GRANT_ACCESS_SERVICES,
     MOUNT,
     admit_for_real,
     make_account,
@@ -32,7 +31,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     persist,
     seed_token,
     unlimited_bearers,
-    verifying_with,
+    use_verifier,
 )
 
 
@@ -42,7 +41,7 @@ def never_reached(*_args: object, **_kwargs: object) -> NoReturn:
 
 def _verifies_for_real(monkeypatch: pytest.MonkeyPatch, sessions: sessionmaker[Session]) -> None:
     unlimited_bearers(monkeypatch)
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(openapi_verifier(sessions)))
+    use_verifier(monkeypatch, openapi_verifier(sessions))
 
 
 def _guard(

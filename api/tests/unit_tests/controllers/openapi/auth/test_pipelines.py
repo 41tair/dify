@@ -104,21 +104,16 @@ def _current_catalog(app: Flask) -> dict[str, str]:
 
 def _run(
     pipeline: Pipeline,
-    subject: Subject,
     ctx: Context,
-    session: Session,
     *,
     requirements: tuple[Requirement, ...] = (),
     call: Callable[..., object] = lambda **_kwargs: None,
 ) -> object:
     return pipeline.run(
-        subject=subject,
-        auth=subject.auth,
         spec=EndpointSpec(
             requirements=requirements, catalog=CatalogMeta(op="test.op", kind=Kind.OBJECT, summary="test")
         ),
         ctx=ctx,
-        session=session,
         call=call,
     )
 
@@ -128,7 +123,7 @@ def test_requirements_run_in_rank_order(sqlite_session: Session) -> None:
     subject = sso_subject()
     requirements = (_Recorded(log, "normal"), _AtEarly(log, "early"), _AtFirst(log, "first"))
 
-    _run(_NoFixed(), subject, make_ctx(sqlite_session, subject), sqlite_session, requirements=requirements)
+    _run(_NoFixed(), make_ctx(sqlite_session, subject), requirements=requirements)
 
     assert log == ["first", "early", "normal"]
 
@@ -146,7 +141,7 @@ def test_equal_ranks_keep_declared_order(sqlite_session: Session) -> None:
     subject = sso_subject()
     requirements = (_Recorded(log, "spec-a"), _Recorded(log, "spec-b"))
 
-    _run(_FixedRecorders(), subject, make_ctx(sqlite_session, subject), sqlite_session, requirements=requirements)
+    _run(_FixedRecorders(), make_ctx(sqlite_session, subject), requirements=requirements)
 
     assert log == ["spec-a", "spec-b", "fixed-a", "fixed-b"]
 
@@ -167,9 +162,9 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
     ctx = make_ctx(sqlite_session, subject)
     if view_raises:
         with pytest.raises(RuntimeError):
-            _run(_NoFixed(), subject, ctx, sqlite_session, call=call)
+            _run(_NoFixed(), ctx, call=call)
     else:
-        _run(_NoFixed(), subject, ctx, sqlite_session, call=call)
+        _run(_NoFixed(), ctx, call=call)
 
     assert seen == [subject.auth]
     assert _published_auth() is None
@@ -190,7 +185,7 @@ def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
 
     with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
         with pytest.raises(Unauthorized, match="account not found"):
-            _run(AccountPipeline(), subject, make_ctx(sqlite_session, subject), sqlite_session)
+            _run(AccountPipeline(), make_ctx(sqlite_session, subject))
 
     assert _published_auth() is None
 
@@ -224,9 +219,7 @@ def test_the_requirements_that_share_a_datum_fetch_it_once(
     ):
         _run(
             AccountPipeline(),
-            subject,
             make_ctx(sqlite_session, subject, app_id=APP_ID),
-            sqlite_session,
             requirements=(CheckAppApiEnabled(), CheckWorkspaceMember()),
         )
 
@@ -259,7 +252,9 @@ def test_a_refused_sso_request_never_creates_an_end_user(
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     persist(sqlite_session, make_app(enable_api=enable_api), make_tenant())
     monkeypatch.setattr(MOUNT, never_reached)
-    monkeypatch.setattr("controllers.openapi.auth.subjects.application_services", never_reached)
+    monkeypatch.setattr(
+        loaders.application_services().app_scoped_end_users.commands, "get_or_create_end_user_by_type", never_reached
+    )
     subject = sso_subject()
     ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
 
@@ -267,7 +262,7 @@ def test_a_refused_sso_request_never_creates_an_end_user(
         with patch(FEATURES, return_value=system_features(webapp_auth=webapp_auth)):
             with patch(ACCESS_MODE, return_value=webapp_settings(WebAppAccessMode.PRIVATE_ALL.value)):
                 with pytest.raises(HTTPException, match=message):
-                    _run(ExternalSsoPipeline(), subject, ctx, sqlite_session, requirements=requirements)
+                    _run(ExternalSsoPipeline(), ctx, requirements=requirements)
 
     assert ctx._caller is None
 
@@ -329,15 +324,12 @@ def test_context_injection_and_admission_session_lifetime(
         ctx.request_id = "admission-request"
         ctx.trace_id = "admission-trace"
         return AccountPipeline().run(
-            subject=subject,
-            auth=subject.auth,
             spec=EndpointSpec(
                 context=context_kind,
                 requirements=(CheckAppApiEnabled(), CheckWorkspaceMember()),
                 catalog=CatalogMeta(op="test.context_injection", kind=Kind.OBJECT, summary="test"),
             ),
             ctx=ctx,
-            session=sqlite_session,
             call=call,
         )
 
@@ -412,6 +404,6 @@ def test_account_pipeline_denies_pat_without_policy_before_loading_resources(
     ctx = make_ctx(sqlite_session, subject)
     with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
         with pytest.raises(Forbidden, match="personal_access_token_not_supported"):
-            _run(AccountPipeline(), subject, ctx, sqlite_session, call=never_reached)
+            _run(AccountPipeline(), ctx, call=never_reached)
 
     assert _published_auth() is None

@@ -7,7 +7,6 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Final, override
-from unittest.mock import patch
 
 import pytest
 import sqlalchemy as sa
@@ -34,7 +33,6 @@ from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     CALL_READ_OP,
-    GRANT_ACCESS_SERVICES,
     MOUNT,
     OTHER_TENANT_ID,
     PROBE,
@@ -50,7 +48,7 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     mount_probe,
     persist,
     unlimited_bearers,
-    verifying_with,
+    use_verifier,
 )
 from tests.helpers.unit.knowledge_agent import (
     INITIALIZE,
@@ -89,6 +87,7 @@ def tokens(world: World) -> dict[str, str]:
 
 @pytest.fixture
 def app(
+    _account_services: None,
     world: World,
     sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -99,7 +98,7 @@ def app(
     config_overrides(SERVICE_API_URL=URLS.issuer, RBAC_ENABLED=False)
     persist(sqlite_session, make_account(), make_tenant(), make_tenant(tenant_id=OTHER_TENANT_ID))
     unlimited_bearers(monkeypatch)
-    monkeypatch.setattr(GRANT_ACCESS_SERVICES, lambda: verifying_with(world.verifier))
+    use_verifier(monkeypatch, world.verifier)
     monkeypatch.setattr(MOUNT, lambda _user: None)
     monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
     built = create_flask_app_with_configs()
@@ -499,6 +498,6 @@ def test_a_known_bearer_is_counted_against_its_limit_before_it_is_verified(
     monkeypatch.setattr(
         "controllers.openapi.auth.bearer.enforce_bearer_rate_limit", lambda _token: seen.append("limit")
     )
-    with patch(GRANT_ACCESS_SERVICES, lambda: verifying_with(_RecordingVerifier(seen))):
-        assert app.test_client().get(PROBE, headers=bearer(token)).status_code == 401
+    use_verifier(monkeypatch, _RecordingVerifier(seen))
+    assert app.test_client().get(PROBE, headers=bearer(token)).status_code == 401
     assert seen == steps

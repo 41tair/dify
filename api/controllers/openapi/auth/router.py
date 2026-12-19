@@ -55,14 +55,7 @@ class AuthRouter:
             )
             status = 500
             try:
-                result = pipeline.run(
-                    subject=subject,
-                    auth=auth,
-                    spec=spec,
-                    ctx=ctx,
-                    session=session,
-                    call=call,
-                )
+                result = pipeline.run(spec=spec, ctx=ctx, call=call)
                 session.commit()
                 status = result.status_code if hasattr(result, "status_code") else 200
                 if isinstance(result, tuple) and len(result) > 1 and isinstance(result[1], int):

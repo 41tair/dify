@@ -6,11 +6,7 @@ from flask import Flask
 from constants.oauth_bearer import TokenType
 from controllers.common.bearer_rate_limit import _BearerRateLimited
 from controllers.openapi.auth import bearer
-
-
-def test_every_token_type_has_an_authenticator() -> None:
-    """Every recognized prefix must have a verifier once the limit check passes."""
-    assert set(bearer._AUTHENTICATORS) == set(TokenType)
+from tests.helpers.unit.controllers.openapi.auth._world import unlimited_bearers
 
 
 @pytest.mark.parametrize("header", ["", "Basic invalid", "Bearer", "Bearer   "])
@@ -46,3 +42,17 @@ def test_over_limit_credentials_stop_before_verification(
     assert response.status_code == 429
     assert response.get_json()["code"] == "too_many_requests"
     assert response.headers["Retry-After"] == "7"
+
+
+@pytest.mark.parametrize(
+    ("credential", "message"),
+    [("dpat_invalid", "invalid bearer"), ("sk-invalid", "invalid_bearer")],
+)
+def test_invalid_non_oauth_credentials_keep_their_wire_message(
+    openapi_app: Flask, monkeypatch: pytest.MonkeyPatch, credential: str, message: str
+) -> None:
+    """Rejections must keep the established spelling for each credential family."""
+    unlimited_bearers(monkeypatch)
+    response = openapi_app.test_client().get("/openapi/v1/account", headers={"Authorization": f"Bearer {credential}"})
+    assert response.status_code == 401
+    assert response.get_json()["message"] == message

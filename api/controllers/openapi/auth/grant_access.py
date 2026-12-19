@@ -1,8 +1,7 @@
-"""Admit OAuth bearers on openapi, and hold a bearer bound to an MCP grant to what its grant allows."""
+"""Hold an OpenAPI bearer bound to an MCP grant to what its grant allows."""
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING, Any, Final, override
 
 from flask import request
@@ -12,7 +11,6 @@ from werkzeug.exceptions import Forbidden
 from constants.oauth_bearer import Scope
 from controllers.common.authorization_server import ChallengeError, challenge
 from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
@@ -37,24 +35,6 @@ def openapi_challenge(*, error: ChallengeError | None = None, scope: str | None 
     urls = application_services().authorization_server.urls.for_request(request.host_url)
     value = challenge(OPENAPI_RESOURCE, urls, served_path=OPENAPI_RESOURCE.path, error=error, scope=scope)
     return {WWW_AUTHENTICATE: value}
-
-
-def authenticate_oauth_token(token: str) -> AuthContext:
-    """Verify a bearer whose rows live in ``oauth_access_tokens``; raises ``InvalidToken``.
-
-    Whether it is bound to a grant is read from its row, never from its prefix.
-    """
-    verified = application_services().authorization_server.verifier.verify(token, resource=OPENAPI_RESOURCE.path)
-    return AuthContext(
-        token_type=verified.token_type,
-        subject_email=verified.subject_email,
-        subject_issuer=verified.subject_issuer,
-        account_id=uuid.UUID(verified.account_id) if verified.account_id else None,
-        client_id=verified.client_id,
-        token_id=uuid.UUID(verified.token_id),
-        expires_at=verified.expires_at,
-        grant=verified.grant,
-    )
 
 
 class InsufficientGrantScope(Forbidden):

@@ -19,6 +19,7 @@ def build_personal_access_token_service(
     tokens = PersonalAccessTokenRepository(session_factory=database_client)
     return PersonalAccessTokenService(
         tokens=tokens,
+        signing_key=lambda: dify_config.SECRET_KEY,
         deployments=ConsolePersonalAccessTokenDeploymentCatalog(
             context=tokens,
             headers=_console_headers,

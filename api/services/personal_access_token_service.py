@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
-from configs import dify_config
 from constants.oauth_bearer import TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from libs.datetime_utils import naive_utc_now
@@ -21,14 +20,16 @@ from libs.uuid_utils import uuidv7
 from machinery.context import AccountRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED, IdScope
 from services.app.console_service import ConsoleAppService
+from services.auth.personal_access_token_contracts import (
+    AuthenticatedPersonalToken,
+    PersonalAccessTokenAccessDeniedError,
+    PersonalAccessTokenInvalidError,
+    PersonalAccessTokenSigningKeyUnavailableError,
+)
 from services.entities.app_entities import AppListParams
 from services.knowledge.datasets.application import DatasetApplicationService, DatasetListFilter
 
 logger = logging.getLogger(__name__)
-
-
-class PersonalAccessTokenNotFoundError(Exception):
-    """No live PAT is owned by the requesting account."""
 
 
 class PersonalAccessTokenExpiredError(Exception):
@@ -39,20 +40,8 @@ class PersonalAccessTokenCreateConflictError(Exception):
     """An idempotency key was reused for a different or revoked creation."""
 
 
-class PersonalAccessTokenAccessDeniedError(Exception):
-    """A newly selected object is unavailable to this account."""
-
-
 class PersonalAccessTokenUpdateConflictError(Exception):
     """Another edit changed the PAT since this draft was loaded."""
-
-
-class PersonalAccessTokenInvalidError(Exception):
-    """A bearer does not identify a live PAT and active holder."""
-
-
-class PersonalAccessTokenSigningKeyUnavailableError(Exception):
-    """The server signing key must be initialized before issuing or verifying PATs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,11 +244,13 @@ class PersonalAccessTokenService:
         self,
         *,
         tokens: PersonalAccessTokenStore,
+        signing_key: Callable[[], str],
         apps: ConsoleAppService,
         datasets: DatasetApplicationService,
         deployments: PersonalAccessTokenDeploymentCatalog,
     ) -> None:
         self._tokens = tokens
+        self._signing_key = signing_key
         self._apps = apps
         self._datasets = datasets
         self._deployments = deployments
@@ -347,11 +338,13 @@ class PersonalAccessTokenService:
     def count_tokens(self, context: AccountRequestContext) -> int:
         return self._tokens.count_tokens(context.account_id)
 
-    def authenticate(self, secret: str) -> PersonalAccessTokenRecord:
+    def authenticate(self, secret: str) -> AuthenticatedPersonalToken:
         """Verify a live PAT's account-bound HMAC before recording authenticated usage.
 
         The public token ID is only a lookup hint. The database cannot forge a
         verifier or reassign a token without the server key stored outside it.
+        Return only verified identity fields. Invalid credentials and missing signing
+        keys raise distinct errors before the store commits any usage.
         """
         if not secret.startswith(TokenType.PERSONAL_ACCESS.prefix) or len(secret) > 128:
             raise PersonalAccessTokenInvalidError()
@@ -370,16 +363,17 @@ class PersonalAccessTokenService:
         record = self._tokens.authenticate(token_id, now=naive_utc_now(), verify=verify)
         if record is None:
             raise PersonalAccessTokenInvalidError()
-        return record
+        return AuthenticatedPersonalToken(
+            account_id=record.account_id, token_id=record.summary.id, expires_at=record.summary.expires_at
+        )
 
-    @staticmethod
-    def _secret_digest(secret: str, *, token_id: str, account_id: str) -> str:
+    def _secret_digest(self, secret: str, *, token_id: str, account_id: str) -> str:
         """Bind the verifier to this PAT and account using the initialized server key.
 
         Domain separation prevents reuse across other SECRET_KEY consumers.
         Rotating SECRET_KEY invalidates existing PATs; no unkeyed fallback exists.
         """
-        key = dify_config.SECRET_KEY
+        key = self._signing_key()
         if not key:
             raise PersonalAccessTokenSigningKeyUnavailableError()
         message = json.dumps(["dify.pat.v1", token_id, account_id, secret], separators=(",", ":")).encode()

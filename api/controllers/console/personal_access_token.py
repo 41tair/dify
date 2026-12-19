@@ -19,15 +19,17 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from machinery.context import AccountRequestContext
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenAccessDeniedError,
+    PersonalAccessTokenNotFoundError,
+    PersonalAccessTokenSigningKeyUnavailableError,
+)
+from services.personal_access_token_service import (
     PersonalAccessTokenCatalogUnavailableError,
     PersonalAccessTokenCreateConflictError,
     PersonalAccessTokenExpiredError,
-    PersonalAccessTokenNotFoundError,
     PersonalAccessTokenResourceRef,
     PersonalAccessTokenScopes,
-    PersonalAccessTokenSigningKeyUnavailableError,
     PersonalAccessTokenUpdateConflictError,
 )
 

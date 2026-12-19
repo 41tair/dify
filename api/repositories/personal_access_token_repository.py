@@ -17,13 +17,13 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.dataset import Dataset
 from models.model import App
 from models.personal_access_token import PersonalAccessToken, PersonalAccessTokenResource, PersonalAccessTokenWorkspace
+from services.auth.personal_access_token_contracts import PersonalAccessTokenNotFoundError
 from services.entities.app_entities import SUPPORTED_APP_TYPES
 from services.personal_access_token_service import (
     PersonalAccessTokenAccessDeniedError,
     PersonalAccessTokenCreateConflictError,
     PersonalAccessTokenDetails,
     PersonalAccessTokenExpiredError,
-    PersonalAccessTokenNotFoundError,
     PersonalAccessTokenRecord,
     PersonalAccessTokenResourceRef,
     PersonalAccessTokenResourceView,
