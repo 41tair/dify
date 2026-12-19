@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 
-from adapters.trial.generation import AppGenerateServiceRuntime
 from repositories.trial_app_repository import TrialAppRepository
-from services.app_generate_service import AppGenerateService
+from services.entities.explore import TrialAppRef
+from services.explore.runtime import ExploreGenerationRuntime
+from services.explore.trial_audio import PublishedTrialAudio, TrialAudio
 from services.trial_app_access_service import TrialAppAccessService
 from services.trial_app_generation_service import TrialAppGenerationService
 from services.trial_app_usage import TrialAppUsage
@@ -14,22 +15,22 @@ from services.trial_app_usage import TrialAppUsage
 class TrialAppServices:
     access: TrialAppAccessService
     generation: TrialAppGenerationService
-    usage: TrialAppUsage
+    audio: TrialAudio
 
 
 def build_trial_app_services(
     *,
     trial_apps: TrialAppRepository,
-    app_generation: AppGenerateService,
+    runtime: ExploreGenerationRuntime[TrialAppRef],
+    audio: PublishedTrialAudio,
 ) -> TrialAppServices:
+    """Share one trial accounting policy across generation and audio, never with cancellation."""
+    usage = TrialAppUsage(trial_apps)
     return TrialAppServices(
         access=TrialAppAccessService(apps=trial_apps),
         generation=TrialAppGenerationService(
-            runtime=AppGenerateServiceRuntime(
-                trials=trial_apps,
-                app_generation=app_generation,
-            ),
-            usage=trial_apps,
+            runtime=runtime,
+            usage=usage,
         ),
-        usage=trial_apps,
+        audio=TrialAudio(usage=usage, audio=audio),
     )

@@ -4,12 +4,8 @@ from dataclasses import dataclass, field
 import pytest
 
 from enums import WebAppAccessMode
-from services.installed_app_access_service import (
-    InstalledAppAccessDeniedError,
-    InstalledAppAccessService,
-    InstalledAppNotFoundError,
-    InstalledAppRef,
-)
+from services.entities.explore import InstalledAppAccessDeniedError, InstalledAppNotFoundError, InstalledAppRef
+from services.installed_app_access_service import InstalledAppAccessService
 
 _REF = InstalledAppRef(
     id="installation-1",

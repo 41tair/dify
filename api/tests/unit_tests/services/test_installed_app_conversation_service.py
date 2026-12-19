@@ -21,10 +21,9 @@ from services.conversation_name_service import (
 )
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import InstalledAppConversationRef
+from services.entities.explore import ExploreNotChatError, InstalledAppNotFoundError, InstalledAppRef
 from services.errors.conversation import ConversationNotExistsError
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_conversation_service import (
-    ConversationNotChatAppError,
     InstalledAppConversationService,
 )
 from services.message_query_adapters import MessageFileResolver
@@ -288,7 +287,7 @@ def test_non_chat_mode_is_rejected_before_rename_or_delete(
 ) -> None:
     service = _service(sqlite_session_factory, generate_name=_unexpected_generation, cleanup=_unexpected_cleanup)
     installed_app = replace(ref.installed_app, app_mode=mode)
-    with pytest.raises(ConversationNotChatAppError):
+    with pytest.raises(ExploreNotChatError):
         service.rename(
             installed_app=installed_app,
             account_id=ref.account_id,
@@ -296,7 +295,7 @@ def test_non_chat_mode_is_rejected_before_rename_or_delete(
             name="Forbidden",
             auto_generate=False,
         )
-    with pytest.raises(ConversationNotChatAppError):
+    with pytest.raises(ExploreNotChatError):
         service.delete(installed_app=installed_app, account_id=ref.account_id, conversation_id=ref.conversation_id)
     stored = ConversationRepository(session_factory=sqlite_session_factory).get(ref=ref)
     assert stored.name == "Original"

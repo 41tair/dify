@@ -41,8 +41,10 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.app_task_service import AppTaskControlService
+from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import SavedMessageActor, SavedMessagePage, SavedMessageRecord
-from services.installed_app_access_service import InstalledAppAccessService, InstalledAppRef, WebAppUserAccessCheck
+from services.explore.runtime import ExploreTasks
+from services.installed_app_access_service import InstalledAppAccessService, WebAppUserAccessCheck
 from services.saved_message_service import SavedMessageService
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
@@ -566,7 +568,7 @@ def test_migrated_saved_message_and_parameter_handlers_dispatch_through_full_adm
 
 @dataclass(frozen=True)
 class _StopServices:
-    app_tasks: AppTaskControlService
+    explore_tasks: ExploreTasks
 
 
 _TASK_ID = "task-with-non-uuid-id"
@@ -622,7 +624,7 @@ def stop_redis(
 ) -> _StopRedis:
     redis = _StopRedis(values={f"generate_task_belong:{_TASK_ID}": f"account-{harness.account.id}".encode()})
     services = _StopServices(
-        app_tasks=AppTaskControlService(redis_client=redis),
+        explore_tasks=ExploreTasks(tasks=AppTaskControlService(redis_client=redis)),
     )
     monkeypatch.setattr(completion_module, "application_services", lambda: services)
     harness.api.add_resource(

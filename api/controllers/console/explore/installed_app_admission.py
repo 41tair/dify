@@ -16,11 +16,7 @@ from extensions.ext_application_services import application_services
 from libs.external_api import document_errors
 from machinery.context import RequestContext
 from services.account_errors import AccountNotFoundError
-from services.installed_app_access_service import (
-    InstalledAppAccessDeniedError,
-    InstalledAppNotFoundError,
-    InstalledAppRef,
-)
+from services.entities.explore import InstalledAppAccessDeniedError, InstalledAppNotFoundError, InstalledAppRef
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 logger = logging.getLogger(__name__)

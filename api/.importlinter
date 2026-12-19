@@ -1082,6 +1082,65 @@ forbidden_modules =
     services.agent.workspace_service
 allow_indirect_imports = True
 
+[importlinter:contract:explore-runtime-controllers]
+name = Explore execution and message handlers use admitted references and application services
+type = forbidden
+source_modules =
+    controllers.console.explore.completion
+    controllers.console.explore.workflow
+    controllers.console.explore.message
+    controllers.console.explore.saved_message
+    controllers.console.explore.conversation
+    controllers.console.explore.trial
+    controllers.console.explore.installed_app_admission
+    controllers.console.explore.trial_app_admission
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    libs.login
+    models
+    repositories
+    services.app_generate_service
+    services.app_task_service
+    services.trial_app_usage
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:explore-runtime-services]
+name = Explore admission, modes, task routing and trial quota policy use detached contracts and ports
+type = forbidden
+source_modules =
+    services.entities.explore
+    services.explore.runtime
+    services.installed_app_access_service
+    services.installed_app_generation_service
+    services.trial_app_generation_service
+    services.trial_app_access_service
+    services.trial_app_usage
+    services.explore.trial_audio
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.app_generate_service
+    services.app_task_service
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:installed-app-generation-boundary]
 name = Installed app generation service is framework and persistence neutral
 type = forbidden

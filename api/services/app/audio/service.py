@@ -15,11 +15,11 @@ from services.app.audio.contracts import (
     WebAudioAppRef,
 )
 from services.app.audio.upload import read_audio
+from services.entities.explore import InstalledAppAccessDeniedError
 from services.entities.message_entities import MessageActor
 from services.entities.passport_entities import WebAppGrant
 from services.errors.app import ConsoleAppNotFoundError
 from services.errors.audio import AudioTextRequiredError, SpeechToTextDisabledServiceError, TextToSpeechDisabledError
-from services.installed_app_access_service import InstalledAppAccessDeniedError
 
 
 class PublishedAudioStore(Protocol):

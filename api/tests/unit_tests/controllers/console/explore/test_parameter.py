@@ -9,7 +9,7 @@ from controllers.console.app.error import AppUnavailableError
 from machinery.context import AppRequestContext, RequestContext
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_definition_query_service import AppDefinitionQueryService
-from services.installed_app_access_service import InstalledAppRef
+from services.entities.explore import InstalledAppRef
 
 _REQUEST_CONTEXT = RequestContext(
     request_id="test-request", trace_id=None, account_id="account-1", active_workspace_id="viewer-tenant"

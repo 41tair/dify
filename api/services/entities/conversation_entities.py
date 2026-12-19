@@ -7,8 +7,8 @@ from typing import Literal
 from pydantic import JsonValue
 
 from graphon.file import File
+from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import ConsoleMessageRecord, MessageFileReference
-from services.installed_app_access_service import InstalledAppRef
 
 type ConversationInputValue = JsonValue | File | list[File]
 type ConversationListSource = Literal["web-app", "service-api", "explore"]

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.workflow as workflow_module
 import services.app_task_service as app_task_module
+from adapters.explore_generation import AppGenerateServiceRuntime
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
@@ -24,9 +25,10 @@ from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskControlService
+from services.entities.explore import GenerationResponse, InstalledAppRef
 from services.errors.llm import InvokeRateLimitError
-from services.installed_app_generation_adapters import AppGenerateServiceRuntime
-from services.installed_app_generation_service import GenerationResponse, InstalledAppGenerationService
+from services.explore.runtime import ExploreTasks
+from services.installed_app_generation_service import InstalledAppGenerationService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.unit_tests.controllers.console.explore.test_installed_app_admission import (
     _assert_json_response,
@@ -65,11 +67,11 @@ class _Runtime:
     calls: list[_RuntimeCall] = field(default_factory=list)
 
     def generate(
-        self, *, app_id: str, account_id: str, args: Mapping[str, object], streaming: bool
+        self, *, app: InstalledAppRef, account_id: str, args: Mapping[str, object], streaming: bool
     ) -> GenerationResponse:
         # Workflow run never updates usage, including before a failed generation.
         self.assert_usage_unchanged()
-        self.calls.append(_RuntimeCall(app_id, account_id, dict(args), streaming))
+        self.calls.append(_RuntimeCall(app.app_id, account_id, dict(args), streaming))
         if self.error is not None:
             raise self.error
         return self.response
@@ -94,7 +96,7 @@ class _InstalledAppServices:
 @dataclass(frozen=True)
 class _Services:
     installed_apps: _InstalledAppServices
-    app_tasks: AppTaskControlService
+    explore_tasks: ExploreTasks
 
 
 @pytest.fixture
@@ -134,7 +136,7 @@ def runtime(
                 runtime=runtime,
             )
         ),
-        app_tasks=AppTaskControlService(redis_client=stop_redis),
+        explore_tasks=ExploreTasks(tasks=AppTaskControlService(redis_client=stop_redis)),
     )
     monkeypatch.setattr(workflow_module, "application_services", lambda: services)
     monkeypatch.setattr(type(app_task_module.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
@@ -441,7 +443,7 @@ def test_workflow_run_revalidates_app_while_stop_uses_admission_snapshot(
                 ),
             )
         ),
-        app_tasks=AppTaskControlService(redis_client=stop_redis),
+        explore_tasks=ExploreTasks(tasks=AppTaskControlService(redis_client=stop_redis)),
     )
     monkeypatch.setattr(workflow_module, "application_services", lambda: services)
 

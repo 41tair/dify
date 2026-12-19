@@ -7,8 +7,6 @@ from flask import Response
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
-import services
-from controllers.common.end_user_connections import ConnectionConfigurationHTTPError
 from controllers.common.errors import InternalServerError, NotFoundError, UnauthorizedError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
@@ -32,21 +30,25 @@ from domain.model_runtime.errors import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
-from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from machinery.context import RequestContext
-from models.model import AppMode
-from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
+from services.entities.explore import (
+    ExploreNotChatError,
+    ExploreNotCompletionError,
+    InstalledAppNotFoundError,
+    InstalledAppRef,
+)
+from services.errors.app_model_config import AppModelConfigBrokenError
+from services.errors.conversation import ConversationCompletedError as ConversationCompletedServiceError
+from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
-from services.installed_app_generation_service import InstalledAppNotChatError, InstalledAppNotCompletionError
 
 logger = logging.getLogger(__name__)
 
@@ -122,17 +124,17 @@ class CompletionApi(Resource):
             return helper.compact_generate_response(response)
         except AppDefinitionUnavailableError:
             raise AppUnavailableError() from None
-        except InstalledAppNotCompletionError:
+        except ExploreNotCompletionError:
             raise NotCompletionAppError() from None
         except InstalledAppNotFoundError:
             raise NotFoundError("Installed app not found") from None
         except AccountNotFoundError:
             raise UnauthorizedError("Account no longer exists.") from None
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except ConversationNotExistsError as caught_error:
             raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except ConversationCompletedServiceError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -162,15 +164,12 @@ class CompletionStopApi(Resource):
     def post(
         self, request_context: RequestContext, installed_app: InstalledAppRef, task_id: str
     ) -> tuple[dict[str, object], int]:
-        app_mode = installed_app.app_mode
-        if app_mode != AppMode.COMPLETION:
-            raise NotCompletionAppError()
-
-        application_services().app_tasks.stop_task(
-            task_id=task_id,
-            invoke_from=InvokeFrom.EXPLORE,
-            user_id=request_context.account_id,
-        )
+        try:
+            application_services().explore_tasks.stop_completion(
+                installed_app, account_id=request_context.account_id, task_id=task_id
+            )
+        except ExploreNotCompletionError as error:
+            raise NotCompletionAppError() from error
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), HTTPStatus.OK
 
@@ -202,10 +201,6 @@ class ChatApi(Resource):
         installed_app: InstalledAppRef,
     ) -> Response:
         try:
-            if installed_app.app_mode != "advanced-chat" and (
-                req_data.connection_revision is not None or req_data.connections is not None
-            ):
-                raise ConnectionConfigurationHTTPError()
             response = application_services().installed_apps.generation.generate_chat(
                 installed_app=installed_app,
                 account_id=request_context.account_id,
@@ -223,19 +218,17 @@ class ChatApi(Resource):
             raise AppUnavailableError() from None
         except ConnectionError:
             raise
-        except ConnectionConfigurationHTTPError:
-            raise
-        except InstalledAppNotChatError:
+        except ExploreNotChatError:
             raise NotChatAppError() from None
         except InstalledAppNotFoundError:
             raise NotFoundError("Installed app not found") from None
         except AccountNotFoundError:
             raise UnauthorizedError("Account no longer exists.") from None
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except ConversationNotExistsError as caught_error:
             raise NotFoundError("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except ConversationCompletedServiceError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -267,23 +260,11 @@ class ChatStopApi(Resource):
     def post(
         self, request_context: RequestContext, installed_app: InstalledAppRef, task_id: str
     ) -> tuple[dict[str, object], int]:
-        app_mode = AppMode.value_of(installed_app.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT}:
-            raise NotChatAppError()
-
-        if app_mode == AppMode.ADVANCED_CHAT:
-            application_services().app_tasks.stop_workflow_task(
-                tenant_id=installed_app.app_owner_tenant_id,
-                app_id=installed_app.app_id,
-                task_id=task_id,
-                app_mode=app_mode,
-                owner=(CreatorUserRole.ACCOUNT, request_context.account_id),
+        try:
+            application_services().explore_tasks.stop_chat(
+                installed_app, account_id=request_context.account_id, task_id=task_id
             )
-        else:
-            application_services().app_tasks.stop_task(
-                task_id=task_id,
-                invoke_from=InvokeFrom.EXPLORE,
-                user_id=request_context.account_id,
-            )
+        except ExploreNotChatError as error:
+            raise NotChatAppError() from error
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), HTTPStatus.OK

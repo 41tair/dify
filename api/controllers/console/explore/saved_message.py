@@ -17,17 +17,21 @@ from fields.message_fields import SavedMessageInfiniteScrollPagination
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.entities.explore import ExploreNotCompletionError, InstalledAppRef
 from services.entities.message_entities import SavedMessageActor
 from services.errors.message import MessageNotExistsError
-from services.installed_app_access_service import InstalledAppRef
+from services.explore.runtime import require_completion
 
 register_schema_models(console_ns, SavedMessageListQuery, SavedMessageCreatePayload)
 register_response_schema_models(console_ns, ResultResponse, SavedMessageInfiniteScrollPagination)
 
 
 def _require_completion_app(installed_app: InstalledAppRef) -> str:
-    if installed_app.app_mode != "completion":
-        raise NotCompletionAppError()
+    """Translate the shared mode error after validation without opening a message query."""
+    try:
+        require_completion(installed_app)
+    except ExploreNotCompletionError as error:
+        raise NotCompletionAppError() from error
     return installed_app.app_id
 
 

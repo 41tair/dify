@@ -539,7 +539,7 @@ def test_workflow_secret_decryption_happens_after_query_session_closes(
                 harness.runtime.get_workflow(app=harness.reference)
         else:
             result = harness.runtime.get_workflow(app=harness.reference)
-            assert result.environment_variables[0]["value"] == "decrypted-secret"
+            assert result.environment_variables[0]["value"] == encrypter.full_mask_token()
             assert result.environment_variables[0]["value_type"] == "secret"
     assert calls == [harness.target.tenant_id]
     harness.assert_closed()

@@ -22,9 +22,9 @@ from models.enums import ConversationFromSource, EndUserType, FeedbackFromSource
 from models.model import InstalledApp, MessageFeedback
 from repositories.message_repository import MessageRepository
 from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.entities.message_entities import MessageAccount, MessageActor, MessageEndUser
 from services.errors.message import FeedbackRatingRequiredError, MessageActorNotFoundError, MessageNotExistsError
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 from services.message_feedback_service import MessageFeedbackService
 
 

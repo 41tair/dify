@@ -30,6 +30,7 @@ from models.model import (
 )
 from repositories.message_repository import MessageRepository
 from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.entities.message_entities import (
     MessageAccount,
     MessageActor,
@@ -40,7 +41,6 @@ from services.entities.message_entities import (
 )
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import FirstMessageNotExistsError, MessageActorNotFoundError, MessageNotExistsError
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
 
 _ACCOUNT_ID = "11111111-1111-4111-8111-111111111111"
 _OWNER_TENANT_ID = "22222222-2222-4222-8222-222222222222"

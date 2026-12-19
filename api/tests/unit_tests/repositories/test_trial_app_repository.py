@@ -20,13 +20,14 @@ from models.agent import (
 )
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
-from services.trial_app_access_service import (
-    TrialAppAccessService,
+from services.entities.explore import (
     TrialAppAccessSnapshot,
     TrialAppRef,
     TrialAppUnavailableError,
     TrialAppUsageLimitExceededError,
 )
+from services.trial_app_access_service import TrialAppAccessService
+from services.trial_app_usage import TrialAppUsage
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"
 _OWNER_TENANT_ID = "22222222-2222-2222-2222-222222222222"
@@ -225,14 +226,14 @@ def test_only_one_caller_enters_last_trial(
         _add_trial(session, trial_limit=limit)
         if used is not None:
             session.add(AccountTrialAppRecord(app_id=_APP_ID, account_id=_ACCOUNT_ID, count=used))
-    repository = TrialAppRepository(sqlite_session_factory)
+    usage = TrialAppUsage(TrialAppRepository(sqlite_session_factory))
     ready = Barrier(2, timeout=10)
     refused = Event()
 
     def call() -> bool:
         ready.wait()
         try:
-            with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+            with usage.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
                 assert refused.wait(timeout=10)
                 return True
         except TrialAppUsageLimitExceededError:
@@ -250,14 +251,14 @@ def test_only_one_caller_enters_last_trial(
 def test_trial_refund_keeps_success_and_restores_first_use(sqlite_session_factory: sessionmaker[Session]) -> None:
     with sqlite_session_factory.begin() as session:
         _add_trial(session, trial_limit=2)
-    repository = TrialAppRepository(sqlite_session_factory)
-    with pytest.raises(RuntimeError), repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+    usage = TrialAppUsage(TrialAppRepository(sqlite_session_factory))
+    with pytest.raises(RuntimeError), usage.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
         raise RuntimeError()
     assert _record(sqlite_session_factory, app_id=_APP_ID, account_id=_ACCOUNT_ID) is None
 
     def fail_after_overlapping_success() -> None:
-        with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
-            with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+        with usage.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
+            with usage.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID):
                 pass
             raise RuntimeError()
 
@@ -274,7 +275,7 @@ def test_refund_failure_preserves_an_existing_error(
 ) -> None:
     with sqlite_session_factory.begin() as session:
         _add_trial(session)
-    repository = TrialAppRepository(sqlite_session_factory)
+    usage = TrialAppUsage(TrialAppRepository(sqlite_session_factory))
     original = RuntimeError("private provider failure")
     db_error = OperationalError("private query", {}, RuntimeError("database unavailable"))
 
@@ -282,7 +283,7 @@ def test_refund_failure_preserves_an_existing_error(
         raise db_error
 
     def use_trial() -> None:
-        with repository.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID) as reservation:
+        with usage.reserve(app_id=_APP_ID, account_id=_ACCOUNT_ID) as reservation:
             event.listen(sqlite_session_factory, "before_commit", fail_commit)
             if not cancelled:
                 raise original
@@ -315,7 +316,9 @@ def test_record_does_not_commit_caller_session(sqlite_session_factory: sessionma
     with sqlite_session_factory() as caller_session:
         caller_session.add(AccountTrialAppRecord(app_id=pending_app_id, account_id=account_id, count=1))
 
-        with TrialAppRepository(sqlite_session_factory).reserve(app_id=usage_app_id, account_id=account_id):
+        with TrialAppUsage(TrialAppRepository(sqlite_session_factory)).reserve(
+            app_id=usage_app_id, account_id=account_id
+        ):
             pass
 
         caller_session.rollback()

@@ -1,33 +1,25 @@
 """Query trial app eligibility and record account usage in independent sessions."""
 
-import logging
-from collections.abc import Generator, Sequence, Set
-from contextlib import contextmanager
+from collections.abc import Sequence, Set
 from typing import override
 
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.account import Account
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
 from models.model import AccountTrialAppRecord, App, AppMode, TrialApp
 from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
-from services.account_errors import AccountNotFoundError
-from services.app.definition_contracts import AppDefinitionUnavailableError
-from services.recommended_app_query_service import TrialAppQuery
-from services.trial_app_access_service import (
-    TrialAppAccessQuery,
+from services.entities.explore import (
     TrialAppAccessSnapshot,
     TrialAppRef,
     TrialAppUnavailableError,
     TrialAppUsageLimitExceededError,
 )
-from services.trial_app_usage import TrialAppUsage, TrialReservation
+from services.recommended_app_query_service import TrialAppQuery
+from services.trial_app_access_service import TrialAppAccessQuery
 
-logger = logging.getLogger(__name__)
 
-
-class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
+class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery):
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory: sessionmaker[Session] = session_factory
 
@@ -99,34 +91,11 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
                 used_count=used_count,
             )
 
-    @contextmanager
-    def generation_context(self, app: TrialAppRef, account_id: str) -> Generator[tuple[App, Account, Session]]:
-        """Detach generation inputs before opening the runtime's independent write session."""
-        with self._session_factory(expire_on_commit=False) as read_session:
-            app_model = read_session.scalar(select(App).where(App.id == app.app_id, App.tenant_id == app.tenant_id))
-            if app_model is None:
-                raise AppDefinitionUnavailableError(f"App {app.app_id} no longer exists in tenant {app.tenant_id}")
-            if app_model.mode != app.app_mode:
-                raise AppDefinitionUnavailableError(
-                    f"App {app.app_id} mode changed from {app.app_mode} to {app_model.mode} after admission"
-                )
-            account = read_session.get(Account, account_id)
-            if account is None:
-                raise AccountNotFoundError(f"Account {account_id} no longer exists")
+    def charge(self, *, app_id: str, account_id: str) -> None:
+        """Lock the listing and commit one charge before provider I/O, rejecting missing or exhausted trials.
 
-        with self._session_factory(expire_on_commit=False) as session:
-            yield app_model, account, session
-            session.commit()
-
-    @override
-    @contextmanager
-    def reserve(self, *, app_id: str, account_id: str) -> Generator[TrialReservation]:
-        """Serialize first use on the listing. Release all locks before the model call.
-
-        The conditional increment also acquires SQLite's writer lock before checking
-        for a missing counter. An unrecorded first use is allowed at a zero limit.
-        A failed refund must preserve an in-flight operation error. On cancellation
-        alone, the caller needs to know if the refund failed.
+        The conditional increment takes SQLite's writer lock before checking for a missing counter.
+        An unrecorded first use is allowed even when the configured limit is zero.
         """
         usage = AccountTrialAppRecord
         owner = (usage.app_id == app_id, usage.account_id == account_id)
@@ -141,27 +110,12 @@ class TrialAppRepository(TrialAppQuery, TrialAppAccessQuery, TrialAppUsage):
                     raise TrialAppUsageLimitExceededError()
                 session.add(AccountTrialAppRecord(app_id=app_id, account_id=account_id, count=1))
 
-        def refund() -> None:
-            # Preserve concurrent successes and restore the first-use allowance.
-            with self._session_factory.begin() as session:
-                connection = session.connection()
-                connection.execute(update(usage).where(*owner, usage.count > 0).values(count=usage.count - 1))
-                connection.execute(delete(usage).where(*owner, usage.count == 0))
-
-        reservation = TrialReservation()
-        try:
-            yield reservation
-        except BaseException:
-            try:
-                refund()
-            except Exception as exc:
-                # The exception chain can include private provider diagnostics.
-                logger.log(
-                    logging.ERROR,
-                    "Trial quota refund failed (%s)",
-                    type(exc).__name__,
-                    extra={"attributes": {"app_id": app_id, "account_id": account_id}},
-                )
-            raise
-        if reservation.cancelled:
-            refund()
+    def refund(self, *, app_id: str, account_id: str) -> None:
+        """Reverse one committed charge for this account and app without undoing overlapping successes."""
+        usage = AccountTrialAppRecord
+        owner = (usage.app_id == app_id, usage.account_id == account_id)
+        # Preserve concurrent successes and restore the first-use allowance.
+        with self._session_factory.begin() as session:
+            connection = session.connection()
+            connection.execute(update(usage).where(*owner, usage.count > 0).values(count=usage.count - 1))
+            connection.execute(delete(usage).where(*owner, usage.count == 0))

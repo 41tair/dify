@@ -16,7 +16,8 @@ from models.workflow import Workflow
 from repositories.workspace.workspace_repository import active_member_query
 from services.account_errors import AccountNotFoundError
 from services.entities.app_list_entities import AppListSortBy
-from services.installed_app_access_service import InstalledAppAccessStore, InstalledAppNotFoundError, InstalledAppRef
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
+from services.installed_app_access_service import InstalledAppAccessStore
 from services.installed_app_generation_service import InstalledAppUsageRecorder
 from services.installed_app_service import (
     InstalledAppInfo,

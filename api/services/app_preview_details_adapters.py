@@ -12,6 +12,7 @@ from typing import cast, override
 
 from adapters.tools.agent_parameters import mask_agent_tool_parameters
 from adapters.workflow.environment_variables import dump_environment_variable, load_environment_variables
+from core.helper import encrypter
 from core.plugin.plugin_service import PluginService
 from core.tools.tool_manager import ToolManager
 from enums.tool import ToolProviderType
@@ -110,13 +111,15 @@ class AppPreviewDetailsRuntime(AppPreviewDetails):
 
     @override
     def get_workflow(self, *, app: AppPreviewRef) -> AppPreviewWorkflow:
+        """Read the detached workflow and mask all secret values before returning the public projection."""
         record = self._details.get_workflow(app=app)
         variables = load_environment_variables(
             tenant_id=record.tenant_id, serialized_variables=record.environment_variables_json
         )
-        return replace(
-            record.workflow,
-            environment_variables=tuple(
-                cast(AppPreviewObject, dump_environment_variable(variable, mode="json")) for variable in variables
-            ),
-        )
+        public_variables = []
+        for variable in variables:
+            serialized = dump_environment_variable(variable, mode="json")
+            if serialized.get("value_type") == "secret":
+                serialized["value"] = encrypter.full_mask_token()
+            public_variables.append(cast(AppPreviewObject, serialized))
+        return replace(record.workflow, environment_variables=tuple(public_variables))

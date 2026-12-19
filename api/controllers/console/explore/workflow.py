@@ -31,14 +31,12 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from machinery.context import RequestContext
-from models.model import AppMode
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
+from services.entities.explore import ExploreNotWorkflowError, InstalledAppRef
 from services.errors.llm import InvokeRateLimitError
-from services.installed_app_access_service import InstalledAppRef
-from services.installed_app_generation_service import InstalledAppNotWorkflowError
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +85,7 @@ class InstalledAppWorkflowRunApi(Resource):
             return helper.compact_generate_response(response)
         except ConnectionError:
             raise
-        except (AppDefinitionUnavailableError, InstalledAppNotWorkflowError):
+        except (AppDefinitionUnavailableError, ExploreNotWorkflowError):
             raise NotWorkflowAppError() from None
         except AccountNotFoundError:
             raise UnauthorizedError("Account no longer exists.") from None
@@ -118,15 +116,9 @@ class InstalledAppWorkflowTaskStopApi(Resource):
         """
         Stop workflow task
         """
-        if installed_app.app_mode != "workflow":
-            raise NotWorkflowAppError()
-
-        application_services().app_tasks.stop_workflow_task(
-            tenant_id=installed_app.app_owner_tenant_id,
-            app_id=installed_app.app_id,
-            task_id=task_id,
-            app_mode=AppMode.WORKFLOW,
-            owner=None,
-        )
+        try:
+            application_services().explore_tasks.stop_workflow(installed_app, task_id=task_id)
+        except ExploreNotWorkflowError as error:
+            raise NotWorkflowAppError() from error
 
         return SimpleResultResponse(result="success").model_dump(mode="json")

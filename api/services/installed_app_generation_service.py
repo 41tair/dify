@@ -1,49 +1,18 @@
 """Generate completion, chat, and workflow responses for an admitted installation."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Protocol
 
+from enums.app import AppMode
 from libs.datetime_utils import naive_utc_now
-from services.installed_app_access_service import InstalledAppRef
-
-
-class GenerationStream(Protocol):
-    def __iter__(self) -> Iterator[str]: ...
-
-    def __next__(self) -> str: ...
-
-    def close(self) -> None: ...
-
-
-type GenerationResponse = Mapping[str, object] | GenerationStream
-
-
-class InstalledAppNotCompletionError(ValueError):
-    """The installed app does not support the completion endpoint."""
-
-
-class InstalledAppNotChatError(ValueError):
-    """The installed app does not support the chat endpoint."""
-
-
-class InstalledAppNotWorkflowError(ValueError):
-    """The installed app does not support the workflow endpoint."""
+from services.end_user_connections.errors import ConnectionConfigurationError
+from services.entities.explore import GenerationResponse, InstalledAppRef
+from services.explore.runtime import ExploreGenerationRuntime, require_chat, require_completion, require_workflow
 
 
 class InstalledAppUsageRecorder(Protocol):
     def record(self, *, installed_app: InstalledAppRef, used_at: datetime) -> None: ...
-
-
-class InstalledAppGenerationRuntime(Protocol):
-    def generate(
-        self,
-        *,
-        app_id: str,
-        account_id: str,
-        args: Mapping[str, object],
-        streaming: bool,
-    ) -> GenerationResponse: ...
 
 
 class InstalledAppGenerationService:
@@ -51,16 +20,16 @@ class InstalledAppGenerationService:
         self,
         *,
         usage: InstalledAppUsageRecorder,
-        runtime: InstalledAppGenerationRuntime,
+        runtime: ExploreGenerationRuntime[InstalledAppRef],
     ) -> None:
         self._usage: InstalledAppUsageRecorder = usage
-        self._runtime: InstalledAppGenerationRuntime = runtime
+        self._runtime: ExploreGenerationRuntime[InstalledAppRef] = runtime
 
     def generate_completion(
         self, *, installed_app: InstalledAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if installed_app.app_mode != "completion":
-            raise InstalledAppNotCompletionError(f"App {installed_app.app_id} is not a completion app")
+        """Validate installed completion mode before invoking the runtime or recording usage."""
+        require_completion(installed_app)
 
         return self._generate(
             installed_app=installed_app,
@@ -72,20 +41,24 @@ class InstalledAppGenerationService:
     def generate_chat(
         self, *, installed_app: InstalledAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if installed_app.app_mode not in {"chat", "agent-chat", "advanced-chat"}:
-            raise InstalledAppNotChatError(f"App {installed_app.app_id} is not a chat app")
+        """Validate installed chat mode before invoking the runtime or recording usage."""
+        if installed_app.app_mode != AppMode.ADVANCED_CHAT and (
+            args.get("connection_revision") is not None or args.get("connections") is not None
+        ):
+            raise ConnectionConfigurationError()
+        require_chat(installed_app)
 
         return self._generate(installed_app=installed_app, account_id=account_id, args=args, streaming=True)
 
     def generate_workflow(
         self, *, installed_app: InstalledAppRef, account_id: str, args: Mapping[str, object]
     ) -> GenerationResponse:
-        if installed_app.app_mode != "workflow":
-            raise InstalledAppNotWorkflowError(f"App {installed_app.app_id} is not a workflow app")
+        """Validate installed workflow mode before invoking the runtime or recording usage."""
+        require_workflow(installed_app)
 
         # Workflow runs do not update installation usage or add chat naming options.
         return self._runtime.generate(
-            app_id=installed_app.app_id,
+            app=installed_app,
             account_id=account_id,
             args=self._connection_args(installed_app, args),
             streaming=True,
@@ -112,7 +85,7 @@ class InstalledAppGenerationService:
         # Commit this independently before entering the generation runtime.
         self._usage.record(installed_app=installed_app, used_at=naive_utc_now())
         return self._runtime.generate(
-            app_id=installed_app.app_id,
+            app=installed_app,
             account_id=account_id,
             args=self._connection_args(installed_app, generation_args),
             streaming=streaming,

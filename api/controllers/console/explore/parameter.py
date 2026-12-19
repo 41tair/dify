@@ -17,7 +17,7 @@ from libs.helper import dump_response
 from machinery.context import AppRequestContext, RequestContext
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_definition_query_service import WebAppConnectionRequirement
-from services.installed_app_access_service import InstalledAppRef
+from services.entities.explore import InstalledAppRef
 
 
 class InstalledAppParametersResponse(Parameters, ResponseModel):

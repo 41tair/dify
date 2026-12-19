@@ -13,7 +13,7 @@ from models.model import App, AppMode, AppModelConfig, IconType, InstalledApp
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from services.entities.app_list_entities import AppListSortBy
-from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
+from services.entities.explore import InstalledAppNotFoundError, InstalledAppRef
 from services.installed_app_service import (
     InstalledAppCursor,
     InstalledAppInfo,
