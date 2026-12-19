@@ -14,6 +14,9 @@ from redis import Redis
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import UnprocessableEntity
 
+from controllers.console.error import NotSetupError
+from controllers.console.wraps import _is_setup_completed
+from controllers.inner_api import api
 from controllers.inner_api.workspace import workspace as controller
 from controllers.inner_api.wraps import InnerApiUnauthorizedError
 from enums import DeploymentEdition
@@ -33,6 +36,15 @@ from services.workspace.provisioning_service import WorkspaceProvisioningService
 from services.workspace.service import WorkspaceQueryService, WorkspaceService
 
 WORKSPACE_ID = UUID("0dd1d570-cf7b-4bab-9c7f-84ebe6c36985")
+
+
+def test_workspace_requires_setup_before_inner_authentication(
+    app: Flask, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="", INNER_API=True)
+    _is_setup_completed.reset_success()
+    with app.test_request_context(method="POST", json={}), pytest.raises(NotSetupError):
+        controller.EnterpriseWorkspace(api).dispatch_request()
 
 
 class TestResourceDeletionCases:

@@ -12,7 +12,7 @@ from extensions.logstore.repositories.logstore_api_workflow_run_repository impor
 )
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
-from repositories.api_workflow_run_repository import AppWorkflowRunStats
+from services.entities.app_invocation_stats import AppWorkflowRunStats
 
 _START = datetime.datetime(2026, 8, 18, 2, 0, 0, tzinfo=datetime.UTC)
 _FINISH = _START + datetime.timedelta(seconds=30)

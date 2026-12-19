@@ -114,8 +114,14 @@ def test_reset_rejects_unauthorized_callers(
     recovery_client: tuple[FlaskClient, RedisCommandEmulator],
     sqlite_session_factory: sessionmaker[Session],
     api_key: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Unauthenticated calls cannot reset credentials or clear login failures."""
+    """Unauthenticated calls cannot check setup, reset credentials or clear login failures."""
+
+    def unexpected_setup() -> bool:
+        raise AssertionError("Inner authentication must run before setup")
+
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", unexpected_setup)
     client, state = recovery_client
     state.values["login_error_rate_limit:locked.user@example.com"] = b"6"
     headers = {} if api_key is None else {"X-Inner-Api-Key": api_key}
@@ -150,11 +156,14 @@ def test_reset_rejects_invalid_password_without_changing_credentials_or_lockout(
         assert (account.password, account.password_salt) == ("old-hash", "old-salt")
 
 
-def test_reset_rejects_missing_account(recovery_client: tuple[FlaskClient, RedisCommandEmulator]) -> None:
+@pytest.mark.parametrize("password", [NEW_PASSWORD, "short"])
+def test_reset_rejects_missing_account(
+    recovery_client: tuple[FlaskClient, RedisCommandEmulator], password: str
+) -> None:
     """Unknown account IDs do not reset any login failures."""
     client, state = recovery_client
     state.values["login_error_rate_limit:locked.user@example.com"] = b"6"
     path = "/inner/api/enterprise/accounts/22222222-2222-4222-8222-222222222222:resetPassword"
-    response = client.post(path, json={"new_password": NEW_PASSWORD}, headers={"X-Inner-Api-Key": "test-inner-key"})
+    response = client.post(path, json={"new_password": password}, headers={"X-Inner-Api-Key": "test-inner-key"})
     assert response.status_code == 404
     assert state.values == {"login_error_rate_limit:locked.user@example.com": b"6"}

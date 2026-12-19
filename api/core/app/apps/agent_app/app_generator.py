@@ -60,7 +60,8 @@ from models.agent_config_entities import AgentSoulConfig
 from models.model import load_annotation_reply_config
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
 from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
-from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
+from runtime_contracts.agent_app import AgentAppGeneratorError
+from runtime_contracts.agent_app import AgentAppNotPublishedError
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.conversation_service import ConversationService
 

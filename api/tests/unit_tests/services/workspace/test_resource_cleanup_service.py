@@ -1,3 +1,4 @@
+from functools import partial
 from unittest.mock import Mock
 
 import pytest
@@ -10,13 +11,23 @@ from repositories.agent.agent_workspace_repository import AgentWorkspaceReposito
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepository
 from repositories.workspace.resource_cleanup_repository import WorkspaceResourceCleanupRepository
-from services.workspace import resource_cleanup_service as module
+from services.app.console_gateway import delete_workspace_app
+from services.workspace.resource_cleanup_service import WorkspaceResourceCleanupService
 
 
-def _service(session_factory: sessionmaker[Session]) -> module.WorkspaceResourceCleanupService:
-    return module.WorkspaceResourceCleanupService(
-        session_factory=session_factory,
-        apps=ConsoleAppRepository(session_factory=session_factory),
+def _service(
+    session_factory: sessionmaker[Session],
+    *,
+    collection: Mock | None = None,
+    app_cleanup: Mock | None = None,
+    dataset_cleanup: Mock | None = None,
+) -> WorkspaceResourceCleanupService:
+    return WorkspaceResourceCleanupService(
+        list_app_ids=ConsoleAppRepository(session_factory=session_factory).list_workspace_app_ids,
+        delete_app=partial(delete_workspace_app, session_factory=session_factory),
+        dispatch_app_cleanup=app_cleanup or Mock(),
+        dispatch_dataset_cleanup=dataset_cleanup or Mock(),
+        collect_agent_resources=collection or Mock(),
         datasets=SQLAlchemyDatasetRepository(
             revoke_keys_after_commit=lambda _session, _tokens: None,
             session_factory=session_factory,
@@ -26,7 +37,7 @@ def _service(session_factory: sessionmaker[Session]) -> module.WorkspaceResource
 
 
 def test_agent_sweep_covers_all_scopes_and_retains_other_tenants(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     agents = [
         Agent(
@@ -55,8 +66,6 @@ def test_agent_sweep_covers_all_scopes_and_retains_other_tenants(
     sqlite_session.commit()
     collection = Mock()
     app_cleanup = Mock()
-    monkeypatch.setattr(module, "enqueue_agent_resource_collection", collection)
-    monkeypatch.setattr(module, "remove_app_and_related_data_task", app_cleanup)
 
     def assert_committed(**_kwargs: object) -> None:
         sqlite_session.expire_all()
@@ -68,20 +77,19 @@ def test_agent_sweep_covers_all_scopes_and_retains_other_tenants(
         assert home_snapshot.status == AgentWorkingResourceStatus.RETIRED
 
     collection.side_effect = assert_committed
-    _service(sqlite_session_factory)._retire_agents("target")
+    _service(sqlite_session_factory, collection=collection, app_cleanup=app_cleanup).cleanup("target")
     payload = collection.call_args.kwargs
     assert set(payload["purge_agent_ids"]) == {"roster", "inline", "archived"}
     assert payload["home_snapshot_ids"] == ["home"]
     other_agent = sqlite_session.get(Agent, "other")
     assert other_agent is not None
     assert other_agent.status == AgentStatus.ACTIVE
-    app_cleanup.delay.assert_called_once_with(tenant_id="target", app_id="missing-app")
+    app_cleanup.assert_called_once_with("target", "missing-app")
 
 
 def test_dataset_deletion_schedules_even_without_index_configuration(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sqlite_session.add_all(
         [
@@ -91,8 +99,7 @@ def test_dataset_deletion_schedules_even_without_index_configuration(
     )
     sqlite_session.commit()
     cleanup_dispatch = Mock()
-    monkeypatch.setattr(module, "dispatch_dataset_cleanup", cleanup_dispatch)
-    _service(sqlite_session_factory)._delete_dataset("target", "other-dataset")
+    _service(sqlite_session_factory, dataset_cleanup=cleanup_dispatch)._delete_dataset("target", "other-dataset")
     cleanup_dispatch.assert_not_called()
 
     def assert_committed(_cleanup: object) -> None:
@@ -100,7 +107,7 @@ def test_dataset_deletion_schedules_even_without_index_configuration(
         assert sqlite_session.get(Dataset, "dataset") is None
 
     cleanup_dispatch.side_effect = assert_committed
-    _service(sqlite_session_factory)._delete_dataset("target", "dataset")
+    _service(sqlite_session_factory, dataset_cleanup=cleanup_dispatch)._delete_dataset("target", "dataset")
     sqlite_session.expire_all()
     assert sqlite_session.get(Dataset, "dataset") is None
     assert sqlite_session.get(Dataset, "other-dataset") is not None
@@ -113,23 +120,22 @@ def test_dataset_deletion_schedules_even_without_index_configuration(
 
 
 def test_agent_collection_failure_propagates_and_retirement_can_be_retried(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     sqlite_session.add(
         Agent(id="agent", tenant_id="target", name="Agent", scope=AgentScope.ROSTER, source=AgentSource.WORKFLOW)
     )
     sqlite_session.commit()
     collection = Mock(side_effect=RuntimeError("broker unavailable"))
-    monkeypatch.setattr(module, "enqueue_agent_resource_collection", collection)
-    with pytest.raises(RuntimeError, match="broker unavailable"):
-        _service(sqlite_session_factory)._retire_agents("target")
+    with pytest.raises(RuntimeError, match="Workspace resource deletion failed for target: agents"):
+        _service(sqlite_session_factory, collection=collection).cleanup("target")
     collection.side_effect = None
-    _service(sqlite_session_factory)._retire_agents("target")
+    _service(sqlite_session_factory, collection=collection).cleanup("target")
     assert collection.call_args.kwargs["purge_agent_ids"] == ["agent"]
 
 
 def test_working_resources_are_retired_even_when_the_app_is_missing(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     from models.agent import (
         AgentConfigVersionKind,
@@ -160,8 +166,7 @@ def test_working_resources_are_retired_even_when_the_app_is_missing(
     sqlite_session.add_all([workspace, binding])
     sqlite_session.commit()
     collection = Mock()
-    monkeypatch.setattr(module, "enqueue_agent_resource_collection", collection)
-    _service(sqlite_session_factory)._retire_agents("target")
+    _service(sqlite_session_factory, collection=collection).cleanup("target")
     sqlite_session.expire_all()
     working_workspace = sqlite_session.get(AgentWorkspace, "working")
     assert working_workspace is not None
@@ -195,21 +200,20 @@ def test_resource_failure_does_not_skip_the_other_groups(
         ]
     )
     sqlite_session.commit()
-    app_service = Mock()
-    app_service.return_value.delete_app.side_effect = RuntimeError("app failed")
-    monkeypatch.setattr(module, "AppService", app_service)
+    service = _service(sqlite_session_factory)
     datasets = Mock()
     agents = Mock()
-    monkeypatch.setattr(module.WorkspaceResourceCleanupService, "_delete_dataset", datasets)
-    monkeypatch.setattr(module.WorkspaceResourceCleanupService, "_retire_agents", agents)
+    monkeypatch.setattr(service, "_delete_app", Mock(side_effect=RuntimeError("app failed")))
+    monkeypatch.setattr(service, "_delete_dataset", datasets)
+    monkeypatch.setattr(service, "_retire_agents", agents)
     with pytest.raises(RuntimeError, match="app:app"):
-        _service(sqlite_session_factory).cleanup("target")
+        service.cleanup("target")
     datasets.assert_called_once_with("target", "dataset")
     agents.assert_called_once_with("target")
 
 
 def test_agent_skill_snapshots_and_orphan_homes_are_included(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     from models.skill import AgentSkillBindingSnapshot
 
@@ -236,8 +240,7 @@ def test_agent_skill_snapshots_and_orphan_homes_are_included(
     )
     sqlite_session.commit()
     collection = Mock()
-    monkeypatch.setattr(module, "enqueue_agent_resource_collection", collection)
-    _service(sqlite_session_factory)._retire_agents("target")
+    _service(sqlite_session_factory, collection=collection).cleanup("target")
     sqlite_session.expire_all()
     assert sqlite_session.get(AgentSkillBindingSnapshot, "target-binding") is None
     assert sqlite_session.get(AgentSkillBindingSnapshot, "other-binding") is not None
@@ -285,7 +288,6 @@ def test_direct_cleanup_does_not_resolve_a_console_login(
     features.is_webapp_auth_enabled.return_value = False
     monkeypatch.setattr(app_service, "SystemFeatureService", features)
     monkeypatch.setattr(app_service, "BillingService", Mock())
-    monkeypatch.setattr(module, "enqueue_agent_resource_collection", Mock())
     with app.test_request_context(method="DELETE"):
         _service(sqlite_session_factory).cleanup("target")
     sqlite_session.expire_all()

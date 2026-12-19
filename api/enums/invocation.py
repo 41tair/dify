@@ -1,0 +1,23 @@
+"""Shared sources and outcomes of App invocations, independent of persistence."""
+
+from enum import StrEnum
+
+
+class WorkflowRunTriggeredFrom(StrEnum):
+    DEBUGGING = "debugging"
+    APP_RUN = "app-run"  # webapp / service api
+    RAG_PIPELINE_RUN = "rag-pipeline-run"
+    RAG_PIPELINE_DEBUGGING = "rag-pipeline-debugging"
+    WEBHOOK = "webhook"
+    SCHEDULE = "schedule"
+    PLUGIN = "plugin"
+
+
+class MessageStatus(StrEnum):
+    """
+    Message Status Enum
+    """
+
+    NORMAL = "normal"
+    PAUSED = "paused"
+    ERROR = "error"

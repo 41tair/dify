@@ -25,6 +25,7 @@ from repositories.app.export_repository import AppExportRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.end_user_connection_repository import EndUserConnectionRepository
+from repositories.message_repository import MessageRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -128,6 +129,7 @@ def build_app_services(
     agent_repository: AgentAppRepository,
     repository: ConsoleAppRepository,
     definitions: AppDefinitionQueryRepository,
+    messages: MessageRepository,
     webapp_access: AudioUserAccess,
     rbac_members: MemberService,
     tracing_configs: AppTracingConfigService,
@@ -174,6 +176,7 @@ def build_app_services(
             ),
         ),
         enterprise=EnterpriseAppService(
+            messages=messages,
             apps=EnterpriseAppRepository(
                 session_factory=database_client,
                 app_web_url=dify_config.APP_WEB_URL,

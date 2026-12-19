@@ -42,7 +42,6 @@ from services.app.definition_contracts import (
     AppDefinitionSummary,
     AppDefinitionUnavailableError,
     AppParameterConfig,
-    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
     WebAppParameterConfig,
@@ -50,6 +49,7 @@ from services.app.definition_contracts import (
 from services.app.service_api_contracts import ServiceApiAppNotFoundError, ServiceApiAppRecord
 from services.app_definition_query_service import AppDefinitionQuery
 from services.auth.api_key_contracts import ServiceApiCredential
+from services.app.definition_contracts import AppRuntimeIdentity
 from services.entities.message_entities import MessageActor
 from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.web_app_runtime_query_service import WebAppRuntimeRecord

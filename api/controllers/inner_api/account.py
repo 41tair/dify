@@ -39,12 +39,8 @@ class EnterpriseAccountPasswordReset(Resource):
         the stored email. Missing accounts and invalid passwords leave credentials
         unchanged. Redis cleanup retains the service's best-effort policy.
         """
-        lifecycle = application_services().accounts.lifecycle
         try:
-            account = lifecycle.get_account_by_id(str(account_id))
-            if account is None:
-                raise AccountNotFoundError()
-            lifecycle.reset_password(account.id, args.new_password, email=account.email.lower())
+            application_services().accounts.lifecycle.reset_password_by_id(str(account_id), args.new_password)
         except AccountNotFoundError:
             return SimpleMessageResponse(message="account not found").model_dump(mode="json"), 404
         except InvalidAccountPasswordError as error:

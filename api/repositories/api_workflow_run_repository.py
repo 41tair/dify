@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
-from graphon.enums import WorkflowExecutionStatus, WorkflowType
+from graphon.enums import WorkflowType
 from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowAppLog, WorkflowArchiveLog, WorkflowPause, WorkflowPauseReason, WorkflowRun
@@ -55,6 +55,7 @@ from repositories.types import (
     DailyTerminalsStats,
     DailyTokenCostStats,
 )
+from services.entities.app_invocation_stats import AppWorkflowRunStats
 
 
 class RunsWithRelatedCountsDict(TypedDict):
@@ -80,16 +81,6 @@ class WorkflowRunCleanupRef:
     id: str
     tenant_id: str
     created_at: datetime
-
-
-@dataclass(frozen=True)
-class AppWorkflowRunStats:
-    """Runs of one app, limited to the requested trigger sources."""
-
-    # Runs created at or after the requested time, by current status.
-    status_counts: Mapping[WorkflowExecutionStatus, int]
-    # Naive UTC creation time of the newest run, with no time limit.
-    last_created_at: datetime
 
 
 class APIWorkflowRunRepository(Protocol):

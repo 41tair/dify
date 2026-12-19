@@ -224,3 +224,16 @@ class WorkspaceActivation:
 
     workspace_id: str | None
     first_workspace_created_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ArchivedAgents:
+    agent_ids: list[str]
+    backing_app_ids: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class RetiredAgentWorkspaces:
+    workspace_ids: list[str]
+    binding_ids: list[str]
+    home_snapshot_ids: list[str]

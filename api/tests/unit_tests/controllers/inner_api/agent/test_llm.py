@@ -38,7 +38,7 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import AppMode
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
-from services.agent.llm_inner_service import AgentLLMInnerService
+from services.agent.llm_inner_service import AgentLLMInnerService, PreparedAgentLLMInvocation
 from services.agent.llm_runtime_gateway import resolve_agent_media_prompt_messages
 from services.entities.agent_llm_inner import (
     AgentLLMInvokeCaller,
@@ -230,6 +230,34 @@ def test_post_streams_plugin_compatible_envelope(harness: _Harness, requested_st
     assert harness.provider.identities == [
         (harness.request.caller.tenant_id, harness.request.caller.user_id, harness.request.caller.app_id)
     ]
+
+
+def test_client_disconnect_closes_the_model_stream(harness: _Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retain a reference so garbage collection cannot mask a missing close on disconnect."""
+    from inspect import GEN_CLOSED, GEN_SUSPENDED, getgeneratorstate
+
+    harness.provider.chunks = [
+        LLMResultChunk(
+            model="gpt-test", delta=LLMResultChunkDelta(index=i, message=AssistantPromptMessage(content="part"))
+        )
+        for i in range(2)
+    ]
+    streams: list[Generator[LLMResultChunk]] = []
+    invoke = AgentLLMInnerService.invoke
+
+    def record_stream(service: AgentLLMInnerService, prepared: PreparedAgentLLMInvocation) -> Generator[LLMResultChunk]:
+        stream = invoke(service, prepared)
+        streams.append(stream)
+        return stream
+
+    monkeypatch.setattr(AgentLLMInnerService, "invoke", record_stream)
+    response = harness.client.post(
+        _ROUTE, json=harness.request.model_dump(mode="json"), headers=_HEADERS, buffered=False
+    )
+    assert response.status_code == HTTPStatus.OK
+    assert getgeneratorstate(streams[0]) == GEN_SUSPENDED
+    response.close()
+    assert getgeneratorstate(streams[0]) == GEN_CLOSED
 
 
 @pytest.mark.parametrize("stream_error", [False, True], ids=["completed", "provider-error"])

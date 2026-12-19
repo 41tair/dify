@@ -12,12 +12,12 @@ from core.app.entities.app_invoke_entities import get_credit_usage_app_type
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.message_entities import PromptMessage
+from services.agent.inner_app import require_agent_app
 from services.entities.agent_llm_inner import AgentLLMInvokeRequest
-from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
+from services.app.definition_contracts import AppRuntimeIdentity
 
 if TYPE_CHECKING:
     from core.model_manager import ModelInstance
-    from services.app.definition_contracts import AppRuntimeIdentity
 
 
 @dataclass(frozen=True)
@@ -61,11 +61,7 @@ class AgentLLMInnerService:
         controller's existing HTTP 400 mapping. Ordinary URLs stay unchanged.
         """
         caller = request.caller
-        app = self._get_app_identity(caller.app_id)
-        if app is None:
-            raise AgentInnerAppNotFoundError("App not found.")
-        if app.tenant_id != caller.tenant_id:
-            raise AgentInnerAppTenantMismatchError("App does not belong to the caller tenant.")
+        app = require_agent_app(self._get_app_identity(caller.app_id), tenant_id=caller.tenant_id)
         model_instance = self._resolve_model(request)
 
         return PreparedAgentLLMInvocation(

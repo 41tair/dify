@@ -26,8 +26,7 @@ from controllers.inner_api.wraps import enterprise_inner_api_only
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
-from models.model import AppMode
-from services.app.enterprise_app_service import (
+from services.entities.enterprise_app import (
     EnterpriseAppApi,
     EnterpriseAppCreator,
     EnterpriseAppListParams,
@@ -246,7 +245,7 @@ class EnterpriseAppList(Resource):
                 page=query.page,
                 limit=query.limit,
                 workspace_ids=[str(workspace_id) for workspace_id in query.workspace_ids],
-                modes=[AppMode(mode) for mode in query.modes],
+                modes=query.modes,
                 name=query.name,
                 sort_by=query.sort_by,
                 sort_order=query.sort_order,

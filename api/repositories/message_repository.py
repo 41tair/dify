@@ -11,17 +11,19 @@ return detached data too; configuration selection stays in the query/service lay
 """
 
 import json
+from collections.abc import Sequence
 from copy import deepcopy
+from datetime import datetime
 from typing import NamedTuple, cast
 
 from pydantic import JsonValue
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, func, or_, select, union_all
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.memory.token_buffer_memory import PreparedHistory, TokenBufferMemory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageFile
-from models.enums import FeedbackFromSource, FeedbackRating
+from models.enums import FeedbackFromSource, FeedbackRating, InvokeFrom, MessageStatus
 from models.model import AppMode, InstalledApp, MessageFeedback, load_annotation_reply_config
 from repositories.conversation_access import (
     conversation_actor_scope,
@@ -31,6 +33,7 @@ from repositories.conversation_access import (
 )
 from repositories.message_projection import snapshot_console_message, snapshot_message
 from services.app.definition_contracts import AppDefinitionUnavailableError
+from services.entities.app_invocation_stats import EnterpriseAppMessageStats
 from services.entities.message_entities import (
     ConsoleMessageRecord,
     MessageAccount,
@@ -66,6 +69,42 @@ class SuggestedQuestionsRecords(NamedTuple):
 class MessageRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory: sessionmaker[Session] = session_factory
+
+    def get_message_stats_by_app_ids(
+        self, app_ids: Sequence[str], *, created_since: datetime
+    ) -> dict[str, EnterpriseAppMessageStats]:
+        """Read non-debugger messages for verified, globally unique App IDs.
+
+        Counts use the supplied lower bound. Latest timestamps include older
+        history, and missing apps have no entry. Release the session before returning.
+        """
+        non_debugger = Message.invoke_from != InvokeFrom.DEBUGGER
+        if not app_ids:
+            return {}
+        counts_stmt = (
+            select(Message.app_id, Message.status, func.count(Message.id))
+            .where(Message.app_id.in_(app_ids), non_debugger, Message.created_at >= created_since)
+            .group_by(Message.app_id, Message.status)
+        )
+        # One LIMIT 1 lookup per app, so each stops at that app's newest message instead of scanning its history.
+        latest_messages = [
+            select(Message.app_id, Message.created_at)
+            .where(Message.app_id == app_id, non_debugger)
+            .order_by(Message.created_at.desc())
+            .limit(1)
+            .subquery()
+            for app_id in app_ids
+        ]
+        last_stmt = union_all(*(select(latest_message) for latest_message in latest_messages))
+        status_counts: dict[str, dict[MessageStatus, int]] = {}
+        with self._session_factory() as session:
+            for app_id, status, count in session.execute(counts_stmt):
+                status_counts.setdefault(app_id, {})[MessageStatus(status)] = int(count)
+            last_created_at: dict[str, datetime] = dict(session.execute(last_stmt).tuples().all())
+        return {
+            app_id: EnterpriseAppMessageStats(status_counts=status_counts.get(app_id, {}), last_created_at=created_at)
+            for app_id, created_at in last_created_at.items()
+        }
 
     def get_message_page(
         self,

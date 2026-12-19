@@ -662,7 +662,9 @@ def build_application_services(
         configs=SQLAlchemyAppTracingConfigRepository(session_factory=database_client),
         provider=tracing.provider_configs,
     )
+    messages = MessageRepository(session_factory=database_client)
     apps = build_app_services(
+        messages=messages,
         webapp_access=webapp_access,
         definitions=app_definition_repository,
         database_client=database_client,
@@ -810,7 +812,6 @@ def build_application_services(
     )
     conversation_variables = ConversationVariableRepository(session_factory=database_client)
     annotations = AnnotationRepository(session_factory=database_client)
-    messages = MessageRepository(session_factory=database_client)
     workflow_comment_repository = WorkflowCommentRepository(session_factory=database_client)
     suggested_questions = SuggestedQuestionsQuery(session_factory=database_client, repository=messages)
     end_user_connections = build_end_user_connections(database_client=database_client)

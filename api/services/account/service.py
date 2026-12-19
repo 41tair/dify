@@ -123,6 +123,17 @@ class AccountService:
     def reset_login_failures(self, email: str) -> None:
         self._security.reset_login_failures(email)
 
+    def reset_password_by_id(self, account_id: str, password: str) -> None:
+        """Reset an existing account after trusted inner admission.
+
+        Resolve the account before validating the password so a missing ID always
+        wins. Only a successful write clears failures for the stored email.
+        """
+        account = self._accounts.get(account_id)
+        if account is None:
+            raise AccountNotFoundError()
+        self.reset_password(account.id, password, email=account.email.lower())
+
     def reset_password(self, account_id: str, password: str, *, email: str) -> None:
         if self._accounts.update_password(account_id, self._passwords.hash(password)) is None:
             raise AccountNotFoundError()

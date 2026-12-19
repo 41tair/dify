@@ -19,6 +19,15 @@ from services.auth.api_key_contracts import (
 )
 
 
+def app_key_query(workspace_id: str, app_id: str) -> Select[tuple[ApiToken]]:
+    """Select keys for a verified App, including historical keys without a tenant."""
+    return select(ApiToken).where(
+        or_(ApiToken.tenant_id == workspace_id, ApiToken.tenant_id.is_(None)),
+        ApiToken.type == ApiTokenType.APP,
+        ApiToken.app_id == app_id,
+    )
+
+
 class AppApiKeyRepository(AppApiKeyStore):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
@@ -52,14 +61,14 @@ class AppApiKeyRepository(AppApiKeyStore):
     def list_keys(self, workspace_id: str, app_id: str) -> tuple[ApiKeyRecord, ...]:
         with self._session_factory() as session:
             self._get_app(session, workspace_id, app_id)
-            return tuple(self._record(key) for key in session.scalars(self._key_query(workspace_id, app_id)))
+            return tuple(self._record(key) for key in session.scalars(app_key_query(workspace_id, app_id)))
 
     @override
     def create_key(self, workspace_id: str, app_id: str, *, max_keys: int, prefix: str) -> ApiKeyRecord:
         with self._session_factory.begin() as session:
             # Serialize count-and-insert for the App, including historical keys.
             self._get_app(session, workspace_id, app_id, for_update=True)
-            count = session.scalar(select(func.count()).select_from(self._key_query(workspace_id, app_id).subquery()))
+            count = session.scalar(select(func.count()).select_from(app_key_query(workspace_id, app_id).subquery()))
             if count is not None and count >= max_keys:
                 raise ApiKeyLimitExceededError(max_keys)
             key = ApiToken(
@@ -76,7 +85,7 @@ class AppApiKeyRepository(AppApiKeyStore):
     def delete_key(self, workspace_id: str, app_id: str, key_id: str) -> ApiKeyRecord:
         with self._session_factory.begin() as session:
             self._get_app(session, workspace_id, app_id)
-            key = session.scalar(self._key_query(workspace_id, app_id).where(ApiToken.id == key_id))
+            key = session.scalar(app_key_query(workspace_id, app_id).where(ApiToken.id == key_id))
             if key is None:
                 raise ApiKeyNotFoundError
             record = self._record(key)
@@ -96,15 +105,6 @@ class AppApiKeyRepository(AppApiKeyStore):
         if app is None:
             raise ApiKeyResourceNotFoundError("App not found.")
         return app
-
-    @staticmethod
-    def _key_query(workspace_id: str, app_id: str) -> Select[tuple[ApiToken]]:
-        # Historical keys have no tenant_id; the owning App is validated first.
-        return select(ApiToken).where(
-            or_(ApiToken.tenant_id == workspace_id, ApiToken.tenant_id.is_(None)),
-            ApiToken.type == ApiTokenType.APP,
-            ApiToken.app_id == app_id,
-        )
 
     @staticmethod
     def _record(key: ApiToken) -> ApiKeyRecord:

@@ -5,7 +5,7 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from enums import knowledge
+from enums import invocation, knowledge
 from enums.creator import CreatorUserRole as _CreatorUserRole
 from enums.credentials import PermissionEnum as _PermissionEnum
 from enums.provider import ProviderQuotaType as _ProviderQuotaType
@@ -15,16 +15,8 @@ DocumentCreatedFrom = knowledge.DocumentCreatedFrom
 CreatorUserRole = _CreatorUserRole
 PermissionEnum = _PermissionEnum
 ProviderQuotaType = _ProviderQuotaType
-
-
-class WorkflowRunTriggeredFrom(StrEnum):
-    DEBUGGING = "debugging"
-    APP_RUN = "app-run"  # webapp / service api
-    RAG_PIPELINE_RUN = "rag-pipeline-run"
-    RAG_PIPELINE_DEBUGGING = "rag-pipeline-debugging"
-    WEBHOOK = "webhook"
-    SCHEDULE = "schedule"
-    PLUGIN = "plugin"
+MessageStatus = invocation.MessageStatus
+WorkflowRunTriggeredFrom = invocation.WorkflowRunTriggeredFrom
 
 
 class DraftVariableType(StrEnum):
@@ -32,16 +24,6 @@ class DraftVariableType(StrEnum):
     NODE = "node"
     SYS = "sys"
     CONVERSATION = "conversation"
-
-
-class MessageStatus(StrEnum):
-    """
-    Message Status Enum
-    """
-
-    NORMAL = "normal"
-    PAUSED = "paused"
-    ERROR = "error"
 
 
 class ExecutionOffLoadType(StrEnum):

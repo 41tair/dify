@@ -1,11 +1,11 @@
 """Unit tests for the inner_api enterprise app list and detail endpoints.
 
-Auth/setup decorators are tested in test_auth_wraps.py; handler tests use inspect.unwrap() to bypass them.
+Handler tests exercise projections separately from the setup and authentication order.
 """
 
 import inspect
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -18,12 +18,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest
 
+from controllers.console.error import NotSetupError
+from controllers.console.wraps import _is_setup_completed
+from controllers.inner_api import api
 from controllers.inner_api.app.app import (
     EnterpriseAppDetail,
     EnterpriseAppDetailResponse,
     EnterpriseAppList,
     EnterpriseAppPaginationResponse,
 )
+from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from models import Account, App, Tenant
@@ -50,10 +54,11 @@ from models.enums import (
 from models.model import ApiToken, AppMCPServer, AppMode, Message, Site
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow, WorkflowRun, WorkflowType
-from repositories.api_workflow_run_repository import APIWorkflowRunRepository, AppWorkflowRunStats
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
+from repositories.message_repository import MessageRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.app.enterprise_app_service import EnterpriseAppService
+from services.entities.app_invocation_stats import AppWorkflowRunStats
 
 WS_A = "11111111-1111-1111-1111-111111111111"
 WS_B = "22222222-2222-2222-2222-222222222222"
@@ -86,6 +91,7 @@ def _install_service(
         apps=EnterpriseAppRepository(
             session_factory=session_factory, app_web_url=app_web_url, service_api_url=service_api_url
         ),
+        messages=MessageRepository(session_factory=session_factory),
         workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(session_factory),
         now=lambda: NOW,
     )
@@ -234,6 +240,16 @@ def _list(app: Flask, query: str = "") -> EnterpriseAppPaginationResponse:
     with app.test_request_context(f"/enterprise/apps{query}"):
         body = inspect.unwrap(EnterpriseAppList.get)(EnterpriseAppList())
     return EnterpriseAppPaginationResponse.model_validate(body)
+
+
+@pytest.mark.usefixtures("enterprise_apps")
+def test_app_list_requires_setup_before_enterprise_authentication(
+    app: Flask, config_overrides: Callable[..., None]
+) -> None:
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="")
+    _is_setup_completed.reset_success()
+    with app.test_request_context(method="GET"), pytest.raises(NotSetupError):
+        EnterpriseAppList(api).dispatch_request()
 
 
 @pytest.mark.usefixtures("enterprise_apps")
@@ -492,7 +508,8 @@ class TestEnterpriseAppDetail:
                     code="site-code",
                 ),
                 ApiToken(app_id=workflow_app.id, tenant_id=WS_A, type=ApiTokenType.APP, token="app-1"),
-                ApiToken(app_id=workflow_app.id, tenant_id=WS_A, type=ApiTokenType.APP, token="app-2"),
+                ApiToken(app_id=workflow_app.id, tenant_id=None, type=ApiTokenType.APP, token="historical"),
+                ApiToken(app_id=workflow_app.id, tenant_id=WS_B, type=ApiTokenType.APP, token="foreign"),
                 AppMCPServer(
                     tenant_id=WS_A,
                     app_id=workflow_app.id,
@@ -691,6 +708,23 @@ class TestEnterpriseAppDetail:
         assert detail.api.base_url is None
 
 
+@pytest.mark.usefixtures("enterprise_apps")
+def test_wrong_workspace_cannot_supply_the_published_workflow(app: Flask, sqlite_session: Session) -> None:
+    """The publication flag, version and trigger policy must use the same owned workflow."""
+    owned = _app(WS_A, "isolated", created_at=NOW)
+    foreign = _workflow(owned, version="live", created_by="other", entry_node_type="trigger-webhook")
+    foreign.tenant_id = WS_B
+    owned.workflow_id = foreign.id
+    sqlite_session.add_all([owned, foreign])
+    sqlite_session.commit()
+
+    assert not _list(app, "?name=isolated").data[0].published
+    detail = _detail(app, owned.id)
+    assert detail.published_version is None
+    assert detail.published_version_count == 0
+    assert detail.site is not None
+
+
 class _StubWorkflowRuns:
     """Stands in for a workflow run store outside the database, such as LogStore."""
 
@@ -726,7 +760,8 @@ def test_workflow_invocations_come_from_the_workflow_run_repository(
     runs = _StubWorkflowRuns(seeded["alpha"])
     service = EnterpriseAppService(
         apps=EnterpriseAppRepository(session_factory=sqlite_session_factory, app_web_url="", service_api_url=""),
-        workflow_runs=cast(APIWorkflowRunRepository, runs),
+        messages=MessageRepository(session_factory=sqlite_session_factory),
+        workflow_runs=runs,
         now=lambda: NOW,
     )
     monkeypatch.setitem(app.extensions, "application_services", _Services(apps=_Apps(service)))

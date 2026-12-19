@@ -73,7 +73,6 @@ from models.workflow import (
 )
 from repositories.api_workflow_run_repository import (
     APIWorkflowRunRepository,
-    AppWorkflowRunStats,
     RunsWithRelatedCountsDict,
     WorkflowRunCleanupRef,
 )
@@ -85,6 +84,7 @@ from repositories.types import (
     DailyTokenCostStats,
 )
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from services.entities.app_invocation_stats import AppWorkflowRunStats
 from services.external_agents.runtime_contracts import LocalState
 from services.retention.workflow_run.tenant_prefix import tenant_prefix_condition
 

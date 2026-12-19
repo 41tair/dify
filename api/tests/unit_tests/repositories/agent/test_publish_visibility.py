@@ -1,6 +1,5 @@
 from datetime import datetime
 
-import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,7 +12,6 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
 from repositories.agent.agent_roster_repository import list_invite_options_in_session
@@ -100,11 +98,6 @@ def test_publish_visible_operation_contract() -> None:
     } == PUBLISH_VISIBLE_APP_BACKED_REVISION_OPERATIONS
 
 
-@pytest.mark.parametrize(
-    "sqlite_session",
-    [(Agent, AgentConfigSnapshot, AgentConfigRevision, WorkflowAgentNodeBinding)],
-    indirect=True,
-)
 def test_workflow_callable_filter_distinguishes_never_published_from_dirty_drafts(
     sqlite_session: Session,
 ) -> None:

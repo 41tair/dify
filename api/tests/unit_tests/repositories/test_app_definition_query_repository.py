@@ -34,12 +34,12 @@ from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPubli
 from services.app.definition_contracts import (
     AppDefinitionSummary,
     AppParameterConfig,
-    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
 )
 from services.app.parameters import get_parameters_from_feature_dict
 from services.app.service_api_contracts import ServiceApiAppRecord
+from services.app.definition_contracts import AppRuntimeIdentity
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"

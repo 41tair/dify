@@ -6,20 +6,14 @@ TODO: Move these methods to Agent, Agent Workspace and Skill repositories once
 those domains own sessionmaker-based persistence, then remove this module.
 """
 
-from dataclasses import dataclass
-
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from models.agent import Agent, AgentStatus, AgentWorkspace, AgentWorkspaceBinding, WorkflowAgentNodeBinding
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
-
-
-@dataclass(frozen=True, slots=True)
-class ArchivedAgents:
-    agent_ids: list[str]
-    backing_app_ids: list[str]
+from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
+from services.workspace.contracts import ArchivedAgents, RetiredAgentWorkspaces
 
 
 class WorkspaceResourceCleanupRepository:
@@ -41,11 +35,24 @@ class WorkspaceResourceCleanupRepository:
                 backing_app_ids=sorted({agent.backing_app_id for agent in agents if agent.backing_app_id}),
             )
 
-    def list_agent_workspace_ids(self, tenant_id: str) -> list[str]:
+    def retire_agent_workspaces(self, tenant_id: str) -> RetiredAgentWorkspaces:
+        """Retire tenant-owned resources together, returning committed IDs including retries."""
+        workspace_ids = self._list_agent_workspace_ids(tenant_id)
+        binding_ids = self._list_agent_workspace_binding_ids(tenant_id)
+        with self._session_factory.begin() as session:
+            workspaces = AgentWorkspaceRepository(session=session)
+            snapshot_ids = workspaces.retire_home_snapshots_for_tenant(tenant_id=tenant_id)
+            for resource_id in workspace_ids:
+                workspaces.retire_workspace(tenant_id=tenant_id, workspace_id=resource_id)
+            for binding_id in binding_ids:
+                workspaces.retire_binding(tenant_id=tenant_id, binding_id=binding_id)
+        return RetiredAgentWorkspaces(workspace_ids, binding_ids, snapshot_ids)
+
+    def _list_agent_workspace_ids(self, tenant_id: str) -> list[str]:
         with self._session_factory() as session:
             return list(session.scalars(select(AgentWorkspace.id).where(AgentWorkspace.tenant_id == tenant_id)).all())
 
-    def list_agent_workspace_binding_ids(self, tenant_id: str) -> list[str]:
+    def _list_agent_workspace_binding_ids(self, tenant_id: str) -> list[str]:
         with self._session_factory() as session:
             return list(
                 session.scalars(

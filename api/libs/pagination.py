@@ -1,38 +1,9 @@
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
-
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-
-@dataclass
-class PaginatedResult[T]:
-    """Minimal pagination container backed by plain SQLAlchemy queries.
-
-    Drop-in replacement for Flask-SQLAlchemy's ``db.paginate`` return value.
-    Only the attributes actually consumed across the codebase are exposed:
-    ``items``, ``total``, ``page``, ``per_page``, ``pages``, ``has_next``.
-    """
-
-    items: list[T]
-    total: int
-    page: int
-    per_page: int
-
-    @property
-    def pages(self) -> int:
-        if self.total == 0 or self.per_page == 0:
-            return 0
-        return math.ceil(self.total / self.per_page)
-
-    @property
-    def has_next(self) -> bool:
-        return self.page < self.pages
-
-    def __iter__(self):
-        return iter(self.items)
+from libs.pagination_result import PaginatedResult
 
 
 def clamp_pagination(page: int, per_page: int, max_per_page: int | None = None) -> tuple[int, int]:
