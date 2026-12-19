@@ -32,9 +32,8 @@ from controllers.console.app.error import (
     UnsupportedTracingProviderError,
 )
 from libs.exception import BaseHTTPException
-from libs.login import AccountWithTenant
 from machinery.context import RequestContext
-from models.account import Account, AccountStatus, TenantAccountRole
+from models.account import Account, TenantAccountRole
 from models.model import TraceAppConfig
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from services.app_tracing_config_service import (
@@ -80,17 +79,6 @@ def _service_method(tracing_configs: MagicMock, method_name: str) -> MagicMock:
     }[method_name]
 
 
-def _account(role: TenantAccountRole) -> Account:
-    account = Account(
-        name="Trace User",
-        email=f"{role.value}@example.com",
-        status=AccountStatus.ACTIVE,
-    )
-    account.id = ACCOUNT_ID
-    account.role = role
-    return account
-
-
 def _request_context() -> RequestContext:
     return RequestContext(
         request_id="request-1",
@@ -102,13 +90,6 @@ def _request_context() -> RequestContext:
 
 def _original(method: Callable[..., object]) -> Callable[..., object]:
     return inspect.unwrap(method)
-
-
-def _admission_injector(method: Callable[..., object]) -> Callable[..., object]:
-    return inspect.unwrap(
-        method,
-        stop=lambda candidate: "allowed_roles" in inspect.getclosurevars(candidate).nonlocals,
-    )
 
 
 @pytest.fixture
@@ -304,90 +285,68 @@ def test_enable_tracing_maps_configuration_failures(
 
 @pytest.mark.parametrize("method", _MUTATION_METHODS)
 def test_trace_config_mutations_reject_read_only_member_when_rbac_is_disabled(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    method: Callable[..., object],
+    app: Flask, console_editor: Account, method: Callable[..., object]
 ) -> None:
-    account = _account(TenantAccountRole.NORMAL)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
-    monkeypatch.setattr(
-        flask_admission,
-        "current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id=WORKSPACE_ID),
-    )
-
+    console_editor.role = TenantAccountRole.NORMAL
     with app.test_request_context(), pytest.raises(Forbidden):
-        _admission_injector(method)(None, app_id=UUID(APP_ID))
+        method(ops_trace_module.TraceAppConfigApi(), app_id=UUID(APP_ID))
 
 
 @pytest.mark.parametrize("method", _MUTATION_METHODS)
 def test_trace_config_mutations_require_app_tracing_permission_when_rbac_is_enabled(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    method: Callable[..., object],
+    app: Flask, console_editor: Account, monkeypatch: pytest.MonkeyPatch, method: Callable[..., object]
 ) -> None:
-    account = _account(TenantAccountRole.NORMAL)
+    console_editor.role = TenantAccountRole.NORMAL
     apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    monkeypatch.setattr(
-        flask_admission,
-        "current_account_with_tenant",
-        lambda: AccountWithTenant(account=account, tenant_id=WORKSPACE_ID),
-    )
     denied = MagicMock(side_effect=Forbidden())
     monkeypatch.setattr(flask_admission, "enforce_rbac_checks", denied)
 
     with app.test_request_context(), pytest.raises(Forbidden):
-        _admission_injector(method)(None, app_id=UUID(APP_ID))
+        method(ops_trace_module.TraceAppConfigApi(), app_id=UUID(APP_ID))
 
     denied.assert_called_once()
     call = denied.call_args.kwargs
-    assert call["tenant_id"] == WORKSPACE_ID
-    assert call["account_id"] == ACCOUNT_ID
+    assert call["tenant_id"] == console_editor.current_tenant_id
+    assert call["account_id"] == console_editor.id
     assert call["path_args"] == {"app_id": UUID(APP_ID)}
     (check,) = call["checks"]
     assert check.scene == ops_trace_module.RBACPermission.APP_TRACING_CONFIG
     assert isinstance(check.locator, PlainApp)
 
 
-def test_trace_config_get_preserves_read_access_for_normal_member() -> None:
-    admission = _admission_injector(ops_trace_module.TraceAppConfigApi.get)
-
-    assert inspect.getclosurevars(admission).nonlocals["allowed_roles"] is None
-
-
-@pytest.mark.parametrize("method", _MUTATION_METHODS)
-def test_trace_config_mutations_preserve_legacy_edit_roles(method: Callable[..., object]) -> None:
-    admission = _admission_injector(method)
-
-    assert inspect.getclosurevars(admission).nonlocals["allowed_roles"] == frozenset(
-        {
-            TenantAccountRole.OWNER,
-            TenantAccountRole.ADMIN,
-            TenantAccountRole.EDITOR,
-        }
-    )
+@pytest.mark.parametrize("method_name", ["post", "patch", "delete"])
+@pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR])
+def test_trace_config_mutations_admit_editors(
+    app: Flask, console_editor: Account, tracing_configs: MagicMock, method_name: str, role: TenantAccountRole
+) -> None:
+    console_editor.role = role
+    with app.test_request_context(
+        "/?tracing_provider=langfuse",
+        method=method_name.upper(),
+        json={"tracing_provider": PROVIDER, "tracing_config": {"api_key": "example"}},
+    ):
+        _CONTROLLER_METHODS[method_name](ops_trace_module.TraceAppConfigApi(), app_id=UUID(APP_ID))
+    _service_method(tracing_configs, method_name).assert_called_once()
 
 
 def test_trace_app_config_get_empty_returns_exact_legacy_body(
     app: Flask,
     tracing_configs: MagicMock,
+    console_editor: Account,
 ) -> None:
+    console_editor.role = TenantAccountRole.NORMAL
     tracing_configs.get.return_value = None
 
     with app.test_request_context("/?tracing_provider=langfuse"):
-        result = _original(ops_trace_module.TraceAppConfigApi.get)(
-            ops_trace_module.TraceAppConfigApi(),
-            ops_trace_module.TraceProviderQuery(tracing_provider=PROVIDER),
-            _request_context(),
-            UUID(APP_ID),
-        )
+        result = _CONTROLLER_METHODS["get"](ops_trace_module.TraceAppConfigApi(), app_id=UUID(APP_ID))
 
     assert result == {"has_not_configured": True}
-    tracing_configs.get.assert_called_once_with(
-        context=_request_context(),
-        app_id=APP_ID,
-        tracing_provider=PROVIDER,
-    )
+    tracing_configs.get.assert_called_once()
+    call = tracing_configs.get.call_args.kwargs
+    assert call["context"].account_id == console_editor.id
+    assert call["context"].active_workspace_id == console_editor.current_tenant_id
+    assert call["app_id"] == APP_ID
+    assert call["tracing_provider"] == PROVIDER
 
 
 @pytest.mark.parametrize(

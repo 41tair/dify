@@ -21,7 +21,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.engine import CursorResult, Row
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from domain.rbac.permissions import AppAgentBinding
@@ -182,7 +182,7 @@ def _logged_iteration(thought: MessageAgentThought) -> LoggedIteration:
 
 
 def _console_app_with_binding(
-    session: Session | scoped_session[Session], *, workspace_id: str, app_id: str, for_update: bool = False
+    session: Session, *, workspace_id: str, app_id: str, for_update: bool = False
 ) -> tuple[App, Agent | None] | None:
     """Return the binding used to determine visibility, including archived records for hidden apps."""
     statement = (
@@ -213,7 +213,7 @@ def find_console_debug_target(
 
 
 def find_console_app(
-    session: Session | scoped_session[Session], *, workspace_id: str, app_id: str, for_update: bool = False
+    session: Session, *, workspace_id: str, app_id: str, for_update: bool = False
 ) -> App | None:
     """Shared normal-app lookup, including the hidden workflow backing-app gate."""
     target = _console_app_with_binding(session, workspace_id=workspace_id, app_id=app_id, for_update=for_update)
@@ -1094,11 +1094,6 @@ class ConsoleAppRepository(
             )
         ).all()
         return set(starred_app_ids)
-
-    @staticmethod
-    def get_console_app_by_id(app_id: str, workspace_id: str, session: Session | scoped_session[Session]) -> App | None:
-        """Keep the App attached to the caller-owned session only for handlers that still mutate it."""
-        return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
 
     @staticmethod
     def get_visible_app_by_id(

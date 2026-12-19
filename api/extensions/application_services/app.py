@@ -95,9 +95,6 @@ from services.workflow_test_credential_adapters import (
 )
 from services.workflow_test_credentials import BuilderTestAuthorization, WorkflowTestCredentialService
 
-# Only handlers still accepting attached App models need this caller-owned session lookup.
-load_console_app = ConsoleAppRepository.get_console_app_by_id
-
 
 @dataclass(frozen=True, slots=True)
 class ServiceApiServices:

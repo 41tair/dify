@@ -62,7 +62,7 @@ def create_console_account_and_tenant(db_session: Session) -> tuple[Account, Ten
 
 
 def create_console_app(db_session: Session, tenant_id: str, account_id: str, mode: AppMode) -> App:
-    """Create a minimal app row that can be loaded by get_app_model."""
+    """Create a minimal app visible to Console app admission."""
     app = App(
         tenant_id=tenant_id,
         name="Test App",

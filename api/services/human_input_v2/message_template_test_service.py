@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from pydantic import JsonValue, ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.human_input_v2.email_credential_codec import load_email_credentials
@@ -23,13 +22,14 @@ from domain.human_input_v2.values import AccountId, IMBindingId, TenantId
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
-from models.workflow import NodeNotFoundError, Workflow, WorkflowDataError
+from models.workflow import NodeNotFoundError, WorkflowDataError
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     WorkspaceIMChannelReader,
 )
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from repositories.workflow.version_repository import find_draft_workflow
 from services.human_input_v2.email_channel_contracts import (
     EmailChannelRepository,
     EmailProviderOperationError,
@@ -126,13 +126,7 @@ class MessageTemplateTestService:
         self, app_id: str, node_id: str, inputs: Mapping[str, JsonValue]
     ) -> tuple[HumanInputNodeData, VariablePool]:
         with self._sessions() as session:
-            workflow = session.scalar(
-                select(Workflow).where(
-                    Workflow.tenant_id == str(self._tenant_id),
-                    Workflow.app_id == app_id,
-                    Workflow.version == Workflow.VERSION_DRAFT,
-                )
-            )
+            workflow = find_draft_workflow(session, tenant_id=str(self._tenant_id), app_id=app_id)
             if workflow is None:
                 raise MessageTemplateTestError("Workflow draft was not found.")
             try:

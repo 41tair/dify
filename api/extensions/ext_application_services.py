@@ -1,3 +1,5 @@
+from functools import partial
+
 """Composition root for application services used by transport adapters."""
 
 import logging
@@ -100,6 +102,7 @@ from extensions.application_services.human_input_forms import (
     HumanInputForms,
     build_human_input_forms,
 )
+from extensions.application_services.human_input_templates import build_message_template_test_service
 from extensions.application_services.human_input_webhooks import build_human_input_webhooks
 from extensions.application_services.inner_api import build_inner_api_services
 from extensions.application_services.installation import build_installation_services
@@ -166,6 +169,7 @@ from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
 from libs.session_factory import get_session_maker
+from machinery.context import RequestContext
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
@@ -287,6 +291,7 @@ from services.human_input_file_upload_service import HumanInputFileUploadService
 from services.human_input_v2.file_upload_service import HumanInputV2FileUploadService
 from services.human_input_v2.im_message_inbox.processor import IMInboxProcessor
 from services.human_input_v2.im_webhook_runtime import IMWebhookIngressService
+from services.human_input_v2.message_template_test_service import MessageTemplateTestService
 from services.human_input_v2.workspace_channels import WorkspaceChannels
 from services.init_validation_service import InitValidationService
 from services.inner_api.admission import InnerApiAdmission
@@ -517,6 +522,7 @@ class ApplicationServices:
     files: FileService
     human_input_webhooks: IMWebhookIngressService
     human_input_inbox: IMInboxProcessor
+    human_input_templates: Callable[[RequestContext], MessageTemplateTestService]
     human_input_channels: WorkspaceChannels
     human_input_forms: HumanInputForms
     human_input_commands: HumanInputCommands
@@ -1181,6 +1187,7 @@ def build_application_services(
             database_client=database_client, repository=file_grant_repository, files=file_service
         ),
         files=file_service,
+        human_input_templates=partial(build_message_template_test_service, database_client, accounts),
         human_input_channels=build_human_input_channels(database_client),
         human_input_contacts=build_human_input_contacts(database_client),
         input_file_limits=input_file_limits,

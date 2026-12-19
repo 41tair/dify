@@ -121,6 +121,12 @@ def console_email_registration_admission[T, **P, R](
     return setup_required(check_registration_features)
 
 
+def require_workspace_role(allowed_roles: frozenset[TenantAccountRole]) -> None:
+    """After app visibility, reject roles outside the declared set when RBAC is disabled."""
+    if not rbac_admission.enabled and current_account_with_tenant().account.role not in allowed_roles:
+        raise Forbidden()
+
+
 def require_workspace_path(context: RequestContext, workspace_id: str) -> None:
     """Reject a validated workspace path outside the admitted workspace before parsing the payload."""
     if workspace_id != context.active_workspace_id:

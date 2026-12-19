@@ -305,7 +305,6 @@ forbidden_modules =
     celery
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -1292,7 +1291,6 @@ forbidden_modules =
     celery
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -1819,7 +1817,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     events
     extensions.ext_database
@@ -1866,7 +1863,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     libs.login
@@ -2711,7 +2707,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -2766,7 +2761,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -2815,17 +2809,6 @@ forbidden_modules =
     repositories
     sqlalchemy
 # The composition root (extensions.ext_application_services) wires repositories,
-# so only direct imports are checked here.
-allow_indirect_imports = True
-
-[importlinter:contract:console-app-wraps-boundary]
-name = Console app decorators load App rows without reaching into repositories
-type = forbidden
-source_modules =
-    controllers.console.app.wraps
-forbidden_modules =
-    repositories
-# models.model / models.workflow lazily import repositories.workflow.factory (legacy debt),
 # so only direct imports are checked here.
 allow_indirect_imports = True
 
@@ -2989,7 +2972,6 @@ source_modules =
     controllers.inner_api.plugin.plugin
 forbidden_modules =
     controllers.common.session
-    controllers.console.app.wraps
     libs.session_factory
     extensions.ext_database
     libs.login
@@ -3159,7 +3141,6 @@ source_modules =
     controllers.inner_api.agent.tools
 forbidden_modules =
     controllers.common.session
-    controllers.console.app.wraps
     extensions.ext_database
     models
     repositories
@@ -3405,7 +3386,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     libs.login
@@ -3488,7 +3468,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -5709,7 +5688,6 @@ source_modules =
     controllers.inner_api.app.file_grants
 forbidden_modules =
     controllers.common.session
-    controllers.console.app.wraps
     libs.session_factory
     extensions.ext_database
     libs.login
@@ -5791,7 +5769,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     controllers.openapi.auth.context
     core
     extensions.ext_database
@@ -6146,7 +6123,6 @@ source_modules =
 forbidden_modules =
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     libs.login
@@ -6224,6 +6200,7 @@ allow_indirect_imports = True
 name = Human Input channel handlers and configuration tokens use application and domain contracts
 type = forbidden
 source_modules =
+    controllers.console.app.workflow_human_input_v2
     controllers.console.human_input_v2.channel
     controllers.console.human_input_v2.config_version
     controllers.console.human_input_v2.providers
@@ -6242,7 +6219,7 @@ forbidden_modules =
     models
     repositories
     services.feature_service
-    services.human_input_v2.message_template_test_composition
+    extensions.application_services.human_input_templates
     sqlalchemy
     tasks
 allow_indirect_imports = True
@@ -6392,7 +6369,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -6512,7 +6488,6 @@ forbidden_modules =
     celery
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -6564,7 +6539,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     controllers.openapi.auth.context
     core
     extensions.ext_database
@@ -6720,7 +6694,6 @@ source_modules =
     controllers.openapi.app_release
 forbidden_modules =
     adapters
-    controllers.console.app.wraps
     controllers.openapi.auth.context
     core
     extensions.ext_database
@@ -7049,7 +7022,6 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     core
     extensions.ext_database
     extensions.ext_redis
@@ -7088,12 +7060,13 @@ name = Console draft debugging and generation do not manage sessions or executio
 type = forbidden
 source_modules =
     controllers.console.app.workflow_debug
+    controllers.console.app.workflow
+    controllers.console.app.workflow_human_input_v2
     controllers.console.app.generator
 forbidden_modules =
     adapters
     configs
     controllers.common.session
-    controllers.console.app.wraps
     libs.session_factory
     core.workflow.workflow_entry
     extensions.ext_database

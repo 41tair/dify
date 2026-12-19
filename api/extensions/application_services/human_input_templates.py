@@ -7,21 +7,27 @@ from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCrede
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.values import AccountId, TenantId
-from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager
 from graphon.variable_loader import VariableLoader
+from machinery.context import RequestContext
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
+from services.account_ports import AccountSnapshotQuery
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
 from services.human_input_v2.im_channel_contracts import IMChannel
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
-from services.human_input_v2.message_template_test_service import MessageTemplateTestService
+from services.human_input_v2.message_template_test_service import MessageTemplateTestError, MessageTemplateTestService
 from services.workflow_draft_variable_service import DraftVarLoader
 
 
 def build_message_template_test_service(
-    *, tenant_id: str, account_id: str, account_email: str
+    sessions: sessionmaker[Session], accounts: AccountSnapshotQuery, context: RequestContext
 ) -> MessageTemplateTestService:
-    sessions = sessionmaker[Session](bind=db.engine, expire_on_commit=False)
+    """Resolve the authenticated sender in a short read and bind all rendering to the admitted workspace."""
+    tenant_id = context.active_workspace_id
+    account_id = context.account_id
+    account = accounts.get(account_id)
+    if account is None:
+        raise MessageTemplateTestError("The current editor is no longer available.")
 
     def build_adapter(channel: IMChannel) -> IMProviderAdapter:
         cipher = TenantBoundCredentialCipher(key_provider_manager.provider, tenant_id)
@@ -29,13 +35,16 @@ def build_message_template_test_service(
         return build_im_provider_adapter(credentials)
 
     def build_variable_loader(app_id: str) -> VariableLoader:
-        return DraftVarLoader(engine=db.engine, app_id=app_id, tenant_id=tenant_id, user_id=account_id)
+        with sessions() as session:
+            return DraftVarLoader(
+                engine=session.get_bind().engine, app_id=app_id, tenant_id=tenant_id, user_id=account_id
+            )
 
     return MessageTemplateTestService(
         session_factory=sessions,
         tenant_id=TenantId(tenant_id),
         account_id=AccountId(account_id),
-        account_email=account_email,
+        account_email=account.email,
         email_repository_factory=SQLAlchemyEmailChannelRepository,
         email_gateway=ResendProviderGateway(),
         im_adapter_factory=build_adapter,

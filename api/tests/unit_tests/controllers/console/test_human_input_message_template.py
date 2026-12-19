@@ -1,7 +1,6 @@
 """Authenticated workspace channel discovery and app-scoped message-template tests."""
 
 from collections.abc import Mapping
-from inspect import unwrap
 from typing import Never
 
 import pytest
@@ -12,26 +11,21 @@ from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from configs import dify_config
 from controllers.console import bp as console_bp
 from controllers.console.app import workflow_human_input_v2 as controller
 from controllers.console.human_input_v2 import channel as channel_controller
 from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
-from domain.human_input_v2.im_protocols import IMProviderAdapter
-from domain.human_input_v2.values import AccountId, TenantId
 from enums import DeploymentEdition
+from enums.app import AppMode
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_mail import mail
-from graphon.variable_loader import VariableLoader
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole
 from models.human_input_v2 import HumanInputEmailProvider, HumanInputIMChannel
-from models.model import App
-from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
-from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
-from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus
+from services.human_input_v2.im_channel_contracts import IMChannelStatus
 from services.human_input_v2.message_template_test_service import MessageTemplateTestService
+from tests.helpers.unit.model_factories import make_app
 
 _TEST_CHANNELS_URL = "/console/api/workspaces/current/human-input/v2/test-channels"
 
@@ -261,78 +255,52 @@ def test_enterprise_test_channel_discovery_does_not_fall_back_to_workspace_confi
     assert response.get_json() == {"channels": ["email"] if mail_available else []}
 
 
-def _build_template_service(
-    sessions: sessionmaker[Session], *, tenant_id: str, account_id: str, account_email: str
-) -> MessageTemplateTestService:
-    def build_adapter(_channel: IMChannel) -> IMProviderAdapter:
-        raise AssertionError("Controller dispatch must not resolve a provider")
-
-    def variable_loader(app_id: str) -> VariableLoader:
-        raise AssertionError(f"Controller dispatch must not load variables for {app_id}")
-
-    return MessageTemplateTestService(
-        session_factory=sessions,
-        tenant_id=TenantId(tenant_id),
-        account_id=AccountId(account_id),
-        account_email=account_email,
-        email_repository_factory=SQLAlchemyEmailChannelRepository,
-        email_gateway=ResendProviderGateway(),
-        im_adapter_factory=build_adapter,
-        form_service=HumanInputDeliveryTestFormService(
-            session_factory=sessions,
-            tenant_id=TenantId(tenant_id),
-            account_id=AccountId(account_id),
-            variable_loader_factory=variable_loader,
-        ),
-    )
+_APP_ID = "00000000-0000-0000-0000-000000000001"
 
 
-@pytest.fixture
-def template_service() -> MessageTemplateTestService:
-    return _build_template_service(
-        sessionmaker(), tenant_id="tenant-id", account_id="editor-id", account_email="editor@example.com"
-    )
+def _template_url(prefix: str) -> str:
+    return f"/console/api/apps/{_APP_ID}/{prefix}/draft/human-input/nodes/approval/message-template/test"
 
 
 @pytest.mark.parametrize(
-    "resource",
-    [controller.WorkflowDraftMessageTemplateTestApi, controller.AdvancedChatDraftMessageTemplateTestApi],
+    ("prefix", "mode"),
+    [("workflows", AppMode.WORKFLOW), ("advanced-chat/workflows", AppMode.ADVANCED_CHAT)],
 )
 def test_template_test_dispatches_for_current_editor(
-    template_service: MessageTemplateTestService,
+    channel_client: tuple[FlaskClient, Account],
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
-    resource: type[controller.WorkflowDraftMessageTemplateTestApi | controller.AdvancedChatDraftMessageTemplateTestApi],
+    prefix: str,
+    mode: AppMode,
 ) -> None:
-    builder_calls: list[tuple[str, str, str]] = []
+    """Use the real account and app boundaries. No request value can choose another recipient."""
+    client, account = channel_client
+    tenant_id = account.current_tenant_id
+    assert tenant_id is not None
+    sqlite_session.add(make_app(app_id=_APP_ID, tenant_id=tenant_id, mode=mode))
+    sqlite_session.commit()
     sends: list[tuple[str, str, DebugChannel, dict[str, JsonValue]]] = []
 
-    def build(*, tenant_id: str, account_id: str, account_email: str) -> MessageTemplateTestService:
-        builder_calls.append((tenant_id, account_id, account_email))
-        return template_service
-
     def send(
-        _self: MessageTemplateTestService,
+        service: MessageTemplateTestService,
         *,
         app_id: str,
         node_id: str,
         channel: DebugChannel,
         inputs: Mapping[str, JsonValue],
     ) -> None:
+        assert (service._tenant_id, service._account_id, service._account_email) == (
+            tenant_id,
+            account.id,
+            account.email,
+        )
         sends.append((app_id, node_id, channel, dict(inputs)))
 
-    monkeypatch.setattr(controller, "build_message_template_test_service", build)
     monkeypatch.setattr(MessageTemplateTestService, "send_test", send)
-    account = Account(name="Editor", email="editor@example.com")
-    account.id = "editor-id"
-    app_model = App(id="app-id", tenant_id="tenant-id")
-    application = Flask(__name__)
-
-    with application.test_request_context(json={"channel": "email", "inputs": {"#start.name#": "Alice"}}):
-        response = unwrap(resource.post)(resource(), account, app_model, "approval")
-
-    assert response == {}
-    assert builder_calls == [("tenant-id", "editor-id", "editor@example.com")]
-    assert sends == [("app-id", "approval", DebugChannel.EMAIL, {"#start.name#": "Alice"})]
+    response = client.post(_template_url(prefix), json={"channel": "email", "inputs": {"#start.name#": "Alice"}})
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json() == {}
+    assert sends == [(_APP_ID, "approval", DebugChannel.EMAIL, {"#start.name#": "Alice"})]
 
 
 @pytest.mark.parametrize(
@@ -343,12 +311,19 @@ def test_template_test_dispatches_for_current_editor(
     ],
 )
 def test_send_failures_have_explicit_http_errors(
-    template_service: MessageTemplateTestService,
+    channel_client: tuple[FlaskClient, Account],
+    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
     status: int,
     code: str,
 ) -> None:
+    client, account = channel_client
+    tenant_id = account.current_tenant_id
+    assert tenant_id is not None
+    sqlite_session.add(make_app(app_id=_APP_ID, tenant_id=tenant_id, mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+
     def fail(
         _self: MessageTemplateTestService,
         *,
@@ -357,21 +332,41 @@ def test_send_failures_have_explicit_http_errors(
         channel: DebugChannel,
         inputs: Mapping[str, JsonValue],
     ) -> Never:
-        assert (app_id, node_id, channel, dict(inputs)) == ("app-id", "approval", DebugChannel.SLACK, {})
+        assert (app_id, node_id, channel, dict(inputs)) == (_APP_ID, "approval", DebugChannel.SLACK, {})
         raise error
 
     monkeypatch.setattr(MessageTemplateTestService, "send_test", fail)
-    monkeypatch.setattr(controller, "build_message_template_test_service", lambda **_kwargs: template_service)
-    account = Account(name="Editor", email="editor@example.com")
-    account.id = "editor-id"
-    app_model = App(id="app-id", tenant_id="tenant-id")
-    with Flask(__name__).test_request_context(json={"channel": "slack"}):
-        with pytest.raises(controller.BaseHTTPException) as raised:
-            unwrap(controller.WorkflowDraftMessageTemplateTestApi.post)(
-                controller.WorkflowDraftMessageTemplateTestApi(), account, app_model, "approval"
-            )
-    assert raised.value.code == status
-    assert raised.value.error_code == code
+    response = client.post(_template_url("workflows"), json={"channel": "slack"})
+    assert response.status_code == status, response.get_json()
+    assert response.get_json()["code"] == code
+
+
+@pytest.mark.parametrize(
+    ("prefix", "mode"),
+    [("workflows", AppMode.WORKFLOW), ("advanced-chat/workflows", AppMode.ADVANCED_CHAT)],
+)
+def test_template_visibility_precedes_editor_check_and_payload(
+    channel_client: tuple[FlaskClient, Account],
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    prefix: str,
+    mode: AppMode,
+) -> None:
+    """With RBAC disabled, hide missing and wrong-mode apps before rejecting non-editors."""
+    client, account = channel_client
+    account.role = TenantAccountRole.NORMAL
+    monkeypatch.setattr(dify_config, "RBAC_ENABLED", False)
+    tenant_id = account.current_tenant_id
+    assert tenant_id is not None
+    url = _template_url(prefix)
+    assert client.post(url, json={}).status_code == 404
+    model = make_app(app_id=_APP_ID, tenant_id=tenant_id, mode=AppMode.CHAT)
+    sqlite_session.add(model)
+    sqlite_session.commit()
+    assert client.post(url, json={}).status_code == 404
+    model.mode = mode
+    sqlite_session.commit()
+    assert client.post(url, json={}).status_code == 403
 
 
 @pytest.mark.parametrize("prefix", ["workflows", "advanced-chat/workflows"])
@@ -390,17 +385,16 @@ def test_enterprise_template_test_requires_authentication_without_channel_manage
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
     monkeypatch.setattr("libs.login._resolve_current_user", lambda: None)
 
-    def unexpected_build(**_kwargs: str) -> Never:
+    def unexpected_build() -> Never:
         raise AssertionError("Unauthenticated requests must not build the service")
 
-    monkeypatch.setattr(controller, "build_message_template_test_service", unexpected_build)
+    monkeypatch.setattr(controller, "application_services", unexpected_build)
     application = Flask(__name__)
     LoginManager(application)
     application.register_blueprint(console_bp)
 
     response = application.test_client().post(
-        f"/console/api/apps/00000000-0000-0000-0000-000000000001/{prefix}"
-        "/draft/human-input/nodes/approval/message-template/test",
+        _template_url(prefix),
         json={"invalid": "payload"},
     )
 

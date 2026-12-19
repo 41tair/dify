@@ -1,11 +1,8 @@
 import json
-import logging
 from typing import Any
 
 from flask_restx import Resource
-from pydantic import (
-    RootModel,
-)
+from pydantic import RootModel
 
 from controllers.common.controller_schemas import DefaultBlockConfigQuery
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -17,18 +14,15 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.app.admission import console_app_admission
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import (
-    RBACPermission,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-)
+from controllers.console.wraps import model_validate
+from domain.rbac.permissions import RBACPermission
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from machinery.context import AppRequestContext, RequestContext
-from models.model import AppMode
+from services.workflow_test_credentials import BUILDER_EDIT_ROLES
 
-logger = logging.getLogger(__name__)
+_VIEW = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 
 
 class DefaultBlockConfigItemResponse(ResponseModel):
@@ -60,9 +54,7 @@ class DefaultBlockConfigsApi(Resource):
         "Default block configurations retrieved successfully",
         console_ns.models[DefaultBlockConfigsResponse.__name__],
     )
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_VIEW])
     @console_app_admission(modes=(AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))
     def get(self, context: RequestContext, app: AppRequestContext):
         """
@@ -83,9 +75,7 @@ class DefaultBlockConfigApi(Resource):
     )
     @console_ns.response(404, "Block type not found")
     @console_ns.doc(params=query_params_from_model(DefaultBlockConfigQuery))
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_VIEW])
     @console_app_admission(modes=(AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))
     @model_validate(DefaultBlockConfigQuery)
     def get(self, args: DefaultBlockConfigQuery, context: RequestContext, app: AppRequestContext, block_type: str):

@@ -10,7 +10,6 @@ from flask import Flask, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound, UnprocessableEntity
-from werkzeug.local import LocalProxy
 
 from adapters.app.console_runtime import ConsoleRuntime
 from controllers.common.rbac import locators
@@ -21,18 +20,19 @@ from controllers.console.app import (
     message,
     model_config,
     test_credentials,
+    workflow,
+    workflow_debug,
     workflow_draft,
+    workflow_human_input_v2,
     workflow_publication,
     workflow_versions,
 )
 from controllers.console.app.error import AppNotFoundError
 from controllers.console.workspace.error import AccountNotInitializedError
-from enums import DeploymentEdition
 from enums.account import AccountStatus, TenantAccountRole
 from enums.app import AppMode
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
-from libs import login
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account, TenantAccountJoin
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
@@ -41,7 +41,7 @@ from services.app.console_admission import ChatOperation, ConsoleMessageApp
 from services.app.console_generation import CHAT_MODES, COMPLETION_MODES, DebugTasks
 from services.errors.app import ConsoleAppNotFoundError
 from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks
-from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
+from tests.helpers.unit.model_factories import make_app, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
 APP_ID = UUID("12345678-1234-1234-1234-123456789abc")
@@ -56,17 +56,11 @@ def _get_logs() -> object:
 
 @pytest.fixture
 def member(
-    config_overrides: Callable[..., None],
+    console_editor: Account,
     monkeypatch: pytest.MonkeyPatch,
     application_service_graph: ApplicationServices,
 ) -> Account:
     """Use a real initialized member and scoped SQLite reads while bypassing only the browser token."""
-    account = make_account(tenant=make_tenant(), role=TenantAccountRole.EDITOR, timezone="UTC")
-    config_overrides(
-        DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, LOGIN_DISABLED=True, INIT_PASSWORD="", RBAC_ENABLED=False
-    )
-    monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
-    monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
     for module in (
         admission,
         agent,
@@ -80,7 +74,7 @@ def member(
         workflow_versions,
     ):
         monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
-    return account
+    return console_editor
 
 
 @pytest.mark.parametrize("case", ["missing", "foreign", "disabled", "workflow", "archived", "mode"])
@@ -560,6 +554,110 @@ def test_workflow_grant_replaces_editor_role_once(
         with pytest.raises(UnprocessableEntity):
             write(app_id=APP_ID)
     assert [check.scene.value for check in all_rbac_checks(write)] == [scene]
+    assert [call.json for call in rbac_domain.transport.requests] == [
+        {
+            "account_id": CONTEXT.account_id,
+            "tenant_id": CONTEXT.active_workspace_id,
+            "scene": scene,
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "scene"),
+    [
+        (workflow.DefaultBlockConfigsApi().get, "app_view_layout"),
+        (workflow.DefaultBlockConfigApi().get, "app_view_layout"),
+        (workflow_debug.DraftWorkflowNodeRunApi().post, "app_test_and_run"),
+        (workflow_debug.DraftWorkflowNodeLastRunApi().get, "app_view_layout"),
+        (workflow_human_input_v2.WorkflowDraftMessageTemplateTestApi().post, "app_test_and_run"),
+        (workflow_human_input_v2.AdvancedChatDraftMessageTemplateTestApi().post, "app_test_and_run"),
+    ],
+)
+@pytest.mark.usefixtures("member")
+def test_debug_permission_before_missing_app(
+    app: Flask,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    method: Callable[..., object],
+    scene: str,
+) -> None:
+    """Check the original run or layout permission before resolving a missing app."""
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    with app.test_request_context("/debug"), pytest.raises(Forbidden):
+        method(app_id=APP_ID)
+    assert [call.json for call in rbac_domain.transport.requests] == [
+        {
+            "account_id": CONTEXT.account_id,
+            "tenant_id": CONTEXT.active_workspace_id,
+            "scene": scene,
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ]
+
+
+@pytest.mark.usefixtures("member")
+def test_app_admission_rejects_missing_path_id(app: Flask) -> None:
+    """The app path is mandatory even for an authenticated editor."""
+    run: Callable[..., object] = workflow_debug.DraftWorkflowNodeRunApi().post
+    with app.test_request_context("/debug", method="POST"), pytest.raises(ValueError, match="missing app_id"):
+        run(node_id="node")
+
+
+@pytest.mark.parametrize("status", [AgentStatus.ACTIVE, AgentStatus.ARCHIVED])
+def test_console_app_admission_preserves_roster_visibility(
+    sqlite_session: Session, application_service_graph: ApplicationServices, status: AgentStatus
+) -> None:
+    """A roster agent keeps a visible app, unlike a workflow-only agent backing app."""
+    sqlite_session.add_all(
+        [
+            make_app(app_id=str(APP_ID), mode=AppMode.AGENT),
+            Agent(
+                tenant_id=CONTEXT.active_workspace_id,
+                name="Roster agent",
+                scope=AgentScope.ROSTER,
+                source=AgentSource.AGENT_APP,
+                status=status,
+                app_id=str(APP_ID),
+            ),
+        ]
+    )
+    sqlite_session.commit()
+    assert application_service_graph.apps.admission.require_app(CONTEXT, str(APP_ID)) == AppRequestContext(
+        tenant_id=CONTEXT.active_workspace_id, app_id=str(APP_ID)
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "scene"),
+    [
+        (workflow_debug.WorkflowDraftHumanInputFormPreviewApi().post, "app_view_layout"),
+        (workflow_debug.WorkflowDraftHumanInputDeliveryTestApi().post, "app_test_and_run"),
+    ],
+)
+@pytest.mark.usefixtures("member")
+def test_debug_form_checks_visible_app_before_rbac(
+    app: Flask,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    method: Callable[..., object],
+    scene: str,
+) -> None:
+    """Missing apps stay hidden. An admitted app retains its RBAC target before payload validation."""
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    with app.test_request_context("/form", method="POST"), pytest.raises(AppNotFoundError):
+        method(app_id=APP_ID, node_id="form")
+    assert not rbac_domain.transport.requests
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    with app.test_request_context("/form", method="POST"), pytest.raises(Forbidden):
+        method(app_id=APP_ID, node_id="form")
     assert [call.json for call in rbac_domain.transport.requests] == [
         {
             "account_id": CONTEXT.account_id,

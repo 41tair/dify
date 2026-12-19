@@ -11,8 +11,8 @@ from sqlalchemy import event, inspect, update
 from sqlalchemy.orm import Session, sessionmaker
 
 import adapters.app.generation as generation_module
+from adapters import workflow_topics
 from adapters.explore_generation import AppGenerateServiceRuntime
-from core.app.apps import message_based_app_generator
 from enums import DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
 from libs.broadcast_channel.redis.streams_channel import (
@@ -577,7 +577,7 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
     start_listener = mocker.patch.object(
         _StreamsSubscription, "_start_if_needed", autospec=True, side_effect=activate_subscription
     )
-    monkeypatch.setattr(message_based_app_generator, "get_pubsub_broadcast_channel", lambda: channel)
+    monkeypatch.setattr(workflow_topics, "get_pubsub_broadcast_channel", lambda: channel)
     submitted: list[generation_module.AppExecutionParams] = []
 
     def enqueue(payload_json: str) -> None:
@@ -652,7 +652,7 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
     redis, commands = redis_transport
     channel = StreamsBroadcastChannel(redis._require_client())
     topic = mocker.spy(channel, "topic")
-    monkeypatch.setattr(message_based_app_generator, "get_pubsub_broadcast_channel", lambda: channel)
+    monkeypatch.setattr(workflow_topics, "get_pubsub_broadcast_channel", lambda: channel)
     enqueue = MagicMock()
     monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
 

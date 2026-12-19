@@ -30,14 +30,10 @@ from controllers.console.app.error import (
 )
 from controllers.console.app.test_credentials import test_credential_errors
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import (
-    RBACPermission,
-    edit_permission_required,
-    model_validate,
-    rbac_permission_required,
-)
+from controllers.console.wraps import model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from domain.human_input.node import FormInputConfig, UserActionConfig
+from domain.rbac.permissions import RBACPermission
 from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -62,6 +58,7 @@ from services.workflow.debug import (
     FormSubmission,
     TriggerExecutionFailedError,
 )
+from services.workflow_test_credentials import BUILDER_EDIT_ROLES
 
 logger = logging.getLogger(__name__)
 LISTENING_RETRY_IN = 2000
@@ -244,9 +241,7 @@ class AdvancedChatDraftWorkflowRunApi(Resource):
     @console_ns.response(200, "Workflow run started successfully", console_ns.models[GeneratedAppResponse.__name__])
     @console_ns.response(400, "Invalid request parameters")
     @console_ns.response(403, "Permission denied")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @edit_permission_required
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_TEST])
     @console_app_admission(modes=(AppMode.ADVANCED_CHAT,))
     @model_validate(AdvancedChatWorkflowRunPayload)
     @test_credential_errors
@@ -289,10 +284,8 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
     )
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Node not found")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,), allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(IterationNodeRunPayload)
     @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
@@ -317,10 +310,8 @@ class WorkflowDraftRunIterationNodeApi(Resource):
     )
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Node not found")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.WORKFLOW,), allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(IterationNodeRunPayload)
     @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
@@ -341,10 +332,8 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
     @console_ns.response(200, "Loop node run started successfully", console_ns.models[GeneratedAppResponse.__name__])
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Node not found")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,), allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(LoopNodeRunPayload)
     @test_credential_errors
     def post(self, payload: LoopNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
@@ -369,10 +358,8 @@ class WorkflowDraftRunLoopNodeApi(Resource):
     )
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Node not found")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.WORKFLOW,), allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(LoopNodeRunPayload)
     @test_credential_errors
     def post(self, payload: LoopNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
@@ -390,9 +377,7 @@ class AdvancedChatDraftHumanInputFormPreviewApi(Resource):
     @console_ns.expect(console_ns.models[HumanInputFormPreviewPayload.__name__])
     @console_ns.response(200, "Human input form preview", console_ns.models[HumanInputFormPreviewResponse.__name__])
     @console_account_admission()
-    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,))
-    @edit_permission_required
-    @rbac_permission_required(_VIEW)
+    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,), allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_VIEW])
     @model_validate(HumanInputFormPreviewPayload)
     def post(self, args: HumanInputFormPreviewPayload, context: RequestContext, app: AppRequestContext, node_id: str):
         """
@@ -413,10 +398,8 @@ class AdvancedChatDraftHumanInputFormRunApi(Resource):
         "Human input form submission result",
         console_ns.models[HumanInputFormSubmitResponse.__name__],
     )
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.ADVANCED_CHAT,), allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(HumanInputFormPreviewSubmitPayload)
     def post(
         self, args: HumanInputFormPreviewSubmitPayload, context: RequestContext, app: AppRequestContext, node_id: str
@@ -438,9 +421,7 @@ class WorkflowDraftHumanInputFormPreviewApi(Resource):
     @console_ns.expect(console_ns.models[HumanInputFormPreviewPayload.__name__])
     @console_ns.response(200, "Human input form preview", console_ns.models[HumanInputFormPreviewResponse.__name__])
     @console_account_admission()
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
-    @rbac_permission_required(_VIEW)
+    @console_app_admission(modes=(AppMode.WORKFLOW,), allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_VIEW])
     @model_validate(HumanInputFormPreviewPayload)
     def post(self, args: HumanInputFormPreviewPayload, context: RequestContext, app: AppRequestContext, node_id: str):
         """
@@ -461,10 +442,8 @@ class WorkflowDraftHumanInputFormRunApi(Resource):
         "Human input form submission result",
         console_ns.models[HumanInputFormSubmitResponse.__name__],
     )
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.WORKFLOW,), allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(HumanInputFormPreviewSubmitPayload)
     def post(
         self, args: HumanInputFormPreviewSubmitPayload, context: RequestContext, app: AppRequestContext, node_id: str
@@ -486,9 +465,9 @@ class WorkflowDraftHumanInputDeliveryTestApi(Resource):
     @console_ns.expect(console_ns.models[HumanInputDeliveryTestPayload.__name__])
     @console_ns.response(200, "Human input delivery test result", console_ns.models[EmptyObjectResponse.__name__])
     @console_account_admission()
-    @console_app_admission(modes=(AppMode.WORKFLOW, AppMode.ADVANCED_CHAT))
-    @edit_permission_required
-    @rbac_permission_required(_TEST)
+    @console_app_admission(
+        modes=(AppMode.WORKFLOW, AppMode.ADVANCED_CHAT), allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_TEST]
+    )
     @model_validate(HumanInputDeliveryTestPayload)
     def post(self, args: HumanInputDeliveryTestPayload, context: RequestContext, app: AppRequestContext, node_id: str):
         """
@@ -513,9 +492,7 @@ class DraftWorkflowRunApi(Resource):
         console_ns.models[GeneratedAppResponse.__name__],
     )
     @console_ns.response(403, "Permission denied")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @edit_permission_required
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_TEST])
     @console_app_admission(modes=(AppMode.WORKFLOW,))
     @model_validate(DraftWorkflowRunPayload)
     @test_credential_errors
@@ -545,9 +522,7 @@ class WorkflowTaskStopApi(Resource):
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
     @console_ns.response(404, "Task not found")
     @console_ns.response(403, "Permission denied")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(_TEST)
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_TEST])
     def post(self, context: RequestContext, app_id: UUID, task_id: str):
         """
         Stop workflow task
@@ -572,10 +547,8 @@ class DraftWorkflowNodeRunApi(Resource):
     )
     @console_ns.response(403, "Permission denied")
     @console_ns.response(404, "Node not found")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=_MODES)
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=_MODES, allowed_roles=BUILDER_EDIT_ROLES)
     @model_validate(DraftWorkflowNodeRunPayload)
     @test_credential_errors
     def post(self, payload: DraftWorkflowNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
@@ -600,8 +573,7 @@ class DraftWorkflowNodeLastRunApi(Resource):
     )
     @console_ns.response(404, "Node last run not found")
     @console_ns.response(403, "Permission denied")
-    @console_account_admission()
-    @rbac_permission_required(_VIEW)
+    @console_account_admission(rbac_checks=[_VIEW])
     @console_app_admission(modes=_MODES)
     def get(self, context: RequestContext, app: AppRequestContext, node_id: str):
         try:
@@ -631,9 +603,7 @@ class DraftWorkflowTriggerRunApi(Resource):
     @console_ns.response(400, "Trigger run failed", console_ns.models[WorkflowTriggerRunErrorResponse.__name__])
     @console_ns.response(403, "Permission denied")
     @console_ns.response(500, "Internal server error")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @edit_permission_required
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_TEST])
     @console_app_admission(modes=(AppMode.WORKFLOW,))
     @model_validate(DraftWorkflowTriggerRunPayload)
     def post(self, args: DraftWorkflowTriggerRunPayload, context: RequestContext, app: AppRequestContext):
@@ -661,10 +631,8 @@ class DraftWorkflowTriggerNodeApi(Resource):
     @console_ns.response(400, "Trigger run failed", console_ns.models[WorkflowTriggerRunErrorResponse.__name__])
     @console_ns.response(403, "Permission denied")
     @console_ns.response(500, "Internal server error")
-    @console_account_admission()
-    @rbac_permission_required(_TEST)
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
+    @console_account_admission(rbac_checks=[_TEST])
+    @console_app_admission(modes=(AppMode.WORKFLOW,), allowed_roles=BUILDER_EDIT_ROLES)
     def post(self, context: RequestContext, app: AppRequestContext, node_id: str):
         """
         Poll for trigger events and execute single node when event arrives
@@ -690,9 +658,7 @@ class DraftWorkflowTriggerRunAllApi(Resource):
     @console_ns.response(400, "Trigger run failed", console_ns.models[WorkflowTriggerRunErrorResponse.__name__])
     @console_ns.response(403, "Permission denied")
     @console_ns.response(500, "Internal server error")
-    @console_account_admission()
-    @edit_permission_required
-    @rbac_permission_required(_TEST)
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_TEST])
     @console_app_admission(modes=(AppMode.WORKFLOW,))
     @model_validate(DraftWorkflowTriggerRunAllPayload)
     def post(self, args: DraftWorkflowTriggerRunAllPayload, context: RequestContext, app: AppRequestContext):
