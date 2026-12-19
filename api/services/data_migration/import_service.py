@@ -622,19 +622,6 @@ class MigrationImportService:
                     )
                 )
                 continue
-            try:
-                self._ensure_workflow_app_is_published(target, account, resolved_app_id, session=session)
-            except Exception as exc:
-                report_items.append(
-                    ResourceReportItem(
-                        ResourceType.WORKFLOW_TOOL,
-                        str(workflow_tool_data.get("id", workflow_tool_data.get("name", ""))),
-                        self._optional_string(workflow_tool_data.get("name")),
-                        "unresolved",
-                        f"Referenced workflow app could not be published: {exc}",
-                    )
-                )
-                continue
             workflow_tool_id = self._optional_string(workflow_tool_data.get("id"))
             tool_name = self._required_string(workflow_tool_data, "name", "workflow_tool")
             lookup_workflow_tool_id = workflow_tool_id if options.id_strategy == IdStrategy.PRESERVE_ID else None
@@ -654,6 +641,19 @@ class MigrationImportService:
                         existing.id,
                     )
                 report_items.append(ResourceReportItem(ResourceType.WORKFLOW_TOOL, existing.id, tool_name, "skipped"))
+                continue
+            try:
+                self._ensure_workflow_app_is_published(target, account, resolved_app_id, session=session)
+            except Exception as exc:
+                report_items.append(
+                    ResourceReportItem(
+                        ResourceType.WORKFLOW_TOOL,
+                        str(workflow_tool_data.get("id", workflow_tool_data.get("name", ""))),
+                        self._optional_string(workflow_tool_data.get("name")),
+                        "unresolved",
+                        f"Referenced workflow app could not be published: {exc}",
+                    )
+                )
                 continue
             raw_icon = workflow_tool_data.get("icon")
             icon = (
@@ -864,11 +864,13 @@ class MigrationImportService:
         predicates = [WorkflowToolProvider.name == tool_name, WorkflowToolProvider.app_id == app_id]
         if self._is_uuid_string(workflow_tool_id):
             predicates.append(WorkflowToolProvider.id == workflow_tool_id)
-        return session.scalar(
-            sa.select(WorkflowToolProvider)
-            .where(WorkflowToolProvider.tenant_id == tenant_id, or_(*predicates))
-            .limit(1)
-        )
+        matches = session.scalars(
+            sa.select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id, or_(*predicates))
+        ).all()
+        # A replacement retains its backing app. Never bind imported callers to another app by name or ID.
+        if any(provider.app_id != app_id for provider in matches):
+            raise MigrationDataError(f"Workflow tool {tool_name} belongs to a different app")
+        return matches[0] if matches else None
 
     def _preflight_dependency_only_mcp(
         self,

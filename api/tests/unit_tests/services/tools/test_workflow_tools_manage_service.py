@@ -72,7 +72,7 @@ def test_pin_and_reject_invalid_updates(sqlite_session: Session, sqlite_session_
         service.list_tools("ws", record.id)
 
 
-@pytest.mark.parametrize("stale", ["missing", "invalid"])
+@pytest.mark.parametrize("stale", ["missing", "invalid", "draft"])
 def test_bad_pinned_version_does_not_hide_valid_tools(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], stale: str
 ) -> None:
@@ -85,6 +85,10 @@ def test_bad_pinned_version_does_not_hide_valid_tools(
         service.save("ws", NewWorkflowTool(name, "user", name), replace(_SETTINGS, name=name))
     if stale == "missing":
         sqlite_session.delete(workflow)
+    elif stale == "draft":
+        provider = sqlite_session.get(WorkflowToolProvider, "stale")
+        assert provider is not None
+        provider.version = workflow.version = "draft"
     else:
         workflow.graph = "bad json"
     sqlite_session.commit()

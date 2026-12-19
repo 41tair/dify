@@ -73,9 +73,23 @@ def read_workflow_providers(
         .select_from(p)
         .outerjoin(App, and_(App.id == p.app_id, App.tenant_id == p.tenant_id))
         .outerjoin(
-            Workflow, and_(Workflow.app_id == App.id, Workflow.tenant_id == p.tenant_id, Workflow.version == p.version)
+            Workflow,
+            and_(
+                Workflow.app_id == App.id,
+                Workflow.tenant_id == p.tenant_id,
+                Workflow.version == p.version,
+                Workflow.version != Workflow.VERSION_DRAFT,
+            ),
         )
-        .outerjoin(live, and_(live.id == App.workflow_id, live.app_id == App.id, live.tenant_id == p.tenant_id))
+        .outerjoin(
+            live,
+            and_(
+                live.id == App.workflow_id,
+                live.app_id == App.id,
+                live.tenant_id == p.tenant_id,
+                live.version != Workflow.VERSION_DRAFT,
+            ),
+        )
         .outerjoin(Account, Account.id == p.user_id)
         .where(p.tenant_id == tenant_id)
     )
