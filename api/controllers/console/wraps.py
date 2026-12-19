@@ -17,6 +17,7 @@ from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
 from enums import CloudPlan, DeploymentEdition
 from enums.account import AccountStatus
+from extensions.application_services.rbac import rbac_admission
 from extensions.ext_application_services import application_services
 from libs.encryption import FieldEncryption
 from libs.external_api import document_errors
@@ -469,7 +470,7 @@ def edit_permission_required[**P, R](f: Callable[P, R]) -> Callable[P, R]:
     def decorated_function(*args: P.args, **kwargs: P.kwargs):
         from libs.login import current_user
 
-        if not dify_config.RBAC_ENABLED:
+        if not rbac_admission.enabled:
             user = current_user._get_current_object()  # type: ignore
             if not isinstance(user, Account):
                 raise Forbidden()
@@ -485,7 +486,7 @@ def is_admin_or_owner_required[**P, R](f: Callable[P, R]) -> Callable[P, R]:
     def decorated_function(*args: P.args, **kwargs: P.kwargs):
         from libs.login import current_user
 
-        if not dify_config.RBAC_ENABLED:
+        if not rbac_admission.enabled:
             user = current_user._get_current_object()
             if not isinstance(user, Account) or not user.is_admin_or_owner:
                 raise Forbidden()

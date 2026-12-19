@@ -1,6 +1,6 @@
 from flask import request
 
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 
 from .checks import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from .locators import (

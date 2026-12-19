@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from configs import dify_config
-from core.rbac.entities import RBACResourceScope
+from domain.rbac.permissions import RBACResourceScope
 from models.knowledge_fs import KnowledgeFSControlSpacePermissionRole
 from services.enterprise.rbac_service import RBACService
 from services.knowledge_fs.operations import (

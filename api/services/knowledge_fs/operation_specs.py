@@ -12,7 +12,7 @@ from http import HTTPMethod
 from types import MappingProxyType
 from typing import Final, NamedTuple
 
-from core.rbac.entities import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from services.knowledge_fs.operations import (
     RBAC_PERMISSION_BY_PRODUCT_PERMISSION,
     KnowledgeFSOperation,

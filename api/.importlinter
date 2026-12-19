@@ -1168,6 +1168,48 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:rbac-admission-service]
+name = RBAC admission and resource queries use framework-neutral contracts and short-read ports
+type = forbidden
+source_modules =
+    services.rbac.admission
+    services.rbac.contracts
+    services.rbac.ports
+    services.rbac.resource_queries
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.enterprise
+    services.rbac.gateways
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:rbac-admission-controllers]
+name = Common RBAC gates reach permission providers and resource stores through composition
+type = forbidden
+source_modules =
+    controllers.common.rbac
+forbidden_modules =
+    adapters
+    configs
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.enterprise
+    services.rbac.gateways
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:console-admission-controllers]
 name = Console admission and bootstrap use stable contexts and the application composition root
 type = forbidden

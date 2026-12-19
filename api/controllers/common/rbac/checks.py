@@ -1,12 +1,12 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
-from flask import request
+from flask import has_request_context, request
 from werkzeug.exceptions import Forbidden, NotFound
 
-from configs import dify_config
-from core.rbac import RBACPermission, RBACResourceScope
-from services.enterprise.rbac_service import RBACService
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
+from extensions.application_services.rbac import rbac_admission
+from services.rbac.contracts import AdmissionDecision, LocatedCheck
 
 from .locators import ResourceLocator, Workspace
 
@@ -40,30 +40,20 @@ def enforce_rbac_checks(
     checks: Sequence[RBACCheck],
     path_args: Mapping[str, object] | None = None,
 ) -> None:
-    if not dify_config.RBAC_ENABLED:
-        return
-    try:
-        view_args = request.view_args or {}
-    except RuntimeError:
-        view_args = {}
-    merged: dict[str, object] = {**view_args, **(path_args or {})}
-    applicable = [
-        (check, identity) for check in checks if (identity := check.locator.locate(tenant_id, merged)) is not None
-    ]
-    if not applicable:
+    """Map explicit path values over Flask defaults and translate a member's admission decision.
+
+    Unresolved targets remain hidden. Applicable denials remain forbidden. Locator errors pass through.
+    """
+
+    def targets() -> Iterator[LocatedCheck]:
+        """Read Flask arguments only for enabled admission, preserving path and locator error order."""
+        view_args = request.view_args if has_request_context() else None
+        merged = {**(view_args or {}), **(path_args or {})}
+        for check in checks:
+            yield LocatedCheck(check.scene, check.locator.locate(tenant_id, merged), check.locator.owner_id)
+
+    decision = rbac_admission.decide(tenant_id, account_id, targets())
+    if decision is AdmissionDecision.NO_TARGET:
         raise NotFound()
-    for check, identity in applicable:
-        is_workspace = identity.scope is RBACResourceScope.WORKSPACE
-        owner = None if is_workspace else check.locator.owner_id(tenant_id, identity)
-        if owner is not None and owner == account_id:
-            return
-        allowed = RBACService.CheckAccess.check(
-            tenant_id,
-            account_id,
-            scene=check.scene,
-            resource_type=None if is_workspace else identity.scope,
-            resource_id=None if is_workspace else identity.id,
-        )
-        if allowed:
-            return
-    raise Forbidden()
+    if decision is AdmissionDecision.FORBIDDEN:
+        raise Forbidden()

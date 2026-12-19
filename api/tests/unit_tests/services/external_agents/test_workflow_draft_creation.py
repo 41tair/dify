@@ -10,7 +10,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.sql.elements import ClauseElement
 
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from extensions.ext_redis import RedisClientWrapper
 from models.model import AppMode
 from models.workflow import Workflow

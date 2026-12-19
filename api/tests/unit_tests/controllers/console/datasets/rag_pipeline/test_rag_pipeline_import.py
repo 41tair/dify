@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from models.dataset import Dataset, Pipeline
 from models.enums import DatasetRuntimeMode, PermissionEnum
 from models.workflow import Workflow

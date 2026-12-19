@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.impl.plugin import PluginInstaller
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from models.account import TenantAccountJoin

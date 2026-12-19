@@ -1,6 +1,6 @@
 """Use the existing effective App-edit policy for External rebind admission."""
 
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from machinery.context import RequestContext
 from services.enterprise.rbac_service import RBACService
 from services.external_agents.contracts import ExternalAgentForbiddenError

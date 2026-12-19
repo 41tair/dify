@@ -10,8 +10,8 @@ from configs import dify_config
 from core.helper import marketplace
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
-from core.rbac import RBACPermission
 from domain.plugins.permissions import PluginAction, PluginPermissions
+from domain.rbac.permissions import RBACPermission
 from machinery.context import RequestContext
 from repositories.knowledge.pipeline_query_repository import require_pipeline_actor
 from repositories.workspace.workspace_repository import read_plugin_permissions

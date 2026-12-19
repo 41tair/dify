@@ -5,6 +5,7 @@ from werkzeug.exceptions import ServiceUnavailable
 
 from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
+from extensions.application_services.rbac import rbac_admission
 from libs.login import current_account_with_tenant
 
 __all__ = ["assert_bearer_feature_enabled", "bearer_feature_required", "rbac_permission_required"]
@@ -18,7 +19,7 @@ def rbac_permission_required[**P, R](*checks: RBACCheck) -> Callable[[Callable[P
         # updated=() keeps rbac_checks on the layer that declares it; Swagger docs still pass through.
         @wraps(view, assigned=(*WRAPPER_ASSIGNMENTS, "__apidoc__"), updated=())
         def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-            if not dify_config.RBAC_ENABLED:
+            if not rbac_admission.enabled:
                 return view(*args, **kwargs)
             current_user, current_tenant_id = current_account_with_tenant()
             enforce_rbac_checks(

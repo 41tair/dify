@@ -23,7 +23,6 @@ from controllers.console.human_input_form import (
     _jsonify_form_definition,
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
-from core.rbac import RBACPermission, RBACResourceScope
 from core.repositories.human_input_repository import HumanInputFormRecord
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.human_input_policy import HumanInputSurface
@@ -34,6 +33,7 @@ from core.workflow.nodes.human_input.entities import (
     UserActionConfig,
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.rbac.permissions import AppAgentBinding, RBACPermission, RBACResourceScope
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowType
 from models import Account
@@ -43,7 +43,6 @@ from models.model import App, AppMode
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from services.enterprise.rbac_service import RBACService
-from services.entities.app_entities import AppAgentBinding
 from services.human_input_service import Form
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_account, make_app

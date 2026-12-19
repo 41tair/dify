@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -112,6 +113,7 @@ class RBACPermission(StrEnum):
 
     @property
     def scope(self) -> RBACResourceScope:
+        """Derive the default target for a declared scene, including resource creation at workspace scope."""
         if self in _FUNCTION_SCOPED_RESOURCE_SCENES:
             return RBACResourceScope.WORKSPACE
         prefix = self.name.split("_", 1)[0]
@@ -132,3 +134,31 @@ _FUNCTION_SCOPED_RESOURCE_SCENES: frozenset[RBACPermission] = frozenset(
         RBACPermission.AGENT_TAG_MANAGE,
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceIdentity:
+    """A resolved grant target. Workspace targets carry the empty ID."""
+
+    scope: RBACResourceScope
+    id: str
+
+
+@dataclass(frozen=True, slots=True)
+class AppAgentBinding:
+    """A detached binding including archived Agents, so their Apps cannot become plain Apps."""
+
+    id: str
+    workflow_only: bool
+
+
+def app_target(app_id: str, binding: AppAgentBinding | None, scope: RBACResourceScope) -> ResourceIdentity | None:
+    """Given a tenant-scoped binding, expose only the applicable App or standalone Agent identity.
+
+    An absent binding identifies a plain App. Hidden workflow Apps have no public target.
+    """
+    if scope is RBACResourceScope.APP and binding is None:
+        return ResourceIdentity(scope, app_id)
+    if scope is RBACResourceScope.AGENT and binding is not None and not binding.workflow_only:
+        return ResourceIdentity(scope, binding.id)
+    return None

@@ -10,6 +10,7 @@ from repositories.knowledge.dataset_repository import SQLAlchemyDatasetRepositor
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.api_token_service import ApiTokenCache
 from services.enterprise import rbac_service as enterprise
+from services.rbac.admission import RBACAdmission
 from services.rbac.gateways import (
     CeleryAccessInitializer,
     DeploymentRBACSettings,
@@ -21,6 +22,10 @@ from services.rbac.resource_queries import ResourceQueryService
 from services.rbac.resources import ResourceAccessService
 from services.rbac.roles import RoleService
 from services.workspace.member_service import WorkspaceMemberService
+
+# Disabled gates must short-circuit before resolving the account or workspace.
+# Only deployment adapters are shared. Scoped lookups belong to the current request.
+rbac_admission = RBACAdmission(settings=DeploymentRBACSettings(), permissions=enterprise.RBACService.CheckAccess)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +55,7 @@ def build_rbac_services(
     apps: ConsoleAppRepository,
     datasets: SQLAlchemyDatasetRepository,
 ) -> RBACServices:
-    settings = DeploymentRBACSettings()
+    settings = rbac_admission.settings
     return RBACServices(
         queries=ResourceQueryService(apps=apps, datasets=datasets),
         roles=RoleService(

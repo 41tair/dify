@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.rbac import RBACResourceWhitelistScope
+from domain.rbac.permissions import RBACResourceWhitelistScope
 from models import (
     Agent,
     AgentStatus,

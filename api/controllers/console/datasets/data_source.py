@@ -21,7 +21,7 @@ from controllers.console.datasets.error import (
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from core.entities.knowledge_entities import IndexingEstimate
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.dataset_fields import NotionEstimateWorkspacePayload

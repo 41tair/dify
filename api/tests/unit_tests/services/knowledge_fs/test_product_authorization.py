@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from core.rbac.entities import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from services.enterprise import rbac_service
 from services.knowledge_fs.operations import (
     KNOWLEDGE_FS_RBAC_PERMISSION_KEYS,

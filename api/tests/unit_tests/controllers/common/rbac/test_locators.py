@@ -9,7 +9,7 @@ from configs import dify_config
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import locators
 from controllers.common.rbac.checks import RBACCheck, enforce_rbac_checks
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.dataset import Pipeline
 from models.model import AppMode
@@ -212,6 +212,7 @@ def test_agent_creator_bypasses_rbac_only_in_own_workspace(
         ("other-member", AgentStatus.ACTIVE, False),
     ],
 )
+# spec: workspace-rbac/ee-child-resource-resolution-and-agent-backed-app-routing-enforce-the-owning-scope
 def test_agent_behind_app_uses_active_agent_creator_not_app_maintainer(
     app: Flask,
     rbac_domain: RBACDomain,

@@ -13,7 +13,7 @@ from controllers.console.workspace.rbac.schemas import (
     _AccessControlLanguageQuery,
     _ReplaceMemberRolesRequest,
 )
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from extensions.ext_application_services import application_services
 from libs.helper import dump_response
 from machinery.context import RequestContext

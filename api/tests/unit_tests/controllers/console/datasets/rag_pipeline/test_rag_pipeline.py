@@ -18,8 +18,8 @@ from controllers.console.datasets.rag_pipeline.rag_pipeline import (
 from core.helper import encrypter, marketplace
 from core.plugin.impl.exc import PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
-from core.rbac import RBACPermission
 from core.tools.tool_manager import ToolManager
+from domain.rbac.permissions import RBACPermission
 from models.dataset import Dataset, PipelineCustomizedTemplate, PipelineRecommendedPlugin
 from services.entities.feature_entities import FeatureModel, LicenseStatus
 from services.entities.knowledge_entities.rag_pipeline_entities import IconInfo

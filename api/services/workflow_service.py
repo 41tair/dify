@@ -496,7 +496,7 @@ class WorkflowService:
 
         # Permission RPCs must precede both draft locks and the atomic save.
         if sync_agent_bindings:
-            from core.rbac import RBACPermission, RBACResourceScope
+            from domain.rbac.permissions import RBACPermission, RBACResourceScope
             from services.enterprise.rbac_service import RBACService
             from services.external_agents.workflow_portability import iter_external_nodes
 

@@ -3,10 +3,10 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from domain.rbac.permissions import AppAgentBinding
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.dataset import Pipeline
 from models.model import AppMode
-from services.entities.app_entities import AppAgentBinding
 from services.rbac.resource_queries import ResourceQueryService
 from tests.helpers.unit.model_factories import make_app, make_dataset, make_document
 from tests.helpers.unit.rbac_fakes import RBACDomain
