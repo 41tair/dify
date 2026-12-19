@@ -15,6 +15,7 @@ from machinery.context import AppRequestContext, RequestContext
 from models.dataset import AppDatasetJoin
 from models.model import App, AppModelConfig
 from runtime_contracts.agent_tool import AgentToolEntity
+from services.app.model_config import ToolParameters
 from services.errors.app import ConsoleAppNotFoundError
 from tests.helpers.unit.model_factories import make_app
 
@@ -92,7 +93,7 @@ def test_publication_and_event_are_atomic(
 def test_tool_secrets_keep_masks_and_reuse_the_original_resolution(
     sqlite_session: Session, app_services: AppServices, value: str
 ) -> None:
-    """Restore previous masks and invalidate caches, keeping unmatched and unavailable tool inputs unchanged."""
+    """Restore masks, encrypt new secrets, and retain unavailable tools with placeholders."""
     persist(sqlite_session, mode=AppMode.AGENT_CHAT, tools=[tool("existing", "ciphertext")])
     calls: list[str] = []
 
@@ -111,6 +112,9 @@ def test_tool_secrets_keep_masks_and_reuse_the_original_resolution(
             calls.append("invalidate")
 
         def encrypt_tool_parameters(self, parameters: dict[str, object]) -> dict[str, object]:
+            if parameters == {"secret": "first-secret"}:
+                calls.append("encrypt-new")
+                return {"secret": "first-ciphertext"}
             assert parameters == {"secret": "cleartext" if value == "masked" else "replacement"}
             calls.append("encrypt")
             return {"secret": "new-ciphertext"}
@@ -124,19 +128,30 @@ def test_tool_secrets_keep_masks_and_reuse_the_original_resolution(
             raise ValueError("missing provider")
         return Parameters()
 
-    submitted = [tool("existing", value), tool("unavailable", "unchanged"), tool("new", "untouched")]
+    unavailable = tool("unavailable", "")
+    submitted = [tool("existing", value), unavailable, tool("new", "first-secret")]
     service = replace(
         app_services.model_config, validate=lambda **_kw: {"agent_mode": {"tools": submitted}}, parameters=resolve
     )
     service.update(CONTEXT, APP, {})
     assert submitted[0] == tool("existing", value)
-    assert calls == ["existing", "decrypt", "mask", "invalidate", "encrypt", "unavailable", "new", "invalidate"]
+    assert calls == [
+        "existing",
+        "decrypt",
+        "mask",
+        "invalidate",
+        "encrypt",
+        "unavailable",
+        "new",
+        "invalidate",
+        "encrypt-new",
+    ]
     version = sqlite_session.scalar(select(AppModelConfig).where(AppModelConfig.created_by == CONTEXT.account_id))
     assert version is not None
     assert version.agent_mode_dict["tools"] == [
         tool("existing", "new-ciphertext"),
-        tool("unavailable", "unchanged"),
-        tool("new", "untouched"),
+        unavailable,
+        tool("new", "first-ciphertext"),
     ]
 
 
@@ -162,3 +177,19 @@ def test_missing_agent_configuration_is_checked_after_validation(
     with pytest.raises(ValueError, match="Original app model config not found"):
         service.update(CONTEXT, APP, {})
     assert sqlite_session.scalar(select(func.count()).select_from(AppModelConfig)) == 0
+
+
+def test_unresolved_tool_cannot_publish_unclassified_secrets(
+    sqlite_session: Session, app_services: AppServices
+) -> None:
+    """When provider metadata is unavailable, fail publication before writing any submitted values."""
+    persist(sqlite_session, mode=AppMode.AGENT_CHAT, tools=[])
+
+    def unavailable(_app: AppRequestContext, _actor: str, _entry: AgentToolEntity) -> ToolParameters:
+        raise ValueError("missing provider")
+
+    config = {"agent_mode": {"tools": [tool("missing", "unprotected")]}}
+    service = replace(app_services.model_config, validate=lambda **_kw: config, parameters=unavailable)
+    with pytest.raises(ValueError, match="without a resolved provider"):
+        service.update(CONTEXT, APP, {})
+    assert sqlite_session.scalar(select(func.count()).select_from(AppModelConfig)) == 1

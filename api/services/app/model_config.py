@@ -85,8 +85,8 @@ class AppModelConfigService:
     ) -> None:
         """Restore matching masked values in submitted tools and encrypt using the existing provider policy.
 
-        Only resolution failures skip an unavailable tool. Invalid entities and codec failures still propagate.
-        Caches are invalidated even for new tools without a previous parameter snapshot.
+        New and existing tools use the same encryption policy. Unresolved providers can keep the empty
+        parameter placeholders used by template Apps, but cannot safely classify populated fields.
         """
         prior: dict[tuple[str, str, str], tuple[ToolParameters, dict[str, Any], dict[str, Any]]] = {}
         for raw in previous:
@@ -102,6 +102,8 @@ class AppModelConfigService:
             tool = AgentToolEntity.model_validate(raw)
             original = prior.get((tool.provider_id, tool.provider_type, tool.tool_name))
             manager = original[0] if original else self._resolve(app, actor_id, tool)
+            if manager is None and any(value is not None and value != "" for value in tool.tool_parameters.values()):
+                raise ValueError("Cannot save tool parameters without a resolved provider")
             if manager is not None:
                 manager.delete_tool_parameters_cache()
                 if original and tool.tool_parameters:
@@ -109,6 +111,7 @@ class AppModelConfigService:
                     for name, value in masked.items():
                         if name in tool.tool_parameters and tool.tool_parameters[name] == value:
                             tool.tool_parameters[name] = clear.get(name)
+                if tool.tool_parameters:
                     raw["tool_parameters"] = manager.encrypt_tool_parameters(tool.tool_parameters)
 
     def _resolve(self, app: AppRequestContext, actor_id: str, tool: AgentToolEntity) -> ToolParameters | None:
