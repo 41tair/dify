@@ -1,10 +1,7 @@
-import datetime
-from collections.abc import Callable
 from enum import StrEnum
 
 import pytest
 
-from core.plugin.entities.endpoint import EndpointEntityWithInstance
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
 from core.plugin.entities.parameters import (
     PluginParameter,
@@ -16,48 +13,6 @@ from core.plugin.entities.parameters import (
 )
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.common_entities import I18nObject
-
-
-class TestEndpointEntity:
-    def test_endpoint_entity_with_instance_renders_url(self, config_overrides: Callable[..., None]):
-        config_overrides(ENDPOINT_URL_TEMPLATE="https://dify.test/{hook_id}")
-        now = datetime.datetime.now(datetime.UTC)
-
-        entity = EndpointEntityWithInstance.model_validate(
-            {
-                "id": "ep-1",
-                "created_at": now,
-                "updated_at": now,
-                "settings": {},
-                "tenant_id": "tenant",
-                "plugin_id": "org/plugin",
-                "expired_at": now,
-                "name": "my-endpoint",
-                "enabled": True,
-                "hook_id": "hook-123",
-            }
-        )
-
-        assert entity.url == "https://dify.test/hook-123"
-
-    def test_endpoint_entity_with_instance_keeps_existing_url(self):
-        now = datetime.datetime.now(datetime.UTC)
-        entity = EndpointEntityWithInstance.model_validate(
-            {
-                "id": "ep-1",
-                "created_at": now,
-                "updated_at": now,
-                "settings": {},
-                "tenant_id": "tenant",
-                "plugin_id": "org/plugin",
-                "expired_at": now,
-                "name": "my-endpoint",
-                "enabled": True,
-                "hook_id": "hook-123",
-                "url": "https://preset.test/hook-123",
-            }
-        )
-        assert entity.url == "https://preset.test/hook-123"
 
 
 class TestMarketplaceEntities:

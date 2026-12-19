@@ -34,10 +34,10 @@ from core.entities.parameter_entities import (
 )
 from core.entities.provider_entities import ProviderConfigType
 from core.plugin.impl.exc import PluginPermissionDeniedError
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
-from services.plugin.endpoint_service import EndpointService
 
 
 class EndpointMutationResponse(ResponseModel):
@@ -173,7 +173,7 @@ register_response_schema_models(
 def _create_endpoint(tenant_id: str, user_id: str, req_data: EndpointCreatePayload) -> Literal[True]:
     """Create a plugin endpoint for the injected workspace and user."""
     try:
-        return EndpointService.create_endpoint(
+        return application_services().plugins.endpoints.create_endpoint(
             tenant_id=tenant_id,
             user_id=user_id,
             plugin_unique_identifier=req_data.plugin_unique_identifier,
@@ -186,7 +186,7 @@ def _create_endpoint(tenant_id: str, user_id: str, req_data: EndpointCreatePaylo
 
 def _update_endpoint(tenant_id: str, user_id: str, endpoint_id: str, req_data: EndpointUpdatePayload) -> Literal[True]:
     """Update a plugin endpoint identified by the canonical path parameter."""
-    return EndpointService.update_endpoint(
+    return application_services().plugins.endpoints.update_endpoint(
         tenant_id=tenant_id,
         user_id=user_id,
         endpoint_id=endpoint_id,
@@ -196,7 +196,7 @@ def _update_endpoint(tenant_id: str, user_id: str, endpoint_id: str, req_data: E
 
 
 def _legacy_update_endpoint(tenant_id: str, user_id: str, req_data: LegacyEndpointUpdatePayload) -> Literal[True]:
-    return EndpointService.update_endpoint(
+    return application_services().plugins.endpoints.update_endpoint(
         tenant_id=tenant_id,
         user_id=user_id,
         endpoint_id=req_data.endpoint_id,
@@ -207,7 +207,7 @@ def _legacy_update_endpoint(tenant_id: str, user_id: str, req_data: LegacyEndpoi
 
 def _delete_endpoint(tenant_id: str, user_id: str, endpoint_id: str) -> Literal[True]:
     """Delete a plugin endpoint identified by the canonical path parameter."""
-    return EndpointService.delete_endpoint(
+    return application_services().plugins.endpoints.delete_endpoint(
         tenant_id=tenant_id,
         user_id=user_id,
         endpoint_id=endpoint_id,
@@ -219,7 +219,11 @@ def _delete_endpoint_from_payload(tenant_id: str, user_id: str, req_data: Endpoi
 
 
 def _set_endpoint_enabled(tenant_id: str, user_id: str, req_data: EndpointIdPayload, *, enabled: bool) -> Literal[True]:
-    action = EndpointService.enable_endpoint if enabled else EndpointService.disable_endpoint
+    action = (
+        application_services().plugins.endpoints.enable_endpoint
+        if enabled
+        else application_services().plugins.endpoints.disable_endpoint
+    )
     return action(tenant_id=tenant_id, user_id=user_id, endpoint_id=req_data.endpoint_id)
 
 
@@ -305,7 +309,7 @@ class EndpointListApi(Resource):
 
         Service failures propagate. This read does not change endpoint state.
         """
-        endpoints = EndpointService.list_endpoints(
+        endpoints = application_services().plugins.endpoints.list_endpoints(
             tenant_id=tenant_id,
             user_id=user_id,
             page=req_data.page,
@@ -338,7 +342,7 @@ class EndpointListForSinglePluginApi(Resource):
 
         Service failures propagate. This read does not change endpoint state.
         """
-        endpoints = EndpointService.list_endpoints_for_single_plugin(
+        endpoints = application_services().plugins.endpoints.list_endpoints_for_single_plugin(
             tenant_id=tenant_id,
             user_id=user_id,
             plugin_id=req_data.plugin_id,

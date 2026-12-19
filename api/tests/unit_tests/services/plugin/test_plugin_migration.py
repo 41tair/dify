@@ -78,7 +78,7 @@ class TestHandlePluginInstanceInstall:
 
     def test_no_raise_when_disabled_and_map_empty(self, config_overrides: Callable[..., None]) -> None:
         config_overrides(MARKETPLACE_ENABLED=False)
-        with patch(f"{MIGRATION_MODULE}.PluginInstaller") as mock_installer_cls:
+        with patch(f"{MIGRATION_MODULE}.PluginLifecycleClient") as mock_installer_cls:
             mock_installer = MagicMock()
             mock_installer_cls.return_value = mock_installer
             mock_installer.install_from_identifiers.return_value = MagicMock(all_installed=True)
@@ -90,7 +90,7 @@ class TestHandlePluginInstanceInstall:
     def test_proceeds_when_enabled(self) -> None:
         with (
             patch(f"{MIGRATION_MODULE}.marketplace") as mock_marketplace,
-            patch(f"{MIGRATION_MODULE}.PluginInstaller") as mock_installer_cls,
+            patch(f"{MIGRATION_MODULE}.PluginLifecycleClient") as mock_installer_cls,
             patch(f"{MIGRATION_MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
             mock_marketplace.download_plugin_pkg.return_value = b"pkg_data"
@@ -110,7 +110,7 @@ class TestHandlePluginInstanceInstall:
     def test_reports_failed_plugin_ids_when_install_batch_raises(self) -> None:
         with (
             patch(f"{MIGRATION_MODULE}.marketplace") as mock_marketplace,
-            patch(f"{MIGRATION_MODULE}.PluginInstaller") as mock_installer_cls,
+            patch(f"{MIGRATION_MODULE}.PluginLifecycleClient") as mock_installer_cls,
         ):
             mock_marketplace.download_plugin_pkg.return_value = b"pkg_data"
             mock_installer = MagicMock()
@@ -138,7 +138,7 @@ class TestHandlePluginInstanceInstall:
                 },
             ),
             patch(f"{MIGRATION_MODULE}.PluginMigration.handle_plugin_instance_install", return_value={}),
-            patch(f"{MIGRATION_MODULE}.PluginInstaller") as mock_installer_cls,
+            patch(f"{MIGRATION_MODULE}.PluginLifecycleClient") as mock_installer_cls,
             patch(f"{MIGRATION_MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
             mock_installer = MagicMock()
@@ -164,7 +164,7 @@ class TestHandlePluginInstanceInstall:
                 },
             ),
             patch(f"{MIGRATION_MODULE}.PluginMigration.handle_plugin_instance_install", return_value={}),
-            patch(f"{MIGRATION_MODULE}.PluginInstaller") as mock_installer_cls,
+            patch(f"{MIGRATION_MODULE}.PluginLifecycleClient") as mock_installer_cls,
             patch(f"{MIGRATION_MODULE}.PluginService.invalidate_plugin_model_providers_cache"),
         ):
             mock_installer = MagicMock()
@@ -195,7 +195,7 @@ class TestHandlePluginInstanceInstall:
                 },
             ),
             patch(f"{MIGRATION_MODULE}.PluginMigration.handle_plugin_instance_install", return_value={}),
-            patch(f"{MIGRATION_MODULE}.PluginInstaller") as mock_installer_cls,
+            patch(f"{MIGRATION_MODULE}.PluginLifecycleClient") as mock_installer_cls,
         ):
             mock_installer = MagicMock()
             mock_installer.list_plugins.return_value = list[object]()

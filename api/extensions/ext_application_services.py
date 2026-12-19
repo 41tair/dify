@@ -101,7 +101,7 @@ from extensions.application_services.knowledge_fs import KnowledgeFSServices, bu
 from extensions.application_services.model_catalog import build_model_catalog
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
-from extensions.application_services.plugin import build_plugin_catalog
+from extensions.application_services.plugin import PluginManagement, build_plugin_catalog, build_plugin_management
 from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
@@ -409,6 +409,7 @@ class ApplicationServices:
     agent_sandbox_usage: SandboxUsageService
     plugin_bridge: PluginBridge
     plugin_catalog: PluginCatalogService
+    plugins: PluginManagement
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
@@ -951,6 +952,7 @@ def build_application_services(
             providers=data_sources.providers,
         ),
         plugin_catalog=plugin_catalog,
+        plugins=build_plugin_management(database_client, plugin_catalog),
         plugin_apps=PluginAppInvocationService(
             parameter_limits=app_parameter_limits,
             session_factory=database_client,

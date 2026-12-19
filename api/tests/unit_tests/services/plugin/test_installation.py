@@ -6,8 +6,8 @@ from unittest.mock import patch
 import pytest
 from pytest_mock import MockerFixture
 
-from core.plugin.entities.plugin_daemon import PluginVerification
 from core.plugin.impl.exc import PluginDaemonClientSideError
+from runtime_contracts.plugin.installation import PluginVerification
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
 from services.errors.plugin import PluginInstallationForbiddenError
 from services.plugin import installation

@@ -1,3 +1,4 @@
+import datetime
 from collections.abc import Callable, Iterator, Mapping
 from unittest.mock import patch
 
@@ -5,7 +6,7 @@ import httpx
 import pytest
 from pytest_mock import MockerFixture
 
-from core.plugin.impl.endpoint import PluginEndpointClient
+from clients.plugin.endpoint import DaemonEndpoint, PluginEndpointClient
 from core.plugin.impl.exc import PluginDaemonInternalServerError
 
 
@@ -179,12 +180,12 @@ class TestEndpointClientCases:
             """Create a PluginEndpointClient instance for testing."""
             return PluginEndpointClient()
 
-        @pytest.fixture
+        @pytest.fixture(autouse=True)
         def mock_config(self, config_overrides: Callable[..., None]) -> None:
             """Mock plugin daemon configuration."""
             config_overrides(PLUGIN_DAEMON_URL="http://127.0.0.1:5002", PLUGIN_DAEMON_KEY="test-api-key")
 
-        def test_delete_endpoint_success(self, endpoint_client: PluginEndpointClient, mock_config: None) -> None:
+        def test_delete_endpoint_success(self, endpoint_client: PluginEndpointClient) -> None:
             """Test successful endpoint deletion.
 
             Given:
@@ -221,9 +222,7 @@ class TestEndpointClientCases:
                 # Assert
                 assert result
 
-        def test_delete_endpoint_idempotent_record_not_found(
-            self, endpoint_client: PluginEndpointClient, mock_config: None
-        ) -> None:
+        def test_delete_endpoint_idempotent_record_not_found(self, endpoint_client: PluginEndpointClient) -> None:
             """Test idempotent delete behavior when endpoint is already deleted.
 
             Given:
@@ -262,9 +261,7 @@ class TestEndpointClientCases:
                 # Assert - should return True instead of raising an error
                 assert result
 
-        def test_delete_endpoint_non_idempotent_other_errors(
-            self, endpoint_client: PluginEndpointClient, mock_config: None
-        ) -> None:
+        def test_delete_endpoint_non_idempotent_other_errors(self, endpoint_client: PluginEndpointClient) -> None:
             """Test non-idempotent delete behavior for other errors.
 
             Given:
@@ -303,9 +300,7 @@ class TestEndpointClientCases:
                 # Assert - the error message should not be "record not found"
                 assert "record not found" not in exc_info.value.description
 
-        def test_delete_endpoint_idempotent_case_insensitive(
-            self, endpoint_client: PluginEndpointClient, mock_config: None
-        ) -> None:
+        def test_delete_endpoint_idempotent_case_insensitive(self, endpoint_client: PluginEndpointClient) -> None:
             """Test idempotent delete behavior with case-insensitive error message.
 
             Given:
@@ -340,9 +335,7 @@ class TestEndpointClientCases:
                 # Assert - should still return True
                 assert result
 
-        def test_delete_endpoint_multiple_calls_idempotent(
-            self, endpoint_client: PluginEndpointClient, mock_config: None
-        ) -> None:
+        def test_delete_endpoint_multiple_calls_idempotent(self, endpoint_client: PluginEndpointClient) -> None:
             """Test that multiple delete calls are idempotent.
 
             Given:
@@ -402,9 +395,7 @@ class TestEndpointClientCases:
                 assert result1
                 assert result2
 
-        def test_delete_endpoint_non_idempotent_unauthorized_error(
-            self, endpoint_client: PluginEndpointClient, mock_config: None
-        ) -> None:
+        def test_delete_endpoint_non_idempotent_unauthorized_error(self, endpoint_client: PluginEndpointClient) -> None:
             """Test that authorization errors are not treated as idempotent.
 
             Given:
@@ -442,3 +433,45 @@ class TestEndpointClientCases:
 
                 # Assert - should not return True for unauthorized errors
                 assert exc_info.value.__class__.__name__ == "PluginDaemonUnauthorizedError"
+
+
+class TestEndpointEntity:
+    def test_endpoint_entity_with_instance_renders_url(self, config_overrides: Callable[..., None]) -> None:
+        config_overrides(ENDPOINT_URL_TEMPLATE="https://dify.test/{hook_id}")
+        now = datetime.datetime.now(datetime.UTC)
+
+        entity = DaemonEndpoint.model_validate(
+            {
+                "id": "ep-1",
+                "created_at": now,
+                "updated_at": now,
+                "settings": {},
+                "tenant_id": "tenant",
+                "plugin_id": "org/plugin",
+                "expired_at": now,
+                "name": "my-endpoint",
+                "enabled": True,
+                "hook_id": "hook-123",
+            }
+        )
+
+        assert entity.url == "https://dify.test/hook-123"
+
+    def test_endpoint_entity_with_instance_keeps_existing_url(self) -> None:
+        now = datetime.datetime.now(datetime.UTC)
+        entity = DaemonEndpoint.model_validate(
+            {
+                "id": "ep-1",
+                "created_at": now,
+                "updated_at": now,
+                "settings": {},
+                "tenant_id": "tenant",
+                "plugin_id": "org/plugin",
+                "expired_at": now,
+                "name": "my-endpoint",
+                "enabled": True,
+                "hook_id": "hook-123",
+                "url": "https://preset.test/hook-123",
+            }
+        )
+        assert entity.url == "https://preset.test/hook-123"

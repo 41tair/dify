@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.entities.provider_entities import CredentialConfiguration
@@ -136,3 +136,47 @@ class ModelCatalogRepository:
             states[provider_name].preferred_provider_type = preferred_provider.preferred_provider_type
 
         return dict(states)
+
+    def remove_plugin_credentials(self, tenant_id: str, plugin_id: str) -> tuple[str, ...]:
+        """After confirmed removal, detach provider references and return cache keys only after commit."""
+        prefix = f"{plugin_id}/"
+        with self._session_factory.begin() as session:
+            session.execute(
+                delete(TenantPreferredModelProvider).where(
+                    TenantPreferredModelProvider.tenant_id == tenant_id,
+                    TenantPreferredModelProvider.provider_name.startswith(prefix, autoescape=True),
+                )
+            )
+            credentials = session.scalars(
+                select(ProviderCredential.id).where(
+                    ProviderCredential.tenant_id == tenant_id,
+                    ProviderCredential.provider_name.startswith(prefix, autoescape=True),
+                )
+            ).all()
+            if not credentials:
+                return ()
+            provider_ids = tuple(
+                session.scalars(
+                    select(Provider.id).where(
+                        Provider.tenant_id == tenant_id,
+                        Provider.provider_name.startswith(prefix, autoescape=True),
+                        Provider.credential_id.in_(credentials),
+                    )
+                )
+            )
+            session.execute(
+                update(Provider)
+                .where(
+                    Provider.tenant_id == tenant_id,
+                    Provider.id.in_(provider_ids),
+                    Provider.credential_id.in_(credentials),
+                )
+                .values(credential_id=None)
+            )
+            session.execute(
+                delete(ProviderCredential).where(
+                    ProviderCredential.tenant_id == tenant_id,
+                    ProviderCredential.id.in_(credentials),
+                )
+            )
+        return provider_ids

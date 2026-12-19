@@ -30,9 +30,10 @@ from controllers.console.workspace.endpoint import (
 )
 from controllers.console.wraps import RBACPermission
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
-from core.plugin.entities.endpoint import EndpointEntityWithInstance, EndpointProviderDeclaration
 from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginPermissionDeniedError
+from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
+from runtime_contracts.plugin.endpoint import EndpointEntityWithInstance, EndpointProviderDeclaration
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
@@ -120,7 +121,7 @@ class TestEndpointCollectionApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.create_endpoint", return_value=True),
+            patch("clients.plugin.endpoint.PluginEndpointClient.create_endpoint", return_value=True),
         ):
             result = method(api, req_data, "t1", "u1")
 
@@ -140,7 +141,7 @@ class TestEndpointCollectionApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.create_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.create_endpoint",
                 side_effect=PluginPermissionDeniedError("denied"),
             ),
         ):
@@ -178,7 +179,7 @@ class TestDeprecatedEndpointCreateApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.create_endpoint", return_value=True),
+            patch("clients.plugin.endpoint.PluginEndpointClient.create_endpoint", return_value=True),
         ):
             result = method(api, req_data, "t1", "u1")
 
@@ -194,7 +195,7 @@ class TestEndpointListApi:
         with (
             app.test_request_context("/?page=1&page_size=10"),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.list_endpoints",
+                "clients.plugin.endpoint.PluginEndpointClient.list_endpoints",
                 return_value=[endpoint_entity],
             ),
         ):
@@ -245,7 +246,7 @@ class TestEndpointListForSinglePluginApi:
         with (
             app.test_request_context("/?page=1&page_size=10&plugin_id=p1"),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.list_endpoints_for_single_plugin",
+                "clients.plugin.endpoint.PluginEndpointClient.list_endpoints_for_single_plugin",
                 return_value=[_endpoint_entity()],
             ),
         ):
@@ -274,7 +275,7 @@ class TestEndpointItemApi:
         with (
             app.test_request_context("/", method="DELETE"),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.delete_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.delete_endpoint",
                 return_value=True,
             ) as mock_delete,
         ):
@@ -290,7 +291,7 @@ class TestEndpointItemApi:
         with (
             app.test_request_context("/", method="DELETE"),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.delete_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.delete_endpoint",
                 side_effect=PluginDaemonInternalServerError("failed"),
             ),
         ):
@@ -310,7 +311,7 @@ class TestEndpointItemApi:
         with (
             app.test_request_context("/", method="PATCH", json=payload),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.update_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.update_endpoint",
                 return_value=True,
             ) as mock_update,
         ):
@@ -345,7 +346,7 @@ class TestEndpointItemApi:
         with (
             app.test_request_context("/", method="PATCH", json=payload),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.update_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.update_endpoint",
                 side_effect=PluginDaemonInternalServerError("failed"),
             ),
         ):
@@ -363,7 +364,7 @@ class TestDeprecatedEndpointDeleteApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.delete_endpoint", return_value=True),
+            patch("clients.plugin.endpoint.PluginEndpointClient.delete_endpoint", return_value=True),
         ):
             result = method(api, req_data, "t1", "u1")
 
@@ -389,7 +390,7 @@ class TestDeprecatedEndpointDeleteApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.delete_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.delete_endpoint",
                 side_effect=PluginDaemonInternalServerError("failed"),
             ),
         ):
@@ -406,7 +407,7 @@ class TestDeprecatedEndpointUpdateApi:
 
         with (
             app.test_request_context("/", json=req_data.model_dump()),
-            patch("controllers.console.workspace.endpoint.EndpointService.update_endpoint", return_value=True),
+            patch("clients.plugin.endpoint.PluginEndpointClient.update_endpoint", return_value=True),
         ):
             result = method(api, req_data, "t1", "u1")
 
@@ -431,7 +432,7 @@ class TestDeprecatedEndpointUpdateApi:
         with (
             app.test_request_context("/", json=req_data.model_dump()),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.update_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.update_endpoint",
                 side_effect=PluginDaemonInternalServerError("failed"),
             ),
         ):
@@ -485,7 +486,7 @@ class TestEndpointEnableApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.enable_endpoint", return_value=True),
+            patch("clients.plugin.endpoint.PluginEndpointClient.enable_endpoint", return_value=True),
         ):
             result = method(api, req_data, "t1", "u1")
 
@@ -511,7 +512,7 @@ class TestEndpointEnableApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.endpoint.EndpointService.enable_endpoint",
+                "clients.plugin.endpoint.PluginEndpointClient.enable_endpoint",
                 side_effect=PluginDaemonInternalServerError("failed"),
             ),
         ):
@@ -529,7 +530,7 @@ class TestEndpointDisableApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.endpoint.EndpointService.disable_endpoint", return_value=True),
+            patch("clients.plugin.endpoint.PluginEndpointClient.disable_endpoint", return_value=True),
         ):
             result = method(api, req_data, "t1", "u1")
 
@@ -544,3 +545,10 @@ class TestEndpointDisableApi:
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
                 method(api, EndpointIdPayload.model_validate({}), "t1", "u1")
+
+
+@pytest.fixture(autouse=True)
+def _bind_plugins(monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices) -> None:
+    from controllers.console.workspace import endpoint as module
+
+    monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
