@@ -49,3 +49,15 @@ def test_permission_failure_does_not_fall_through_to_another_grant(
     with pytest.raises(TimeoutError, match="provider unavailable"):
         rbac_admission.decide("tenant", "member", [check, check])
     assert len(rbac_domain.transport.requests) == 1
+
+
+@pytest.mark.parametrize("invalid_grant", ["false", "true", 1, None])
+def test_malformed_enterprise_grants_cannot_authorize_members(
+    rbac_domain: RBACDomain, config_overrides: Callable[..., None], invalid_grant: str | int | None
+) -> None:
+    """Only a boolean grant can authorize a member without resource ownership."""
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": invalid_grant}
+    check = LocatedCheck(RBACPermission.AGENT_EDIT, ResourceIdentity(RBACResourceScope.AGENT, "other"), lambda *_: None)
+    assert rbac_admission.decide("tenant", "member", [check]) is AdmissionDecision.FORBIDDEN
+    assert len(rbac_domain.transport.requests) == 1

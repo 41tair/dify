@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from typing import Protocol, override, runtime_checkable
 
-from flask import g
+from flask import has_request_context, request
 from werkzeug.exceptions import NotFound
 
 from controllers.common.errors import InvalidArgumentError
@@ -43,7 +43,9 @@ def _required(path_args: Mapping[str, object], param: str) -> str:
 
 def agent_binding(tenant_id: str, app_id: str) -> AppAgentBinding | None:
     """Cache positive and negative binding snapshots per workspace and App for this request only."""
-    cache: dict[tuple[str, str], AppAgentBinding | None] = g.setdefault(_AGENT_BINDING_CACHE_KEY, {})
+    if not has_request_context():
+        return application_services().rbac.queries.get_app_agent_binding(tenant_id, app_id)
+    cache: dict[tuple[str, str], AppAgentBinding | None] = request.environ.setdefault(_AGENT_BINDING_CACHE_KEY, {})
     key = (tenant_id, app_id)
     if key not in cache:
         cache[key] = application_services().rbac.queries.get_app_agent_binding(tenant_id, app_id)

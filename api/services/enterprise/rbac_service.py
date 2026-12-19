@@ -1212,7 +1212,8 @@ class RBACService:
                 json=payload,
                 language=language,
             )
-            return bool(data.get("allowed", False))
+            # Only a JSON boolean grant is authoritative. A string such as "false" is truthy in Python.
+            return data.get("allowed") is True
 
     class AppPermissions:
         @staticmethod
