@@ -49,7 +49,7 @@ from controllers.openapi._errors import (
 from controllers.openapi._models import ServiceApiPatch
 from controllers.openapi.app_info import AgentServiceApiApi, ServiceApiApi
 from controllers.openapi.auth import loaders
-from controllers.openapi.auth.context import RouteContractError
+from controllers.openapi.auth.admission import RouteContractError
 from controllers.openapi.auth.requirements import (
     SET_AGENT_WEBAPP_ACCESS_OP,
     SET_WEBAPP_ACCESS_OP,
@@ -100,8 +100,8 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     TOKEN_ID,
     account_subject,
     make_account,
+    make_admission,
     make_app,
-    make_ctx,
     make_membership,
     make_tenant,
     never_reached,
@@ -117,19 +117,19 @@ FEATURES = "controllers.openapi.auth.requirements.SystemFeatureService.get_publi
 WEBAPP_AUTH = "controllers.openapi.auth.requirements.EnterpriseService.WebAppAuth"
 ACCESS_MODE = f"{WEBAPP_AUTH}.get_app_access_mode_by_id"
 ENFORCE_RBAC = "controllers.openapi.auth.requirements.enforce_rbac_checks"
-APP_FETCH = "controllers.openapi.auth.loaders.AppService.get_app_by_id"
+APP_FETCH = "services.openapi.admission.OpenApiAdmission.app"
 
 
 class TestRequirementsCases:
     @staticmethod
-    def test_subject_check_emits_the_wrong_surface_audit(app: Flask, sqlite_session: Session) -> None:
+    def test_subject_check_emits_the_wrong_surface_audit(app: Flask) -> None:
         subject = sso_subject()
 
         with app.test_request_context("/openapi/v1/account"):
             with patch("controllers.openapi.auth.requirements.emit_wrong_surface") as emit:
                 requirement = CheckSubject(allowed=[AccountSubject])
                 with pytest.raises(Forbidden, match="unsupported_token_type"):
-                    requirement.run(subject, make_ctx(sqlite_session, subject=subject), sqlite_session)
+                    requirement.run(make_admission(subject=subject))
 
         emit.assert_called_once_with(
             subject_type="external_sso",
@@ -139,9 +139,7 @@ class TestRequirementsCases:
         )
 
     @staticmethod
-    def test_an_app_requirement_off_an_app_route_is_a_wiring_bug(
-        sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_an_app_requirement_off_an_app_route_is_a_wiring_bug(monkeypatch: pytest.MonkeyPatch) -> None:
         """App requirements are declared per endpoint, so a route with no `app_id`
         can only carry one by mistake. It raises rather than passing quietly:
         skipping would turn a misdeclaration into a check that silently never runs.
@@ -150,7 +148,7 @@ class TestRequirementsCases:
         subject = account_subject()
 
         with pytest.raises(RouteContractError, match="app_id is not a path parameter"):
-            CheckAppApiEnabled().run(subject, make_ctx(sqlite_session, subject=subject), sqlite_session)
+            CheckAppApiEnabled().run(make_admission(subject=subject))
 
     @staticmethod
     @pytest.mark.parametrize(
@@ -168,7 +166,7 @@ class TestRequirementsCases:
         subject = account_subject()
 
         with pytest.raises(ServiceApiDisabled) as raised:
-            CheckAppApiEnabled().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
+            CheckAppApiEnabled().run(make_admission(subject=subject, app_id=APP_ID))
 
         body = OpenApiErrorFormatter().finalize(raised.value, {}, raised.value.code or 0)
         assert (body["status"], body["code"]) == (403, OpenApiErrorCode.SERVICE_API_DISABLED)
@@ -182,44 +180,40 @@ class TestRequirementsCases:
         persist(sqlite_session, make_app(enable_api=True))
         subject = account_subject()
 
-        CheckAppApiEnabled().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
+        CheckAppApiEnabled().run(make_admission(subject=subject, app_id=APP_ID))
 
     @staticmethod
-    def test_check_skill_enabled_follows_the_server_flag(
-        sqlite_session: Session, config_overrides: Callable[..., None]
-    ) -> None:
+    def test_check_skill_enabled_follows_the_server_flag(config_overrides: Callable[..., None]) -> None:
         subject = account_subject()
-        ctx = make_ctx(sqlite_session, subject=subject)
+        ctx = make_admission(subject=subject)
 
         config_overrides(ENABLE_SKILL=True)
-        CheckSkillEnabled().run(subject, ctx, sqlite_session)
+        CheckSkillEnabled().run(ctx)
         config_overrides(ENABLE_SKILL=False)
         with pytest.raises(SkillsDisabled):
-            CheckSkillEnabled().run(subject, ctx, sqlite_session)
+            CheckSkillEnabled().run(ctx)
 
     @staticmethod
     @pytest.mark.parametrize("mcp", [True, False], ids=["mcp on", "mcp off"])
     def test_transfers_are_off_exactly_when_the_mcp_endpoint_is_off(
-        sqlite_session: Session, config_overrides: Callable[..., None], mcp: bool
+        config_overrides: Callable[..., None], mcp: bool
     ) -> None:
         subject = account_subject()
-        ctx = make_ctx(sqlite_session, subject=subject)
+        ctx = make_admission(subject=subject)
         config_overrides(OPENAPI_MCP_ENABLED=mcp)
 
         if mcp:
-            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
+            CheckFileTransfersEnabled().run(ctx)
             return
         with pytest.raises(FileTransfersDisabled):
-            CheckFileTransfersEnabled().run(subject, ctx, sqlite_session)
+            CheckFileTransfersEnabled().run(ctx)
 
     class TestCheckRBACPermission:
         @staticmethod
         def _requirement() -> CheckRBACPermission:
             return CheckRBACPermission(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
 
-        def test_skips_a_non_account_caller(
-            self, sqlite_session: Session, config_overrides: Callable[..., None]
-        ) -> None:
+        def test_skips_a_non_account_caller(self, config_overrides: Callable[..., None]) -> None:
             """No matrix row reaches this: on the routes an SSO token can address,
             RBAC permission either does not apply or no permission is declared, so an SSO caller falling
             into account-scoped RBAC is invisible there.
@@ -228,9 +222,7 @@ class TestRequirementsCases:
             subject = sso_subject()
 
             with patch(ENFORCE_RBAC) as enforce:
-                self._requirement().run(
-                    subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session
-                )
+                self._requirement().run(make_admission(subject=subject, app_id=APP_ID))
 
             enforce.assert_not_called()
 
@@ -245,11 +237,11 @@ class TestRequirementsCases:
             config_overrides(RBAC_ENABLED=False)
             persist(sqlite_session, make_app(), make_tenant(), make_account())
             subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            ctx = make_admission(subject=subject, app_id=APP_ID)
 
             with app.test_request_context(f"/openapi/v1/apps/{APP_ID}"):
                 with patch(ENFORCE_RBAC) as enforce:
-                    self._requirement().run(subject, ctx, sqlite_session)
+                    self._requirement().run(ctx)
 
             enforce.assert_not_called()
 
@@ -275,27 +267,25 @@ class TestRequirementsCases:
         if policy is not None:
             persist(sqlite_session, TenantPluginPermission(tenant_id=tenant.id, install_permission=policy))
         subject = account_subject()
-        ctx = make_ctx(sqlite_session, subject=subject, workspace_id=tenant.id)
+        ctx = make_admission(subject=subject, workspace_id=tenant.id)
         if denial is None:
-            CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+            CheckPluginInstallSetting().run(ctx)
         else:
             with pytest.raises(PluginInstallForbidden) as error:
-                CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+                CheckPluginInstallSetting().run(ctx)
             assert error.value.description == denial
 
     class TestCheckWorkspaceRole:
         admin_only = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
-        def test_skips_a_non_account_caller(self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+        def test_skips_a_non_account_caller(self, monkeypatch: pytest.MonkeyPatch) -> None:
             """No matrix row reaches this either — and the workspace role check must not even fetch
             the app to decide it.
             """
             monkeypatch.setattr(APP_FETCH, never_reached)
             subject = sso_subject()
 
-            CheckWorkspaceRole(self.admin_only).run(
-                subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session
-            )
+            CheckWorkspaceRole(self.admin_only).run(make_admission(subject=subject, app_id=APP_ID))
 
         def test_the_workspace_role_reads_the_role_through_the_loader(
             self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
@@ -319,11 +309,11 @@ class TestRequirementsCases:
                 make_membership(TenantAccountRole.ADMIN),
             )
             subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            ctx = make_admission(subject=subject, app_id=APP_ID)
 
             with app.test_request_context(f"/openapi/v1/apps/{APP_ID}"):
                 with pytest.raises(NotFound, match="workspace not found"):
-                    CheckWorkspaceRole(self.admin_only).run(subject, ctx, sqlite_session)
+                    CheckWorkspaceRole(self.admin_only).run(ctx)
 
     class TestCheckAppAccess:
         @pytest.fixture(autouse=True)
@@ -342,7 +332,7 @@ class TestRequirementsCases:
             persist(sqlite_session, make_app())
             subject = account_subject()
 
-            CheckAppAccess().run(subject, make_ctx(sqlite_session, subject=subject, app_id=APP_ID), sqlite_session)
+            CheckAppAccess().run(make_admission(subject=subject, app_id=APP_ID))
 
         @pytest.mark.parametrize(
             ("settings", "failure"),
@@ -357,35 +347,35 @@ class TestRequirementsCases:
         ) -> None:
             persist(sqlite_session, make_app())
             subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            ctx = make_admission(subject=subject, app_id=APP_ID)
 
             with patch(FEATURES, return_value=system_features(webapp_auth=True)):
                 with patch(ACCESS_MODE, return_value=settings, side_effect=failure):
                     with pytest.raises(Forbidden, match="app or access mode not loaded"):
-                        CheckAppAccess().run(subject, ctx, sqlite_session)
+                        CheckAppAccess().run(ctx)
 
         def test_refuses_a_private_app_when_the_user_cannot_be_resolved(self, sqlite_session: Session) -> None:
             persist(sqlite_session, make_app())
             subject = account_subject(account_id=None)
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            ctx = make_admission(subject=subject, app_id=APP_ID)
 
             with patch(FEATURES, return_value=system_features(webapp_auth=True)):
                 with patch(ACCESS_MODE, return_value=webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value)):
                     with pytest.raises(Forbidden, match="cannot resolve user for private app check"):
-                        CheckAppAccess().run(subject, ctx, sqlite_session)
+                        CheckAppAccess().run(ctx)
 
         def test_refuses_a_private_app_with_a_typed_error_whose_hint_names_both_access_ops(
             self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
         ) -> None:
             persist(sqlite_session, make_app())
             subject = account_subject()
-            ctx = make_ctx(sqlite_session, subject=subject, app_id=APP_ID)
+            ctx = make_admission(subject=subject, app_id=APP_ID)
             monkeypatch.setattr(FEATURES, lambda: system_features(webapp_auth=False))
             monkeypatch.setattr(ACCESS_MODE, lambda **_: webapp_settings(_requirements_WebAppAccessMode.PRIVATE.value))
             monkeypatch.setattr(f"{WEBAPP_AUTH}.is_user_allowed_to_access_webapp", lambda **_: False)
 
             with pytest.raises(PrivateAppAccessDenied) as refused:
-                CheckAppAccess().run(subject, ctx, sqlite_session)
+                CheckAppAccess().run(ctx)
 
             assert refused.value.code == 403
             assert refused.value.error_code == OpenApiErrorCode.PRIVATE_APP_ACCESS_DENIED

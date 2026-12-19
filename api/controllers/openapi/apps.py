@@ -39,8 +39,7 @@ from controllers.openapi.app_webapp import (
     WebAppAccessApi,
     WorkflowWebAppApi,
 )
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.loaders import route_has_workspace
+from controllers.openapi.auth.admission import IdentityContext
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppApiEnabled,
@@ -54,24 +53,23 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext, RequestContext
-from models.model import AppMode
 from services.app.console_service import ConsoleAppNotFoundError
 from services.app.query_service import AppDiscoveryQuery, AppListLogin
 from services.errors.app import AppDiscoveryNotFoundError, PermittedAppsUnavailableError
 from services.errors.base import NoPermissionError
 
-_SETTINGS_VIEWS: Final[dict[AppMode, tuple[Callable[..., object], ...]]] = {
-    AppMode.WORKFLOW: (WorkflowAppInfoApi.get, WorkflowWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
-    AppMode.ADVANCED_CHAT: (
+_SETTINGS_VIEWS: Final[dict[str, tuple[Callable[..., object], ...]]] = {
+    "workflow": (WorkflowAppInfoApi.get, WorkflowWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
+    "advanced-chat": (
         AdvancedChatAppInfoApi.get,
         AdvancedChatWebAppApi.get,
         ServiceApiApi.get,
         WebAppAccessApi.get,
     ),
-    AppMode.CHAT: (ChatAppInfoApi.get, ChatWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
-    AppMode.AGENT_CHAT: (AgentChatAppInfoApi.get, AgentChatWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
-    AppMode.COMPLETION: (CompletionAppInfoApi.get, CompletionWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
-    AppMode.AGENT: (AgentAppInfoApi.get, AgentWebAppApi.get, AgentServiceApiApi.get, AgentWebAppAccessApi.get),
+    "chat": (ChatAppInfoApi.get, ChatWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
+    "agent-chat": (AgentChatAppInfoApi.get, AgentChatWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
+    "completion": (CompletionAppInfoApi.get, CompletionWebAppApi.get, ServiceApiApi.get, WebAppAccessApi.get),
+    "agent": (AgentAppInfoApi.get, AgentWebAppApi.get, AgentServiceApiApi.get, AgentWebAppAccessApi.get),
 }
 
 
@@ -81,14 +79,13 @@ def _webapp_auth_gated(view: Any) -> bool:
 
 def settings_hints(app_id: str, mode: str) -> list[Hint]:
     """A stored mode this build doesn't know gets no hints, and the web-app access setting only where it exists."""
-    try:
-        app_mode = AppMode(mode)
-    except ValueError:
+    views = _SETTINGS_VIEWS.get(mode)
+    if views is None:
         return []
     webapp_auth = CheckWebAppAuthEnterprise.available()
     return [
         Hint(summary="Read this setting", op=op_of(view), input={"app_id": app_id})
-        for view in _SETTINGS_VIEWS.get(app_mode, ())
+        for view in views
         if webapp_auth or not _webapp_auth_gated(view)
     ]
 
@@ -165,7 +162,7 @@ class AppDescribeApi(Resource):
 @openapi_ns.route("/apps")
 class AppListApi(Resource):
     @endpoint(
-        context="orm",
+        context="identity",
         op="get.console_app",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY,
         kind=Kind.LIST,
@@ -191,7 +188,7 @@ class AppListApi(Resource):
         query=AppListQuery,
         returns=(HTTPStatus.OK, AppListResponse, "App list"),
     )
-    def get(self, ctx: Context, *, query: AppListQuery):
+    def get(self, ctx: IdentityContext, *, query: AppListQuery):
         try:
             result = application_services().apps.discovery.list_apps_for(
                 _app_list_login(ctx),
@@ -207,8 +204,7 @@ class AppListApi(Resource):
         )
 
 
-def _app_list_login(ctx: Context) -> AppListLogin:
+def _app_list_login(ctx: IdentityContext) -> AppListLogin:
     """The caller's identity, with the workspace the request addressed or the one the login is bound to."""
-    scoped = route_has_workspace(ctx) or isinstance(ctx.subject, ResourceAccessSubject)
-    workspace_id = str(ctx.workspace.id) if scoped else None
+    workspace_id = ctx.workspace.id if ctx.workspace is not None else None
     return AppListLogin(kind=ctx.subject.subject_type, caller=ctx.caller_identity, workspace_id=workspace_id)

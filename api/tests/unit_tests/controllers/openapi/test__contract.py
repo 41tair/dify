@@ -31,7 +31,7 @@ from controllers.openapi._errors import RequestOverRouteLimits
 from controllers.openapi._models import Hint, PaginationEnvelope
 from controllers.openapi._upload import UploadPart
 from controllers.openapi.auth.context import Context
-from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_ctx
+from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission, make_ctx
 
 
 class ContractQuery(BaseModel):
@@ -312,7 +312,6 @@ def view() -> Callable[[], str]:
 )
 def test_a_capped_route_sets_its_own_limits_and_names_them(
     app: Flask,
-    sqlite_session: Session,
     view: Callable[[], str],
     size: int,
     extra: dict[str, str],
@@ -321,7 +320,7 @@ def test_a_capped_route_sets_its_own_limits_and_names_them(
     app.config["MAX_FORM_PARTS"] = 1
     cap = CapRequestBody(max_bytes=lambda: _MIB, max_parts=lambda: 2)
     with _post(app, size, **extra):
-        cap.run(account_subject(), make_ctx(sqlite_session), sqlite_session)
+        cap.run(make_admission(account_subject()))
         assert "form" not in request.__dict__
         if accepted:
             assert view() == "ok"

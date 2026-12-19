@@ -3822,6 +3822,52 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:openapi-scope-queries]
+name = OpenAPI resource admission reads detached values through domain query contracts
+type = forbidden
+source_modules =
+    services.openapi.admission
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:openapi-admission-context]
+name = OpenAPI routing and requirements have no direct persistence or ORM model dependencies
+type = forbidden
+source_modules =
+    controllers.openapi.auth.admission
+    controllers.openapi.auth.router
+    controllers.openapi.auth.pipelines
+    controllers.openapi.auth.requirements
+    controllers.openapi.auth.loaders
+    controllers.openapi.auth.personal_access
+    controllers.openapi.auth.resource_access
+    controllers.openapi.auth.grant_access
+    controllers.openapi.account
+    controllers.openapi.apps
+    controllers.openapi.files
+    controllers.openapi.node_types
+    controllers.openapi.workspaces
+forbidden_modules =
+    controllers.common.session
+    core.db
+    extensions.ext_database
+    models
+    repositories
+    services.app_service
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:openapi-admission-transport-boundary]
 name = OpenAPI catalog and bearer admission stay independent of configuration and persistence
 type = forbidden

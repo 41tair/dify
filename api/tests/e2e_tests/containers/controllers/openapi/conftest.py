@@ -10,7 +10,8 @@ from flask import Flask
 from sqlalchemy.orm import Session
 
 from constants.oauth_bearer import TokenType
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
+from controllers.openapi.auth.context import Context, orm_context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.loaders import PathParam, load_app
 from controllers.openapi.auth.requirements import Requirement, ResolveCaller
@@ -89,6 +90,24 @@ def _account_auth(
     )
 
 
+def admission_for(
+    account: Account,
+    *,
+    view_args: dict[str, str] | None = None,
+    token_id: uuid.UUID | None = None,
+    requirements: Sequence[Requirement] = (),
+) -> Admission:
+    """Resolve the same detached admission as the real route. Only declared requirements load resources."""
+    ctx = Admission(
+        subject_from_auth(_account_auth(account, token_id=token_id)), view_args or {}, grant_scopes=frozenset()
+    )
+    if PathParam.APP_ID in ctx.view_args:
+        load_app(ctx)
+    for requirement in sorted((*requirements, ResolveCaller()), key=lambda item: item.rank):
+        requirement.run(ctx)
+    return ctx
+
+
 def context_for(
     account: Account,
     *,
@@ -97,27 +116,6 @@ def context_for(
     token_id: uuid.UUID | None = None,
     requirements: Sequence[Requirement] = (),
 ) -> Context:
-    """Build the ``Context`` a handler is given after the pipeline ran.
-
-    The subject comes from a real ``AuthContext`` through ``subject_from_auth``,
-    so the helper walks the same resolution path the router does. ``view_args``
-    is the route's path params — the app and the workspace are loaded from it,
-    so a route carrying ``<app_id>`` needs ``{"app_id": ...}`` here.
-    ``token_id`` only matters to the ``/account/sessions*`` family, which reads
-    it back off the subject.
-
-    Pass the route's context-loading requirements, such as
-    ``CheckWorkspaceMember``, to bind the caller to its requested workspace.
-    They run alongside the pipeline's fixed ``ResolveCaller`` in rank order;
-    the caller is freshly loaded and does not inherit ``account.current_tenant``.
-    App routes also load their app, as ``CheckAppApiEnabled`` does before the
-    handler runs. Authorization itself is covered by the auth-layer tests.
-    """
-    ctx = Context(
-        subject_from_auth(_account_auth(account, token_id=token_id)), session, view_args or {}, grant_scopes=frozenset()
-    )
-    if PathParam.APP_ID in ctx.view_args:
-        load_app(ctx)
-    for requirement in sorted((*requirements, ResolveCaller()), key=lambda item: item.rank):
-        requirement.run(ctx.subject, ctx, session)
-    return ctx
+    """Build a legacy handler context in the test transaction after the normal admission checks."""
+    admitted = admission_for(account, view_args=view_args, token_id=token_id, requirements=requirements)
+    return orm_context(admitted, session)

@@ -13,9 +13,11 @@ from werkzeug.exceptions import NotFound
 
 from controllers.openapi._models import SessionListQuery
 from controllers.openapi.account import AccountSessionByIdApi, AccountSessionsApi
+from controllers.openapi.auth.admission import IdentityContext
 from machinery.context import AccountRequestContext
 from services.account_errors import AccountSessionNotFoundError
 from services.entities.account_access_entities import AccountSessionPage
+from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission
 
 if not hasattr(builtins, "MethodView"):
     builtins.MethodView = MethodView  # type: ignore[attr-defined]
@@ -43,8 +45,8 @@ def test_revoke_by_id_hides_a_session_the_caller_does_not_own(
 _ACCOUNT_MOD = "controllers.openapi.account"
 
 
-def _ctx() -> SimpleNamespace:
-    return SimpleNamespace(subject=SimpleNamespace(account_id=uuid.uuid4(), token_id=uuid.uuid4()))
+def _ctx() -> IdentityContext:
+    return make_admission(account_subject()).identity
 
 
 class _SessionListService:

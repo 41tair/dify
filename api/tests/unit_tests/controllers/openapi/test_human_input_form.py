@@ -16,7 +16,6 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import cast
 from unittest.mock import Mock
 
 import pytest
@@ -28,9 +27,8 @@ from controllers.openapi._catalog import build_catalog
 from controllers.openapi._contract import op_of
 from controllers.openapi._errors import HumanInputFormNotFound, RecipientSurfaceMismatch
 from controllers.openapi._models import FormSubmitResponse, OpenApiFormSubmitPayload
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.requirements import Rank
-from controllers.openapi.auth.subjects import Subject
 from controllers.openapi.human_input_form import (
     CheckFormSurface,
     OpenApiWorkflowHumanInputFormApi,
@@ -41,36 +39,16 @@ from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.workflow.nodes.human_input import FormInputConfig, ParagraphInputConfig, UserActionConfig
 from enums.creator import CreatorUserRole
-from models.account import Account, Tenant
-from models.enums import EndUserType
 from models.human_input import RecipientType
-from models.model import App, AppMode, EndUser
+from services.app.service_api_contracts import ServiceApiAppRecord
+from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission
 from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec, openapi_handler
 
 _MODULE = "controllers.openapi.human_input_form"
 
 
-def _context(caller: Account | EndUser, caller_role: CreatorUserRole) -> Context:
-    """A store already filled the way the route's requirements would have filled it."""
-    ctx = Context(
-        cast(Subject, SimpleNamespace(caller_role=caller_role)),
-        Mock(),
-        {"app_id": "app-1", "form_token": "tok-1"},
-        grant_scopes=frozenset(),
-    )
-    ctx._app = App(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Human input app",
-        mode=AppMode.WORKFLOW,
-        enable_site=True,
-        enable_api=True,
-    )
-    ctx._caller = caller
-    workspace = Tenant(name="Human input workspace")
-    workspace.id = "tenant-1"
-    ctx._workspace = workspace
-    return ctx
+def _context(caller_id: str, caller_role: CreatorUserRole) -> AppCallerContext:
+    return AppCallerContext(tenant_id="tenant-1", app_id="app-1", caller_id=caller_id, caller_role=caller_role)
 
 
 def _mock_service(monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> Mock:
@@ -97,22 +75,6 @@ def _make_form(
     return form
 
 
-def _make_account(account_id: str = "acct-1") -> Account:
-    account = Account(name="Human Input User", email=f"{account_id}@example.com")
-    account.id = account_id
-    return account
-
-
-def _make_end_user(end_user_id: str = "eu-1") -> EndUser:
-    return EndUser(
-        id=end_user_id,
-        tenant_id="tenant-1",
-        app_id="app-1",
-        type=EndUserType.OPENAPI,
-        session_id=f"session-{end_user_id}",
-    )
-
-
 class TestOpenApiHumanInputFormGet:
     def test_get_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         definition = SimpleNamespace(
@@ -131,7 +93,7 @@ class TestOpenApiHumanInputFormGet:
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1"):
             resp = openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                 api,
-                _context(_make_account(), CreatorUserRole.ACCOUNT),
+                _context("acct-1", CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
             )
@@ -151,7 +113,7 @@ class TestOpenApiHumanInputFormGet:
             with pytest.raises(HumanInputFormNotFound):
                 openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                     api,
-                    _context(_make_account(), CreatorUserRole.ACCOUNT),
+                    _context("acct-1", CreatorUserRole.ACCOUNT),
                     app_id="app-1",
                     form_token="bad",
                 )
@@ -164,7 +126,7 @@ class TestOpenApiHumanInputFormGet:
             with pytest.raises(HumanInputFormNotFound):
                 openapi_handler(OpenApiWorkflowHumanInputFormApi.get)(
                     api,
-                    _context(_make_account(), CreatorUserRole.ACCOUNT),
+                    _context("acct-1", CreatorUserRole.ACCOUNT),
                     app_id="app-1",
                     form_token="tok-1",
                 )
@@ -182,7 +144,7 @@ class TestOpenApiHumanInputFormPost:
         ):
             result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
-                _context(_make_account("acct-42"), CreatorUserRole.ACCOUNT),
+                _context("acct-42", CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
                 body=OpenApiFormSubmitPayload(action="approve", inputs={"field1": "val"}),
@@ -210,7 +172,7 @@ class TestOpenApiHumanInputFormPost:
         ):
             result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
-                _context(_make_end_user("eu-7"), CreatorUserRole.END_USER),
+                _context("eu-7", CreatorUserRole.END_USER),
                 app_id="app-1",
                 form_token="tok-1",
                 body=OpenApiFormSubmitPayload(action="approve", inputs={}),
@@ -237,7 +199,7 @@ class TestSubmitFollowRunHint:
         with app.test_request_context("/openapi/v1/apps/app-1/human-input-forms/tok-1:submit", method="POST"):
             result = openapi_handler(OpenApiWorkflowHumanInputFormSubmitApi.post)(
                 api,
-                _context(_make_account(), CreatorUserRole.ACCOUNT),
+                _context("acct-1", CreatorUserRole.ACCOUNT),
                 app_id="app-1",
                 form_token="tok-1",
                 body=OpenApiFormSubmitPayload(action="approve", inputs={}),
@@ -294,8 +256,9 @@ class TestCheckFormSurface:
 
     def _run(self, monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> None:
         _mock_service(monkeypatch, form)
-        ctx = _context(_make_account(), CreatorUserRole.ACCOUNT)
-        CheckFormSurface().run(ctx.subject, ctx, Mock())
+        ctx = make_admission(account_subject(), app_id="app-1", form_token="tok-1")
+        ctx._app = ServiceApiAppRecord("app-1", "tenant-1", "workflow", "normal", True, "normal")
+        CheckFormSurface().run(ctx)
 
     def test_admits_a_web_app_recipient(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._run(monkeypatch, _make_form(recipient_type=RecipientType.STANDALONE_WEB_APP))

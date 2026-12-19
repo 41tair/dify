@@ -10,7 +10,7 @@ from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
 from controllers.openapi._files import upload
 from controllers.openapi._models import FileUploadPayload
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
     CheckAppApiEnabled,
@@ -37,6 +37,7 @@ class AppFileUploadApi(Resource):
         }
     )
     @endpoint(
+        context="app_caller",
         op="upload.console_app.file",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
@@ -54,12 +55,12 @@ class AppFileUploadApi(Resource):
         body=FileUploadPayload,
         returns=(201, FileResponse, "File uploaded"),
     )
-    def post(self, ctx: Context, app_id: str, *, body: FileUploadPayload):
+    def post(self, ctx: AppCallerContext, app_id: str, *, body: FileUploadPayload):
         return FileResponse.model_validate(
             upload(
                 body.file,
-                actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-                tenant_id=ctx.workspace.id,
+                actor=FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
+                tenant_id=ctx.tenant_id,
             ),
             from_attributes=True,
         )

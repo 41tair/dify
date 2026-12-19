@@ -12,7 +12,7 @@ from controllers.openapi.auth.requirements import CheckWorkspaceMember
 from controllers.openapi.files import AppFileUploadApi
 from models import Account, App
 from services.app_service import AppService, CreateAppParams
-from tests.e2e_tests.containers.controllers.openapi.conftest import context_for
+from tests.e2e_tests.containers.controllers.openapi.conftest import admission_for
 
 
 def _create_app(db_session: Session, account: Account, *, name: str = "Uploader") -> App:
@@ -49,12 +49,11 @@ class TestAppFileUpload:
         with app.test_request_context(f"/openapi/v1/apps/{app_model.id}/files", method="POST"):
             result = vars(api.post)["__handler__"](
                 api,
-                context_for(
+                admission_for(
                     account,
-                    session=db_session_with_containers,
                     view_args={"app_id": app_model.id},
                     requirements=(CheckWorkspaceMember(),),
-                ),
+                ).app_caller,
                 app_model.id,
                 body=body,
             )

@@ -16,7 +16,7 @@ from controllers.openapi.auth.requirements import CheckWorkspaceMember
 from machinery.context import AppRequestContext
 from models import Account, App, Tenant
 from services.app_service import AppService, CreateAppParams
-from tests.e2e_tests.containers.controllers.openapi.conftest import add_tenant_for_account, context_for
+from tests.e2e_tests.containers.controllers.openapi.conftest import add_tenant_for_account, admission_for
 
 
 class _Endpoint[T](Protocol):
@@ -71,7 +71,7 @@ class TestAppList:
         with app.test_request_context(f"/openapi/v1/apps?workspace_id={tenant.id}"):
             result = cast(_Endpoint[AppListResponse], api.get).__handler__(
                 api,
-                context_for(account, session=db_session_with_containers, requirements=(CheckWorkspaceMember(),)),
+                admission_for(account, requirements=(CheckWorkspaceMember(),)).identity,
                 query=AppListQuery(workspace_id=str(tenant.id)),
             )
 
@@ -93,7 +93,7 @@ class TestAppList:
         with app.test_request_context(f"/openapi/v1/apps?workspace_id={tenant.id}&name={target.id}"):
             result = cast(_Endpoint[AppListResponse], api.get).__handler__(
                 api,
-                context_for(account, session=db_session_with_containers, requirements=(CheckWorkspaceMember(),)),
+                admission_for(account, requirements=(CheckWorkspaceMember(),)).identity,
                 query=AppListQuery(workspace_id=str(tenant.id), name=str(target.id)),
             )
 
@@ -116,7 +116,7 @@ class TestAppList:
         with app.test_request_context(f"/openapi/v1/apps?workspace_id={outsider_tenant.id}&name={foreign_app.id}"):
             result = cast(_Endpoint[AppListResponse], api.get).__handler__(
                 api,
-                context_for(outsider, session=db_session_with_containers, requirements=(CheckWorkspaceMember(),)),
+                admission_for(outsider, requirements=(CheckWorkspaceMember(),)).identity,
                 query=AppListQuery(workspace_id=str(outsider_tenant.id), name=str(foreign_app.id)),
             )
 
@@ -139,7 +139,7 @@ class TestAppList:
         with app.test_request_context("/openapi/v1/apps"):
             result = inspect.unwrap(AppListApi.get)(
                 api,
-                context_for(account, session=db_session_with_containers, requirements=(CheckWorkspaceMember(),)),
+                admission_for(account, requirements=(CheckWorkspaceMember(),)).identity,
                 query=AppListQuery(),
             )
         assert isinstance(result, AppListResponse)

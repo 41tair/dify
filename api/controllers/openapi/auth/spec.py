@@ -19,7 +19,7 @@ from constants.oauth_bearer import Scope, TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi.auth.requirements import Requirement
 
-type AdmissionContext = Literal["orm", "workspace", "app"]
+type AdmissionContext = Literal["orm", "workspace", "app", "identity", "app_caller"]
 
 
 class Kind(StrEnum):
@@ -109,10 +109,9 @@ class EndpointSpec:
     usable form needs `openapi:write`, though its published effect stays read. It adds a requirement and
     never replaces one, so it can only raise what the op needs.
 
-    `context` selects the handler's `ctx` argument and admission Session lifetime.
-    `"orm"` keeps the Session open for the handler; all other values commit and
-    close it before the handler runs. `None` omits the `ctx` argument; admission
-    requirements still run for every endpoint.
+    Only ORM handlers receive an attached model and handler session. Identity,
+    workspace and app contexts contain detached values. None omits the context
+    argument. Every endpoint runs admission before starting a handler transaction.
     """
 
     requirements: tuple[Requirement, ...]

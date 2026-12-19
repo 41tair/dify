@@ -19,7 +19,7 @@ from constants.oauth_bearer import Scope, TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import iter_handlers
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject, CheckWorkspaceMember
 from controllers.openapi.auth.spec import spec_of
@@ -33,8 +33,8 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     TOKEN_ID,
     account_subject,
     make_account,
+    make_admission,
     make_auth,
-    make_ctx,
     make_membership,
     make_tenant,
     persist,
@@ -49,15 +49,15 @@ def test_an_empty_named_workspace_gets_the_membership_check(app: Flask, sqlite_s
     subject = account_subject()
     with app.test_request_context(f"{APPS}?workspace_id="):
         with pytest.raises(NotFound, match="workspace not found"):
-            CheckWorkspaceMember().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
+            CheckWorkspaceMember().run(make_admission(subject))
 
 
-def test_no_workspace_named_loads_and_checks_nothing(app: Flask, sqlite_session: Session) -> None:
+def test_no_workspace_named_loads_and_checks_nothing(app: Flask) -> None:
     """Nothing is persisted: any read of a workspace, a role or the caller would find nothing and refuse."""
     subject = account_subject()
-    ctx = make_ctx(sqlite_session, subject)
+    ctx = make_admission(subject)
     with app.test_request_context(f"{APPS}?page=1&limit=20"):
-        CheckWorkspaceMember().run(subject, ctx, sqlite_session)
+        CheckWorkspaceMember().run(ctx)
     assert ctx._workspace is None
 
 
@@ -69,14 +69,14 @@ def test_an_sso_login_naming_a_workspace_is_refused_as_a_non_member(
     subject = sso_subject()
     with app.test_request_context(f"{APPS}?{query}"):
         with pytest.raises(NotFound, match="workspace not found"):
-            CheckWorkspaceMember().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
+            CheckWorkspaceMember().run(make_admission(subject))
 
 
-def test_an_sso_login_on_an_app_route_is_not_refused(app: Flask, sqlite_session: Session) -> None:
+def test_an_sso_login_on_an_app_route_is_not_refused(app: Flask) -> None:
     subject = sso_subject()
-    ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
+    ctx = make_admission(subject, app_id=APP_ID)
     with app.test_request_context(f"/openapi/v1/apps/{APP_ID}/workflow:run"):
-        CheckWorkspaceMember().run(subject, ctx, sqlite_session)
+        CheckWorkspaceMember().run(ctx)
     assert ctx._workspace is None
 
 
@@ -94,17 +94,13 @@ class GrantServices:
     personal_access_tokens: PersonalTokenGrants
 
 
-def test_a_personal_token_on_a_discovery_route_needs_no_workspace(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_personal_token_on_a_discovery_route_needs_no_workspace(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     grants = PersonalTokenGrants()
     monkeypatch.setitem(app.extensions, "application_services", GrantServices(grants))
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(
-        subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset()
-    )
+    ctx = Admission(subject, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset())
     with app.test_request_context(f"{APPS}?page=1"):
-        CheckPersonalAccess().run(subject, ctx, sqlite_session)
+        CheckPersonalAccess().run(ctx)
     assert grants.calls == [
         {
             "account_id": str(UUID(ACCOUNT_ID)),
@@ -125,11 +121,9 @@ def test_a_personal_token_naming_a_workspace_has_it_authorized(
     grants = PersonalTokenGrants()
     monkeypatch.setitem(app.extensions, "application_services", GrantServices(grants))
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = Context(
-        subject, sqlite_session, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset()
-    )
+    ctx = Admission(subject, {}, pat_policy=PersonalAccessTokenPolicy.RESOURCE_DISCOVERY, grant_scopes=frozenset())
     with app.test_request_context(f"{APPS}?workspace_id={TENANT_ID}"):
-        CheckPersonalAccess().run(subject, ctx, sqlite_session)
+        CheckPersonalAccess().run(ctx)
     assert [call["workspace_id"] for call in grants.calls] == [TENANT_ID]
 
 

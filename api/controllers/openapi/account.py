@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID
 
-from flask import request
 from flask_restx import Resource
 from werkzeug.exceptions import NotFound, Unauthorized
 
@@ -20,14 +19,13 @@ from controllers.openapi._models import (
     SessionRow,
     WorkspacePayload,
 )
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import IdentityContext
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject
 from controllers.openapi.auth.subjects import AccountSubject
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import to_utc_iso
 from libs.rate_limit import RateLimit, RateLimitScope, enforce
 from machinery.context import AccountRequestContext
-from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountSessionNotFoundError
 from services.entities.account_access_entities import AccountSessionSnapshot, AccountWorkspaceSnapshot
@@ -39,6 +37,7 @@ LIMIT_ME_PER_ACCOUNT = RateLimit(60, timedelta(minutes=1), (RateLimitScope.ACCOU
 @openapi_ns.route("/account")
 class AccountApi(Resource):
     @endpoint(
+        context="identity",
         op="describe.account",
         kind=Kind.OBJECT,
         summary="Current account",
@@ -47,7 +46,7 @@ class AccountApi(Resource):
         requirements=(CheckSubject(allowed=(AccountSubject,)), CheckScope(Scope.FULL)),
         returns=(200, AccountResponse, "Account info"),
     )
-    def get(self, ctx: Context):
+    def get(self, ctx: IdentityContext):
         """Return account details with workspace visibility bounded by PAT scope.
 
         The account snapshot supplies current memberships and the default workspace.
@@ -63,7 +62,9 @@ class AccountApi(Resource):
         except AccountNotFoundError:
             raise Unauthorized("account not found") from None
         workspaces = tuple(
-            workspace for workspace in snapshot.workspaces if scope_admits(ctx.personal_workspace_ids, workspace.id)
+            workspace
+            for workspace in snapshot.workspaces
+            if scope_admits(ctx.caller_identity.personal_workspace_ids, workspace.id)
         )
         visible_workspace_ids = {workspace.id for workspace in workspaces}
         default_workspace_id = (
@@ -81,6 +82,7 @@ class AccountApi(Resource):
 @openapi_ns.route("/account/sessions/self")
 class AccountSessionsSelfApi(Resource):
     @endpoint(
+        context="identity",
         op="delete.account.current_session",
         kind=Kind.OBJECT,
         summary="Revoke the session behind this token",
@@ -88,7 +90,7 @@ class AccountSessionsSelfApi(Resource):
         requirements=(CheckSubject(allowed=(AccountSubject,)), CheckScope(Scope.FULL)),
         returns=(200, RevokeResponse, "Session revoked"),
     )
-    def delete(self, ctx: Context):
+    def delete(self, ctx: IdentityContext):
         application_services().accounts.access.revoke_current_session(_request_context(ctx))
         return RevokeResponse(status="revoked")
 
@@ -96,6 +98,7 @@ class AccountSessionsSelfApi(Resource):
 @openapi_ns.route("/account/sessions")
 class AccountSessionsApi(Resource):
     @endpoint(
+        context="identity",
         op="get.account.session",
         kind=Kind.LIST,
         summary="List login sessions of the current account",
@@ -104,7 +107,7 @@ class AccountSessionsApi(Resource):
         query=SessionListQuery,
         returns=(200, SessionListResponse, "Session list"),
     )
-    def get(self, ctx: Context, *, query: SessionListQuery):
+    def get(self, ctx: IdentityContext, *, query: SessionListQuery):
         page = application_services().accounts.access.list_sessions(
             _request_context(ctx),
             page=query.page,
@@ -122,6 +125,7 @@ class AccountSessionsApi(Resource):
 @openapi_ns.route("/account/sessions/<string:session_id>")
 class AccountSessionByIdApi(Resource):
     @endpoint(
+        context="identity",
         op="delete.account.session",
         kind=Kind.OBJECT,
         summary="Revoke one login session by id",
@@ -129,7 +133,7 @@ class AccountSessionByIdApi(Resource):
         requirements=(CheckSubject(allowed=(AccountSubject,)), CheckScope(Scope.FULL)),
         returns=(200, RevokeResponse, "Session revoked"),
     )
-    def delete(self, ctx: Context, session_id: str):
+    def delete(self, ctx: IdentityContext, session_id: str):
         try:
             token_id = str(UUID(session_id))
         except ValueError:
@@ -142,10 +146,10 @@ class AccountSessionByIdApi(Resource):
         return RevokeResponse(status="revoked")
 
 
-def _request_context(ctx: Context) -> AccountRequestContext:
+def _request_context(ctx: IdentityContext) -> AccountRequestContext:
     return AccountRequestContext(
-        request_id=get_request_id(),
-        trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
+        request_id=ctx.caller_identity.request_id,
+        trace_id=ctx.caller_identity.trace_id,
         account_id=str(ctx.subject.account_id),
         access_token_id=str(ctx.subject.token_id),
     )

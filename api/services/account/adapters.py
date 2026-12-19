@@ -140,8 +140,9 @@ class AccountIdentityGateway:
         self._accounts = accounts
         self._redis = redis
 
-    def get_account_by_id(self, account_id: str) -> Account | None:
-        return self._accounts.get_model(account_id)
+    def get_account_by_id(self, account_id: str, *, workspace_id: str | None = None) -> Account | None:
+        """Load a detached login, optionally bound to an addressed membership. Missing accounts return None."""
+        return self._accounts.get_model(account_id, workspace_id=workspace_id)
 
     def get_account_for_workspace(self, account_id: str, workspace_id: str) -> Account | None:
         return self._accounts.get_workspace_identity(account_id, workspace_id)

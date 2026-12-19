@@ -4,7 +4,6 @@ from unittest.mock import Mock
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
 from controllers.common.errors import (
@@ -15,21 +14,13 @@ from controllers.common.errors import (
 from controllers.openapi._models import FileUploadPayload
 from controllers.openapi._multipart import body_from_request
 from controllers.openapi._upload import file_fields
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.files import AppFileUploadApi
 from enums.creator import CreatorUserRole
 from libs.exception import BaseHTTPException
-from models import Account
 from services.errors.file import BlockedFileExtensionError as ServiceBlockedFileExtensionError
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
-from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_tenant
-
-
-def _caller() -> Account:
-    caller = Account(name="Uploader", email="uploader@example.com")
-    caller.id = "account-1"
-    return caller
 
 
 def _upload_result() -> SimpleNamespace:
@@ -54,19 +45,15 @@ def _file_service(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return service
 
 
-def _context(caller: Account, session: Session) -> Context:
-    context = Context(account_subject(), session, {}, grant_scopes=frozenset())
-    context._caller = caller
-    context._workspace = make_tenant(tenant_id="tenant-1")
-    return context
+def _context() -> AppCallerContext:
+    return AppCallerContext(
+        tenant_id="tenant-1", app_id="app-1", caller_id="account-1", caller_role=CreatorUserRole.ACCOUNT
+    )
 
 
-def test_upload_uses_injected_file_service(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_upload_uses_injected_file_service(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     service = _file_service(monkeypatch)
     service.upload_file.return_value = _upload_result()
-    caller = _caller()
 
     with app.test_request_context(
         "/openapi/v1/apps/app-1/files",
@@ -76,7 +63,7 @@ def test_upload_uses_injected_file_service(
     ):
         api = AppFileUploadApi()
         handler = vars(AppFileUploadApi.post)["__handler__"]
-        result = handler(api, _context(caller, sqlite_session), app_id="app-1", body=_body())
+        result = handler(api, _context(), app_id="app-1", body=_body())
 
     assert result.id == "00000000-0000-0000-0000-000000000001"
     service.upload_file.assert_called_once()
@@ -84,7 +71,7 @@ def test_upload_uses_injected_file_service(
     assert kwargs["filename"] == "note.txt"
     assert kwargs["content"] == b"hello"
     assert kwargs["mimetype"] == "text/plain"
-    assert kwargs["actor"].id == caller.id
+    assert kwargs["actor"].id == "account-1"
     assert kwargs["actor"].creator_role == CreatorUserRole.ACCOUNT
     assert kwargs["tenant_id"] == "tenant-1"
 
@@ -112,7 +99,6 @@ def test_upload_uses_injected_file_service(
 def test_upload_preserves_specific_file_errors(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     service_error: ValueError,
     controller_error: type[BaseHTTPException],
     status: int,
@@ -131,7 +117,7 @@ def test_upload_preserves_specific_file_errors(
         api = AppFileUploadApi()
         handler = vars(AppFileUploadApi.post)["__handler__"]
         with pytest.raises(controller_error) as error_info:
-            handler(api, _context(_caller(), sqlite_session), app_id="app-1", body=_body())
+            handler(api, _context(), app_id="app-1", body=_body())
 
     assert error_info.value.code == status
     assert error_info.value.error_code == error_code
@@ -139,9 +125,7 @@ def test_upload_preserves_specific_file_errors(
     assert error_info.value.__cause__ is service_error
 
 
-def test_upload_maps_other_value_errors_to_bad_request(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_upload_maps_other_value_errors_to_bad_request(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     service = _file_service(monkeypatch)
     service_error = ValueError("Filename contains invalid characters")
     service.upload_file.side_effect = service_error
@@ -155,7 +139,7 @@ def test_upload_maps_other_value_errors_to_bad_request(
         api = AppFileUploadApi()
         handler = vars(AppFileUploadApi.post)["__handler__"]
         with pytest.raises(BadRequest) as error_info:
-            handler(api, _context(_caller(), sqlite_session), app_id="app-1", body=_body())
+            handler(api, _context(), app_id="app-1", body=_body())
 
     assert error_info.value.description == str(service_error)
     assert error_info.value.__cause__ is service_error

@@ -16,6 +16,7 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi._errors import CatalogStale, ServiceApiDisabled
 from controllers.openapi.auth import loaders
+from controllers.openapi.auth.admission import Admission, AppCallerContext, IdentityContext
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, get_auth_ctx
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
@@ -35,11 +36,10 @@ from controllers.openapi.auth.requirements import (
     Requirement,
 )
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, EndpointSpec, Kind
-from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject, Subject
+from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject
 from enums import DeploymentEdition
 from machinery.context import AppRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED
-from services.app_service import AppService
 from services.enterprise.enterprise_service import WebAppAccessMode
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -47,9 +47,9 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     TENANT_ID,
     account_subject,
     make_account,
+    make_admission,
     make_app,
     make_auth,
-    make_ctx,
     make_membership,
     make_tenant,
     never_reached,
@@ -82,7 +82,7 @@ class _Recorded(Requirement):
         self._name = name
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         self._log.append(self._name)
 
 
@@ -104,7 +104,7 @@ def _current_catalog(app: Flask) -> dict[str, str]:
 
 def _run(
     pipeline: Pipeline,
-    ctx: Context,
+    ctx: Admission,
     *,
     requirements: tuple[Requirement, ...] = (),
     call: Callable[..., object] = lambda **_kwargs: None,
@@ -118,17 +118,17 @@ def _run(
     )
 
 
-def test_requirements_run_in_rank_order(sqlite_session: Session) -> None:
+def test_requirements_run_in_rank_order() -> None:
     log: list[str] = []
     subject = sso_subject()
     requirements = (_Recorded(log, "normal"), _AtEarly(log, "early"), _AtFirst(log, "first"))
 
-    _run(_NoFixed(), make_ctx(sqlite_session, subject), requirements=requirements)
+    _run(_NoFixed(), make_admission(subject), requirements=requirements)
 
     assert log == ["first", "early", "normal"]
 
 
-def test_equal_ranks_keep_declared_order(sqlite_session: Session) -> None:
+def test_equal_ranks_keep_declared_order() -> None:
     """Endpoint-declared before pipeline-fixed at equal rank — the property
     that keeps `CheckSubject` ahead of `_RequiresEnterprise`, and the reason the sort
     has to stay stable.
@@ -141,14 +141,13 @@ def test_equal_ranks_keep_declared_order(sqlite_session: Session) -> None:
     subject = sso_subject()
     requirements = (_Recorded(log, "spec-a"), _Recorded(log, "spec-b"))
 
-    _run(_FixedRecorders(), make_ctx(sqlite_session, subject), requirements=requirements)
+    _run(_FixedRecorders(), make_admission(subject), requirements=requirements)
 
     assert log == ["spec-a", "spec-b", "fixed-a", "fixed-b"]
 
 
 @pytest.mark.parametrize("view_raises", [False, True])
 def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
-    sqlite_session: Session,
     view_raises: bool,
 ) -> None:
     subject = sso_subject()
@@ -159,7 +158,7 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
         if view_raises:
             raise RuntimeError("boom")
 
-    ctx = make_ctx(sqlite_session, subject)
+    ctx = make_admission(subject)
     if view_raises:
         with pytest.raises(RuntimeError):
             _run(_NoFixed(), ctx, call=call)
@@ -172,7 +171,6 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
 
 def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
     app: Flask,
-    sqlite_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A token outliving its account raises inside `ResolveCaller`, which is a
@@ -185,7 +183,7 @@ def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
 
     with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
         with pytest.raises(Unauthorized, match="account not found"):
-            _run(AccountPipeline(), make_ctx(sqlite_session, subject))
+            _run(AccountPipeline(), make_admission(subject))
 
     assert _published_auth() is None
 
@@ -203,13 +201,14 @@ def test_the_requirements_that_share_a_datum_fetch_it_once(
     monkeypatch.setattr(MOUNT, lambda _user: None)
     subject = account_subject()
 
+    queries = loaders.application_services().openapi_admission
     with (
         app.test_request_context(f"/openapi/v1/apps/{APP_ID}", headers=_current_catalog(app)),
-        patch.object(AppService, "get_app_by_id", wraps=AppService.get_app_by_id) as app_fetch,
+        patch.object(queries.apps, "get_service_api_record", wraps=queries.apps.get_service_api_record) as app_fetch,
         patch.object(
-            loaders.application_services().workspaces.identity,
-            "get_workspace",
-            wraps=loaders.application_services().workspaces.identity.get_workspace,
+            loaders,
+            "load_workspace",
+            wraps=loaders.load_workspace,
         ) as workspace_fetch,
         patch.object(
             loaders.application_services().accounts.identity,
@@ -219,7 +218,7 @@ def test_the_requirements_that_share_a_datum_fetch_it_once(
     ):
         _run(
             AccountPipeline(),
-            make_ctx(sqlite_session, subject, app_id=APP_ID),
+            make_admission(subject, app_id=APP_ID),
             requirements=(CheckAppApiEnabled(), CheckWorkspaceMember()),
         )
 
@@ -256,7 +255,7 @@ def test_a_refused_sso_request_never_creates_an_end_user(
         loaders.application_services().app_scoped_end_users.commands, "get_or_create_end_user_by_type", never_reached
     )
     subject = sso_subject()
-    ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
+    ctx = make_admission(subject, app_id=APP_ID)
 
     with app.test_request_context(f"/openapi/v1/apps/{APP_ID}:run", headers=_current_catalog(app)):
         with patch(FEATURES, return_value=system_features(webapp_auth=webapp_auth)):
@@ -272,7 +271,7 @@ def test_every_registrable_subject_has_a_pipeline() -> None:
 
 
 @pytest.mark.parametrize("handler_raises", [False, True])
-@pytest.mark.parametrize("context_kind", ["orm", "workspace", "app", None])
+@pytest.mark.parametrize("context_kind", ["orm", "workspace", "app", "identity", "app_caller", None])
 def test_context_injection_and_admission_session_lifetime(
     app: Flask,
     sqlite_session: Session,
@@ -283,6 +282,8 @@ def test_context_injection_and_admission_session_lifetime(
 ) -> None:
     persist(sqlite_session, make_app(), make_tenant(), make_account(), make_membership())
     monkeypatch.setattr(MOUNT, lambda _user: None)
+    if context_kind != "orm":
+        monkeypatch.setattr("controllers.common.session.session_factory.create_session", never_reached)
     subject = account_subject()
     connections: set[object] = set()
     checkouts: list[object] = []
@@ -299,10 +300,20 @@ def test_context_injection_and_admission_session_lifetime(
         if context_kind == "orm":
             assert isinstance(ctx, Context)
             assert ctx.app.id == APP_ID
+            assert ctx.session is not sqlite_session
+            assert ctx.session.in_transaction()
+        elif context_kind == "identity":
+            assert isinstance(ctx, IdentityContext)
+            assert ctx.caller_identity.account_id == ACCOUNT_ID
+            assert ctx.workspace is not None
+            assert ctx.workspace.id == TENANT_ID
         elif context_kind == "workspace":
             assert isinstance(ctx, RequestContext)
             assert (ctx.account_id, ctx.active_workspace_id) == (ACCOUNT_ID, TENANT_ID)
             assert (ctx.request_id, ctx.trace_id) == ("admission-request", "admission-trace")
+        elif context_kind == "app_caller":
+            assert isinstance(ctx, AppCallerContext)
+            assert (ctx.app_id, ctx.tenant_id, ctx.caller_id) == (APP_ID, TENANT_ID, ACCOUNT_ID)
         elif context_kind == "app":
             assert isinstance(ctx, AppRequestContext)
             assert (ctx.app_id, ctx.tenant_id) == (APP_ID, TENANT_ID)
@@ -310,7 +321,7 @@ def test_context_injection_and_admission_session_lifetime(
             assert kwargs == {}
         assert checkouts
         assert bool(connections) is (context_kind == "orm")
-        assert sqlite_session.in_transaction() is (context_kind == "orm")
+        assert not sqlite_session.in_transaction()
         assert _published_auth() == subject.auth
         if handler_raises:
             raise RuntimeError("import failed")
@@ -320,7 +331,7 @@ def test_context_injection_and_admission_session_lifetime(
     event.listen(sqlite_engine, "checkin", checkin)
 
     def run() -> str:
-        ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
+        ctx = make_admission(subject, app_id=APP_ID)
         ctx.request_id = "admission-request"
         ctx.trace_id = "admission-trace"
         return AccountPipeline().run(
@@ -359,49 +370,44 @@ def test_every_pipeline_checks_the_catalog_before_anything_else() -> None:
 @pytest.mark.parametrize("sent", ["not-the-current-catalog", ""], ids=["stale", "empty"])
 def test_a_request_built_from_another_catalog_is_refused(
     app: Flask,
-    sqlite_session: Session,
     sent: str,
 ) -> None:
     subject = account_subject()
 
     with app.test_request_context("/openapi/v1/account", headers={CATALOG_HEADER: sent}):
         with pytest.raises(CatalogStale):
-            _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
+            _RequiresCurrentCatalog().run(make_admission(subject))
 
 
-def test_a_request_that_names_no_catalog_passes(app: Flask, sqlite_session: Session) -> None:
+def test_a_request_that_names_no_catalog_passes(app: Flask) -> None:
     subject = account_subject()
 
     with app.test_request_context("/openapi/v1/account"):
-        _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
+        _RequiresCurrentCatalog().run(make_admission(subject))
 
 
-def test_a_request_built_from_the_current_catalog_passes(app: Flask, sqlite_session: Session) -> None:
+def test_a_request_built_from_the_current_catalog_passes(app: Flask) -> None:
     subject = account_subject()
 
     with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
-        _RequiresCurrentCatalog().run(subject, make_ctx(sqlite_session, subject), sqlite_session)
+        _RequiresCurrentCatalog().run(make_admission(subject))
 
 
 @pytest.mark.parametrize("policy", [None, *PersonalAccessTokenPolicy])
-def test_personal_access_check_skips_oauth_without_loading_resources(
-    sqlite_session: Session, policy: PersonalAccessTokenPolicy | None
-) -> None:
+def test_personal_access_check_skips_oauth_without_loading_resources(policy: PersonalAccessTokenPolicy | None) -> None:
     subject = account_subject()
-    ctx = Context(subject, sqlite_session, {}, pat_policy=policy, grant_scopes=frozenset())
+    ctx = Admission(subject, {}, pat_policy=policy, grant_scopes=frozenset())
 
     # No Flask request, account, or resource is needed for a non-PAT credential.
-    CheckPersonalAccess().run(subject, ctx, sqlite_session)
+    CheckPersonalAccess().run(ctx)
 
     assert ctx.personal_workspace_ids is UNRESTRICTED
     assert ctx.personal_app_ids is UNRESTRICTED
 
 
-def test_account_pipeline_denies_pat_without_policy_before_loading_resources(
-    app: Flask, sqlite_session: Session
-) -> None:
+def test_account_pipeline_denies_pat_without_policy_before_loading_resources(app: Flask) -> None:
     subject = AccountSubject(make_auth(TokenType.PERSONAL_ACCESS))
-    ctx = make_ctx(sqlite_session, subject)
+    ctx = make_admission(subject)
     with app.test_request_context("/openapi/v1/account", headers=_current_catalog(app)):
         with pytest.raises(Forbidden, match="personal_access_token_not_supported"):
             _run(AccountPipeline(), ctx, call=never_reached)

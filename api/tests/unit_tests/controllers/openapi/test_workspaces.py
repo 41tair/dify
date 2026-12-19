@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import builtins
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from http import HTTPMethod
 from unittest.mock import Mock
 
@@ -34,7 +34,6 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 from werkzeug.test import TestResponse
 
-from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi import workspaces as workspaces_module
 from controllers.openapi._errors import (
@@ -51,11 +50,8 @@ from controllers.openapi._models import (
     MemberListResponse,
     MemberRoleUpdatePayload,
 )
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.loaders import load_caller, load_workspace
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
+from machinery.context import RequestContext
 from models import Account, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from services.account_errors import AccountNotFoundError, AccountRegisterError
@@ -95,29 +91,9 @@ def database_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
-def _auth_ctx(account_id: uuid.UUID | None = None) -> AuthContext:
-    return AuthContext(
-        subject_email="caller@example.com",
-        subject_issuer="dify:account",
-        account_id=account_id or uuid.uuid4(),
-        client_id="difyctl",
-        token_id=uuid.uuid4(),
-        token_type=TokenType.OAUTH_ACCOUNT,
-        expires_at=datetime.now(UTC),
-    )
-
-
-def _context(session: Session, account_id: uuid.UUID, workspace_id: str) -> Context:
-    """The context a handler is given *after* the pipeline ran: the caller's
-    subject, the request's session and its path params, plus the workspace and
-    caller these routes' requirements load off the same rows.
-    """
-    ctx = Context(
-        AccountSubject(_auth_ctx(account_id)), session, {"workspace_id": workspace_id}, grant_scopes=frozenset()
-    )
-    load_workspace(ctx)
-    load_caller(ctx)
-    return ctx
+def _context(account_id: uuid.UUID, workspace_id: str) -> RequestContext:
+    """Supply the identity already checked by the workspace member requirement."""
+    return RequestContext("request", None, str(account_id), workspace_id)
 
 
 def _account(account_id: str = "acct-1", email: str = "u@example.com") -> Account:
@@ -253,7 +229,7 @@ def test_members_list_returns_normalized_rows(database_session: Session) -> None
 
     result = openapi_handler(WorkspaceMembersApi.get)(
         api,
-        _context(database_session, acct_id, ws_id),
+        _context(acct_id, ws_id),
         workspace_id=ws_id,
         query=MemberListQuery(),
     )
@@ -281,7 +257,7 @@ def test_members_list_paginates_with_query_params(database_session: Session) -> 
 
     result = openapi_handler(WorkspaceMembersApi.get)(
         api,
-        _context(database_session, acct_id, ws_id),
+        _context(acct_id, ws_id),
         workspace_id=ws_id,
         query=MemberListQuery(page=2, limit=2),
     )
@@ -354,7 +330,7 @@ def test_invite_happy_path_returns_invite_url_and_member_id(
 
     result = openapi_handler(WorkspaceMembersApi.post)(
         api,
-        _context(database_session, acct_id, ws_id),
+        _context(acct_id, ws_id),
         workspace_id=ws_id,
         body=_invite_body("NEW@example.com"),
     )
@@ -431,7 +407,7 @@ def test_invitation_quota_race_preserves_error_contract_in_handler(
     with pytest.raises(http_error):
         openapi_handler(WorkspaceMembersApi.post)(
             api,
-            _context(database_session, account_id, workspace_id),
+            _context(account_id, workspace_id),
             workspace_id=workspace_id,
             body=_invite_body("new@example.com"),
         )
@@ -517,7 +493,7 @@ def test_invite_400_on_registration_refusal(
     with pytest.raises(BadRequest):
         openapi_handler(WorkspaceMembersApi.post)(
             api,
-            _context(database_session, acct_id, ws_id),
+            _context(acct_id, ws_id),
             workspace_id=ws_id,
             body=_invite_body(),
         )
@@ -547,7 +523,7 @@ def test_delete_member_happy_path(
 
     path_member_id = _member_id_variant(member_id, member_id_format)
     result = openapi_handler(WorkspaceMemberApi.delete)(
-        api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=path_member_id
+        api, _context(acct_id, ws_id), workspace_id=ws_id, member_id=path_member_id
     )
 
     assert isinstance(result, MemberActionResponse)
@@ -585,7 +561,7 @@ def test_delete_member_exception_mapping(
 
     with pytest.raises(expected):
         openapi_handler(WorkspaceMemberApi.delete)(
-            api, _context(database_session, acct_id, ws_id), workspace_id=ws_id, member_id=member_id
+            api, _context(acct_id, ws_id), workspace_id=ws_id, member_id=member_id
         )
 
 
@@ -601,7 +577,7 @@ def test_member_mutation_404_when_account_missing(database_session: Session, met
         [(str(acct_id), "caller@example.com", TenantAccountRole.OWNER, True)],
     )
 
-    ctx = _context(database_session, acct_id, ws_id)
+    ctx = _context(acct_id, ws_id)
     if method == "delete":
         with pytest.raises(NotFound, match="member not found"):
             openapi_handler(WorkspaceMemberApi.delete)(api, ctx, workspace_id=ws_id, member_id=member_id)
@@ -640,7 +616,7 @@ def test_update_role_happy_path(
 
     result = openapi_handler(WorkspaceMemberApi.patch)(
         api,
-        _context(database_session, acct_id, ws_id),
+        _context(acct_id, ws_id),
         workspace_id=ws_id,
         member_id=_member_id_variant(member_id, member_id_format),
         body=MemberRoleUpdatePayload(role="admin"),
@@ -757,7 +733,7 @@ def test_update_role_exception_mapping(
     with pytest.raises(expected):
         openapi_handler(WorkspaceMemberApi.patch)(
             api,
-            _context(database_session, acct_id, ws_id),
+            _context(acct_id, ws_id),
             workspace_id=ws_id,
             member_id=member_id,
             body=MemberRoleUpdatePayload(role="admin"),

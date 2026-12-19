@@ -1,18 +1,21 @@
+"""Translate detached admission reads to the error contract of the selected route."""
+
 from __future__ import annotations
 
-import uuid
 from enum import StrEnum
 
 from flask import request
 from werkzeug.exceptions import Forbidden, NotFound, Unauthorized
 
-from controllers.openapi.auth.context import Caller, Context, RouteContractError
+from controllers.openapi.auth.admission import Admission, RouteContractError
+from controllers.openapi.auth.login import Login
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
-from models.account import Account, AccountStatus, Tenant, TenantAccountRole, TenantStatus
-from models.enums import AppStatus, EndUserType
-from models.model import App, EndUser
-from services.app_service import AppService
+from services.app.service_api_contracts import ServiceApiAppRecord
+from services.errors.app import ConsoleAppNotFoundError
+from services.errors.workspace import WorkspaceNotFoundError
+from services.workspace.contracts import WorkspaceSnapshot
 
 
 class PathParam(StrEnum):
@@ -23,7 +26,7 @@ class PathParam(StrEnum):
     FORM_TOKEN = "form_token"
 
 
-def route_has_app(ctx: Context) -> bool:
+def route_has_app(ctx: Admission) -> bool:
     """Whether the route carries an app at all, read off the path params the
     router stored. The store holds what the request resolved; the shape of the
     request is a question its readers answer for themselves.
@@ -31,7 +34,7 @@ def route_has_app(ctx: Context) -> bool:
     return PathParam.APP_ID in ctx.view_args
 
 
-def route_has_workspace(ctx: Context) -> bool:
+def route_has_workspace(ctx: Admission) -> bool:
     """Whether the request addresses a workspace: an app-scoped route through its app, any other by naming one in
     its path or query (an empty value still names one, and then answers 404). `get.console_app` is the one route
     whose workspace is optional.
@@ -43,43 +46,50 @@ def route_has_workspace(ctx: Context) -> bool:
     return PathParam.WORKSPACE_ID in request.args
 
 
-def load_app(ctx: Context) -> App:
-    """The boundary where an unset field becomes a value: fetched once per
-    request, and non-optional from here on, so nothing downstream re-checks.
-    """
+def load_app(ctx: Admission) -> ServiceApiAppRecord:
+    """Read the addressed app once. Missing path declarations fail loudly, unavailable apps answer 404."""
     if ctx._app is None:
-        ctx._app = _fetch_app(ctx)
+        if PathParam.APP_ID not in ctx.view_args:
+            raise RouteContractError("app_id is not a path parameter of this route")
+        try:
+            ctx._app = application_services().openapi_admission.app(ctx.view_args[PathParam.APP_ID])
+        except ConsoleAppNotFoundError as error:
+            raise NotFound("app not found") from error
     return ctx._app
 
 
-def load_workspace(ctx: Context) -> Tenant:
+def load_workspace(ctx: Admission) -> WorkspaceSnapshot:
+    """An app owner takes precedence over the request. Hide unavailable explicit workspaces with 404."""
     if ctx._workspace is None:
-        ctx._workspace = _fetch_workspace(ctx)
+        admission = application_services().openapi_admission
+        if route_has_app(ctx):
+            app = load_app(ctx)
+            try:
+                ctx._workspace = admission.workspace(app.tenant_id)
+            except WorkspaceNotFoundError as error:
+                raise Forbidden("workspace unavailable") from error
+        else:
+            workspace_id = ctx.view_args.get(PathParam.WORKSPACE_ID) or request.args.get(PathParam.WORKSPACE_ID)
+            try:
+                ctx._workspace = admission.requested_workspace(workspace_id)
+            except WorkspaceNotFoundError as error:
+                raise NotFound("workspace not found") from error
     return ctx._workspace
 
 
-def load_caller(ctx: Context) -> Caller:
-    """Resolve the admitted caller once, caching only successful identity lookups or app user creation."""
+def load_caller(ctx: Admission) -> Login:
+    """Cache the Flask identity only after successful resolution. Do not provision users on earlier failures."""
     if ctx._caller is None:
         ctx._caller = _fetch_caller(ctx)
     return ctx._caller
 
 
-def _fetch_caller(ctx: Context) -> Caller:
-    """Materialize a verified subject on demand, preserving the owner chain selected by admission.
-
-    Accounts bind only a previously loaded workspace. External callers resolve the addressed app.
-    Machine callers must use the resources already validated by the live token grant.
-    """
+def _fetch_caller(ctx: Admission) -> Login:
+    """Bind accounts only to a loaded workspace. Require a live grant before provisioning a machine caller."""
     subject = ctx.subject
     if isinstance(subject, AccountSubject):
-        account = application_services().accounts.identity.get_account_by_id(str(subject.account_id))
-        if account is None:
-            raise Unauthorized("account not found")
-        if ctx._workspace is not None:
-            account.set_current_tenant_with_session(ctx._workspace, session=ctx.session)
-        return account
-
+        workspace_id = ctx._workspace.id if ctx._workspace is not None else None
+        return Login.account(str(subject.account_id), workspace_id=workspace_id)
     user_id = subject.auth.end_user_key
     if user_id is None:
         raise Unauthorized("missing context for external user resolution")
@@ -87,9 +97,7 @@ def _fetch_caller(ctx: Context) -> Caller:
         workspace, app = load_workspace(ctx), load_app(ctx)
     else:
         workspace, app = ctx.workspace, ctx.app
-    return application_services().app_scoped_end_users.commands.get_or_create_end_user_by_type(
-        EndUserType.OPENAPI, tenant_id=workspace.id, app_id=app.id, user_id=user_id
-    )
+    return Login.end_user(tenant_id=workspace.id, app_id=app.app_id, user_id=user_id)
 
 
 def webapp_user_id(subject: Subject) -> str | None:
@@ -102,87 +110,9 @@ def webapp_user_id(subject: Subject) -> str | None:
     return None
 
 
-def load_account(ctx: Context) -> Account:
-    return _load_caller_as(ctx, Account)
-
-
-def load_end_user(ctx: Context) -> EndUser:
-    return _load_caller_as(ctx, EndUser)
-
-
-def _load_caller_as[C: Caller](ctx: Context, expected: type[C]) -> C:
-    caller = load_caller(ctx)
-    if not isinstance(caller, expected):
-        raise Forbidden("unsupported_token_type")
-    return caller
-
-
-def load_workspace_role(ctx: Context) -> TenantAccountRole:
+def load_workspace_role(ctx: Admission) -> TenantAccountRole:
+    """Resolve the workspace before its account. A nonmember or inactive login learns nothing about it."""
     if ctx._workspace_role is None:
-        ctx._workspace_role = _fetch_workspace_role(ctx)
+        workspace = load_workspace(ctx)
+        ctx._workspace_role = load_caller(ctx).workspace_role(workspace.id)
     return ctx._workspace_role
-
-
-def _path_param(ctx: Context, name: str) -> str:
-    try:
-        return ctx.view_args[name]
-    except KeyError as caught_error:
-        raise RouteContractError(
-            f"{name} is not a path parameter of this route: the requirement asking for it does not belong here"
-        ) from caught_error
-
-
-def _fetch_app(ctx: Context) -> App:
-    raw = _path_param(ctx, PathParam.APP_ID)
-    try:
-        # Canonical dashed form, so a bare-hex path parameter names the same app.
-        app_id = str(uuid.UUID(raw))
-    except ValueError as caught_error:
-        raise NotFound("app not found") from caught_error
-    app = AppService.get_app_by_id(app_id, ctx.session)
-    if not app or app.status != AppStatus.NORMAL:
-        raise NotFound("app not found")
-    return app
-
-
-def _fetch_workspace(ctx: Context) -> Tenant:
-    """Not a check that can be skipped, a source that follows the route: an
-    app-scoped route takes its workspace from the app, every other one from the
-    request. Both raise when their own source is absent.
-    """
-    if route_has_app(ctx):
-        return _workspace_from_app(ctx)
-    return _workspace_from_request(ctx)
-
-
-def _workspace_from_app(ctx: Context) -> Tenant:
-    app = load_app(ctx)
-    tenant = application_services().workspaces.identity.get_workspace(str(app.tenant_id))
-    if tenant is None or tenant.status == TenantStatus.ARCHIVE:
-        raise Forbidden("workspace unavailable")
-    return tenant
-
-
-def _workspace_from_request(ctx: Context) -> Tenant:
-    workspace_id = ctx.view_args.get(PathParam.WORKSPACE_ID) or request.args.get(PathParam.WORKSPACE_ID)
-    if not workspace_id:
-        raise NotFound("workspace not found")
-    try:
-        uuid.UUID(workspace_id)
-    except ValueError as caught_error:
-        raise NotFound("workspace not found") from caught_error
-    tenant = application_services().workspaces.identity.get_workspace(workspace_id)
-    if tenant is None or tenant.status == TenantStatus.ARCHIVE:
-        raise NotFound("workspace not found")
-    return tenant
-
-
-def _fetch_workspace_role(ctx: Context) -> TenantAccountRole:
-    workspace = load_workspace(ctx)
-    caller = load_caller(ctx)
-    if not isinstance(caller, Account) or caller.status != AccountStatus.ACTIVE:
-        raise NotFound("workspace not found")
-    role = application_services().workspaces.members.get_role(str(workspace.id), str(ctx.subject.account_id))
-    if role is None:
-        raise NotFound("workspace not found")
-    return role
