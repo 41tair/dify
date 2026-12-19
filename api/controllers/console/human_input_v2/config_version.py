@@ -65,14 +65,16 @@ def _decode(
         padding = "=" * (-len(value) % 4)
         serialized = base64.b64decode(value + padding, altchars=b"-_", validate=True)
         decoded = json.loads(serialized)
-    except (UnicodeEncodeError, ValueError):
+    except (ValueError, RecursionError):
         raise InvalidConfigVersionError("invalid configuration version") from None
 
     if not isinstance(decoded, list) or len(decoded) != 4:
         raise InvalidConfigVersionError("invalid configuration version")
     format_version, kind, channel_id, config_version = decoded
     if (
-        format_version != _FORMAT_VERSION
+        isinstance(format_version, bool)
+        or not isinstance(format_version, int)
+        or format_version != _FORMAT_VERSION
         or kind != expected_kind.value
         or channel_id != str(expected_channel_id)
         or isinstance(config_version, bool)

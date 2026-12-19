@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from datetime import datetime
 from typing import Never
 
@@ -161,6 +162,24 @@ def test_im_update_conflicts_have_stable_wire_codes(
     }
     assert "provider-secret" not in response.get_data(as_text=True)
     assert "database-detail" not in response.get_data(as_text=True)
+
+
+def test_im_update_rejects_deep_config_version_before_writing(
+    channels: WorkspaceChannels, wire_app: Flask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class IMOwner:
+        def update(self, *_args: object) -> Never:
+            pytest.fail("malformed revisions must never reach the channel owner")
+
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
+    version = base64.urlsafe_b64encode(b"[" * 10000 + b"]" * 10000).decode("ascii")
+    response = wire_app.test_client().put(
+        f"{_BASE_PATH}/channels/im/{_CHANNEL_ID}",
+        json={"credentials": _SLACK_CREDENTIALS, "expected_config_version": version},
+    )
+
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "provider_configuration_updated"
 
 
 def test_kind_mismatch_is_a_detail_free_wire_not_found(
@@ -572,8 +591,6 @@ def test_im_detail_returns_identifiers_and_redacted_secret_states(
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from datetime import datetime
-
     from domain.human_input_v2.entities import IMProvider
     from domain.human_input_v2.im_credentials import FeishuCredentials
     from services.human_input_v2.im_channel_contracts import IMChannelDetailView, IMChannelStatus, IMChannelView
