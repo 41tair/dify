@@ -169,6 +169,19 @@ def test_agent_logs_keep_each_call_result_and_fall_back_to_legacy_name_lookup(
     assert [call["tool_parameters"] for call in calls] == [{"limit": 5} if legacy else {}, {}, {"limit": 5}]
 
 
+@pytest.mark.parametrize(("tenant", "app_id"), [("foreign", "app-1"), ("tenant-1", "foreign")])
+def test_log_does_not_disclose_a_foreign_visitor(sqlite_session: Session, tenant: str, app_id: str) -> None:
+    """A stale owner reference must not expose another workspace or App's visitor name."""
+    app = _persist_log(sqlite_session)
+    conversation = sqlite_session.get(Conversation, "conversation-1")
+    assert conversation is not None
+    conversation.from_end_user_id = "end-user-1"
+    sqlite_session.add(make_end_user(tenant_id=tenant, app_id=app_id, name="Private"))
+    sqlite_session.commit()
+    result = _read_log(app, "conversation-1", "message-1", sqlite_session)
+    assert result["meta"]["executor"] == "Unknown"
+
+
 @pytest.mark.parametrize("missing", ["conversation", "message"])
 def test_agent_logs_reject_missing_records(sqlite_session: Session, missing: str) -> None:
     app = _persist_log(sqlite_session)
@@ -266,5 +279,5 @@ def test_icons_resolve_after_log_read_and_use_the_admitted_timezone(
     scope = AppRequestContext(tenant_id=app.tenant_id, app_id=app.id)
     result = logs.get(context, scope, conversation_id="conversation-1", message_id="message-1")
     assert result["iterations"][0]["tool_calls"][0]["tool_icon"] == "checked"
-    assert result["meta"]["start_time"].endswith("+08:00")
+    assert result["meta"]["start_time"] == "2026-01-01T08:00:00+08:00"
     assert result["meta"]["executor"] == "Executor"
