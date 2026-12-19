@@ -36,6 +36,16 @@ def test_exclude_in_one_category(
     assert service.fetch("tenant", Category.TOOL) == settings
 
 
+def test_one_exclusion_removes_all_duplicate_selections(application_service_graph: ApplicationServices) -> None:
+    """One request must stop scheduling the target without reordering or deduplicating other selections."""
+    service = application_service_graph.plugins.upgrades
+    settings = UpgradeSettings(Strategy.LATEST, 900, Mode.PARTIAL, (), ("target", "b", "target", "a", "b"))
+    service.change("tenant", Category.TOOL, settings)
+
+    assert service.exclude("tenant", Category.TOOL, "target")
+    assert service.fetch("tenant", Category.TOOL).include_plugins == ("b", "a", "b")
+
+
 def test_missing_categories_are_disabled_until_explicitly_excluded(
     application_service_graph: ApplicationServices,
 ) -> None:
