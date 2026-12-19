@@ -200,7 +200,9 @@ class TraceRecordRepository(TraceRecordSource):
         if not message.from_end_user_id:
             return None
         return session.scalar(
-            select(EndUser.session_id).where(EndUser.id == message.from_end_user_id, EndUser.tenant_id == tenant_id)
+            select(EndUser.session_id).where(
+                EndUser.id == message.from_end_user_id, EndUser.tenant_id == tenant_id, EndUser.app_id == message.app_id
+            )
         )
 
     def _names(self, session: Session, app_id: str | None, tenant_id: str) -> tuple[str, str]:
@@ -393,6 +395,8 @@ class TraceRecordRepository(TraceRecordSource):
                 (row, None)
                 for row in repository.get_executions_by_workflow_run(run.tenant_id, run.app_id, run.id)
                 if row.triggered_from == WorkflowNodeExecutionTriggeredFrom.WORKFLOW_RUN
+                and (row.tenant_id, row.app_id, row.workflow_run_id, row.workflow_id)
+                == (run.tenant_id, run.app_id, run.id, run.workflow_id)
             )
             while pending:
                 row, parent_id = pending.popleft()

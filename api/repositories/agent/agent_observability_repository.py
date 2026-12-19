@@ -156,7 +156,7 @@ class AgentObservabilityQueries:
         source_filters = resolve_source_filters(params.sources)
         rows: list[dict[str, Any]] = []
         for source_filter in source_filters:
-            if source_filter.kind in {"all", "webapp"}:
+            if source_filter.includes_webapp(app.id):
                 rows.extend(self._list_webapp_conversation_logs(app=app, params=params, source_filter=source_filter))
             if source_filter.kind in {"all", "workflow"}:
                 rows.extend(
@@ -242,7 +242,7 @@ class AgentObservabilityQueries:
                 Message.created_at.label("created_at"),
             )
             for source_filter in source_filters
-            if source_filter.kind in {"all", "webapp"} and source_filter.app_id in {None, app.id}
+            if source_filter.includes_webapp(app.id)
         ]
         matches.extend(
             self._select_workflow_log_rows(
@@ -428,7 +428,7 @@ class AgentObservabilityQueries:
         source_filters = resolve_source_filters(params.sources)
         rows: dict[str, _LogMessageRow] = {}
         for source_filter in source_filters:
-            if source_filter.kind in {"all", "webapp"} and source_filter.app_id in {None, app.id}:
+            if source_filter.includes_webapp(app.id):
                 messages = self._list_webapp_messages(
                     app=app,
                     conversation_id=conversation_id,
@@ -1242,7 +1242,7 @@ class AgentObservabilityQueries:
         self, *, app: App, agent_id: str, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
     ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
-        if source_filter.kind in {"all", "webapp"}:
+        if source_filter.includes_webapp(app.id):
             rows.extend(self._load_webapp_daily_statistics(app=app, params=params, source_filter=source_filter))
         if source_filter.kind in {"all", "workflow"}:
             rows.extend(
@@ -1258,8 +1258,22 @@ class AgentObservabilityQueries:
     def _load_webapp_daily_statistics(
         self, *, app: App, params: AgentStatisticsQueryParams, source_filter: AgentSourceFilter
     ) -> list[dict[str, Any]]:
-        converted_created_at = convert_datetime_to_date("m.created_at")
         message_scope = self._statistics_webapp_message_scope_sql(source_filter)
+        args: dict[str, Any] = {
+            "app_id": app.id,
+        }
+        if source_filter.invoke_from is not None:
+            args["source"] = source_filter.invoke_from
+        return self._daily_message_statistics(params=params, message_scope=message_scope, bindings=args)
+
+    def _daily_message_statistics(
+        self, *, params: AgentStatisticsQueryParams, message_scope: str, bindings: Mapping[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Aggregate the repository's scoped messages once per ID, regardless of the number of feedback rows.
+
+        Both callers supply fixed SQL predicates and separate bound values. The caller owns the read session.
+        """
+        converted_created_at = convert_datetime_to_date("m.created_at")
         sql_query = f"""SELECT
     {converted_created_at} AS date,
     COUNT(m.id) AS message_count,
@@ -1270,18 +1284,14 @@ class AgentObservabilityQueries:
     COALESCE(AVG(m.provider_response_latency), 0) AS avg_latency,
     COALESCE(SUM(m.provider_response_latency), 0) AS latency_sum,
     COALESCE(SUM(m.answer_tokens), 0) AS answer_tokens,
-    COUNT(mf.id) AS like_count
+    COUNT(CASE WHEN EXISTS (
+        SELECT 1 FROM message_feedbacks mf
+        WHERE mf.message_id = m.id AND mf.app_id = m.app_id AND mf.rating = 'like'
+    ) THEN 1 END) AS like_count
 FROM messages m
-LEFT JOIN message_feedbacks mf
-    ON mf.message_id = m.id AND mf.rating = 'like'
 WHERE
     {message_scope}"""
-        args: dict[str, Any] = {
-            "tz": params.timezone,
-            "app_id": app.id,
-        }
-        if source_filter.invoke_from is not None:
-            args["source"] = source_filter.invoke_from
+        args = {"tz": params.timezone, **bindings}
         if params.start:
             sql_query += " AND m.created_at >= :start"
             args["start"] = params.start
@@ -1401,26 +1411,8 @@ ORDER BY date"""
         params: AgentStatisticsQueryParams,
         source_filter: AgentSourceFilter,
     ) -> list[dict[str, Any]]:
-        converted_created_at = convert_datetime_to_date("m.created_at")
         workflow_scope = self._statistics_workflow_message_scope_sql(source_filter)
-        sql_query = f"""SELECT
-    {converted_created_at} AS date,
-    COUNT(m.id) AS message_count,
-    COUNT(DISTINCT m.conversation_id) AS conversation_count,
-    COUNT(DISTINCT m.from_end_user_id) AS end_user_count,
-    COALESCE(SUM(COALESCE(m.message_tokens, 0) + COALESCE(m.answer_tokens, 0)), 0) AS token_count,
-    COALESCE(SUM(COALESCE(m.total_price, 0)), 0) AS total_price,
-    COALESCE(AVG(m.provider_response_latency), 0) AS avg_latency,
-    COALESCE(SUM(m.provider_response_latency), 0) AS latency_sum,
-    COALESCE(SUM(m.answer_tokens), 0) AS answer_tokens,
-    COUNT(mf.id) AS like_count
-FROM messages m
-LEFT JOIN message_feedbacks mf
-    ON mf.message_id = m.id AND mf.rating = 'like'
-WHERE
-    {workflow_scope}"""
         args: dict[str, Any] = {
-            "tz": params.timezone,
             "tenant_id": app.tenant_id,
             "agent_id": agent_id,
             "chat_workflow_type": WorkflowType.CHAT,
@@ -1433,15 +1425,7 @@ WHERE
             args["workflow_version"] = source_filter.workflow_version
         if source_filter.node_id:
             args["node_id"] = source_filter.node_id
-        if params.start:
-            sql_query += " AND m.created_at >= :start"
-            args["start"] = params.start
-        if params.end:
-            sql_query += " AND m.created_at < :end"
-            args["end"] = params.end
-        sql_query += " GROUP BY date ORDER BY date"
-
-        return [row._asdict() for row in self._session.execute(sa.text(sql_query), args).all()]
+        return self._daily_message_statistics(params=params, message_scope=workflow_scope, bindings=args)
 
     @staticmethod
     def _statistics_workflow_binding_filters_sql(source_filter: AgentSourceFilter) -> str:
