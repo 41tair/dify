@@ -52,7 +52,7 @@ from models.account import Account, AccountStatus
 from repositories.account.repository import SQLAlchemyAccountRepository
 from services import account_errors
 from services.account.adapters import AccountIdentityGateway
-from services.account.login_adapters import RedisAccountSessionGateway, SQLAlchemyAccountRefreshPreparationGateway
+from services.account.login_adapters import RedisAccountSessionGateway
 from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeLoginCommand,
@@ -637,9 +637,7 @@ def test_logout_revokes_workspace_less_account_session_even_with_expired_access(
     sessions = RedisAccountSessionGateway(redis=redis)
     authentication = Dependencies().service()
     monkeypatch.setattr(authentication, "_sessions", sessions)
-    monkeypatch.setattr(
-        authentication, "_refresh_preparation", SQLAlchemyAccountRefreshPreparationGateway(accounts=accounts)
-    )
+    monkeypatch.setattr(authentication, "_accounts", accounts)
     app = DifyApp("account-session")
     app.register_blueprint(console_bp)
     ext_login.init_app(app)

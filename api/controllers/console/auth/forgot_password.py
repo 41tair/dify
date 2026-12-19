@@ -71,7 +71,7 @@ class ForgotPasswordSendEmailApi(Resource):
         try:
             token = application_services().accounts.forgot_password.send_code(
                 email=req_data.email,
-                language=req_data.language if req_data.language is not None else "en-US",
+                language=req_data.language,
                 ip_address=ip_address,
             )
         except account_errors.ForgotPasswordSendIPLimitedError:

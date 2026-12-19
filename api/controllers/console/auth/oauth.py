@@ -1,5 +1,4 @@
 import secrets
-import urllib.parse
 
 from flask import redirect, request
 from flask_restx import Resource
@@ -7,7 +6,6 @@ from pydantic import BaseModel, Field
 from werkzeug.exceptions import UnprocessableEntity
 from werkzeug.wrappers import Response
 
-from configs import dify_config
 from constants.languages import languages
 from controllers.common.fields import RedirectResponse
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
@@ -55,15 +53,8 @@ from services.entities.account_login_entities import LoginMode
 from services.entities.account_oauth_entities import (
     OAuthAuthorizationRequest,
     OAuthCallbackCommand,
-    OAuthCallbackResult,
-    OAuthInvitationResult,
 )
 from services.web_login_handoff import S256_CHALLENGE_PATTERN
-from services.web_login_redirect import (
-    resolve_console_login_redirect,
-    resolve_personal_login_redirect,
-    resolve_web_portal_login_redirect,
-)
 
 
 class OAuthLoginQuery(BaseModel):
@@ -129,82 +120,8 @@ def _redirect_with_console_session(tokens: AccountSessionTokens, target_url: str
     return response
 
 
-def _console_callback_target(result: OAuthCallbackResult, requested_redirect: str | None) -> str:
-    """Return to the Console after successful OAuth or continue a workspace invitation."""
-    if isinstance(result, OAuthInvitationResult):
-        query = urllib.parse.urlencode({"invite_token": result.invite_token})
-        return f"{dify_config.CONSOLE_WEB_URL.rstrip('/')}/signin/invite-settings?{query}"
-
-    target_url = _safe_console_redirect_target(requested_redirect)
-    parsed = urllib.parse.urlsplit(target_url)
-    query = f"{parsed.query}&" if parsed.query else ""
-    query += f"oauth_new_user={str(result.oauth_new_user).lower()}"
-    return urllib.parse.urlunsplit(parsed._replace(query=query))
-
-
-def _personal_portal_redirect(redirect_url: str | None) -> str | None:
-    """Return a validated personal portal destination, or None for invalid input."""
-    return resolve_personal_login_redirect(
-        redirect_url, app_web_url=dify_config.APP_WEB_URL, console_web_url=dify_config.CONSOLE_WEB_URL
-    )
-
-
-def _portal_pkce_signin_target(redirect_url: str | None, code_challenge: str) -> str:
-    """Bind a portal target and its S256 challenge to the ordinary Console sign-in resume flow.
-
-    Reject non-WebApp destinations before starting OAuth. Only the challenge travels
-    through the provider's signed state; the verifier stays in the initiating Web tab.
-    """
-    webapp_url = dify_config.APP_WEB_URL or dify_config.CONSOLE_WEB_URL
-    target = resolve_web_portal_login_redirect(redirect_url, webapp_url=webapp_url)
-    if target is None:
-        raise UnprocessableEntity("Invalid personal portal login target.")
-    portal = urllib.parse.urlsplit(target)
-    route = portal.path.removeprefix(urllib.parse.urlsplit(webapp_url).path.rstrip("/"))
-    params = urllib.parse.urlencode(
-        {
-            "is_end_user": "1",
-            "redirect_url": urllib.parse.urlunsplit(("", "", route, portal.query, portal.fragment)),
-            "code_challenge": code_challenge,
-        }
-    )
-    return f"{dify_config.CONSOLE_WEB_URL.rstrip('/')}/signin?{params}"
-
-
-def _end_user_signin_target(redirect_url: str) -> str | None:
-    """Allow the Console sign-in route to resume an App or portal handoff after OAuth."""
-    target = resolve_console_login_redirect(redirect_url, console_web_url=dify_config.CONSOLE_WEB_URL)
-    if target is not None:
-        console_path = urllib.parse.urlsplit(dify_config.CONSOLE_WEB_URL).path.rstrip("/")
-        if urllib.parse.urlsplit(target).path == f"{console_path}/signin":
-            return target
-    return None
-
-
-def _end_user_return_target(redirect_url: str | None) -> str:
-    """Resume on Console sign-in or return to the WebApp portal; never bypass App PKCE."""
-    if redirect_url and (resume := _end_user_signin_target(redirect_url)) is not None:
-        return resume
-    return _personal_portal_redirect(redirect_url) or _personal_portal_redirect(None) or "/my-apps"
-
-
 def _oauth_state_cookie(provider: str, nonce: str) -> str:
     return f"account_oauth_{provider}_{nonce}"
-
-
-def _safe_console_redirect_target(redirect_url: str | None) -> str:
-    """Resolve an untrusted Console target, defaulting to the configured Console home."""
-    target = (
-        resolve_console_login_redirect(redirect_url, console_web_url=dify_config.CONSOLE_WEB_URL)
-        if redirect_url
-        else None
-    )
-    return target or dify_config.CONSOLE_WEB_URL or "/"
-
-
-def _signin_redirect(message: str, **params: str) -> Response:
-    query = urllib.parse.urlencode({"message": message, **params})
-    return redirect(f"{dify_config.CONSOLE_WEB_URL.rstrip('/')}/signin?{query}")
 
 
 @console_ns.route("/oauth/login/<provider>")
@@ -221,13 +138,11 @@ class OAuthLogin(Resource):
     def get(self, req_data: OAuthLoginQuery, provider: str):
         """Start provider login with a browser-bound return target; reject ambiguous PKCE context."""
         require_login_mode(req_data.mode, invite_token=req_data.invite_token)
-        redirect_url = req_data.redirect_url or None
-        if req_data.code_challenge is not None:
-            if req_data.mode != LoginMode.END_USER:
-                raise UnprocessableEntity("A portal login challenge requires End User mode.")
-            redirect_url = _portal_pkce_signin_target(redirect_url, req_data.code_challenge)
-        elif req_data.mode == LoginMode.END_USER:
-            redirect_url = _end_user_return_target(redirect_url)
+        login = application_services().console_login
+        try:
+            redirect_url = login.redirects().oauth_start(req_data.mode, req_data.redirect_url, req_data.code_challenge)
+        except ValueError as error:
+            raise UnprocessableEntity(str(error)) from None
         nonce = secrets.token_urlsafe(32)
         context: OAuthState = {}
         if redirect_url:
@@ -242,12 +157,12 @@ class OAuthLogin(Resource):
             AccountOAuthState(mode=req_data.mode, provider=provider, nonce=nonce, context=context)
         )
         try:
-            auth_url = application_services().accounts.oauth.start_authorization(
+            auth_url = login.oauth.start_authorization(
                 provider,
                 OAuthAuthorizationRequest(
                     invite_token=req_data.invite_token or None,
-                    timezone=_validated_timezone(req_data.timezone),
-                    language=_validated_language(req_data.language),
+                    timezone=timezone,
+                    language=language,
                     redirect_url=redirect_url,
                     mode=req_data.mode,
                     state=state,
@@ -280,6 +195,7 @@ class OAuthCallback(Resource):
     @social_oauth_login_enabled
     @model_validate(OAuthCallbackQuery)
     def get(self, req_data: OAuthCallbackQuery, provider: str):
+        """Verify browser state before completing OAuth and attaching the issued session cookies."""
         mode = LoginMode.CONSOLE
         state_cookie = None
         if (req_data.state or "").startswith(ACCOUNT_OAUTH_STATE_PREFIX):
@@ -296,29 +212,18 @@ class OAuthCallback(Resource):
                 raise ValueError("Missing or invalid OAuth state.")
             oauth_state = decode_oauth_state(req_data.state)
         require_login_mode(mode, invite_token=oauth_state.get("invite_token"))
-        requested_redirect = oauth_state.get("redirect_url")
-        end_user_target = _end_user_return_target(requested_redirect) if mode == LoginMode.END_USER else None
+        login = application_services().console_login
+        destination = login.redirects().callback(mode, oauth_state.get("redirect_url"))
 
         def signin_redirect(message: str, **params: str) -> Response:
-            """Keep retry navigation on Console sign-in, preserving validated return context."""
-            if end_user_target is not None:
-                if (resume := _end_user_signin_target(end_user_target)) is not None:
-                    target = urllib.parse.urlsplit(resume)
-                    query = f"{target.query}&" if target.query else ""
-                    query += urllib.parse.urlencode({"message": message})
-                    response = redirect(urllib.parse.urlunsplit(target._replace(query=query)))
-                else:
-                    response = _signin_redirect(message, is_end_user="1", redirect_url=end_user_target)
-            else:
-                if requested_redirect:
-                    params["redirect_url"] = _safe_console_redirect_target(requested_redirect)
-                response = _signin_redirect(message, **params)
+            """Clear browser state on redirects back to sign-in."""
+            response = redirect(destination.retry(message, **params))
             if state_cookie is not None:
                 response.delete_cookie(state_cookie)
             return response
 
         try:
-            result = application_services().accounts.oauth.complete_authorization(
+            result = login.complete_oauth(
                 OAuthCallbackCommand(
                     provider=provider,
                     code=req_data.code,
@@ -328,7 +233,8 @@ class OAuthCallback(Resource):
                     language=_validated_language(oauth_state.get("language")),
                     browser_language=_preferred_interface_language(),
                     ip_address=extract_remote_ip(request),
-                )
+                ),
+                destination=destination,
             )
         except InvalidOAuthProviderError:
             return dump_response(OAuthErrorResponse, {"error": "Invalid provider"}), 400
@@ -360,15 +266,9 @@ class OAuthCallback(Resource):
         except OAuthRegistrationError as exc:
             return signin_redirect(exc.description)
 
-        target_url = _console_callback_target(result, requested_redirect)
-        if (resume := _end_user_signin_target(end_user_target or "")) is not None:
-            # Preserve the registration outcome while the Console resumes an End User handoff.
-            target_url = _console_callback_target(result, resume)
-        elif end_user_target is not None:
-            target_url = end_user_target
-        response = _redirect_with_console_session(result.tokens, target_url)
-        if end_user_target is not None and _personal_portal_redirect(end_user_target) is not None:
-            session = application_services().web_login_handoff.personal_session(result.tokens.access_token)
+        assert result.tokens is not None
+        response = _redirect_with_console_session(result.tokens, result.redirect_url)
+        if (session := result.personal_session) is not None:
             set_webapp_access_token_to_cookie(request, response, session.access_token, expires_at=session.expires_at)
         if state_cookie is not None:
             response.delete_cookie(state_cookie)

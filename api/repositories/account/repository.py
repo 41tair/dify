@@ -198,7 +198,15 @@ class SQLAlchemyAccountRepository(
             account.set_tenant_id_with_session(membership.tenant_id, session=session)
             return account
 
+    @override
+    def get_refresh_account_status(self, account_id: str, *, require_workspace: bool, now: datetime) -> str | None:
+        """Resolve Console membership when required and expose only the detached account status."""
+        account = self.load_identity(account_id, now=now) if require_workspace else self.get_model(account_id)
+        return account.status.value if account is not None else None
+
+    @override
     def touch_activity(self, account_id: str, *, now: datetime, before: datetime, touch_updated_at: bool) -> None:
+        """Update activity only if it still predates the cutoff at write time."""
         with self._session_factory.begin() as session:
             values: dict[str, object] = {"last_active_at": now}
             if touch_updated_at:

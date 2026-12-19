@@ -209,12 +209,13 @@ class Dependencies:
         )
 
 
-def test_send_code_preserves_existing_account_email_case() -> None:
+@pytest.mark.parametrize(("language", "expected"), [(None, "en-US"), ("zh-Hans", "zh-Hans"), ("", "")])
+def test_send_code_preserves_existing_account_email_case(language: str | None, expected: str) -> None:
     dependencies = Dependencies(_account())
 
     token = dependencies.service.send_code(
         email="USER@Example.com",
-        language="zh-Hans",
+        language=language,
         ip_address="127.0.0.1",
     )
 
@@ -227,7 +228,7 @@ def test_send_code_preserves_existing_account_email_case() -> None:
         {
             "email": "User@Example.com",
             "code": "123456",
-            "language": "zh-Hans",
+            "language": expected,
             "account_exists": True,
             "registration_allowed": True,
         }

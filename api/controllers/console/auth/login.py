@@ -1,4 +1,3 @@
-from contextlib import suppress
 from http import HTTPStatus
 from typing import Literal, Never, Self
 from uuid import UUID
@@ -8,7 +7,6 @@ from flask import make_response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from configs import dify_config
 from controllers.common.fields import (
     SimpleResultDataResponse,
     SimpleResultMessageResponse,
@@ -77,11 +75,10 @@ from services.entities.account_login_entities import (
     EmailCodeSendCommand,
     LoginMode,
     PasswordLoginCommand,
+    PortalLoginTarget,
 )
 from services.entities.auth_entities import LoginPayloadBase
-from services.web_login_handoff import S256_CHALLENGE_PATTERN, WebLoginSession, WebLoginTarget
-from services.web_login_redirect import resolve_personal_login_redirect, resolve_web_portal_login_redirect
-from services.web_passport_service import WebPassportUnauthorizedError
+from services.web_login_handoff import S256_CHALLENGE_PATTERN, WebLoginTarget
 
 
 class LoginPayload(LoginPayloadBase):
@@ -166,9 +163,12 @@ class WebAppAccountSessionQuery(BaseModel):
         return self
 
     @property
-    def handoff_target(self) -> WebLoginTarget | None:
-        if self.app_code is None or self.redirect_url is None or self.code_challenge is None:
-            return None
+    def handoff_target(self) -> WebLoginTarget | PortalLoginTarget:
+        """Map a validated query to exactly one App or portal destination."""
+        if self.app_code is None:
+            return PortalLoginTarget(redirect_url=self.redirect_url, code_challenge=self.code_challenge)
+        assert self.redirect_url is not None
+        assert self.code_challenge is not None
         return WebLoginTarget(
             app_code=self.app_code,
             redirect_url=self.redirect_url,
@@ -184,20 +184,6 @@ class WebAppAccountSessionResponse(ResponseModel):
         exclude_if=lambda value: value is None,
         description="One-use portal code to exchange on the Webapp API using the matching PKCE verifier.",
     )
-
-
-def _personal_portal_target(redirect_url: str | None) -> str:
-    """Return a validated portal target, defaulting to My Apps when absent.
-
-    The URL is untrusted; resolve it using only configured frontend bases. Reject
-    non-portal destinations before issuing any login cookies.
-    """
-    target = resolve_personal_login_redirect(
-        redirect_url, app_web_url=dify_config.APP_WEB_URL, console_web_url=dify_config.CONSOLE_WEB_URL
-    )
-    if target is None:
-        raise ValueError("Invalid personal portal login target.")
-    return target
 
 
 register_schema_models(
@@ -241,57 +227,23 @@ class LoginApi(Resource):
         """Resolve a trusted return target and reuse a Console account without workspace admission."""
         require_login_mode(LoginMode.END_USER)
         with web_login_errors():
-            handoff = application_services().web_login_handoff
-            target = query.handoff_target
-            portal_target = None
-            portal_challenge = query.code_challenge if target is None else None
-            if target is not None:
-                handoff.validate_target(target)
-            elif portal_challenge is not None:
-                portal_target = resolve_web_portal_login_redirect(
-                    query.redirect_url, webapp_url=dify_config.APP_WEB_URL or dify_config.CONSOLE_WEB_URL
-                )
-                if portal_target is None:
-                    raise ValueError("Invalid personal portal login target.")
-            else:
-                portal_target = _personal_portal_target(query.redirect_url)
-
-            def establish_session(token: str) -> tuple[WebAppAccountSessionResponse, WebLoginSession | None]:
-                """Keep the legacy cookie private; a PKCE client receives only its one-use grant."""
-                if target is not None:
-                    callback = handoff.authorize(target, token)
-                    return WebAppAccountSessionResponse(logged_in=True, redirect_url=callback), None
-                assert portal_target is not None
-                if portal_challenge is not None:
-                    code = handoff.authorize_portal(access_token=token, code_challenge=portal_challenge)
-                    return WebAppAccountSessionResponse(
-                        logged_in=True, redirect_url=portal_target, login_code=code
-                    ), None
-                return WebAppAccountSessionResponse(
-                    logged_in=True, redirect_url=portal_target
-                ), handoff.personal_session(token)
-
-            tokens = None
-            personal_session = None
-            data = WebAppAccountSessionResponse(logged_in=False, redirect_url=None)
-            if access_token := extract_console_cookie_token(request):
-                with suppress(WebPassportUnauthorizedError):
-                    data, personal_session = establish_session(access_token)
-            if not data.logged_in and (refresh_token := extract_refresh_token(request)):
-                try:
-                    tokens = application_services().accounts.authentication.refresh(
-                        refresh_token, mode=LoginMode.END_USER
-                    )
-                    data, personal_session = establish_session(tokens.access_token)
-                except (account_errors.InvalidRefreshTokenError, WebPassportUnauthorizedError):
-                    tokens = None
-            if tokens is not None:
-                response = _token_response(tokens, WebAppAccountSessionResponse, data)
+            result = application_services().console_login.reuse(
+                target=query.handoff_target,
+                access_token=extract_console_cookie_token(request),
+                refresh_token=extract_refresh_token(request),
+            )
+            data = WebAppAccountSessionResponse(
+                logged_in=result is not None,
+                redirect_url=result.redirect_url if result else None,
+                login_code=result.login_code if result else None,
+            )
+            if result and result.tokens is not None:
+                response = _token_response(result.tokens, WebAppAccountSessionResponse, data)
             else:
                 response = make_response(dump_response(WebAppAccountSessionResponse, data))
-            if personal_session is not None:
+            if result and (session := result.personal_session) is not None:
                 set_webapp_access_token_to_cookie(
-                    request, response, personal_session.access_token, expires_at=personal_session.expires_at
+                    request, response, session.access_token, expires_at=session.expires_at
                 )
         # response-contract:ignore authentication state must not be cached
         response.headers["Cache-Control"] = "no-store"

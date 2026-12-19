@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import MultipleResultsFound
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -47,6 +48,45 @@ def _persist_account(session: Session) -> Account:
     session.add(account)
     session.commit()
     return account
+
+
+@pytest.mark.parametrize(
+    ("status", "require_workspace", "with_workspace", "expected"),
+    [
+        (AccountStatus.ACTIVE, True, True, AccountStatus.ACTIVE),
+        (AccountStatus.ACTIVE, True, False, None),
+        (AccountStatus.BANNED, True, False, AccountStatus.BANNED),
+        (AccountStatus.UNINITIALIZED, False, False, AccountStatus.UNINITIALIZED),
+        (AccountStatus.ACTIVE, False, False, AccountStatus.ACTIVE),
+        (AccountStatus.BANNED, False, False, AccountStatus.BANNED),
+    ],
+)
+def test_refresh_status_does_not_provision_membership(
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    status: AccountStatus,
+    require_workspace: bool,
+    with_workspace: bool,
+    expected: AccountStatus | None,
+) -> None:
+    account = _persist_account(sqlite_session)
+    account.status = status
+    if with_workspace:
+        workspace = Tenant(name="Workspace")
+        sqlite_session.add(workspace)
+        sqlite_session.add(
+            TenantAccountJoin(tenant_id=workspace.id, account_id=account.id, role=TenantAccountRole.OWNER, current=True)
+        )
+    sqlite_session.commit()
+    repository = SQLAlchemyAccountRepository(sqlite_session_factory)
+
+    assert (
+        repository.get_refresh_account_status(
+            account.id, require_workspace=require_workspace, now=datetime(2026, 8, 24)
+        )
+        == expected
+    )
+    assert (sqlite_session.scalar(select(TenantAccountJoin)) is not None) == with_workspace
 
 
 @pytest.mark.parametrize(

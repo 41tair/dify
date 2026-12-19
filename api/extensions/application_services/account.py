@@ -67,9 +67,10 @@ from services.account.login_adapters import (
     RedisConsoleAuthSecurityGateway,
     RedisEmailCodeGateway,
     RedisResetPasswordEmailGateway,
-    SQLAlchemyAccountRefreshPreparationGateway,
     TurnstileHumanVerificationGateway,
 )
+from services.account.login_handoff import ConsoleLoginHandoff
+from services.account.login_redirects import LoginRedirects
 from services.account.login_service import ConsoleAuthenticationService
 from services.account.oauth_adapters import (
     AccountActivationOAuthInvitationGateway,
@@ -100,6 +101,7 @@ from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.account_password_service import AccountPasswordService
 from services.account_profile_service import AccountProfileService
 from services.system_feature_service import SystemFeatureService
+from services.web_login_handoff import WebLoginHandoffService
 from services.workspace.gateways import WorkspaceMemberCapacityGateway
 from services.workspace.provisioning_service import WorkspaceProvisioningService
 
@@ -123,6 +125,18 @@ class AccountServices:
     profile: AccountProfileService
     lifecycle: AccountService
     identity: AccountIdentityGateway
+
+
+def build_console_login_handoff(*, accounts: AccountServices, web: WebLoginHandoffService) -> ConsoleLoginHandoff:
+    """Share the existing Account and WebApp services and read both trusted bases together."""
+    return ConsoleLoginHandoff(
+        authentication=accounts.authentication,
+        oauth=accounts.oauth,
+        web=web,
+        redirects=lambda: LoginRedirects(
+            app_web_url=dify_config.APP_WEB_URL, console_web_url=dify_config.CONSOLE_WEB_URL
+        ),
+    )
 
 
 def _build_account_oauth_service(
@@ -254,7 +268,6 @@ def build_account_services(
             passwords=passwords,
             human_verification=TurnstileHumanVerificationGateway(),
             sessions=RedisAccountSessionGateway(redis=redis),
-            refresh_preparation=SQLAlchemyAccountRefreshPreparationGateway(accounts=accounts),
             account_provisioning=workspace_provisioning,
             account_registration=lifecycle,
             workspace_provisioning=workspace_provisioning,

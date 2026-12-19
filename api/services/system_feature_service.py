@@ -77,6 +77,11 @@ class SystemFeatureService:
         """Return the effective registration policy, including the Enterprise override."""
         return cls._resolve_enterprise_policy("IsAllowRegister", dify_config.ALLOW_REGISTER)
 
+    @staticmethod
+    def is_end_user_login_enabled() -> bool:
+        """Return whether the deployment allows account passports for End Users."""
+        return dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
+
     @classmethod
     def is_email_password_login_enabled(cls) -> bool:
         """Return the effective password-login policy, including the Enterprise override."""

@@ -8,17 +8,11 @@ from typing import override
 from configs import dify_config
 from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
-from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter, TokenManager
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
-from models.account import (
-    AccountStatus,
-)
-from repositories.account.repository import SQLAlchemyAccountRepository
 from services import account_errors
 from services.account.login_service import (
-    AccountRefreshPreparationGateway,
     AccountSessionGateway,
     ConsoleAuthAuditGateway,
     ConsoleAuthInvitationGateway,
@@ -42,8 +36,6 @@ from services.entities.account_entities import AccountSessionTokens
 from services.entities.account_login_entities import (
     EmailCodeChallengeStatus,
     LoginInvitation,
-    LoginMode,
-    RefreshAccountStatus,
 )
 from services.entities.auth_audit_entities import LoginFailureReason
 from services.errors.workspace import WorkspaceInvitationQuotaError
@@ -63,7 +55,6 @@ from tasks.mail_reset_password_task import (
 
 logger = logging.getLogger(__name__)
 
-_ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL = timedelta(minutes=10)
 _ACCOUNT_REFRESH_TOKEN_PREFIX = "account_refresh_token:"
 _EMAIL_CODE_LOGIN_RATE_LIMIT_ATTEMPTS = 3
 _EMAIL_CODE_LOGIN_RATE_LIMIT_SECONDS = 5 * 60
@@ -258,37 +249,6 @@ class RedisAccountSessionGateway(AccountSessionGateway):
     @staticmethod
     def _account_refresh_token_key(account_id: str) -> str:
         return f"{_ACCOUNT_REFRESH_TOKEN_PREFIX}{account_id}"
-
-
-class SQLAlchemyAccountRefreshPreparationGateway(AccountRefreshPreparationGateway):
-    def __init__(self, *, accounts: SQLAlchemyAccountRepository) -> None:
-        self._accounts = accounts
-
-    @override
-    def prepare(self, account_id: str, *, mode: LoginMode = LoginMode.CONSOLE) -> RefreshAccountStatus:
-        """Recheck the Account behind a refresh token before allowing rotation.
-
-        Console refresh requires a usable workspace so it cannot send a caller
-        back to a Console profile that will reject the same session. End User
-        refresh is Account-only. Neither path provisions a workspace.
-        """
-        now = naive_utc_now()
-        account = (
-            self._accounts.get(account_id)
-            if mode == LoginMode.END_USER
-            else self._accounts.load_identity(account_id, now=now)
-        )
-        if account is None:
-            return RefreshAccountStatus.NOT_FOUND
-        if account.status == AccountStatus.BANNED:
-            return RefreshAccountStatus.BANNED
-        self._accounts.touch_activity(
-            account_id,
-            now=now,
-            before=now - _ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL,
-            touch_updated_at=False,
-        )
-        return RefreshAccountStatus.READY
 
 
 class RedisEmailCodeGateway(EmailCodeGateway):

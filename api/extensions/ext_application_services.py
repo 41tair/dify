@@ -18,7 +18,7 @@ from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition
-from extensions.application_services.account import AccountServices, build_account_services
+from extensions.application_services.account import AccountServices, build_account_services, build_console_login_handoff
 from extensions.application_services.agent import (
     AgentAppServices,
     build_agent_app_repository,
@@ -166,6 +166,7 @@ from services.account.forgot_password_service import (
     FORGOT_PASSWORD_SEND_RATE_LIMIT_WINDOW_SECONDS,
 )
 from services.account.login_adapters import RedisConsoleAuthSecurityGateway
+from services.account.login_handoff import ConsoleLoginHandoff
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
@@ -506,6 +507,7 @@ class ApplicationServices:
     web_passport: WebPassportService
     web_identity: WebIdentityService
     web_login_handoff: WebLoginHandoffService
+    console_login: ConsoleLoginHandoff
     connection_selections: ConnectionSelectionService
     end_user_connection_execution: ConnectionExecutionService
     end_user_connection_runtime: ConnectionRuntimeService
@@ -1250,6 +1252,7 @@ def build_application_services(
         inner_mail=InnerMailService(dispatch=enqueue_inner_mail),
         web_identity=admission.identities,
         web_login_handoff=admission.handoff,
+        console_login=build_console_login_handoff(accounts=account_services, web=admission.handoff),
         connection_selections=build_end_user_connection_selections(database_client=database_client),
         end_user_connection_execution=ConnectionExecutionService(preflight=end_user_connection_preflight),
         end_user_connection_runtime=build_end_user_connection_runtime(
