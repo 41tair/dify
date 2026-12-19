@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import uuid4
 
+from libs.file_utils import read_up_to
 from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError, KnowledgeFSQueryImageError
 from services.knowledge_fs.image_contracts import IncomingImage, KnowledgeFSQueryImageMetadata, ServiceImageRecord
 from services.knowledge_fs.image_validation import (
@@ -88,7 +89,7 @@ class ServiceQueryImageUpload:
             )
         try:
             self.files.require_service_key(tenant_id=profile.tenant_id, api_token_id=profile.api_token_id)
-            body = file.read(QUERY_IMAGE_MAX_BYTES + 1)
+            body = read_up_to(file, QUERY_IMAGE_MAX_BYTES + 1)
             mime_type = validate_image_metadata(mime_type=file.mimetype, size=len(body))
             if detect_image_mime_type(body) != mime_type:
                 raise KnowledgeFSQueryImageError("QUERY_IMAGE_MIME_MISMATCH", "Query image MIME type does not match")

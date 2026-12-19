@@ -4629,6 +4629,7 @@ type = forbidden
 source_modules =
     controllers.openapi.knowledge_fs
     controllers.service_api.knowledge_fs
+    controllers.common.knowledge_fs_stream
 forbidden_modules =
     adapters
     configs

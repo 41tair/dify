@@ -252,12 +252,14 @@ def test_service_upload_releases_connection_before_stream_and_storage(
     _seed_token(sqlite_session)
     calls: list[str] = []
 
+    stream = BytesIO(PNG)
+
     def read(limit: int) -> bytes:
         assert isinstance(sqlite_engine.pool, QueuePool)
         assert sqlite_engine.pool.checkedout() == 0
-        assert limit == image_validation.QUERY_IMAGE_MAX_BYTES + 1
+        assert 0 < limit <= image_validation.QUERY_IMAGE_MAX_BYTES + 1 - stream.tell()
         calls.append("read")
-        return PNG
+        return stream.read(min(limit, 8))
 
     def save(_key: str, data: bytes) -> None:
         assert isinstance(sqlite_engine.pool, QueuePool)
@@ -267,7 +269,26 @@ def test_service_upload_releases_connection_before_stream_and_storage(
 
     monkeypatch.setattr(storage, "save", save)
     uploads.upload(profile=PROFILE, file=IncomingImage("input.png", "image/png", read))
-    assert calls == ["read", "save"]
+    assert calls == ["read", "read", "read", "save"]
+
+
+def test_short_reads_cannot_bypass_query_image_limit(
+    uploads: ServiceQueryImageUpload, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects = _install(monkeypatch)
+    _seed_token(sqlite_session)
+    monkeypatch.setattr(image_validation, "QUERY_IMAGE_MAX_BYTES", len(PNG))
+    monkeypatch.setattr(service_query_image_upload, "QUERY_IMAGE_MAX_BYTES", len(PNG))
+    stream = BytesIO(PNG + b"trailing bytes")
+
+    def read(limit: int) -> bytes:
+        return stream.read(min(limit, 8))
+
+    with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
+        uploads.upload(profile=PROFILE, file=IncomingImage("input.png", "image/png", read))
+    assert error.value.status_code == 413
+    assert stream.tell() == len(PNG) + 1
+    assert not objects
 
 
 def test_missing_key_rejects_upload_before_consuming_stream(uploads: ServiceQueryImageUpload) -> None:

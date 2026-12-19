@@ -635,7 +635,7 @@ def test_service_query_stream_passes_validated_filters_as_wire_values() -> None:
 def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_contracts() -> None:
     remote = RecordingRemote()
     broker = RecordingBroker()
-    facade = KnowledgeFSDataFacade(image_references=UnexpectedImageReferences(), broker=broker, remote=remote)  # type: ignore[arg-type]
+    facade = KnowledgeFSDataFacade(image_references=UnexpectedImageReferences(), broker=broker, remote=remote)
     common: _FacadeScope = {
         "tenant_id": "tenant-1",
         "account_id": "account-1",
@@ -719,7 +719,7 @@ def test_knowledge_fs_commands_use_independent_manifest_operations_and_query_con
 
 def test_facade_propagates_remote_io_failure() -> None:
     facade = KnowledgeFSDataFacade(
-        image_references=UnexpectedImageReferences(),  # type: ignore[arg-type]
+        image_references=UnexpectedImageReferences(),
         broker=RecordingBroker(),
         remote=RecordingRemote(),
     )
@@ -733,7 +733,7 @@ def test_facade_propagates_remote_io_failure() -> None:
     assert len(result.data) == 1
 
     failing = KnowledgeFSDataFacade(
-        image_references=UnexpectedImageReferences(),  # type: ignore[arg-type]
+        image_references=UnexpectedImageReferences(),
         broker=RecordingBroker(),
         remote=FailingRemote(),
     )
@@ -747,7 +747,7 @@ def test_facade_propagates_remote_io_failure() -> None:
 
 def test_active_settings_revision_conflict_is_actionable_without_remote_mutation() -> None:
     remote = ActiveSettingsRemote()
-    facade = KnowledgeFSDataFacade(image_references=UnexpectedImageReferences(), broker=ServiceBroker(), remote=remote)  # type: ignore[arg-type]
+    facade = KnowledgeFSDataFacade(image_references=UnexpectedImageReferences(), broker=ServiceBroker(), remote=remote)
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
         facade.update_service_settings(
             profile=SERVICE_PROFILE,
@@ -771,7 +771,7 @@ def test_active_settings_use_durable_profile_migration_routes() -> None:
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=embedding_remote,
-    )  # type: ignore[arg-type]
+    )
 
     embedding_result = embedding_facade.update_service_settings(
         profile=SERVICE_PROFILE,
@@ -804,7 +804,7 @@ def test_active_settings_use_durable_profile_migration_routes() -> None:
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=retrieval_remote,
-    )  # type: ignore[arg-type]
+    )
     retrieval_profile = KnowledgeFSProductRetrievalProfile(
         default_mode="research",
         reasoning_model=KnowledgeFSProfileModelSelection(
@@ -900,7 +900,7 @@ def test_active_settings_accept_direct_unpublished_profile_activation() -> None:
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=remote,
-    )  # type: ignore[arg-type]
+    )
 
     result = facade.update_service_settings(
         profile=SERVICE_PROFILE,
@@ -949,7 +949,7 @@ def test_setup_required_settings_without_active_profile_use_product_settings_rou
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=remote,
-    )  # type: ignore[arg-type]
+    )
 
     result = facade.update_service_settings(
         profile=SERVICE_PROFILE,
@@ -1020,7 +1020,7 @@ def test_setup_required_settings_with_existing_profiles_use_migration_route() ->
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=remote,
-    )  # type: ignore[arg-type]
+    )
 
     result = facade.update_service_settings(
         profile=SERVICE_PROFILE,
@@ -1070,7 +1070,7 @@ def test_failed_candidate_with_active_profiles_uses_the_migration_route() -> Non
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=remote,
-    )  # type: ignore[arg-type]
+    )
 
     result = facade.update_service_settings(
         profile=SERVICE_PROFILE,
@@ -1100,7 +1100,7 @@ def test_active_settings_reject_concurrent_profile_migrations() -> None:
         image_references=UnexpectedImageReferences(),
         broker=ServiceBroker(),
         remote=remote,
-    )  # type: ignore[arg-type]
+    )
 
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
         facade.update_service_settings(
@@ -1163,7 +1163,7 @@ def test_settings_dto_rejects_fast_threshold_without_rerank() -> None:
 def test_advanced_facade_binds_child_resources_parent_space_and_idempotency() -> None:
     remote = RecordingRemote()
     broker = RecordingBroker()
-    facade = KnowledgeFSDataFacade(image_references=UnexpectedImageReferences(), broker=broker, remote=remote)  # type: ignore[arg-type]
+    facade = KnowledgeFSDataFacade(image_references=UnexpectedImageReferences(), broker=broker, remote=remote)
 
     source = facade.update_source(
         tenant_id="tenant-1",

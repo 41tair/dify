@@ -432,6 +432,21 @@ class TestKnowledgeFsProductControllersCases:
             ), path
 
     @staticmethod
+    @pytest.mark.parametrize("started", [False, True])
+    def test_query_stream_closes_on_early_disconnect(started: bool) -> None:
+        closed: list[str] = []
+        response = service_resources.knowledge_fs_stream_response(
+            KnowledgeFSRemoteSSEResponse(
+                status_code=200, headers=(), chunks=iter((b"one", b"two")), close=lambda: closed.append("closed")
+            )
+        )
+        if started:
+            assert next(iter(response.response)) == b"one"
+        response.close()
+        response.close()
+        assert closed == ["closed"]
+
+    @staticmethod
     def test_service_query_stream_proxy_forwards_only_the_admitted_capability(
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:

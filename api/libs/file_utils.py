@@ -1,4 +1,28 @@
+from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
+from typing import Protocol
+
+
+class ByteReader(Protocol):
+    @property
+    def read(self) -> Callable[[int], bytes]:
+        """Read up to size bytes, returning empty bytes only at EOF."""
+        ...
+
+
+def read_up_to(stream: ByteReader, byte_count: int) -> bytes:
+    """Read a blocking stream until EOF or the byte budget, tolerating short reads without closing the stream."""
+    if byte_count < 0:
+        raise ValueError("byte_count must be non-negative")
+
+    buffer = BytesIO()
+    while buffer.tell() < byte_count:
+        chunk = stream.read(byte_count - buffer.tell())
+        if not chunk:
+            break
+        buffer.write(chunk)
+    return buffer.getvalue()
 
 
 def search_file_upwards(
