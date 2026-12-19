@@ -4,12 +4,13 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.orm import Session
 
-from fields.snippet_fields import snippet_list_item_response, snippet_response
+from fields.snippet_fields import SnippetListItemResponse, SnippetResponse
 from models.account import Account
 from models.enums import TagType
 from models.model import Tag, TagBinding
 from models.snippet import CustomizedSnippet, SnippetType
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowKind, WorkflowType
+from repositories.snippet.console import detail_record, list_record
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 WORKFLOW_ID = "22222222-2222-2222-2222-222222222222"
@@ -41,7 +42,7 @@ def test_snippet_list_fields_include_author_name(sqlite_session: Session) -> Non
     sqlite_session.add_all([account, snippet])
     sqlite_session.flush()
 
-    result = snippet_list_item_response(snippet, session=sqlite_session).model_dump(mode="json")
+    result = SnippetListItemResponse.model_validate(list_record(snippet, sqlite_session)).model_dump(mode="json")
 
     assert result["author_name"] == "Alice"
 
@@ -51,7 +52,8 @@ def populated_snippet(sqlite_session: Session) -> CustomizedSnippet:
     """Persist a snippet plus the workflow, accounts and tag its response resolves."""
     workflow = Workflow(
         tenant_id=TENANT_ID,
-        app_id=APP_ID,
+        app_id=SNIPPET_ID,
+        kind=WorkflowKind.SNIPPET,
         type=WorkflowType.WORKFLOW,
         version="1",
         graph=json.dumps({"nodes": [{"id": "llm-1"}], "edges": []}),
@@ -91,7 +93,7 @@ def populated_snippet(sqlite_session: Session) -> CustomizedSnippet:
 def test_snippet_response_resolves_fields_from_the_given_session(
     populated_snippet: CustomizedSnippet, sqlite_session: Session
 ) -> None:
-    result = snippet_response(populated_snippet, session=sqlite_session).model_dump(mode="json")
+    result = SnippetResponse.model_validate(detail_record(populated_snippet, sqlite_session)).model_dump(mode="json")
 
     assert result["graph"] == {"nodes": [{"id": "llm-1"}], "edges": []}
     assert result["input_fields"] == [{"variable": "query"}]
@@ -103,10 +105,32 @@ def test_snippet_response_resolves_fields_from_the_given_session(
 def test_snippet_list_item_resolves_author_and_tags_from_the_given_session(
     populated_snippet: CustomizedSnippet, sqlite_session: Session
 ) -> None:
-    result = snippet_list_item_response(populated_snippet, session=sqlite_session).model_dump(mode="json")
+    result = SnippetListItemResponse.model_validate(list_record(populated_snippet, sqlite_session)).model_dump(
+        mode="json"
+    )
 
     assert result["author_name"] == "Ada"
     assert [tag["name"] for tag in result["tags"]] == ["Reusable"]
     # The list row carries the raw audit ids; only the detail response resolves them to accounts.
     assert result["created_by"] == ACCOUNT_1_ID
     assert result["updated_by"] == ACCOUNT_2_ID
+
+
+@pytest.mark.parametrize("mismatch", ["tenant", "app", "kind", "missing", "unpublished"])
+def test_detail_hides_unrelated_workflow_graph(
+    populated_snippet: CustomizedSnippet, sqlite_session: Session, mismatch: str
+) -> None:
+    workflow = sqlite_session.get(Workflow, WORKFLOW_ID)
+    assert workflow is not None
+    if mismatch == "tenant":
+        workflow.tenant_id = "other-tenant"
+    elif mismatch == "app":
+        workflow.app_id = APP_ID
+    elif mismatch == "kind":
+        workflow.kind = WorkflowKind.STANDARD
+    elif mismatch == "missing":
+        sqlite_session.delete(workflow)
+    else:
+        populated_snippet.workflow_id = None
+    sqlite_session.flush()
+    assert detail_record(populated_snippet, sqlite_session)["graph"] == {}

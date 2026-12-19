@@ -1016,7 +1016,7 @@ def test_trigger_target_template_is_rejected_even_with_snippet_input_fields(
         input_fields=json.dumps([{"variable": "query", "type": "text-input"}]),
     )
     monkeypatch.setattr(
-        "services.evaluation_service.SnippetService.get_published_workflow",
+        "services.evaluation_service.SnippetRepository.get_published_workflow",
         lambda *_args, **_kwargs: trigger_workflow,
     )
 
@@ -1038,11 +1038,11 @@ def test_snippet_template_uses_saved_input_fields_without_a_workflow(
         input_fields=json.dumps(input_fields),
     )
     monkeypatch.setattr(
-        "services.evaluation_service.SnippetService.get_published_workflow",
+        "services.evaluation_service.SnippetRepository.get_published_workflow",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "services.evaluation_service.SnippetService.get_draft_workflow",
+        "services.evaluation_service.SnippetRepository.get_draft_workflow",
         lambda *_args, **_kwargs: None,
     )
 

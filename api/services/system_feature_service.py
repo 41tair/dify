@@ -252,6 +252,11 @@ class SystemFeatureService:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ENABLE_TRIAL_APP
 
     @staticmethod
+    def uses_snippet_archive_storage() -> bool:
+        """Only Cloud deployments with archive storage enabled own archived snippet objects."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and dify_config.ARCHIVE_STORAGE_ENABLED
+
+    @staticmethod
     def use_archive_storage_for_log_export() -> bool:
         """Use the archive export bucket for Console CSVs on Cloud."""
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD

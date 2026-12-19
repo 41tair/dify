@@ -10,6 +10,16 @@ from redis import Redis
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.snippet import dsl as snippet_dsl_service
+from adapters.snippet.dsl import (
+    CURRENT_DSL_VERSION,
+    IMPORT_INFO_REDIS_EXPIRY,
+    ImportMode,
+    ImportStatus,
+    SnippetDslService,
+    SnippetPendingData,
+)
+from extensions.ext_redis import RedisClientWrapper
 from graphon.nodes import BuiltinNodeTypes
 from models import Account
 from models.agent import (
@@ -23,22 +33,12 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowKind
+from repositories.snippet.store import SnippetRepository
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from services import snippet_dsl_service
 from services.agent.dsl_entities import parse_agent_node_graph
 from services.entities.dsl_entities import OLDER_DSL_VERSION_WARNING_CODE
-from services.snippet_dsl_service import (
-    CURRENT_DSL_VERSION,
-    IMPORT_INFO_REDIS_EXPIRY,
-    ImportMode,
-    ImportStatus,
-    SnippetDslService,
-    SnippetPendingData,
-)
-from services.snippet_service import SnippetService
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file, make_workflow
 
 SQLITE_MODELS = (CustomizedSnippet,)
@@ -47,27 +47,26 @@ pytestmark = [
     pytest.mark.parametrize("sqlite_session", [SQLITE_MODELS], indirect=True),
 ]
 
-type PendingCache = tuple[Redis[bytes], dict[str, bytes], list[tuple[object, ...]]]
+type PendingCache = tuple[RedisClientWrapper, dict[str, bytes], list[tuple[object, ...]]]
 
 
 @pytest.fixture
 def snippets(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
-) -> SnippetService:
+) -> SnippetRepository:
     """Bind the shared snippet service to the caller-owned DSL transaction."""
-    service = SnippetService(
+    service = SnippetRepository(
         session_maker=sqlite_session_factory,
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
-        workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
     )
     return service.with_session(sqlite_session)
 
 
 @pytest.fixture
-def service(sqlite_session: Session, snippets: SnippetService) -> SnippetDslService:
+def service(sqlite_session: Session, snippets: SnippetRepository, pending_cache: PendingCache) -> SnippetDslService:
     """Create the service with a real caller-owned SQLite session."""
-    return SnippetDslService(session=sqlite_session, snippets=snippets)
+    return SnippetDslService(session=sqlite_session, snippets=snippets, redis=pending_cache[0])
 
 
 @pytest.fixture
@@ -94,8 +93,9 @@ def pending_cache(monkeypatch: pytest.MonkeyPatch) -> Iterator[PendingCache]:
 
     with Redis() as client:
         monkeypatch.setattr(client, "execute_command", execute_command)
-        monkeypatch.setattr("services.snippet_dsl_service.redis_client", client)
-        yield client, values, commands
+        redis = RedisClientWrapper()
+        redis.initialize(client)
+        yield redis, values, commands
 
 
 @pytest.fixture
@@ -234,7 +234,7 @@ def test_import_snippet_returns_failed_when_yaml_url_fetch_fails(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
+        "adapters.snippet.dsl.ssrf_proxy.get",
         lambda *_args, **_kwargs: httpx.Response(404, text="not found"),
     )
 
@@ -251,9 +251,9 @@ def test_import_snippet_returns_failed_when_yaml_url_fetch_fails(
 def test_import_snippet_rejects_oversized_yaml_url_content(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("services.snippet_dsl_service.DSL_MAX_SIZE", 3)
+    monkeypatch.setattr("adapters.snippet.dsl.DSL_MAX_SIZE", 3)
     monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
+        "adapters.snippet.dsl.ssrf_proxy.get",
         lambda *_args, **_kwargs: httpx.Response(200, content=b"too large"),
     )
 
@@ -270,9 +270,9 @@ def test_import_snippet_rejects_oversized_yaml_url_content(
 def test_import_snippet_rejects_oversized_yaml_url_bytes_before_decode(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("services.snippet_dsl_service.DSL_MAX_SIZE", 1)
+    monkeypatch.setattr("adapters.snippet.dsl.DSL_MAX_SIZE", 1)
     monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
+        "adapters.snippet.dsl.ssrf_proxy.get",
         lambda *_args, **_kwargs: httpx.Response(200, content=b"\xff\xff"),
     )
 
@@ -290,7 +290,7 @@ def test_import_snippet_returns_decode_error_for_invalid_yaml_url_bytes(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "services.snippet_dsl_service.ssrf_proxy.get",
+        "adapters.snippet.dsl.ssrf_proxy.get",
         lambda *_args, **_kwargs: httpx.Response(200, content=b"\xff"),
     )
 
@@ -310,7 +310,7 @@ def test_import_snippet_returns_failed_when_yaml_url_fetch_raises(
     def fail_request(*_args: object, **_kwargs: object) -> NoReturn:
         raise RuntimeError("network down")
 
-    monkeypatch.setattr("services.snippet_dsl_service.ssrf_proxy.get", fail_request)
+    monkeypatch.setattr("adapters.snippet.dsl.ssrf_proxy.get", fail_request)
 
     result = service.import_snippet(
         account=_account(),
@@ -325,7 +325,7 @@ def test_import_snippet_returns_failed_when_yaml_url_fetch_raises(
 def test_import_snippet_rejects_oversized_yaml_content(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("services.snippet_dsl_service.DSL_MAX_SIZE", 1)
+    monkeypatch.setattr("adapters.snippet.dsl.DSL_MAX_SIZE", 1)
 
     result = service.import_snippet(
         account=_account(),
@@ -616,7 +616,7 @@ def test_confirm_import_returns_failed_when_pending_data_missing(service: Snippe
 def test_confirm_import_returns_failed_for_invalid_pending_payload(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("services.snippet_dsl_service.redis_client.get", Mock(return_value=object()))
+    monkeypatch.setattr(service._redis, "get", Mock(return_value=object()))
 
     result = service.confirm_import(import_id="bad", account=_account())
 
@@ -626,7 +626,7 @@ def test_confirm_import_returns_failed_for_invalid_pending_payload(
 
 def test_confirm_import_is_scoped_to_its_owner(
     service: SnippetDslService,
-    snippets: SnippetService,
+    snippets: SnippetRepository,
     monkeypatch: pytest.MonkeyPatch,
     pending_cache: PendingCache,
     sqlite_session: Session,
@@ -660,7 +660,7 @@ workflow:
         pytest.fail("Unauthorized pending imports must not reach YAML parsing")
 
     with monkeypatch.context() as unauthorized:
-        unauthorized.setattr("services.snippet_dsl_service.yaml.safe_load", forbidden_yaml_load)
+        unauthorized.setattr("adapters.snippet.dsl.yaml.safe_load", forbidden_yaml_load)
         assert service.confirm_import(import_id="import-1", account=account).status == ImportStatus.FAILED
         assert commands == [("GET", redis_key)]
         values[redis_key] = pending.model_dump_json().encode()
@@ -787,7 +787,7 @@ def test_check_dependencies_returns_generated_dependencies(
 
 def test_create_or_update_snippet_updates_existing_snippet_and_syncs_workflow(
     service: SnippetDslService,
-    snippets: SnippetService,
+    snippets: SnippetRepository,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
 ) -> None:
@@ -860,7 +860,7 @@ def test_create_or_update_snippet_updates_existing_snippet_and_syncs_workflow(
 
 def test_create_or_update_snippet_creates_new_snippet_and_flushes(
     service: SnippetDslService,
-    snippets: SnippetService,
+    snippets: SnippetRepository,
     sqlite_session: Session,
 ) -> None:
     result = service._create_or_update_snippet(

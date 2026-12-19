@@ -52,7 +52,6 @@ from graphon.variables.segments import ArrayFileSegment, FileSegment
 from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
-from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
@@ -461,62 +460,6 @@ class TestWorkflowAppGeneratorCases:
         assert recorder.events == []
 
     @staticmethod
-    def test_ensure_snippet_start_node_in_worker_returns_standard_workflow_without_lookup(
-        sqlite_session: Session,
-    ) -> None:
-        workflow = _workflow_app_generator_workflow()
-        sqlite_session.add(workflow)
-        sqlite_session.commit()
-
-        result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(session=sqlite_session, workflow=workflow)
-
-        assert result is workflow
-
-    @staticmethod
-    def test_ensure_snippet_start_node_in_worker_returns_snippet_workflow_when_snippet_missing(
-        sqlite_session: Session,
-    ) -> None:
-        workflow = _workflow_app_generator_workflow(app_id="snippet-1", tenant_id="tenant-1", kind=WorkflowKind.SNIPPET)
-        other_tenant_snippet = CustomizedSnippet(
-            id="snippet-1",
-            tenant_id="tenant-2",
-            name="Other tenant snippet",
-            description="",
-            type="node",
-        )
-        sqlite_session.add_all([workflow, other_tenant_snippet])
-        sqlite_session.commit()
-
-        result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(session=sqlite_session, workflow=workflow)
-
-        assert result is workflow
-
-    @staticmethod
-    def test_ensure_snippet_start_node_in_worker_applies_snippet_start_injection(
-        monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
-        workflow = _workflow_app_generator_workflow(app_id="snippet-1", tenant_id="tenant-1", kind=WorkflowKind.SNIPPET)
-        snippet = CustomizedSnippet(
-            id="snippet-1",
-            tenant_id="tenant-1",
-            name="Matching snippet",
-            description="",
-            type="node",
-        )
-        sqlite_session.add_all([workflow, snippet])
-        sqlite_session.commit()
-        ensure_start_node = MagicMock(return_value=workflow)
-        monkeypatch.setattr(
-            "services.snippet_generate_service.SnippetGenerateService.ensure_start_node_for_worker",
-            ensure_start_node,
-        )
-
-        result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(session=sqlite_session, workflow=workflow)
-
-        assert result is workflow
-        ensure_start_node.assert_called_once_with(workflow, snippet)
-
-    @staticmethod
     def test_generate_includes_parent_trace_context_in_extras(
         monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
     ) -> None:
@@ -918,7 +861,6 @@ class TestWorkflowAppGeneratorCases:
 
 
 TENANT_ID = "00000000-0000-0000-0000-000000000001"
-OTHER_TENANT_ID = "00000000-0000-0000-0000-000000000002"
 APP_ID = "00000000-0000-0000-0000-000000000003"
 WORKFLOW_ID = "00000000-0000-0000-0000-000000000004"
 END_USER_ID = "00000000-0000-0000-0000-000000000005"
@@ -1033,24 +975,6 @@ def _persist_end_user(session: Session) -> EndUser:
     session.add(end_user)
     session.commit()
     return end_user
-
-
-def _persist_snippet(
-    session: Session,
-    *,
-    snippet_id: str,
-    tenant_id: str = TENANT_ID,
-) -> CustomizedSnippet:
-    snippet = CustomizedSnippet(
-        id=snippet_id,
-        tenant_id=tenant_id,
-        name="Snippet",
-        description=None,
-        type="node",
-    )
-    session.add(snippet)
-    session.commit()
-    return snippet
 
 
 class TestAppGeneratorExtraCases:
@@ -1283,55 +1207,6 @@ class TestAppGeneratorExtraCases:
             worker_thread.join.assert_not_called()
             assert list(managed_stream) == [{"event": "workflow_finished"}]
             worker_thread.join.assert_called_once_with(timeout=300)
-
-        def test_ensure_snippet_start_node_returns_original_for_non_snippet_workflow(
-            self,
-            unbound_session: Session,
-        ):
-            workflow = _app_generator_extra_workflow()
-
-            result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(
-                session=unbound_session,
-                workflow=workflow,
-            )
-
-            assert result is workflow
-
-        def test_ensure_snippet_start_node_returns_original_when_snippet_is_from_another_tenant(
-            self,
-            sqlite_session: Session,
-        ):
-            workflow = _persist_workflow(sqlite_session, kind=WorkflowKind.SNIPPET)
-            _persist_snippet(sqlite_session, snippet_id=APP_ID, tenant_id=OTHER_TENANT_ID)
-
-            result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(
-                session=sqlite_session,
-                workflow=workflow,
-            )
-
-            assert result is workflow
-
-        def test_ensure_snippet_start_node_delegates_when_snippet_exists(
-            self,
-            monkeypatch: pytest.MonkeyPatch,
-            sqlite_session: Session,
-        ):
-            workflow = _persist_workflow(sqlite_session, kind=WorkflowKind.SNIPPET)
-            snippet = _persist_snippet(sqlite_session, snippet_id=APP_ID)
-            injected_workflow = _app_generator_extra_workflow(workflow_id="workflow-injected")
-            ensure_start_node = Mock(return_value=injected_workflow)
-            monkeypatch.setattr(
-                "services.snippet_generate_service.SnippetGenerateService.ensure_start_node_for_worker",
-                ensure_start_node,
-            )
-
-            result = WorkflowAppGenerator._ensure_snippet_start_node_in_worker(
-                session=sqlite_session,
-                workflow=workflow,
-            )
-
-            assert result is injected_workflow
-            ensure_start_node.assert_called_once_with(workflow, snippet)
 
         def test_single_iteration_generate_validates_args(self, sqlite_session: Session):
             generator = WorkflowAppGenerator(

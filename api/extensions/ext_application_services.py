@@ -14,6 +14,7 @@ from adapters.app.generation import AppGenerateService
 from adapters.explore_generation import AppGenerateServiceRuntime
 from adapters.mcp_providers import MCPRemote
 from adapters.openapi_runs import OpenApiGenerationRuntime, emit_app_run
+from adapters.snippet.generation import SnippetGenerateService
 from adapters.trigger.client import PluginTriggerClient
 from adapters.webapp.parameters import app_parameter_limits
 from clients.mcp.provider import MCPProviderEntity
@@ -124,6 +125,7 @@ from extensions.application_services.rbac import RBACServices, build_rbac_servic
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.application_services.retention import build_retention_services
 from extensions.application_services.skills import build_skill_assistant, build_skill_reads, build_skill_writes
+from extensions.application_services.snippet import build_snippets
 from extensions.application_services.system import (
     build_code_based_extension_service,
     build_feature_queries,
@@ -186,6 +188,7 @@ from repositories.recommended_app_catalog_repository import DatabaseRecommendedA
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
+from repositories.snippet.store import SnippetRepository
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
 from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourStateRepository
 from repositories.tag_repository import TagRepository
@@ -355,8 +358,7 @@ from services.setup_service import SetupService
 from services.skills.assistant import SkillAssistant
 from services.skills.reads import SkillReads
 from services.skills.writes import SkillWrites
-from services.snippet_generate_service import SnippetGenerateService
-from services.snippet_service import SnippetService
+from services.snippet.application import SnippetApplication
 from services.step_by_step_tour_service import StepByStepTourService
 from services.system_feature_service import SystemFeatureService
 from services.tag_application_service import TagApplicationService
@@ -435,7 +437,8 @@ class ApplicationServices:
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
-    snippets: SnippetService
+    snippet_console: SnippetApplication
+    snippets: SnippetRepository
     draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
     public_generation: PublicGenerationService
@@ -803,11 +806,6 @@ def build_application_services(
     workflow_drafts = build_workflow_drafts(
         database_client=database_client, redis=redis, retirement=workflow_agent_retirement
     )
-    snippets = SnippetService(
-        session_maker=database_client,
-        node_executions=workflow_node_execution_repository,
-        workflow_runs=workflow_run_query_repository,
-    )
     account_services = build_account_services(
         database_client=database_client,
         deployment_edition=deployment_edition,
@@ -944,6 +942,16 @@ def build_application_services(
         remote_files=remote_file_service,
     )
     webhooks, inbox = build_human_input_webhooks(database_client, human_input_commands.frozen)
+    snippet_console, snippets, snippet_generation = build_snippets(
+        sessions=database_client,
+        nodes=workflow_node_execution_repository,
+        tags=tags,
+        accounts=account_services.identity,
+        redis=redis,
+        workflows=workflow_service,
+        retrieval=knowledge.retrieval,
+        tasks=app_tasks,
+    )
     return ApplicationServices(
         human_input_webhooks=webhooks,
         skill_reads=skill_reads,
@@ -1042,19 +1050,15 @@ def build_application_services(
             execution_driver=WorkflowRunAgg.run,
             knowledge_retrieval=knowledge.retrieval,
         ),
+        snippet_console=snippet_console,
         snippets=snippets,
+        snippet_generation=snippet_generation,
         draft_variables=build_draft_variable_services(
             database_client=database_client,
             app_owners=console_apps,
             definition_apps=console_apps,
             node_executions=workflow_node_execution_repository,
             storage=storage,
-        ),
-        snippet_generation=SnippetGenerateService(
-            snippets=snippets,
-            workflows=workflow_service,
-            session_factory=database_client,
-            knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
         workflow_composer=workflow_composer,
