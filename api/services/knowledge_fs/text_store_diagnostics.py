@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 import httpx
 import requests
 
-from core.logging.context import get_request_id
+from machinery.logging_context import get_request_id
 
 if TYPE_CHECKING:
     from services.knowledge_fs.text_store import TextPayload

@@ -30,7 +30,7 @@ def setup_service(monkeypatch: pytest.MonkeyPatch) -> Mock:
 @pytest.fixture
 def app() -> DifyApp:
     app = DifyApp(__name__)
-    app.config["TESTING"] = True
+    app.config.update(TESTING=True, SECRET_KEY="test-secret")
     ext_fastopenapi.init_app(app)
     return app
 
@@ -68,7 +68,9 @@ def test_console_setup_fastopenapi_get_finished_without_setup_time(app: DifyApp,
     [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE],
     ids=["community", "enterprise"],
 )
+@pytest.mark.parametrize("validated", [False, True])
 def test_console_setup_fastopenapi_post_success(
+    validated: bool,
     app: DifyApp,
     setup_service: Mock,
     monkeypatch: pytest.MonkeyPatch,
@@ -76,7 +78,6 @@ def test_console_setup_fastopenapi_post_success(
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=deployment_edition)
-    monkeypatch.setattr(setup_controller, "is_init_validated", lambda: True)
     mark_setup_completed = Mock()
     monkeypatch.setattr(setup_controller, "mark_setup_completed", mark_setup_completed)
     payload = {
@@ -86,7 +87,11 @@ def test_console_setup_fastopenapi_post_success(
         "language": "en-US",
     }
 
-    response = app.test_client().post(
+    client = app.test_client()
+    if validated:
+        with client.session_transaction() as browser:
+            browser["is_init_validated"] = True
+    response = client.post(
         "/console/api/setup",
         json=payload,
         headers={"CF-Connecting-IP": "198.51.100.7"},
@@ -103,7 +108,7 @@ def test_console_setup_fastopenapi_post_success(
             ip_address="203.0.113.7",
             language="en-US",
         ),
-        initialization_validated=True,
+        session_validated=validated,
     )
     mark_setup_completed.assert_called_once_with()
 
@@ -195,7 +200,6 @@ def test_console_setup_translates_service_errors_to_controller_errors(
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    monkeypatch.setattr(setup_controller, "is_init_validated", lambda: False)
     mark_setup_completed = Mock()
     monkeypatch.setattr(setup_controller, "mark_setup_completed", mark_setup_completed)
     setup_service.initialize.side_effect = service_error
@@ -227,7 +231,6 @@ def test_console_setup_fastopenapi_does_not_mark_setup_completed_when_service_fa
     config_overrides: Callable[..., None],
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-    monkeypatch.setattr(setup_controller, "is_init_validated", lambda: True)
     mark_setup_completed = Mock()
     monkeypatch.setattr(setup_controller, "mark_setup_completed", mark_setup_completed)
     setup_service.initialize.side_effect = RuntimeError("provision failed")

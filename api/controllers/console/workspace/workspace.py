@@ -29,7 +29,7 @@ from controllers.console.error import (
 from controllers.console.flask_admission import console_account_admission, console_admin_admission
 from controllers.console.workspace.error import CurrentWorkspaceArchivedError
 from controllers.console.wraps import model_validate
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -45,6 +45,7 @@ from services.errors.workspace import (
     WorkspaceOwnerNotFoundError,
     WorkspacesLimitExceededError,
 )
+from services.system_feature_service import SystemFeatureService
 from services.workspace.contracts import WorkspaceCustomConfigChanges
 
 
@@ -248,7 +249,7 @@ class WorkspaceActivationApi(Resource):
     @console_ns.expect(console_ns.models[WorkspaceActivationPayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Workspace ready", console_ns.models[WorkspaceActivationResponse.__name__])
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.requires_first_workspace_activation,
         require_active_workspace=False,
         require_initialized=False,
     )
@@ -394,7 +395,7 @@ class WorkspacePermissionApi(Resource):
     """Get workspace permissions for the current workspace."""
 
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[WorkspacePermissionResponse.__name__])
-    @console_account_admission(editions=frozenset({DeploymentEdition.ENTERPRISE}))
+    @console_account_admission(capability=SystemFeatureService.supports_workspace_permissions)
     def get(self, context: RequestContext):
         permission = application_services().workspaces.management.permission(context)
         return dump_response(WorkspacePermissionResponse, permission), HTTPStatus.OK

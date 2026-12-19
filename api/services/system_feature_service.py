@@ -101,14 +101,14 @@ class SystemFeatureService:
         return edition == DeploymentEdition.ENTERPRISE
 
     @staticmethod
-    def has_account_billing(*, deployment_edition: DeploymentEdition) -> bool:
+    def has_account_billing(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Return whether account and workspace lifecycle operations use hosted billing."""
-        return deployment_edition == DeploymentEdition.CLOUD
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
 
     @staticmethod
-    def requires_first_workspace_activation(*, deployment_edition: DeploymentEdition) -> bool:
+    def requires_first_workspace_activation(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Return whether Builder workspace creation is deferred until explicit activation."""
-        return deployment_edition == DeploymentEdition.CLOUD
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
 
     @staticmethod
     def uses_console_signin_turnstile(*, deployment_edition: DeploymentEdition) -> bool:
@@ -122,6 +122,48 @@ class SystemFeatureService:
         External discovery routes and authenticated external subjects require the same capability.
         """
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def requires_setup(*, deployment_edition: DeploymentEdition | None = None) -> bool:
+        """Use the supplied or current deployment to decide whether local bootstrap is required."""
+        return (deployment_edition or dify_config.DEPLOYMENT_EDITION) != DeploymentEdition.CLOUD
+
+    @staticmethod
+    def supports_workspace_permissions() -> bool:
+        """Only Enterprise exposes workspace invitation and transfer policy flags."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def supports_organization_contacts() -> bool:
+        """Only Enterprise exposes organization and platform contact lookups."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
+    @staticmethod
+    def supports_network_access_groups() -> bool:
+        """Return whether this deployment manages network access groups."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def supports_workflow_run_archives() -> bool:
+        """Return deployment availability before checking the workspace subscription."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @staticmethod
+    def records_utm() -> bool:
+        """Only hosted deployments collect campaign attribution."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
+    @classmethod
+    def allows_console_license_access(cls) -> bool:
+        """Reject revoking license states, allowing deployments without a license.
+
+        Read only the current status. Propagate lookup failures without granting access.
+        """
+        return cls.get_license_status() not in (
+            feature_entities.LicenseStatus.INACTIVE,
+            feature_entities.LicenseStatus.EXPIRED,
+            feature_entities.LicenseStatus.LOST,
+        )
 
     @classmethod
     def get_license_status(cls) -> feature_entities.LicenseStatus:

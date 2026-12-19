@@ -41,9 +41,6 @@ from controllers.console.wraps import (
     is_admin_or_owner_required,
     local_plugin_package_paid_plan_required,
     model_validate,
-    only_edition_cloud,
-    only_edition_enterprise,
-    only_edition_self_hosted,
     plugin_debugging_paid_plan_required,
     rbac_permission_required,
     setup_required,
@@ -53,6 +50,7 @@ from controllers.console.wraps import (
     with_current_user_id,
 )
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi, register_external_error_handlers
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
@@ -810,62 +808,6 @@ class TestValidateRequest:
 class TestEditionChecks:
     """Test edition-specific decorators"""
 
-    def test_only_edition_cloud_allows_cloud_edition(self, config_overrides: Callable[..., None]):
-        """Test cloud edition decorator allows CLOUD edition"""
-
-        # Arrange
-        @only_edition_cloud
-        def cloud_view():
-            return "cloud_success"
-
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
-        result = cloud_view()
-
-        # Assert
-        assert result == "cloud_success"
-
-    def test_only_edition_cloud_rejects_other_editions(self):
-        """Test cloud edition decorator rejects non-CLOUD editions"""
-        # Arrange
-        app = Flask(__name__)
-
-        @only_edition_cloud
-        def cloud_view():
-            return "cloud_success"
-
-        # Act & Assert
-        with app.test_request_context():
-            with pytest.raises(HTTPException) as exc_info:
-                cloud_view()
-            assert exc_info.value.code == 404
-
-    def test_only_edition_enterprise_allows_enterprise_edition(self, config_overrides: Callable[..., None]):
-        """Test enterprise edition decorator allows the ENTERPRISE edition."""
-
-        # Arrange
-        @only_edition_enterprise
-        def enterprise_view():
-            return "enterprise_success"
-
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
-        result = enterprise_view()
-
-        # Assert
-        assert result == "enterprise_success"
-
-    def test_only_edition_self_hosted_allows_self_hosted(self):
-        """Test self-hosted edition decorator allows the COMMUNITY edition."""
-
-        # Arrange
-        @only_edition_self_hosted
-        def self_hosted_view():
-            return "self_hosted_success"
-
-        result = self_hosted_view()
-
-        # Assert
-        assert result == "self_hosted_success"
-
     @pytest.mark.parametrize(
         "edition",
         [DeploymentEdition.ENTERPRISE, DeploymentEdition.CLOUD],
@@ -1503,12 +1445,32 @@ class TestCloudUtmRecord:
 class TestSystemSetup:
     """Test system setup decorator"""
 
+    @pytest.fixture(autouse=True)
+    def _installation(self, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Exercise the composed installation repository with the test database."""
+        monkeypatch.setattr(wraps_module, "application_services", lambda: application_service_graph)
+
     @staticmethod
     def _complete_setup(session: Session) -> DifySetup:
         setup = DifySetup(version="1.0")
         session.add(setup)
         session.commit()
         return setup
+
+    def test_cloud_skips_setup_without_populating_self_hosted_cache(
+        self, config_overrides: Callable[..., None]
+    ) -> None:
+        """A Cloud request never counts as evidence of a completed local installation."""
+
+        @setup_required
+        def view() -> str:
+            return "ready"
+
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, INIT_PASSWORD="password")
+        assert view() == "ready"
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
+        with pytest.raises(NotInitValidateError):
+            view()
 
     def test_should_allow_when_setup_complete(self, sqlite_session: Session):
         """Test that requests are allowed when setup is complete"""
@@ -1641,39 +1603,35 @@ class TestSystemSetup:
         registry.remove()
 
 
-class TestEnterpriseLicense:
-    """Test enterprise license decorator"""
+@pytest.mark.parametrize(
+    ("status", "allowed"),
+    [
+        (LicenseStatus.NONE, True),
+        (LicenseStatus.ACTIVE, True),
+        (LicenseStatus.EXPIRING, True),
+        (LicenseStatus.INACTIVE, False),
+        (LicenseStatus.EXPIRED, False),
+        (LicenseStatus.LOST, False),
+    ],
+)
+def test_enterprise_license_admission(
+    config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch, status: LicenseStatus, allowed: bool
+) -> None:
+    """Exercise the status-only policy without loading full Enterprise license details."""
+    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    info = {} if status == LicenseStatus.NONE else {"License": {"status": status.value, "licensedSeats": "unrelated"}}
+    monkeypatch.setattr("services.system_feature_service.EnterpriseService.get_info", lambda: info)
 
-    def test_should_allow_with_valid_license(self):
-        """Test that valid licenses allow access"""
+    @enterprise_license_required
+    def enterprise_feature() -> str:
+        assert allowed
+        return "enterprise_success"
 
-        @enterprise_license_required
-        def enterprise_feature():
-            return "enterprise_success"
-
-        # Act
-        with patch(
-            "controllers.console.wraps.SystemFeatureService.get_license_status",
-            return_value=LicenseStatus.ACTIVE,
-        ):
-            result = enterprise_feature()
-
-        # Assert
-        assert result == "enterprise_success"
-
-    @pytest.mark.parametrize("invalid_status", [LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST])
-    def test_should_reject_with_invalid_license(self, invalid_status):
-        """Test that invalid licenses raise UnauthorizedAndForceLogout"""
-
-        @enterprise_license_required
-        def enterprise_feature():
-            return "enterprise_success"
-
-        # Act & Assert
-        with patch(
-            "controllers.console.wraps.SystemFeatureService.get_license_status",
-            return_value=invalid_status,
-        ):
-            with pytest.raises(UnauthorizedAndForceLogout) as exc_info:
-                enterprise_feature()
-            assert "license is invalid" in str(exc_info.value)
+    if allowed:
+        assert enterprise_feature() == "enterprise_success"
+    else:
+        with pytest.raises(UnauthorizedAndForceLogout) as denied:
+            enterprise_feature()
+        assert denied.value.code == 401
+        assert denied.value.error_code == "unauthorized_and_force_logout"
+        assert denied.value.description == "Your license is invalid. Please contact your administrator."

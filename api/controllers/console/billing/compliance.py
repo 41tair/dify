@@ -25,7 +25,6 @@ from controllers.console.billing.error import (
 )
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
@@ -34,6 +33,7 @@ from libs.helper import dump_response, extract_remote_ip
 from machinery.context import RequestContext
 from services.billing_client import billing
 from services.errors.billing import ComplianceRateLimitExceededError, UnknownErrorReason
+from services.system_feature_service import SystemFeatureService
 
 
 class ComplianceDownloadQuery(BaseModel):
@@ -121,7 +121,7 @@ class ComplianceApi(Resource):
         "Billing unavailable",
         console_ns.models[BillingUnavailableErrorResponse.__name__],
     )
-    @console_account_admission(editions=frozenset({DeploymentEdition.CLOUD}))
+    @console_account_admission(capability=SystemFeatureService.has_account_billing)
     @model_validate(ComplianceDownloadQuery)
     def get(self, req_data: ComplianceDownloadQuery, request_context: RequestContext):
         ip_address = extract_remote_ip(request)

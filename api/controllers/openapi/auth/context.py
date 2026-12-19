@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from core.logging.context import get_request_id, get_trace_id
 from machinery.context import CallerIdentity, RequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import UNRESTRICTED, IdScope
 from models.account import Account, Tenant, TenantAccountRole
 from models.model import App, EndUser

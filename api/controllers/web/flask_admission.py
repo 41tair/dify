@@ -13,10 +13,10 @@ from controllers.console.wraps import (
     enterprise_license_required,
     setup_required,
 )
-from core.logging.context import get_request_id, get_trace_id
 from enums import DeploymentEdition
 from libs.helper import extract_remote_ip
 from machinery.context import RequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 
 
 def web_anonymous_admission[T, **P, R](

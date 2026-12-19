@@ -25,7 +25,6 @@ from controllers.service_api.wraps import (
     resolve_service_api_end_user,
     validate_and_get_api_token,
 )
-from core.logging.context import get_request_id, get_trace_id, set_identity_context
 from extensions.ext_application_services import application_services
 from extensions.otel.runtime import set_identity_span_attributes
 from libs.external_api import document_errors
@@ -35,6 +34,7 @@ from machinery.context import (
     ServiceApiAccountRequestContext,
     ServiceApiEndUserContext,
 )
+from machinery.logging_context import get_request_id, get_trace_id, set_identity_context
 from services.app.service_api_contracts import ServiceApiAppRecord
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.auth.resource_access_token_contracts import (

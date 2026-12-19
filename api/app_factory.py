@@ -12,10 +12,10 @@ from werkzeug.exceptions import Forbidden, HTTPException, ServiceUnavailable
 from configs import dify_config
 from contexts.wrapper import RecyclableContextVar
 from controllers.console.error import UnauthorizedAndForceLogout
-from core.logging.context import init_request_context
 from dify_app import DifyApp
 from enums import DeploymentEdition
 from extensions.ext_socketio import sio
+from machinery.logging_context import init_request_context
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.feature_entities import LicenseStatus
 

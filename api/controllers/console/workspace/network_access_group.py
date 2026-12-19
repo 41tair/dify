@@ -18,7 +18,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import error as console_errors
 from controllers.console.wraps import RBACPermission, cloud_edition_billing_paid_plan_required, model_validate
 from core.network_access.client_ip import NetworkAccessClientIPUnavailableError, resolve_network_access_client_ip
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -43,6 +42,7 @@ from services.network_access_group_service import (
     NetworkAccessGroupVersionConflictError,
     NetworkAccessPoint,
 )
+from services.system_feature_service import SystemFeatureService
 
 
 class NetworkAccessGroupCreatePayload(BaseModel):
@@ -282,7 +282,7 @@ class CurrentWorkspaceNetworkAccessGroupsApi(Resource):
         console_ns.models[NetworkAccessGroupListResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
     def get(self, request_context: RequestContext) -> dict[str, Any]:
@@ -305,7 +305,7 @@ class CurrentWorkspaceNetworkAccessGroupsApi(Resource):
         console_ns.models[NetworkAccessGroupMutationResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
     )
     @cloud_edition_billing_paid_plan_required
@@ -336,7 +336,7 @@ class CurrentWorkspaceNetworkAccessGroupApi(Resource):
         console_ns.models[NetworkAccessGroupMutationResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
     def get(self, request_context: RequestContext, group_id: UUID) -> dict[str, Any]:
@@ -364,7 +364,7 @@ class CurrentWorkspaceNetworkAccessGroupApi(Resource):
         console_ns.models[NetworkAccessGroupMutationResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
     )
     @cloud_edition_billing_paid_plan_required
@@ -402,7 +402,7 @@ class CurrentWorkspaceNetworkAccessGroupApi(Resource):
         console_ns.models[NetworkAccessGroupDeleteResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
     )
     @cloud_edition_billing_paid_plan_required
@@ -435,7 +435,7 @@ class CurrentWorkspaceNetworkAccessGroupCurrentIPApi(Resource):
     @console_ns.response(403, "The workspace role does not allow network access policy reads")
     @console_ns.response(503, "A trusted current client IP is unavailable")
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
     def get(self, request_context: RequestContext) -> dict[str, Any]:
@@ -465,7 +465,7 @@ class CurrentWorkspaceNetworkAccessGroupCurrentIPCheckApi(Resource):
         console_ns.models[NetworkAccessGroupCurrentIPCheckResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
     def get(self, request_context: RequestContext, group_id: UUID) -> dict[str, Any]:
@@ -496,7 +496,7 @@ class AppNetworkAccessGroupApi(Resource):
         console_ns.models[AppNetworkAccessGroupResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
     def get(self, request_context: RequestContext, app_id: UUID) -> dict[str, Any]:
@@ -526,7 +526,7 @@ class AppNetworkAccessGroupApi(Resource):
         console_ns.models[AppNetworkAccessGroupMutationResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
     )
     @cloud_edition_billing_paid_plan_required
@@ -560,7 +560,7 @@ class AppNetworkAccessGroupStatusApi(Resource):
         console_ns.models[AppNetworkAccessGroupStatusResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_VIEW, Workspace())],
     )
     def get(self, request_context: RequestContext, app_id: UUID) -> dict[str, Any]:

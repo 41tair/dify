@@ -1,6 +1,6 @@
 from typing import Literal
 
-from flask import request
+from flask import request, session
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.fastopenapi import console_router
@@ -9,10 +9,10 @@ from libs.helper import EmailStr, extract_remote_ip
 from libs.password import valid_password
 from services.account.contracts import SetupInput
 from services.setup_service import InitializationValidationRequiredError, SetupAlreadyCompletedError
+from services.system_feature_service import SystemFeatureService
 
 from .error import AlreadySetupError, NotInitValidateError
-from .init_validate import is_init_validated
-from .wraps import mark_setup_completed, only_edition_self_hosted
+from .wraps import console_capability_required, mark_setup_completed
 
 
 class SetupRequestPayload(BaseModel):
@@ -65,7 +65,7 @@ def get_setup_status_api() -> SetupStatusResponse:
     tags=["console"],
     status_code=201,
 )
-@only_edition_self_hosted
+@console_capability_required(SystemFeatureService.requires_setup)
 def setup_system(payload: SetupRequestPayload) -> SetupResponse:
     """Initialize system setup with admin account.
 
@@ -82,7 +82,7 @@ def setup_system(payload: SetupRequestPayload) -> SetupResponse:
                 ip_address=extract_remote_ip(request),
                 language=payload.language,
             ),
-            initialization_validated=is_init_validated(),
+            session_validated=bool(session.get("is_init_validated")),
         )
     except SetupAlreadyCompletedError:
         raise AlreadySetupError() from None

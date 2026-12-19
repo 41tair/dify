@@ -8,11 +8,11 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.system_feature_service import SystemFeatureService
 
 
 class DismissNotificationPayload(BaseModel):
@@ -60,7 +60,7 @@ class NotificationApi(Resource):
         },
     )
     @console_ns.response(200, "Success", console_ns.models[NotificationResponse.__name__])
-    @console_account_admission(editions=frozenset({DeploymentEdition.CLOUD}))
+    @console_account_admission(capability=SystemFeatureService.has_account_billing)
     @model_validate(NotificationQuery)
     def get(self, query: NotificationQuery, request_context: RequestContext):
         result = application_services().notifications.get_active(request_context, query.language)
@@ -74,7 +74,7 @@ class NotificationDismissApi(Resource):
         description="Mark a notification as dismissed for the current user.",
         responses={200: "Success", 401: "Unauthorized"},
     )
-    @console_account_admission(editions=frozenset({DeploymentEdition.CLOUD}))
+    @console_account_admission(capability=SystemFeatureService.has_account_billing)
     @console_ns.expect(console_ns.models[DismissNotificationPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
     @model_validate(DismissNotificationPayload)

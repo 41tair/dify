@@ -23,14 +23,16 @@ class InitValidationService:
         self,
         *,
         state: InitValidationState,
-        validation_required: bool,
+        setup_required: bool,
         expected_password: str,
     ) -> None:
+        """For a deployment with local setup, require validation only when a password is configured."""
         self._state = state
-        self._validation_required = validation_required
+        self._validation_required = setup_required and bool(expected_password)
         self._expected_password = expected_password
 
     def is_validated(self, *, session_validated: bool) -> bool:
+        """Accept a validated browser or disabled gate, otherwise read the current installation marker."""
         if not self._validation_required or session_validated:
             return True
 

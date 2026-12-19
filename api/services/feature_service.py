@@ -95,6 +95,11 @@ class FeatureService:
         )
 
     @staticmethod
+    def supports_education_program() -> bool:
+        """Expose program routes by deployment, independently of the discovery flag."""
+        return dify_config.DEPLOYMENT_EDITION in EDUCATION_EDITIONS
+
+    @staticmethod
     def is_mcp_identity_forwarding_enabled() -> bool:
         return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
 
@@ -365,9 +370,7 @@ class FeatureService:
     def _fulfill_params_from_env(cls, features: feature_entities.FeatureModel) -> None:
         features.can_replace_logo = dify_config.CAN_REPLACE_LOGO
         features.model_load_balancing_enabled = dify_config.MODEL_LB_ENABLED
-        features.education.enabled = (
-            dify_config.EDUCATION_ENABLED and dify_config.DEPLOYMENT_EDITION in EDUCATION_EDITIONS
-        )
+        features.education.enabled = dify_config.EDUCATION_ENABLED and cls.supports_education_program()
         features.enable_skill = dify_config.ENABLE_SKILL
         features.dify_builder_enabled = dify_config.DIFY_BUILDER_ENABLED
         features.enable_knowledge_fs = get_knowledge_fs_features().enabled

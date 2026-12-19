@@ -71,6 +71,7 @@ from extensions.application_services.end_user_connections import (
 )
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
 from extensions.application_services.inner_api import build_inner_api_services
+from extensions.application_services.installation import build_installation_services
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
 from extensions.application_services.knowledge import (
     KnowledgeServices,
@@ -131,7 +132,6 @@ from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
-from repositories.installation_state_repository import InstallationStateRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
@@ -155,10 +155,7 @@ from repositories.workflow.human_input.file_upload_repository import SQLAlchemyH
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.account.adapters import (
-    InstallationTelemetryGateway,
-    RedisInvitationTokenStore,
-)
+from services.account.adapters import RedisInvitationTokenStore
 from services.account.forgot_password_adapters import RedisForgotPasswordSecurityGateway
 from services.account.forgot_password_service import (
     FORGOT_PASSWORD_SEND_RATE_LIMIT_MAX_ATTEMPTS,
@@ -166,7 +163,6 @@ from services.account.forgot_password_service import (
     FORGOT_PASSWORD_SEND_RATE_LIMIT_WINDOW_SECONDS,
 )
 from services.account.login_adapters import RedisConsoleAuthSecurityGateway
-from services.account.service import AccountSetupProvisioner
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
@@ -329,7 +325,6 @@ from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
 from services.run_job import RunJobService
 from services.saved_message_service import SavedMessageService
 from services.schema_definition_service import SchemaDefinitionService
-from services.setup_adapters import RedisSetupLock
 from services.setup_service import SetupService
 from services.snippet_generate_service import SnippetGenerateService
 from services.snippet_service import SnippetService
@@ -676,7 +671,6 @@ def build_application_services(
     redis: RedisClientWrapper,
 ) -> ApplicationServices:
     app_tasks = AppTaskControlService(redis_client=redis)
-    installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
     app_definitions = AppDefinitionQueryService(
@@ -893,6 +887,14 @@ def build_application_services(
         trigger_subscriptions=trigger_subscriptions,
         trigger_builders=triggers.builders,
         trigger_providers=trigger_providers,
+    )
+    setup, init_validation = build_installation_services(
+        database_client=database_client,
+        accounts=account_services.lifecycle,
+        workspaces=workspace_services.provisioning,
+        redis=redis,
+        setup_required=SystemFeatureService.requires_setup(deployment_edition=deployment_edition),
+        initialization_password=initialization_password,
     )
     conversations = ConversationRepository(session_factory=database_client)
     conversation_names = ConversationNameService(
@@ -1205,17 +1207,7 @@ def build_application_services(
             enabled=SystemFeatureService.is_explore_banner_enabled(),
         ),
         schema_definitions=SchemaDefinitionService(source_factory=SchemaManager),
-        setup=SetupService(
-            state=installation_state,
-            accounts=AccountSetupProvisioner(
-                accounts=account_services.lifecycle,
-                workspaces=workspace_services.provisioning,
-                installation=installation_state,
-                telemetry=InstallationTelemetryGateway(session_factory=database_client),
-            ),
-            lock=RedisSetupLock(client=redis),
-            setup_required=deployment_edition != DeploymentEdition.CLOUD,
-        ),
+        setup=setup,
         feature_queries=FeatureQueryService(
             features=feature_gateway,
             app_dsl_version=CURRENT_APP_DSL_VERSION,
@@ -1269,11 +1261,7 @@ def build_application_services(
             accounts=accounts,
             workspaces=workspace_repository,
         ),
-        init_validation=InitValidationService(
-            state=installation_state,
-            validation_required=(deployment_edition != DeploymentEdition.CLOUD and bool(initialization_password)),
-            expected_password=initialization_password,
-        ),
+        init_validation=init_validation,
         notifications=NotificationService(
             notifications=BillingNotificationGateway(),
         ),

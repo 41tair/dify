@@ -23,11 +23,11 @@ from controllers.common.schema import (
 from controllers.console.wraps import setup_required, validate_request
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import enterprise_inner_api_only
-from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from fields.app_fields import AppExportResponse
 from fields.base import ResponseModel
 from libs.helper import dump_response
+from machinery.logging_context import get_request_id, get_trace_id
 from services.entities.app_entities import AppExportOptions
 from services.entities.dsl_entities import AppImportParams, Import, ImportStatus
 from services.entities.dsl_import_status import ImportMode

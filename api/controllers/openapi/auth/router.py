@@ -16,7 +16,7 @@ from controllers.openapi.auth.pipelines import pipeline_for_subject
 from controllers.openapi.auth.spec import EndpointSpec, Kind
 from controllers.openapi.auth.subjects import subject_from_auth
 from core.db.session_factory import session_factory
-from core.logging.context import get_trace_id
+from machinery.logging_context import get_trace_id
 
 
 class AuthRouter:

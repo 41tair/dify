@@ -18,10 +18,10 @@ from werkzeug.exceptions import NotFound, Unauthorized
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
 from controllers.web import app as app_controller
 from controllers.web import bp, login, passport, site, wraps
-from core.logging.context import clear_request_context, get_identity_context
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
+from machinery.logging_context import clear_request_context, get_identity_context
 from models import App as _wraps_App
 from models import EndUser as _wraps_EndUser
 from models.account import Tenant

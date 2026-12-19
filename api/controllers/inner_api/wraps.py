@@ -8,10 +8,10 @@ from typing import Concatenate
 from flask import abort, request
 
 from configs import dify_config
-from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 
 

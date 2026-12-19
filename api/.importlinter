@@ -700,12 +700,15 @@ type = forbidden
 source_modules =
     services.init_validation_service
 forbidden_modules =
+    configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:explore-banner-query-service-boundary]
@@ -1130,6 +1133,37 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:console-admission-controllers]
+name = Console admission and bootstrap use stable contexts and the application composition root
+type = forbidden
+source_modules =
+    controllers.console.admin
+    controllers.console.flask_admission
+    controllers.console.init_validate
+    controllers.console.setup
+forbidden_modules =
+    core
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:console-wraps-persistence]
+name = Shared Console guards never open sessions or query installation state directly
+type = forbidden
+source_modules =
+    controllers.console.wraps
+forbidden_modules =
+    core
+    extensions.ext_database
+    models.model
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:setup-service-boundary]
 name = Setup application service is framework and persistence neutral
 type = forbidden
@@ -1138,11 +1172,13 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:schema-definition-service-boundary]

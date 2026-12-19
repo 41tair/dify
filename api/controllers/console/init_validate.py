@@ -6,9 +6,10 @@ from pydantic import BaseModel, Field
 from controllers.fastopenapi import console_router
 from extensions.ext_application_services import application_services
 from services.init_validation_service import AlreadyInitializedError, InvalidInitializationPasswordError
+from services.system_feature_service import SystemFeatureService
 
 from .error import AlreadySetupError, InitValidateFailedError
-from .wraps import only_edition_self_hosted
+from .wraps import console_capability_required
 
 
 class InitValidatePayload(BaseModel):
@@ -30,8 +31,7 @@ class InitValidateResponse(BaseModel):
 )
 def get_init_status() -> InitStatusResponse:
     """Get initialization validation status."""
-    init_status = is_init_validated()
-    if init_status:
+    if application_services().init_validation.is_validated(session_validated=bool(session.get("is_init_validated"))):
         return InitStatusResponse(status="finished")
     return InitStatusResponse(status="not_started")
 
@@ -42,7 +42,7 @@ def get_init_status() -> InitStatusResponse:
     tags=["console"],
     status_code=201,
 )
-@only_edition_self_hosted
+@console_capability_required(SystemFeatureService.requires_setup)
 def validate_init_password(payload: InitValidatePayload) -> InitValidateResponse:
     """Validate initialization password."""
     try:
@@ -55,9 +55,3 @@ def validate_init_password(payload: InitValidatePayload) -> InitValidateResponse
 
     session["is_init_validated"] = True
     return InitValidateResponse(result="success")
-
-
-def is_init_validated() -> bool:
-    return application_services().init_validation.is_validated(
-        session_validated=bool(session.get("is_init_validated")),
-    )
