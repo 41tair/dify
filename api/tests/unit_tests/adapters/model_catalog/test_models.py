@@ -76,6 +76,7 @@ class TestModelDiscovery:
 
         configuration.provider.models = [_build_ai_model("gpt-4o")]
         assert configurations.get_models(provider="anthropic", model_type=ModelType.LLM, only_active=True) == []
+        assert configurations.get_models(provider="not a provider") == []
 
     @staticmethod
     def test_get_provider_models_system_deduplicates_sorts_and_filters_active() -> None:
@@ -322,6 +323,22 @@ class TestModelDiscovery:
         )
 
         assert [model.model for model in models] == ["target-model"]
+
+    @staticmethod
+    @pytest.mark.parametrize(("name", "kind"), [("target", ModelType.TEXT_EMBEDDING), ("unrelated", ModelType.LLM)])
+    def test_custom_route_never_returns_unrequested_models_or_another_schema_type(name: str, kind: ModelType) -> None:
+        """An absent or mismatched custom schema cannot fall through to a different predefined model."""
+        configuration = _build_provider_configuration()
+        configuration.using_provider_type = ProviderType.CUSTOM
+        configuration.provider.models = [_build_ai_model("other")]
+        configuration.custom_configuration.models = [
+            CustomModelConfiguration(model="target", model_type=ModelType.LLM, credentials={"k": "v"})
+        ]
+        mismatched = _build_ai_model(name, model_type=kind)
+        with patch.object(ProviderConfiguration, "get_model_schema", return_value=mismatched):
+            assert get_provider_models(configuration, ModelType.LLM, model="target") == []
+            assert configuration.get_provider_model(ModelType.LLM, "target") is None
+            assert [item.model for item in get_provider_models(configuration, ModelType.LLM)] == ["other"]
 
     @staticmethod
     def test_get_provider_models_reuses_cached_provider_schema() -> None:
