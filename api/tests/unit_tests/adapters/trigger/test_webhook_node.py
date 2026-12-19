@@ -1,37 +1,42 @@
-from typing import Any
-from unittest.mock import patch
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 import pytest
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
-from core.workflow.nodes.trigger_webhook.entities import (
-    ContentType,
-    Method,
-    WebhookBodyParameter,
-    WebhookData,
-    WebhookParameter,
-)
-from core.workflow.nodes.trigger_webhook.node import (
+from adapters.trigger.webhook_node import (
     TriggerWebhookNode,
     WebhookFileDict,
     WebhookFilePayload,
     _webhook_file_record_id,
     parse_webhook_file,
 )
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
 from core.workflow.system_variables import default_system_variables
+from domain.workflow.webhook import (
+    ContentType,
+    Method,
+    WebhookBodyParameter,
+    WebhookData,
+    WebhookParameter,
+)
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables import FileVariable, StringVariable
 from tests.workflow_test_utils import build_test_variable_pool
 
-"""
-Unit tests for webhook file conversion fix.
 
-This test verifies that webhook trigger nodes properly convert file dictionaries
-to FileVariable objects, fixing the "Invalid variable type: ObjectVariable" error
-when passing files to downstream LLM nodes.
-"""
+@dataclass
+class _FileReferences:
+    """Resolve stored files in memory while retaining the exact mappings the node supplied."""
+
+    files: list[File]
+    mappings: list[Mapping[str, object]] = field(default_factory=list)
+
+    def build_from_mapping(self, *, mapping: Mapping[str, object]) -> File:
+        """Given a node file mapping, record it and return its matching file."""
+        self.mappings.append(mapping)
+        return next(file for file in self.files if file.filename == mapping["filename"])
 
 
 def _webhook_file_conversion_create_webhook_node(
@@ -95,7 +100,7 @@ def create_test_file_dict(
     }
 
 
-def _webhook_file_conversion_build_webhook_variable_pool(inputs: dict[str, Any]) -> VariablePool:
+def _webhook_file_conversion_build_webhook_variable_pool(inputs: dict[str, object]) -> VariablePool:
     return build_test_variable_pool(
         variables=default_system_variables(),
         node_id="webhook-node-1",
@@ -144,20 +149,19 @@ def test_webhook_node_file_conversion_to_file_variable() -> None:
         related_id=file_dict["related_id"],
         filename=file_dict["filename"],
     )
-    with patch.object(node._file_reference_factory, "build_from_mapping", return_value=file_obj) as mock_file_factory:
-        result = node._run()
+    references = _FileReferences([file_obj])
+    node._file_reference_factory = references
+    result = node._run()
 
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        mock_file_factory.assert_called_once_with(
-            mapping=expected_factory_mapping(file_dict),
-        )
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert references.mappings == [expected_factory_mapping(file_dict)]
 
-        file_variable = result.outputs["image_upload"]
-        assert isinstance(file_variable, FileVariable)
-        assert file_variable.name == "image_upload"
-        assert file_variable.value == file_obj
-        assert file_variable.selector == ["webhook-node-1", "image_upload"]
-        assert result.outputs["message"] == "Test message"
+    file_variable = result.outputs["image_upload"]
+    assert isinstance(file_variable, FileVariable)
+    assert file_variable.name == "image_upload"
+    assert file_variable.value == file_obj
+    assert file_variable.selector == ["webhook-node-1", "image_upload"]
+    assert result.outputs["message"] == "Test message"
 
 
 def test_webhook_node_file_conversion_with_missing_files() -> None:
@@ -184,7 +188,6 @@ def test_webhook_node_file_conversion_with_missing_files() -> None:
 
     node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
 
-    # Run the node without patches (should handle None case gracefully)
     result = node._run()
 
     # Verify successful execution
@@ -220,7 +223,6 @@ def test_webhook_node_file_conversion_with_none_file() -> None:
 
     node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
 
-    # Run the node without patches (should handle None case gracefully)
     result = node._run()
 
     # Verify successful execution
@@ -256,7 +258,6 @@ def test_webhook_node_file_conversion_with_non_dict_file() -> None:
 
     node = _webhook_file_conversion_create_webhook_node(data, variable_pool)
 
-    # Run the node without patches (should handle non-dict case gracefully)
     result = node._run()
 
     # Verify successful execution
@@ -309,19 +310,18 @@ def test_webhook_node_file_conversion_mixed_parameters() -> None:
         related_id=file_dict["related_id"],
         filename=file_dict["filename"],
     )
-    with patch.object(node._file_reference_factory, "build_from_mapping", return_value=file_obj) as mock_file_factory:
-        result = node._run()
+    references = _FileReferences([file_obj])
+    node._file_reference_factory = references
+    result = node._run()
 
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert result.outputs["text_param"] == "Hello World"
-        assert result.outputs["number_param"] == 42
-        assert result.outputs["bool_param"] is True
-        assert isinstance(result.outputs["file_param"], FileVariable)
-        assert result.outputs["file_param"].value == file_obj
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert result.outputs["text_param"] == "Hello World"
+    assert result.outputs["number_param"] == 42
+    assert result.outputs["bool_param"] is True
+    assert isinstance(result.outputs["file_param"], FileVariable)
+    assert result.outputs["file_param"].value == file_obj
 
-        mock_file_factory.assert_called_once_with(
-            mapping=expected_factory_mapping(file_dict),
-        )
+    assert references.mappings == [expected_factory_mapping(file_dict)]
 
 
 def test_webhook_node_different_file_types() -> None:
@@ -365,14 +365,15 @@ def test_webhook_node_different_file_types() -> None:
         )
         for file_dict in file_dicts.values()
     ]
-    with patch.object(node._file_reference_factory, "build_from_mapping", side_effect=file_objs) as mock_file_factory:
-        result = node._run()
+    references = _FileReferences(file_objs)
+    node._file_reference_factory = references
+    result = node._run()
 
-        assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
-        assert mock_file_factory.call_count == 3
-        for name, file_obj in zip(file_dicts, file_objs, strict=True):
-            assert isinstance(result.outputs[name], FileVariable)
-            assert result.outputs[name].value == file_obj
+    assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
+    assert len(references.mappings) == 3
+    for name, file_obj in zip(file_dicts, file_objs, strict=True):
+        assert isinstance(result.outputs[name], FileVariable)
+        assert result.outputs[name].value == file_obj
 
 
 def test_webhook_node_file_conversion_with_non_dict_wrapper() -> None:
@@ -439,7 +440,7 @@ def _webhook_node_create_webhook_node(webhook_data: WebhookData, variable_pool: 
     return node
 
 
-def _webhook_node_build_webhook_variable_pool(inputs: dict[str, Any]) -> VariablePool:
+def _webhook_node_build_webhook_variable_pool(inputs: dict[str, object]) -> VariablePool:
     return build_test_variable_pool(
         variables=default_system_variables(),
         node_id="1",
@@ -615,25 +616,9 @@ def test_webhook_node_run_with_file_params() -> None:
     )
 
     node = _webhook_node_create_webhook_node(data, variable_pool)
-    # Mock the node's file reference boundary to avoid DB-dependent validation on upload_file_id
-    with patch.object(node._file_reference_factory, "build_from_mapping") as mock_file_factory:
-
-        def _to_file(*, mapping: dict[str, Any]) -> File:
-            return File(
-                file_id=mapping.get("id"),
-                file_type=FileType(mapping["type"]),
-                transfer_method=FileTransferMethod(mapping["transfer_method"]),
-                related_id=mapping.get("related_id"),
-                filename=mapping.get("filename"),
-                extension=mapping.get("extension"),
-                mime_type=mapping.get("mime_type"),
-                size=mapping.get("size", -1),
-                storage_key=mapping.get("storage_key", ""),
-                remote_url=mapping.get("url"),
-            )
-
-        mock_file_factory.side_effect = _to_file
-        result = node._run()
+    references = _FileReferences([file1, file2])
+    node._file_reference_factory = references
+    result = node._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert isinstance(result.outputs["upload"], FileVariable)
@@ -674,25 +659,9 @@ def test_webhook_node_run_mixed_parameters() -> None:
     )
 
     node = _webhook_node_create_webhook_node(data, variable_pool)
-    # Mock the node's file reference boundary to avoid DB-dependent validation on upload_file_id
-    with patch.object(node._file_reference_factory, "build_from_mapping") as mock_file_factory:
-
-        def _to_file(*, mapping: dict[str, Any]) -> File:
-            return File(
-                file_id=mapping.get("id"),
-                file_type=FileType(mapping["type"]),
-                transfer_method=FileTransferMethod(mapping["transfer_method"]),
-                related_id=mapping.get("related_id"),
-                filename=mapping.get("filename"),
-                extension=mapping.get("extension"),
-                mime_type=mapping.get("mime_type"),
-                size=mapping.get("size", -1),
-                storage_key=mapping.get("storage_key", ""),
-                remote_url=mapping.get("url"),
-            )
-
-        mock_file_factory.side_effect = _to_file
-        result = node._run()
+    references = _FileReferences([file_obj])
+    node._file_reference_factory = references
+    result = node._run()
 
     assert result.status == WorkflowNodeExecutionStatus.SUCCEEDED
     assert result.outputs["Authorization"] == "Bearer token"

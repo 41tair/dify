@@ -141,6 +141,7 @@ def register_nodes() -> None:
     """Import production node modules so they self-register with ``Node``."""
     _import_node_package("graphon.nodes")
     _import_node_package("core.workflow.nodes")
+    importlib.import_module("adapters.trigger.webhook_node")
     _import_node_package("services.knowledge_fs.knowledge_retrieval_v2")
 
 

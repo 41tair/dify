@@ -8,6 +8,7 @@ from typing_extensions import TypedDict
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
 from core.workflow.file_reference import resolve_file_record_id
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
+from domain.workflow.webhook import ContentType, Method, WebhookBodyParameter, WebhookData, WebhookParameter
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.file import FileTransferMethod
 from graphon.node_events import NodeRunResult
@@ -15,8 +16,6 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.protocols import FileReferenceFactoryProtocol
 from graphon.variables.types import SegmentType
 from graphon.variables.variables import FileVariable
-
-from .entities import ContentType, Method, WebhookBodyParameter, WebhookData, WebhookParameter
 
 logger = logging.getLogger(__name__)
 
@@ -176,6 +175,7 @@ class TriggerWebhookNode(Node[WebhookData]):
 
     @override
     def post_init(self) -> None:
+        """Bind the workflow runtime's file resolver to the initialized run context."""
         from core.workflow.node_runtime import DifyFileReferenceFactory
 
         self._file_reference_factory = DifyFileReferenceFactory(self.run_context)
@@ -221,7 +221,7 @@ class TriggerWebhookNode(Node[WebhookData]):
 
         Like the start node, this simply takes the webhook data from the variable pool
         and makes it available to downstream nodes. The actual webhook handling
-        happens in the trigger controller.
+        happens in the webhook application service.
         """
         # Get webhook data from variable pool (injected by Celery task)
         webhook_inputs = dict(self.runtime_state.variable_pool.get_by_prefix(self.id))
@@ -270,7 +270,7 @@ class TriggerWebhookNode(Node[WebhookData]):
         return None
 
     def _extract_configured_outputs(self, webhook_inputs: dict[str, Any]) -> dict[str, Any]:
-        """Extract outputs based on node configuration from webhook inputs."""
+        """Project stored inputs onto configured outputs, keeping unresolved files and raw data."""
         outputs = {}
 
         # Get the raw webhook data (should be injected by Celery task)
@@ -314,7 +314,6 @@ class TriggerWebhookNode(Node[WebhookData]):
             if self.node_data.content_type == ContentType.TEXT:
                 # For text/plain, the entire body is a single string parameter
                 outputs[param_name] = str(webhook_data.get("body", {}).get("raw", ""))
-                continue
             elif self.node_data.content_type == ContentType.BINARY:
                 # Binary uploads arrive as a single ``File.to_dict()`` payload under ``raw``.
                 # The raw value crosses the webhook boundary untyped; parse it once and consume
@@ -322,29 +321,15 @@ class TriggerWebhookNode(Node[WebhookData]):
                 raw_data = webhook_data.get("body", {}).get("raw", {})
                 parsed_file = parse_webhook_file(raw_data)
                 file_var = self.generate_file_var(param_name, parsed_file) if parsed_file else None
-                if file_var:
-                    outputs[param_name] = file_var
-                else:
-                    outputs[param_name] = raw_data
-                continue
-
-            match param_type:
-                case SegmentType.FILE:
-                    # Get File object (already processed by webhook controller)
-                    files = webhook_data.get("files", {})
-                    if files and isinstance(files, dict):
-                        file = files.get(param_name)
-                        parsed_file = parse_webhook_file(file)
-                        file_var = self.generate_file_var(param_name, parsed_file) if parsed_file else None
-                        if file_var:
-                            outputs[param_name] = file_var
-                        else:
-                            outputs[param_name] = files
-                    else:
-                        outputs[param_name] = files
-                case _:
-                    # Get regular body parameter
-                    outputs[param_name] = webhook_data.get("body", {}).get(param_name)
+                outputs[param_name] = file_var or raw_data
+            elif param_type == SegmentType.FILE:
+                # Keep the full file map as the historical fallback for an unresolved part.
+                files = webhook_data.get("files", {})
+                parsed_file = parse_webhook_file(files.get(param_name)) if isinstance(files, dict) else None
+                file_var = self.generate_file_var(param_name, parsed_file) if parsed_file else None
+                outputs[param_name] = file_var or files
+            else:
+                outputs[param_name] = webhook_data.get("body", {}).get(param_name)
 
         # Include raw webhook data for debugging/advanced use
         outputs["_webhook_raw"] = webhook_data

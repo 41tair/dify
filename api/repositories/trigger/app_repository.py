@@ -23,7 +23,7 @@ from services.trigger.app_trigger_store import (
     WebhookTriggerNotFoundError,
     WebhookTriggerRecord,
 )
-from services.trigger.webhook_service import UnavailableWebhook, WebhookContext, WebhookNotFoundError
+from services.trigger.webhook_contracts import UnavailableWebhook, WebhookContext, WebhookNotFoundError
 
 
 def _require_workflow_app(session: Session, context: RequestContext, app_id: str) -> None:
@@ -50,13 +50,18 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
         self._session_factory = session_factory
 
     def get_webhook_context(self, *, webhook_id: str, debug: bool) -> WebhookContext | UnavailableWebhook:
+        """Resolve a public id to an owner-scoped draft or published snapshot.
+
+        Return inactive status before published graph access. Missing records
+        raise WebhookNotFoundError and malformed graphs retain their original errors.
+        The read session closes before the caller consumes the request.
+        """
         with self._session_factory() as session:
             webhook = session.scalar(
                 select(WorkflowWebhookTrigger).where(WorkflowWebhookTrigger.webhook_id == webhook_id).limit(1)
             )
             if webhook is None:
                 raise WebhookNotFoundError(f"Webhook not found: {webhook_id}")
-            status = None
             if debug:
                 workflow = session.scalar(
                     select(Workflow)
@@ -84,7 +89,9 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                 status = AppTriggerStatus(trigger.status)
                 # Preserve admission precedence even when an inactive app's stored graph is broken.
                 if status != AppTriggerStatus.ENABLED:
-                    return UnavailableWebhook(tenant_id=webhook.tenant_id, status=status)
+                    return UnavailableWebhook(
+                        tenant_id=webhook.tenant_id, rate_limited=status == AppTriggerStatus.RATE_LIMITED
+                    )
                 workflow = session.scalar(
                     select(Workflow)
                     .join(App, App.workflow_id == Workflow.id)
@@ -107,10 +114,8 @@ class SQLAlchemyAppTriggerRepository(AppTriggerStore):
                 app_id=webhook.app_id,
                 webhook_id=webhook.webhook_id,
                 node_id=webhook.node_id,
-                created_by=webhook.created_by,
                 workflow_id=workflow.id,
                 node_config=node_config,
-                status=status,
             )
 
     def sync_draft_webhooks(
