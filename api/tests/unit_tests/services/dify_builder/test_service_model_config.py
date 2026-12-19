@@ -76,14 +76,14 @@ def _service(
     repo: InMemoryRepository, select: Callable[[Actor, dict[str, object] | None], dict[str, object]]
 ) -> DifyBuilderService:
     # enqueue is a no-op; dispatch still acquires/releases the fake lock.
-    return DifyBuilderService(repo, _FakeLock(), lambda *a, **k: None, cognition_policy_fn=select)  # noqa: ARG005
+    return DifyBuilderService(repo, _FakeLock(), lambda *_args, **_kwargs: None, cognition_policy_fn=select)
 
 
 def test_build_session_stamps_model_config(monkeypatch: pytest.MonkeyPatch, actor: Actor) -> None:
     # get_session_view is called after dispatch; stub it to return the created fc's owner view path.
     repo = _FakeRepo()
     svc = _service(repo, lambda _actor, config: config or {})
-    monkeypatch.setattr(svc, "get_session_view", lambda sid, a: "VIEW")  # noqa: ARG005
+    monkeypatch.setattr(svc, "get_session_view", lambda _sid, _actor: "VIEW")
     svc.create_build_session(app_id="app-1", actor=actor, goal_text="g", model_config=MC)
     assert repo.created_fc is not None
     assert repo.created_fc.model_config == MC
@@ -95,7 +95,7 @@ def test_build_session_freezes_default_model_config(
     validate = mocker.Mock(return_value=MC)
     repo = _FakeRepo()
     svc = _service(repo, validate)
-    monkeypatch.setattr(svc, "get_session_view", lambda sid, a: "VIEW")  # noqa: ARG005
+    monkeypatch.setattr(svc, "get_session_view", lambda _sid, _actor: "VIEW")
     svc.create_build_session(app_id="app-1", actor=actor, goal_text="g")
     assert repo.created_fc is not None
     assert repo.created_fc.model_config == MC
@@ -103,7 +103,7 @@ def test_build_session_freezes_default_model_config(
 
 
 def test_invalid_model_config_raises_before_persist(actor: Actor) -> None:
-    def boom(actor: Actor, mc: dict[str, object] | None) -> Never:  # noqa: ARG001
+    def boom(_actor: Actor, _mc: dict[str, object] | None) -> Never:
         raise BadRequestError("bad model")
 
     repo = _FakeRepo()

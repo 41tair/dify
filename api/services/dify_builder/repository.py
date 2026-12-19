@@ -29,7 +29,7 @@ from itertools import islice
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased, sessionmaker
+from sqlalchemy.orm import Session, aliased, load_only, sessionmaker
 
 from domain.dify_builder.contract import ConversationPage, LifecycleSettlement
 from domain.dify_builder.errors import ConflictError, NotFoundError
@@ -173,19 +173,27 @@ class SqlDifyBuilderRepository:
     """SQL-backed Repository and current Workspace policy persistence."""
 
     def app_membership(self, actor: Actor, app_id: str) -> tuple[str, TenantAccountRole | None]:
-        """Read a normal tenant App and optional membership in one short query, or raise NotFoundError."""
+        """Resolve a normal tenant App and membership before permission checks.
+
+        Both permission modes must hide bound Agent Apps, even after archiving.
+        Only detached identifiers and the optional membership leave this read.
+        """
         with self._session_factory() as session:
             row = session.execute(
-                select(App.id, TenantAccountJoin.role)
+                select(App, TenantAccountJoin.role)
+                .options(load_only(App.id, App.tenant_id, App.mode))
                 .outerjoin(
                     TenantAccountJoin,
                     (TenantAccountJoin.tenant_id == App.tenant_id) & (TenantAccountJoin.account_id == actor.account_id),
                 )
                 .where(App.id == app_id, App.tenant_id == actor.tenant_id, App.status == "normal")
             ).first()
-        if row is None:
-            raise NotFoundError("app not found")
-        return str(row.id), row.role
+            if row is None:
+                raise NotFoundError("app not found")
+            app, role = row
+            if app.agent_app_binding_with_session(session=session, include_archived=True) is not None:
+                raise NotFoundError("app not found")
+            return app.id, role
 
     def require_member(self, actor, *, admin: bool) -> None:
         with self._session_factory() as session:
