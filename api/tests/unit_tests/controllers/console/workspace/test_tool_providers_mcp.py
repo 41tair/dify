@@ -351,12 +351,14 @@ def test_tool_mcp_auth_post_clears_credentials_on_connection_error(
     assert persisted.credentials == {}
 
 
+@pytest.mark.parametrize("changed_server", [False, True])
 def test_tool_mcp_callback_get_exchanges_code_then_persists_tokens(
+    changed_server: bool,
     monkeypatch: pytest.MonkeyPatch,
     mcp_provider_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    persist_provider(sqlite_session_factory, authed=False)
+    persist_provider(sqlite_session_factory, server_url="https://new.example.com" if changed_server else SERVER_URL)
 
     def _fake_handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]:
         assert state_key == "state-xyz"
@@ -375,6 +377,15 @@ def test_tool_mcp_callback_get_exchanges_code_then_persists_tokens(
     monkeypatch.setattr(mcp_providers, "handle_callback", _fake_handle_callback)
     api = ToolMCPCallbackApi()
     with mcp_provider_app.test_request_context("/mcp/oauth/callback?code=code-123&state=state-xyz"):
+        if changed_server:
+            with pytest.raises(ValueError, match="connection settings changed"):
+                api.get()
+            with sqlite_session_factory() as session:
+                row = session.get(MCPToolProvider, PROVIDER_ID)
+                assert row is not None
+                assert not row.authed
+                assert row.credentials == {}
+            return
         response = api.get()
 
     assert response.status_code == 302
@@ -499,3 +510,30 @@ def test_console_url_change_sends_replacement_value_and_keeps_it_out_of_the_resp
         saved = session.get(MCPToolProvider, PROVIDER_ID)
         assert saved is not None
         assert saved.to_entity().decrypt_headers() == seen[0]
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_probe_cannot_overwrite_replaced_credentials(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], failed: bool
+) -> None:
+    """Concurrent credential rotation survives both a failed probe and a successful probe of old settings."""
+    persist_provider(sqlite_session_factory, credentials={"access_token": "previous"})
+
+    def rotate(provider: MCPProviderEntity, code: str | None) -> None:
+        assert code is None
+        with sqlite_session_factory.begin() as session:
+            saved = session.get(MCPToolProvider, provider.id)
+            assert saved is not None
+            saved.encrypted_credentials = json.dumps({"access_token": "replacement"})
+        if failed:
+            raise mcp_providers.AuthorizationFailedError("disconnected")
+
+    monkeypatch.setattr(mcp_providers.MCPRemote, "authorize", staticmethod(rotate))
+    api = ToolMCPAuthApi()
+    with pytest.raises(ValueError, match="connection settings changed|disconnected"):
+        unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), CONTEXT)
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert not saved.authed
+        assert saved.credentials == {"access_token": "replacement"}

@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest
 
@@ -334,3 +334,26 @@ def test_a_mask_cannot_send_a_stored_header_to_a_different_server(
         assert row is not None
         assert row.to_entity().decrypt_server_url() == SERVER_URL
         assert row.to_entity().decrypt_headers() == {"X-Key": "keep-token"}
+
+
+def test_initial_discovery_cannot_authorize_changed_headers(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """When credentials change during discovery, a saved provider remains available but unauthorized."""
+
+    def reconnect(**_kwargs: object) -> ReconnectResult:
+        with sqlite_session_factory.begin() as session:
+            row = session.scalars(select(MCPToolProvider)).one()
+            row.encrypted_headers = None
+        return ReconnectResult(authed=True, tools='[{"name":"stale"}]', encrypted_credentials="{}")
+
+    monkeypatch.setattr(MCPRemote, "reconnect", staticmethod(reconnect))
+    api = McpProvidersApi()
+    result = _handler(api.post)(api, CONTEXT, TENANT_ID, body=_body())
+    assert isinstance(result, tuple)
+    assert result[1] == 201
+    with sqlite_session_factory() as session:
+        row = session.scalars(select(MCPToolProvider)).one()
+        assert row.encrypted_headers is None
+        assert not row.authed
+        assert not row.tool_dict

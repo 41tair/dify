@@ -23,6 +23,13 @@ class ProviderNotFoundError(ValueError):
     """A missing or malformed provider ID in the admitted workspace."""
 
 
+class ProviderChangedError(ValueError):
+    """The connection changed while the remote request was in flight."""
+
+    def __init__(self) -> None:
+        super().__init__("MCP provider connection settings changed. Reload and try again.")
+
+
 class AuthorizationFailedError(ValueError):
     """An unsuccessful connection or refresh that invalidates the stored authorization."""
 
@@ -59,8 +66,10 @@ class ProviderKey:
 
 
 class Providers[Snapshot, View](Protocol):
-    def create(self, tenant_id: str, account_id: str, data: ProviderInput, mode: IdentityMode) -> View: ...
-    def discovery(self, key: ProviderKey, result: ReconnectResult) -> View: ...
+    def create(
+        self, tenant_id: str, account_id: str, data: ProviderInput, mode: IdentityMode
+    ) -> tuple[View, Snapshot]: ...
+    def discovery(self, key: ProviderKey, snapshot: Snapshot, result: ReconnectResult) -> View: ...
     def validation_data(self, key: ProviderKey, data: ProviderInput) -> ProviderUrlValidationData: ...
     def update(
         self,
@@ -76,8 +85,8 @@ class Providers[Snapshot, View](Protocol):
     def snapshot(self, key: ProviderKey) -> Snapshot: ...
     def refresh(self, key: ProviderKey, provider: Snapshot, tools: list[Tool]) -> View: ...
     def authorize(self, key: ProviderKey, provider: Snapshot, result: AuthResult | None) -> dict[str, str]: ...
-    def clear(self, key: ProviderKey) -> None: ...
-    def save_tokens(self, key: ProviderKey, tokens: OAuthTokens) -> None: ...
+    def clear(self, key: ProviderKey, provider: Snapshot) -> None: ...
+    def save_tokens(self, key: ProviderKey, server_url_hash: str, tokens: OAuthTokens) -> None: ...
 
 
 class Remote[Snapshot](Protocol):
@@ -89,7 +98,7 @@ class Remote[Snapshot](Protocol):
     ) -> ServerUrlValidationResult: ...
     def tools(self, provider: Snapshot) -> list[Tool]: ...
     def authorize(self, provider: Snapshot, code: str | None) -> AuthResult | None: ...
-    def callback(self, state: str, code: str) -> tuple[ProviderKey, OAuthTokens]: ...
+    def callback(self, state: str, code: str) -> tuple[ProviderKey, str, OAuthTokens]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +111,7 @@ class MCPProviderService[Snapshot: ProviderSnapshot, View: ProviderView]:
     def create(self, tenant_id: str, account_id: str, data: ProviderInput, requested: IdentityMode | None) -> View:
         """Commit an admitted provider before discovery. A failed initial fetch leaves the saved provider usable."""
         mode = requested if requested and self.forwarding_enabled() else IdentityMode.OFF
-        saved = self.providers.create(tenant_id, account_id, data, mode)
+        saved, snapshot = self.providers.create(tenant_id, account_id, data, mode)
         try:
             result = self.remote.reconnect(
                 server_url=data.server_url,
@@ -110,7 +119,7 @@ class MCPProviderService[Snapshot: ProviderSnapshot, View: ProviderView]:
                 timeout=data.configuration.timeout,
                 sse_read_timeout=data.configuration.sse_read_timeout,
             )
-            return self.providers.discovery(ProviderKey(tenant_id, saved.id), result)
+            return self.providers.discovery(ProviderKey(tenant_id, saved.id), snapshot, result)
         except Exception:
             logger.warning("Failed to fetch MCP tools after creation", exc_info=True)
             return saved
@@ -148,24 +157,26 @@ class MCPProviderService[Snapshot: ProviderSnapshot, View: ProviderView]:
         return self.providers.refresh(key, provider, self.remote.tools(provider))
 
     def authorize(self, key: ProviderKey, code: str | None) -> dict[str, str]:
-        """Persist probe or OAuth success. Clear credentials on connection or refresh failure."""
+        """Persist probe or OAuth success and clear failures only while the same connection is configured."""
         provider = self.providers.snapshot(key)
         try:
             result = self.remote.authorize(provider, code)
         except AuthorizationFailedError:
-            self.providers.clear(key)
+            self.providers.clear(key, provider)
             raise
         if result is not None:
             return self.providers.authorize(key, provider, result)
         try:
             return self.providers.authorize(key, provider, None)
+        except ProviderChangedError:
+            raise
         except ValueError as error:
             # Only a successful direct probe historically mapped a failed credential update to a connection error.
-            self.providers.clear(key)
+            self.providers.clear(key, provider)
             raise ValueError(f"Failed to connect to MCP server: {error}") from error
 
     def callback(self, state: str, code: str) -> str:
-        """Exchange the callback before writing only the provider identified by trusted state. Redirect after commit."""
-        key, tokens = self.remote.callback(state, code)
-        self.providers.save_tokens(key, tokens)
+        """Exchange trusted state and persist only for the original workspace, provider and URL before redirecting."""
+        key, server_url_hash, tokens = self.remote.callback(state, code)
+        self.providers.save_tokens(key, server_url_hash, tokens)
         return self.callback_url

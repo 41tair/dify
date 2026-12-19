@@ -33,7 +33,7 @@ from runtime_contracts.mcp.provider import (
 from runtime_contracts.mcp.types import OAuthTokens
 from runtime_contracts.mcp.types import Tool as MCPTool
 from runtime_contracts.tools.providers import ToolProviderApiEntity
-from services.tools.mcp_providers import ProviderInput, ProviderKey, ProviderNotFoundError
+from services.tools.mcp_providers import ProviderChangedError, ProviderInput, ProviderKey, ProviderNotFoundError
 from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,21 @@ class MCPProviderStore:
 
         stmt = select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id, MCPToolProvider.id == provider_id)
         return self._scalar_one_provider(stmt)
+
+    def lock_connection(self, key: ProviderKey, expected: MCPProviderEntity) -> MCPToolProvider:
+        """Lock the scoped provider after remote I/O. Never apply an old result to a changed connection."""
+        row = self.get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id)
+        self._session.refresh(row, with_for_update=True)
+        if (
+            row.id != expected.id
+            or row.tenant_id != expected.tenant_id
+            or row.server_url != expected.server_url
+            or row.headers != expected.headers
+            or row.credentials != expected.credentials
+            or row.authed != expected.authed
+        ):
+            raise ProviderChangedError()
+        return row
 
     def get_provider_by_server_identifier(self, *, server_identifier: str, tenant_id: str) -> MCPToolProvider:
         """
@@ -273,7 +288,7 @@ class MCPProviderStore:
             validation_data.current_server_url_hash != mcp_provider.server_url_hash
             or validation_data.source_headers != mcp_provider.encrypted_headers
         ):
-            raise ValueError("MCP provider connection settings changed. Reload and try again.")
+            raise ProviderChangedError()
         previous_icon = mcp_provider.icon
 
         # Check for duplicate name (excluding current provider)
@@ -639,10 +654,13 @@ class MCPProviders:
 
     sessions: sessionmaker[Session]
 
-    def create(self, tenant_id: str, account_id: str, data: ProviderInput, mode: IdentityMode) -> ToolProviderApiEntity:
-        """Create in the caller workspace and flush encrypted configuration before projecting the response."""
+    def create(
+        self, tenant_id: str, account_id: str, data: ProviderInput, mode: IdentityMode
+    ) -> tuple[ToolProviderApiEntity, MCPProviderEntity]:
+        """Insert in the caller workspace and capture the connection used for initial discovery before commit."""
         with self.sessions.begin() as session:
-            return MCPProviderStore(session).create_provider(
+            store = MCPProviderStore(session)
+            saved = store.create_provider(
                 tenant_id=tenant_id,
                 user_id=account_id,
                 name=data.name,
@@ -657,11 +675,15 @@ class MCPProviders:
                 identity_mode=mode,
             )
 
-    def discovery(self, key: ProviderKey, result: ReconnectResult) -> ToolProviderApiEntity:
-        """Apply the initial discovery result to the saved provider without replacing its credentials."""
+            return saved, store.get_provider_entity_by_id(tenant_id=tenant_id, provider_id=saved.id)
+
+    def discovery(
+        self, key: ProviderKey, snapshot: MCPProviderEntity, result: ReconnectResult
+    ) -> ToolProviderApiEntity:
+        """Apply initial discovery only while the saved provider still has the same connection."""
         with self.sessions.begin() as session:
             store = MCPProviderStore(session)
-            provider = store.get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id)
+            provider = store.lock_connection(key, snapshot)
             provider.authed = result.authed
             provider.tools = result.tools
             return store.describe(provider)
@@ -733,7 +755,7 @@ class MCPProviders:
         with self.sessions.begin() as session:
             row = MCPProviderStore(session).get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id)
             session.refresh(row, with_for_update=True)
-            if not row.authed or row.server_url != provider.server_url:
+            if not row.authed or row.server_url != provider.server_url or row.headers != provider.headers:
                 raise ValueError("Please auth the tool first")
             row.tools = json.dumps([tool.model_dump() | {"description": tool.description or ""} for tool in tools])
             row.updated_at = datetime.now()
@@ -746,9 +768,10 @@ class MCPProviders:
             return ToolProviderApiEntity(**response)
 
     def authorize(self, key: ProviderKey, provider: MCPProviderEntity, result: AuthResult | None) -> dict[str, str]:
-        """Persist a successful probe or all scoped OAuth actions atomically."""
+        """After a successful probe, write only to the original locked connection without re-encrypting secrets."""
         with self.sessions.begin() as session:
             store = MCPProviderStore(session)
+            row = store.lock_connection(key, provider)
             if result is not None:
                 if any(
                     (action.tenant_id is not None and action.tenant_id != key.tenant_id)
@@ -757,19 +780,23 @@ class MCPProviders:
                 ):
                     raise ProviderNotFoundError("MCP tool not found")
                 return store.execute_auth_actions(result)
-            store.update_provider_credentials(
-                provider_id=key.provider_id, tenant_id=key.tenant_id, credentials=provider.credentials, authed=True
-            )
+            row.authed = True
+            row.updated_at = datetime.now()
             return {"result": "success"}
 
-    def clear(self, key: ProviderKey) -> None:
-        """Clear only the failed provider's credentials and tool cache in one transaction."""
+    def clear(self, key: ProviderKey, provider: MCPProviderEntity) -> None:
+        """Clear a failed connection only if its authorization snapshot is still current."""
         with self.sessions.begin() as session:
-            MCPProviderStore(session).clear_provider_credentials(tenant_id=key.tenant_id, provider_id=key.provider_id)
+            store = MCPProviderStore(session)
+            store.lock_connection(key, provider)
+            store.clear_provider_credentials(tenant_id=key.tenant_id, provider_id=key.provider_id)
 
-    def save_tokens(self, key: ProviderKey, tokens: OAuthTokens) -> None:
-        """Commit the exchanged tokens against the tenant and ID from trusted callback state."""
+    def save_tokens(self, key: ProviderKey, server_url_hash: str, tokens: OAuthTokens) -> None:
+        """Commit callback tokens only while the tenant, provider and original server URL still match."""
         with self.sessions.begin() as session:
-            MCPProviderStore(session).save_oauth_data(
-                key.provider_id, key.tenant_id, tokens.model_dump(), OAuthDataType.TOKENS
-            )
+            store = MCPProviderStore(session)
+            row = store.get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id)
+            session.refresh(row, with_for_update=True)
+            if row.server_url_hash != server_url_hash:
+                raise ProviderChangedError()
+            store.save_oauth_data(key.provider_id, key.tenant_id, tokens.model_dump(), OAuthDataType.TOKENS)
