@@ -58,17 +58,16 @@ class SetupService:
         return SetupStatus(completed=setup_at is not None, setup_at=setup_at)
 
     def initialize(self, setup: SetupInput, *, session_validated: bool) -> None:
-        """Resolve the browser flag before locking, then provision only an empty installation.
+        """Check browser authorization only after confirming an empty installation under the lock.
 
         Existing setup or tenants take precedence over missing validation. The setup lock
         serializes the existence checks and provisioning, including failure compensation.
         """
-        initialization_validated = self._validation.is_validated(session_validated=session_validated)
         with self._lock.acquire():
             if self._state.get_setup_at() is not None or self._state.has_tenants():
                 raise SetupAlreadyCompletedError
 
-            if not initialization_validated:
+            if not self._validation.allows_setup(session_validated=session_validated):
                 raise InitializationValidationRequiredError
 
             self._accounts.provision(
