@@ -97,9 +97,10 @@ class WorkflowEventSource:
                 human_input_surface=surface,
                 close_on_pause=not options.continue_on_pause,
             )
-        # Plain Web reconnects retain the topic's default terminators, even when replay is opted out.
-        keep_open = surface != HumanInputSurface.WEB_APP and options.continue_on_pause
-        return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[] if keep_open else None)
+        if surface == HumanInputSurface.WEB_APP and options.continue_on_pause:
+            return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[StreamEvent.WORKFLOW_FINISHED])
+        # Service API and OpenAPI keep forwarding events until transport completion.
+        return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[] if options.continue_on_pause else None)
 
 
 def build_workflow_event_stream(
@@ -178,12 +179,13 @@ def build_workflow_event_stream(
         # Console and job workers also replay persisted runs outside public admission.
         nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
         node_snapshots = read_replay_nodes(nodes, workflow_run)
-        if include_node_details:
+        if include_node_details and human_input_surface == HumanInputSurface.CONSOLE:
             node_executions = {
                 execution.node_execution_id or execution.id: execution
                 for execution in nodes.get_executions_by_workflow_run(
                     tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run.id
                 )
+                if execution.workflow_id == workflow_run.workflow_id
             }
 
     def _generate() -> Generator[Mapping[str, Any] | str]:

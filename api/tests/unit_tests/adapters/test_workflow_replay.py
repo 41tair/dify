@@ -775,12 +775,16 @@ def test_start_buffering_should_treat_closed_subscription_as_done(caplog: pytest
     assert "Failed while buffering workflow events" not in caplog.text
 
 
-@pytest.mark.parametrize("include_node_details", [False, True])
+@pytest.mark.parametrize(
+    ("surface", "include_node_details"),
+    [(HumanInputSurface.CONSOLE, False), (HumanInputSurface.CONSOLE, True), (HumanInputSurface.WEB_APP, True)],
+)
 def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     include_node_details: bool,
+    surface: HumanInputSurface,
 ) -> None:
     snapshot = _build_snapshot(WorkflowNodeExecutionStatus.SUCCEEDED)
     run = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
@@ -835,7 +839,7 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
             tenant_id="tenant-1",
             app_id="app-1",
             session_maker=sqlite_session_factory,
-            human_input_surface=HumanInputSurface.CONSOLE,
+            human_input_surface=surface,
             include_node_details=include_node_details,
         )
     )
@@ -846,7 +850,7 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
     ]
     assert started["id"] == finished["id"] == snapshot.execution_id
     assert started["index"] == finished["index"] == 1
-    if include_node_details:
+    if include_node_details and surface == HumanInputSurface.CONSOLE:
         assert detail_queries == [("tenant-1", "app-1", "run-1")]
         assert started["inputs"] == finished["inputs"] == {"request": "review"}
         assert finished["process_data"] == {"action": "approve"}

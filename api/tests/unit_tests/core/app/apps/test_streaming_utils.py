@@ -287,6 +287,14 @@ def test_stream_topic_events_emits_ping_and_idle_timeout(monkeypatch: pytest.Mon
     assert next(generator) == StreamEvent.PING.value
 
 
+def test_stream_topic_events_releases_subscription_on_opening_ping_disconnect() -> None:
+    subscription = FakeTopic().subscribe()
+    events = stream_topic_events(subscription=subscription, idle_timeout=10)
+    assert next(events) == StreamEvent.PING.value
+    events.close()
+    assert subscription.closed
+
+
 def test_stream_topic_events_can_continue_past_pause() -> None:
     topic = FakeTopic()
     topic.publish(json.dumps({"event": StreamEvent.WORKFLOW_PAUSED.value}).encode())

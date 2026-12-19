@@ -32,16 +32,12 @@ def stream_topic_events(
     of the selected terminal events. Invalid JSON and subscription errors other than closure
     propagate to the caller; an entered subscription is closed on exit.
     """
-    # send a PING event immediately to prevent the connection staying in pending state for a long time.
-    #
-    # This simplify the debugging process as the DevTools in Chrome does not
-    # provide complete curl command for pending connections.
-    yield StreamEvent.PING.value
-
-    terminal_values = _normalize_terminal_events(terminal_events)
-    last_msg_time = time.time()
-    last_ping_time = last_msg_time
     with subscription as sub:
+        # A disconnect after the opening ping must also release the prepared subscription.
+        yield StreamEvent.PING.value
+        terminal_values = _normalize_terminal_events(terminal_events)
+        last_msg_time = time.time()
+        last_ping_time = last_msg_time
         # on_subscribe fires only after the Redis subscription is active.
         # This is used to gate task start and reduce pub/sub race for the first event.
         if on_subscribe is not None:

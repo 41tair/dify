@@ -120,14 +120,19 @@ def test_snapshot_receives_web_surface_and_pause_policy(
     assert response.get_data(as_text=True) == "event: ping\n\n"
 
 
+@pytest.mark.parametrize("keep_open", [False, True])
 def test_live_web_disconnect_closes_subscription(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    keep_open: bool, app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     persist_run(sqlite_session)
     closed = []
 
     def live(mode: AppMode, run_id: str, *, terminal_events: object) -> Generator[str]:
-        assert (mode, run_id, terminal_events) == (AppMode.WORKFLOW, RUN_ID, None)
+        assert (mode, run_id, terminal_events) == (
+            AppMode.WORKFLOW,
+            RUN_ID,
+            ["workflow_finished"] if keep_open else None,
+        )
         try:
             yield "ping"
             pytest.fail("Disconnected client consumed another frame")
@@ -135,7 +140,7 @@ def test_live_web_disconnect_closes_subscription(
             closed.append(True)
 
     monkeypatch.setattr(workflow_replay.WorkflowTopics, "retrieve_events", live)
-    with app.test_request_context("/?continue_on_pause=true"):
+    with app.test_request_context(f"/?continue_on_pause={keep_open}"):
         response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), RUN_ID)
     assert next(response.iter_encoded()) == b"event: ping\n\n"
     response.close()
