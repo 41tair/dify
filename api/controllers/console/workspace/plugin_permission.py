@@ -123,7 +123,7 @@ register_enum_models(console_ns, TenantPluginDebugPermission, TenantPluginInstal
 
 @console_ns.route("/workspaces/current/plugin/permission/change")
 class PluginChangePermissionApi(Resource):
-    """After payload validation, persist both settings or deny the change without writing."""
+    """After validation, pass the actual membership role even when RBAC replaces operation gates."""
 
     @console_ns.expect(console_ns.models[ParserPermissionChange.__name__])
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
@@ -136,7 +136,7 @@ class PluginChangePermissionApi(Resource):
                 PluginPermissions(
                     install_permission=req_data.install_permission, debug_permission=req_data.debug_permission
                 ),
-                is_admin_or_owner=current_account_with_tenant().account.is_admin_or_owner,
+                role=current_account_with_tenant().account.role,
             )
         except PluginPermissionDeniedError as error:
             raise Forbidden() from error

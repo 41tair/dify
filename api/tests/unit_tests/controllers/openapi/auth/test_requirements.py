@@ -249,7 +249,7 @@ class TestRequirementsCases:
     @pytest.mark.parametrize(
         ("policy", "denial"),
         [
-            (None, None),
+            (None, "Plugin install is limited to admins in this workspace."),
             (TenantPluginInstallPermission.EVERYONE, None),
             (TenantPluginInstallPermission.ADMINS, "Plugin install is limited to admins in this workspace."),
             (TenantPluginInstallPermission.NOBODY, "Plugin install is turned off in this workspace."),
@@ -1693,6 +1693,12 @@ _ANY_BEARER: dict[Case, Expect] = {
 """A route with no requirements admits every case that carries a valid bearer. The one
 exception is the router's own answer: an external-SSO bearer is refused outside enterprise."""
 
+_PLUGIN_WRITE = {
+    **_ACCOUNT_MEMBER_NO_ROLE,
+    Case.LOW_ROLE: Expect(403, "Plugin install is limited to admins in this workspace."),
+    Case.RBAC_ON_DENIED: DENY_RBAC,
+}
+
 MATRIX: dict[str, dict[Case, Expect]] = {
     "describe.account": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
     "workspaces.list": dict(_ACCOUNT_ONLY_NO_WORKSPACE),
@@ -1713,7 +1719,9 @@ MATRIX: dict[str, dict[Case, Expect]] = {
     # (matches check_member_permission's own add/remove vs update split)
     "workspaces.members.invite": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "workspaces.members.update_role": dict(_ACCOUNT_MEMBER_WITH_ROLE),
-    "plugins.install": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
+    "plugins.install": dict(_PLUGIN_WRITE),
+    "plugins.delete": dict(_PLUGIN_WRITE),
+    "plugins.task": {**_ACCOUNT_MEMBER_NO_ROLE, Case.LOW_ROLE: _PLUGIN_WRITE[Case.LOW_ROLE]},
     "skills.list": {**_ACCOUNT_MEMBER_NO_ROLE, Case.RBAC_ON_DENIED: DENY_RBAC},
     "skills.publish": dict(_ACCOUNT_MEMBER_WITH_ROLE),
     "skills.import": dict(_ACCOUNT_MEMBER_WITH_ROLE),

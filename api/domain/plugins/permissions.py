@@ -23,7 +23,7 @@ class PluginAction(enum.StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class PluginPermissions:
-    """Console and pipeline defaults apply only when the workspace has no stored row."""
+    """All callers share these defaults only when the workspace has no stored row."""
 
     install_permission: TenantPluginInstallPermission = TenantPluginInstallPermission.ADMINS
     debug_permission: TenantPluginDebugPermission = TenantPluginDebugPermission.EVERYONE

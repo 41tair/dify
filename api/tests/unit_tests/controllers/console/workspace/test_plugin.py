@@ -1151,31 +1151,33 @@ class TestPluginSessionRoutes:
         check.assert_called_once()
         uninstall.assert_not_called()
 
-    def test_change_validates_before_role_and_preserves_rbac_account_semantics(
+    @pytest.mark.parametrize("role", [TenantAccountRole.OWNER, TenantAccountRole.ADMIN])
+    def test_rbac_preserves_privileged_changes_and_omitted_field_defaults(
         self,
         sqlite_session_factory: sessionmaker[Session],
         application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
+        role: TenantAccountRole,
     ) -> None:
         harness = _make_plugin_session_harness(
-            sqlite_session_factory, config_overrides, application_service_graph, role=TenantAccountRole.NORMAL
+            sqlite_session_factory, config_overrides, application_service_graph, role=role
         )
-        url = "/console/api/workspaces/current/plugin/permission/change"
-        invalid = harness.client.post(url, headers=harness.headers, json={"install_permission": "invalid"})
-        assert invalid.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
-        # Account.is_admin_or_owner currently passes for all roles under RBAC.
         config_overrides(RBAC_ENABLED=True)
-        changed = harness.client.post(url, headers=harness.headers, json={})
+        changed = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change", headers=harness.headers, json={}
+        )
         assert changed.status_code == HTTPStatus.OK
         fetched = harness.client.get("/console/api/workspaces/current/plugin/permission/fetch", headers=harness.headers)
         assert fetched.get_json() == {"install_permission": "everyone", "debug_permission": "everyone"}
 
     # spec: plugin-management/only-owner-or-admin-may-change-permissions
+    @pytest.mark.parametrize("rbac_enabled", [False, True])
     def test_permission_change_rejects_non_admin_without_writing(
         self,
         sqlite_session_factory: sessionmaker[Session],
         application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
+        rbac_enabled: bool,
     ) -> None:
         harness = _make_plugin_session_harness(
             sqlite_session_factory,
@@ -1184,6 +1186,13 @@ class TestPluginSessionRoutes:
             role=TenantAccountRole.NORMAL,
         )
 
+        config_overrides(RBAC_ENABLED=rbac_enabled)
+        invalid = harness.client.post(
+            "/console/api/workspaces/current/plugin/permission/change",
+            headers=harness.headers,
+            json={"install_permission": "invalid"},
+        )
+        assert invalid.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
         resp = harness.client.post(
             "/console/api/workspaces/current/plugin/permission/change",
             headers=harness.headers,
