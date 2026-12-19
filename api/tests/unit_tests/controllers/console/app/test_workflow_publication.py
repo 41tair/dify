@@ -14,7 +14,7 @@ from werkzeug.exceptions import BadRequest, Forbidden, NotFound, ServiceUnavaila
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow_publication as routes
-from controllers.console.app.error import TriggerNodeLimitExceededError
+from controllers.console.app.error import DraftWorkflowNotSync, TriggerNodeLimitExceededError
 from controllers.console.error import PaidPlanRequiredError
 from core.helper import encrypter
 from enums import CloudPlan, DeploymentEdition, WorkflowKind
@@ -148,6 +148,30 @@ def test_changed_draft_repeats_preflight_before_activation(
         row = session.scalars(select(Workflow).where(Workflow.version != Workflow.VERSION_DRAFT)).one()
         assert row.graph_dict["nodes"][0]["id"] == "new"
         assert row.version_number == 1
+
+
+@pytest.mark.parametrize("evaluation", [False, True])
+def test_persistent_edits_abort_publication_without_activating_unchecked_graph(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], evaluation: bool
+) -> None:
+    """A busy editor must not leave a request retrying credential checks indefinitely."""
+
+    def edit(_service: workflow_service.WorkflowService, draft: Workflow) -> None:
+        assert object_session(draft) is None
+        with sqlite_session_factory.begin() as writer:
+            current = writer.scalars(select(Workflow)).one()
+            graph = current.graph_dict
+            revision = graph.get("revision", 0) + 1
+            assert revision <= 3, "publication kept retrying after repeated conflicts"
+            current.graph = json.dumps({**graph, "revision": revision})
+
+    monkeypatch.setattr(workflow_service.WorkflowService, "_validate_publish_tool_credentials", edit)
+    with pytest.raises(DraftWorkflowNotSync) as conflict:
+        _publish(evaluation=evaluation)
+    assert conflict.value.code == 409
+    assert _active() is None
+    with sqlite_session_factory() as reader:
+        assert reader.scalars(select(Workflow)).one().graph_dict["revision"] == 3
 
 
 @pytest.mark.parametrize("failure", ["none", "checker", "formatter"])

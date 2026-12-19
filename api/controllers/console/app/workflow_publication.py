@@ -18,6 +18,7 @@ from controllers.console import console_ns
 from controllers.console.app.admission import console_app_admission
 from controllers.console.app.error import (
     RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
+    DraftWorkflowNotSync,
     TriggerNodeLimitExceededError,
 )
 from controllers.console.error import PaidPlanRequiredError
@@ -42,7 +43,7 @@ from fields.workflow_version_fields import (
 from libs.external_api import error_responses
 from libs.helper import TimestampField, dump_response
 from machinery.context import AppRequestContext, RequestContext
-from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
+from services.errors.app import DraftChangedError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -108,6 +109,8 @@ def _evaluation_errors() -> Generator[None]:
     """Keep legacy Evaluation HTTP errors for either publication path and conversion."""
     try:
         yield
+    except DraftChangedError as error:
+        raise DraftWorkflowNotSync() from error
     except EvaluationDisabledError as error:
         raise NotFound() from error
     except EvaluationPlanRequiredError as error:
@@ -133,7 +136,7 @@ class PublishedWorkflowApi(Resource):
         version = application_services().workflow_publication.active(app)
         return dump_response(WorkflowResponse, version) if version is not None else None
 
-    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
+    @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError, DraftWorkflowNotSync)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
     @console_account_admission(rbac_checks=[_RELEASE])
@@ -163,7 +166,7 @@ class PublishedWorkflowApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/publish/evaluation")
 class EvaluationPublishedWorkflowApi(Resource):
-    @error_responses(PaidPlanRequiredError)
+    @error_responses(PaidPlanRequiredError, DraftWorkflowNotSync)
     @console_ns.doc("publish_evaluation_workflow")
     @console_ns.doc(description="Publish the draft as a reusable evaluation workflow")
     @console_ns.doc(params={"app_id": "Application ID"})
