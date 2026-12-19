@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import func, select
 
-from core.dify_builder.errors import ConflictError
+from domain.dify_builder.errors import ConflictError
 from models.dify_builder import DifyBuilderSession, DifyBuilderSessionCommit, DifyBuilderWorkflowWriter
 
 

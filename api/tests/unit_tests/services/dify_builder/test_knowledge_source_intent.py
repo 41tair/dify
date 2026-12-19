@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import ResourceOption
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState
 from services.dify_builder.agent import build
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.plan import BuildClarification, ResourceDiscovery, WorkflowPlan
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
 from tests.unit_tests.services.dify_builder.test_build_cognition import _FakeInstance
 
@@ -483,7 +483,7 @@ def test_actual_pending_business_form_stop_resume_keeps_logical_task_requirement
     repo: "SqlDifyBuilderRepository",
     replacement_state: str,
 ) -> None:
-    from core.dify_builder.models import Graph
+    from domain.dify_builder.models import Graph
     from services.dify_builder.knowledge_source_intent import SOURCE_INPUT, record_source_intent
     from services.dify_builder.task_lifecycle import advance_task_identity
     from tests.unit_tests.services.dify_builder.test_service import ACCOUNT_ID, APP_ID, TENANT_ID, _actor
@@ -611,7 +611,7 @@ def test_new_logical_task_does_not_inherit_positive_and_old_exclusion_is_stale()
 def test_actual_source_exclusion_survives_sql_stop_resume_and_model_only_confirmation(
     monkeypatch: pytest.MonkeyPatch, service: "DifyBuilderService", repo: "SqlDifyBuilderRepository"
 ) -> None:
-    from core.dify_builder.models import Graph
+    from domain.dify_builder.models import Graph
     from services.dify_builder.knowledge_source_intent import current_source_intent, record_source_intent
     from services.dify_builder.task_lifecycle import advance_task_identity
     from tests.unit_tests.services.dify_builder.test_service import ACCOUNT_ID, APP_ID, TENANT_ID, _actor

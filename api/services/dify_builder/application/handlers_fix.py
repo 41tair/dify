@@ -32,8 +32,8 @@ from contextlib import suppress
 from dataclasses import replace
 from typing import Any
 
-from core.dify_builder import credentials, urls
-from core.dify_builder.contract import (
+from domain.dify_builder import credentials, urls
+from domain.dify_builder.contract import (
     DecisionItem,
     ExecutionProgress,
     ExecutionProgressStatus,
@@ -42,9 +42,9 @@ from core.dify_builder.contract import (
     TestResultCard,
     TestResultStatus,
 )
-from core.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, NotFoundError
-from core.dify_builder.input_schema import SYSTEM_QUERY, schema_hash, start_schema, validate_runtime_inputs
-from core.dify_builder.models import (
+from domain.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, NotFoundError
+from domain.dify_builder.input_schema import SYSTEM_QUERY, schema_hash, start_schema, validate_runtime_inputs
+from domain.dify_builder.models import (
     Actor,
     ApplyResult,
     ChangeSet,
@@ -65,8 +65,8 @@ from core.dify_builder.models import (
     TestInput,
     Turn,
 )
-from core.dify_builder.progress import ProgressReporter
-from core.dify_builder.state import PcState
+from domain.dify_builder.progress import ProgressReporter
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import BuilderPresentation, BuilderText, copy_text, stored_text, text_parts
 from services.dify_builder.application.runner import Env, Handler, StepResult

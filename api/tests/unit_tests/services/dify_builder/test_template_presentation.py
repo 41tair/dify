@@ -10,7 +10,7 @@ from typing import Never
 
 import pytest
 
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Diagnosis,
     DifyBuilderContext,
     MutationIntent,
@@ -19,7 +19,7 @@ from core.dify_builder.models import (
     TestInput,
     Turn,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.execution import BuilderExecutionRefusal
 from runtime_contracts.builder.presentation import BuilderCopy
 from services.dify_builder.application.verification import (
@@ -27,7 +27,7 @@ from services.dify_builder.application.verification import (
     publication_decision,
     result_card,
 )
-from tests.unit_tests.core.dify_builder.test_handlers_build import _actor, _new_env, _session
+from tests.unit_tests.services.dify_builder.application.test_handlers_build import _actor, _new_env, _session
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 
 
@@ -110,7 +110,7 @@ def test_json_coverage_refusal_uses_only_static_actionable_copy(reason: str, exp
 
 def test_template_refusal_clears_staged_repairs_and_cannot_publish(monkeypatch: pytest.MonkeyPatch) -> None:
     from services.dify_builder.application.handlers_build import handle_test_and_repair
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, StubAgent
 
     run = refused_run("unsupported_template_syntax")
     dify = FakeBuildDifyPort()

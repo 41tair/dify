@@ -7,25 +7,14 @@ loading; a command that settled or changed owners cannot restore stale work.
 """
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 
 from pydantic import TypeAdapter
 
-from core.dify_builder.contract import ExecutionProgress
+from domain.dify_builder.progress import ProgressSnapshot
 from extensions.ext_redis import redis_client
 from extensions.redis_names import serialize_redis_name
 from services.dify_builder import session_lock
-
-
-@dataclass(frozen=True)
-class ProgressSnapshot:
-    session_id: str
-    operation_id: str
-    at_version: int
-    revision: int
-    reply_language: str
-    execution: ExecutionProgress
-
 
 _ADAPTER = TypeAdapter(ProgressSnapshot)
 _SAVE_LUA = """

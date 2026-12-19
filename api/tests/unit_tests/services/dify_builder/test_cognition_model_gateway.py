@@ -4,9 +4,9 @@ from typing import override
 
 import pytest
 
-from core.dify_builder.models import Actor
 from core.entities.provider_entities import CustomProviderConfiguration, ModelLoadBalancingConfiguration
 from core.model_manager import LBModelManager
+from domain.dify_builder.models import Actor
 from services.dify_builder.application.cognition_policy import CognitionPolicySource
 from services.dify_builder.cognition_model_gateway import NativeCognitionModels
 from tests.helpers.unit.core.model_fixtures import make_model_instance

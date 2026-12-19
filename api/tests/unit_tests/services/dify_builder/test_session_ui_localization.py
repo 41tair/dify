@@ -7,14 +7,14 @@ from typing import Never
 import pytest
 
 from controllers.console.dify_builder_fields import DifyBuilderSubmitActionPayload
-from core.dify_builder.contract import FormCard, FormField
-from core.dify_builder.errors import BadRequestError
-from core.dify_builder.models import Action, Actor, ConversationItem, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import FormCard, FormField
+from domain.dify_builder.errors import BadRequestError
+from domain.dify_builder.models import Action, Actor, ConversationItem, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
 

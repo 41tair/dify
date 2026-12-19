@@ -12,7 +12,8 @@ from redis import Redis
 
 from libs.broadcast_channel.channel import Subscription, SupportsPreparedSubscription
 from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel, Topic
-from services.dify_builder import progress_bus, wiring
+from services.dify_builder import progress_bus
+from services.dify_builder import stream as builder_stream
 
 SESSION_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -210,7 +211,7 @@ def test_stream_generator_does_not_reenter_and_closes_prepared_subscription() ->
     ):
         prepared = progress_bus.subscribe(SESSION_ID)
 
-    frames = list(wiring.stream_advance_frames({"session_id": SESSION_ID}, prepared, expect_advance=True))
+    frames = list(builder_stream.stream_advance_frames({"session_id": SESSION_ID}, prepared, expect_advance=True))
 
     assert order == ["construct", "activate"]
     assert frames[-1].startswith("event: message\n")

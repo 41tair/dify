@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import Table, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.dify_builder.models import Actor
+from domain.dify_builder.models import Actor
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.dify_builder_cognition_policy import DifyBuilderCognitionPolicy
 from services.dify_builder.application.cognition_policy import (

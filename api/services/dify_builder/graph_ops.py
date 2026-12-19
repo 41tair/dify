@@ -15,7 +15,7 @@ from contextlib import suppress
 from typing import Any, NamedTuple
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 from services.dify_builder import credentials
 from services.workflow.node_defaults import generated_node_defaults
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight

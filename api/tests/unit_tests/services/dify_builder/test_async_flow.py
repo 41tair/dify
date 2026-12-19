@@ -25,12 +25,11 @@ import json
 import pytest
 
 import tasks.dify_builder_advance_task as task_mod
-from core.dify_builder.errors import BadRequestError, BusyError
-from core.dify_builder.models import Action, Actor, ConversationItem, DifyBuilderContext, EntryMode, Graph, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.errors import BadRequestError, BusyError
+from domain.dify_builder.models import Action, Actor, ConversationItem, DifyBuilderContext, EntryMode, Graph, Session
+from domain.dify_builder.state import PcState
 from extensions.application_services import dify_builder_cognition_policy as policy_wiring
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
-from services.dify_builder import service as service_mod
 from services.dify_builder import session_lock
 from services.dify_builder.application.cognition_policy import (
     CognitionModel,
@@ -39,7 +38,7 @@ from services.dify_builder.application.cognition_policy import (
 )
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, StubAgent
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 APP_ID = "22222222-2222-2222-2222-222222222222"
@@ -119,14 +118,6 @@ def _wire(
     ]
     monkeypatch.setattr(task_mod, "WorkflowServiceDifyPort", lambda: port)
     monkeypatch.setattr(task_mod, "build_dify_builder_agent", lambda **_kwargs: StubAgent())
-    monkeypatch.setattr(
-        service_mod,
-        "validate_model_config",
-        lambda _tenant, config: (
-            config or {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
-        ),
-    )
-
     events: list[tuple[str, Graph]] = []
     monkeypatch.setattr(task_mod.progress_bus, "publish", lambda sid, ev: events.append((sid, ev)))
 
@@ -141,6 +132,9 @@ def _wire(
         repo,
         session_lock,
         eager_enqueue,
+        cognition_policy_fn=lambda _actor, config: (
+            config or {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
+        ),
         get_app_revision_fn=lambda app_id, actor: port.read_graph(app_id, actor)[1],
         get_verification_identity_fn=get_verification_identity,
     )

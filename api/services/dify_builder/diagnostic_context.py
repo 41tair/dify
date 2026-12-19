@@ -10,7 +10,7 @@ from copy import deepcopy
 from typing import Any
 from urllib.parse import unquote_plus
 
-from core.dify_builder.models import Graph, NodeOutput, Run
+from domain.dify_builder.models import Graph, NodeOutput, Run
 from services.dify_builder.credentials import REDACTED
 
 _SENSITIVE_FIELDS = frozenset(

@@ -5,22 +5,21 @@ from flask_restx import Resource
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
-from configs import dify_config
+from adapters.dify_builder import builder_policy_enabled
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
-from core.dify_builder.models import Actor
+from domain.dify_builder.errors import NotFoundError
+from domain.dify_builder.models import Actor
 from extensions.application_services.dify_builder_cognition_policy import (
     build_cognition_policy_service,
-    policy_projection,
 )
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.dify_builder.application.access import BuilderAccessDeniedError
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
-from services.dify_builder.service import AppAccess
-from services.dify_builder.wiring import _authorize_app
 
 from .dify_builder_fields import DifyBuilderFeatureUnavailableResponse
 from .dify_builder_policy_fields import (
@@ -61,12 +60,12 @@ class DifyBuilderPolicyApi(Resource):
     @console_account_admission()
     def get(self, context: RequestContext):
         """Read policy for an admitted workspace administrator when Builder is enabled."""
-        if not dify_config.DIFY_BUILDER_ENABLED:
+        if not builder_policy_enabled():
             return {"code": "feature_unavailable"}, 403
         actor = _actor(context)
         service = build_cognition_policy_service()
         try:
-            result = policy_projection(service.availability(actor, admin=True))
+            result = service.availability(actor, admin=True).projection()
         except CognitionPolicyDeniedError as error:
             _raise_policy_error(error)
         return dump_response(DifyBuilderPolicyResponse, result), 200
@@ -80,15 +79,15 @@ class DifyBuilderPolicyApi(Resource):
     @console_account_admission()
     def put(self, context: RequestContext):
         """Validate and save policy for an admitted workspace administrator when Builder is enabled."""
-        if not dify_config.DIFY_BUILDER_ENABLED:
+        if not builder_policy_enabled():
             return {"code": "feature_unavailable"}, 403
         actor = _actor(context)
         try:
             payload = DifyBuilderPolicyPayload.model_validate(request.get_json(silent=True))
             service = build_cognition_policy_service()
-            result = policy_projection(
-                service.put_status(actor, payload.policy(), expected_revision=payload.expected_revision)
-            )
+            result = service.put_status(
+                actor, payload.policy(), expected_revision=payload.expected_revision
+            ).projection()
         except (ValidationError, ValueError) as error:
             raise BadRequest("Invalid Workspace Builder policy.") from error
         except CognitionPolicyDeniedError as error:
@@ -105,14 +104,13 @@ class DifyBuilderAvailabilityApi(Resource):
     @console_account_admission()
     def get(self, context: RequestContext, app_id):
         """Inspect model readiness for an admitted app editor when Builder is enabled."""
-        if not dify_config.DIFY_BUILDER_ENABLED:
+        if not builder_policy_enabled():
             return {"code": "feature_unavailable"}, 403
         actor = _actor(context)
-        from core.dify_builder.errors import NotFoundError
-
         try:
-            _authorize_app(actor, str(app_id), AppAccess.EDIT)
-            result = policy_projection(build_cognition_policy_service().availability(actor))
+            result = build_cognition_policy_service().app_availability(actor, str(app_id)).projection()
+        except BuilderAccessDeniedError:
+            raise Forbidden() from None
         except NotFoundError as error:
             raise NotFound() from error
         except CognitionPolicyDeniedError as error:

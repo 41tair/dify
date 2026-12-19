@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from core.dify_builder.models import Actor
+from domain.dify_builder.models import Actor
 from enums import WorkflowKind
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import (

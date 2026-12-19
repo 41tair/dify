@@ -2,7 +2,7 @@ import pytest
 import pytest_mock
 from pydantic import ValidationError
 
-from core.dify_builder.models import Graph, NodeOutput, Run, RunVerification
+from domain.dify_builder.models import Graph, NodeOutput, Run, RunVerification
 from runtime_contracts.builder.execution import ExecutionEvidenceSummary
 from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
 from services.dify_builder.application.verification import result_card
@@ -119,11 +119,11 @@ def test_known_plugin_outage_does_not_ask_llm_to_rewrite_graph(
 ) -> None:
     import importlib
 
-    from core.dify_builder.models import Turn
-    from core.dify_builder.state import PcState
-    from tests.unit_tests.core.dify_builder.fakes import saved_test_context
+    from domain.dify_builder.models import Turn
+    from domain.dify_builder.state import PcState
+    from tests.unit_tests.services.dify_builder.application.fakes import saved_test_context
 
-    helpers = importlib.import_module(f"tests.unit_tests.core.dify_builder.test_handlers_{flow}")
+    helpers = importlib.import_module(f"tests.unit_tests.services.dify_builder.application.test_handlers_{flow}")
     env, repo = helpers._new_env()
     state = {
         "build": PcState.BUILD_TEST_AND_REPAIR,

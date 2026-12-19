@@ -1,23 +1,18 @@
-"""The Dify Builder usecase: session lifecycle + dispatch.
+"""Builder session lifecycle, observation and command dispatch.
 
-Port of dify-enterprise/server/pkg/enterprise/biz/dify_builder/usecase.go.
-
-Dependency-injected (``repo``, ``session_lock``, ``enqueue_fn`` are
-constructor args) so it stays unit-testable without importing the real
-Redis-backed ``session_lock`` module or Celery -- those are wired in by the
-caller (P3b Task 4: the Flask controller + the Celery task's ``.delay``).
+The Console composition root supplies request-local adapters. Workers can
+project a session without subscribing, selecting a model or enqueueing work.
 """
 
 import json
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, nullcontext, suppress
-from dataclasses import asdict, dataclass, replace
-from enum import StrEnum
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Protocol
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     CONFIRM_ACTION_ID,
     ActionKind,
     ActiveInteraction,
@@ -41,9 +36,9 @@ from core.dify_builder.contract import (
     SessionView,
     UserItem,
 )
-from core.dify_builder.contract import Action as UiAction
-from core.dify_builder.errors import BadRequestError, BusyError, ConflictError, NotFoundError
-from core.dify_builder.models import (
+from domain.dify_builder.contract import Action as UiAction
+from domain.dify_builder.errors import BadRequestError, BusyError, ConflictError, NotFoundError
+from domain.dify_builder.models import (
     Action,
     Actor,
     ChecklistError,
@@ -54,14 +49,23 @@ from core.dify_builder.models import (
     Run,
     Session,
 )
-from core.dify_builder.state import PcState, canvas_read_only, is_terminal, is_waiting, is_working
+from domain.dify_builder.progress import ProgressSnapshot
+from domain.dify_builder.state import PcState, canvas_read_only, is_terminal, is_waiting, is_working
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.execution import canonical_digest
 from runtime_contracts.builder.presentation import BuilderText, copy_text, stored_text, text_parts
 from services.dify_builder import trace_diagnostics
 from services.dify_builder.action_policy import requires_app_revision
-from services.dify_builder.agent.model_resolver import validate_model_config
 from services.dify_builder.application import recovery
+from services.dify_builder.application.access import AppAccess
+from services.dify_builder.application.commands import (
+    ActionCommand,
+    CommandSubmission,
+    MessageCommand,
+    SessionObservation,
+    SessionSubscription,
+    action_command_id,
+)
 from services.dify_builder.application.ports import Repository
 from services.dify_builder.application.verification import publication_decision
 from services.dify_builder.knowledge_source_intent import can_refresh_legacy_selection
@@ -75,34 +79,16 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 __all__ = [
-    "AppAccess",
     "DifyBuilderService",
     "SessionLock",
-    "SessionView",
     "resolve_action_kind",
     "resolve_submitted_action",
 ]
 
 
-class AppAccess(StrEnum):
-    """App-scoped permission tier required by one Builder operation.
-
-    Every tier includes the base app-edit check in the production authorizer;
-    test/run and release additionally enforce their dedicated RBAC scenes.
-    """
-
-    EDIT = "edit"
-    TEST_AND_RUN = "test_and_run"
-    RELEASE = "release"
-
-
-@dataclass(frozen=True)
-class CommandSubmission:
-    """Admission receipt. Pending work settles on the session stream."""
-
-    command_id: str
-    pending: bool
-    session: SessionView | None = None
+def _missing_task_dsl_reader(app_id: str, actor: Actor) -> tuple[dict, str]:
+    """Read-only session projections do not need a workflow adapter."""
+    raise RuntimeError("Builder draft access requires a task DSL reader")
 
 
 class SessionLock(Protocol):
@@ -116,14 +102,6 @@ class SessionLock(Protocol):
     def exists(self, session_id: str) -> bool: ...
 
     def current_owner(self, session_id: str) -> str | None: ...
-
-
-class _SessionSubscription(Protocol):
-    """The subscription surface used by command streams."""
-
-    def receive(self, timeout: float | None = 0.1) -> bytes | None: ...
-
-    def close(self) -> None: ...
 
 
 _PHASE_FOR: dict[PcState, Phase] = {
@@ -999,29 +977,28 @@ class DifyBuilderService:
         repo: Repository,
         session_lock: SessionLock,
         enqueue_fn: Callable[[str, Action, Actor, str], None],
-        subscribe_fn: Callable[[str], _SessionSubscription | None] | None = None,
+        subscribe_fn: Callable[[str], SessionSubscription | None] | None = None,
         authorize_app_fn: Callable[[Actor, str, AppAccess], None] | None = None,
         get_app_revision_fn: Callable[[str, Actor], str] | None = None,
         get_app_name_fn: Callable[[str, Actor], str] | None = None,
         get_verification_identity_fn: Callable[[str, Actor], tuple[str, str]] | None = None,
-        read_task_dsl_fn: Callable | None = None,
+        read_task_dsl_fn: Callable[[str, Actor], tuple[dict, str]] | None = None,
         stream_read_scope_fn: Callable[[], AbstractContextManager] | None = None,
         attachment_intake: "BuilderAttachmentIntake | None" = None,
         cognition_policy_fn: Callable[[Actor, dict | None], dict] | None = None,
         fix_intent_repo: "FixIntentRepository | None" = None,
+        *,
+        writer_lease_seconds: int = 600,
+        read_progress: Callable[..., ProgressSnapshot | None] | None = None,
+        publish_change: Callable[[str], None] | None = None,
     ) -> None:
-        # None: this instance cannot execute confirmed Tool tests (all existing callers).
+        self._writer_lease_seconds = writer_lease_seconds
+        self._read_progress = read_progress
+        self._publish_change = publish_change
         self._fix_intent_repo = fix_intent_repo
         self._cognition_policy_fn = cognition_policy_fn
         self._attachment_intake = attachment_intake
-        if read_task_dsl_fn is None:
-
-            def read_task_dsl_fn(app_id, actor):
-                from services.dify_builder.dify_port import WorkflowServiceDifyPort
-
-                return WorkflowServiceDifyPort().read_task_dsl(app_id, actor)
-
-        self._read_task_dsl_fn = read_task_dsl_fn
+        self._read_task_dsl_fn = read_task_dsl_fn or _missing_task_dsl_reader
         self._stream_read_scope_fn = stream_read_scope_fn or nullcontext
         self._repo = repo
         self._session_lock = session_lock
@@ -1031,6 +1008,120 @@ class DifyBuilderService:
         self._get_app_revision_fn = get_app_revision_fn or (lambda _app_id, _actor: "")
         self._get_verification_identity_fn = get_verification_identity_fn or (lambda _app_id, _actor: ("", ""))
         self._get_app_name_fn = get_app_name_fn or (lambda _app_id, _actor: "")
+
+    def open_session(
+        self,
+        actor: Actor,
+        *,
+        scenario: str,
+        app_id: str,
+        model_config: dict | None,
+        attachments: list[str],
+        goal_text: str = "",
+        failed_run_id: str | None = None,
+        checklist_errors: list[dict] | None = None,
+        session_id: str | None = None,
+        client_action_id: str | None = None,
+    ) -> tuple[SessionView, bool]:
+        """Persist a validated opening and read its owned view without dispatching a command.
+
+        A selected Fix conversation can have no opening. Reject unsupported
+        scenarios before reading the App or changing a session.
+        """
+        if scenario in (EntryMode.BUILD, EntryMode.EDIT):
+            prepare = self.prepare_build_session if scenario == EntryMode.BUILD else self.prepare_edit_session
+            identity, opening = prepare(
+                app_id=app_id,
+                actor=actor,
+                goal_text=goal_text,
+                model_config=model_config,
+                attachments=attachments or None,
+            )
+        elif scenario == EntryMode.FIX:
+            identity, opening = self.prepare_fix_session(
+                app_id=app_id,
+                actor=actor,
+                failed_run_id=failed_run_id,
+                checklist_errors=checklist_errors,
+                model_config=model_config,
+                defer_existing=True,
+                attachments=attachments or None,
+                session_id=session_id,
+                client_action_id=client_action_id,
+            )
+        else:
+            raise BadRequestError("Invalid Builder scenario")
+        return self.get_session_view(identity, actor), opening is not None
+
+    def submit_session_command(
+        self, session_id: str, actor: Actor, command: ActionCommand | MessageCommand
+    ) -> CommandSubmission:
+        """Admit one validated user command and invalidate only a synchronously committed view."""
+        if isinstance(command, MessageCommand):
+            receipt = self.submit_message_command(
+                session_id,
+                actor,
+                command.text,
+                command.base_version,
+                command.client_turn_id,
+                attachments=command.attachments or None,
+            )
+        else:
+            action = Action(
+                command_id=action_command_id(session_id, actor, command.client_action_id),
+                kind=resolve_submitted_action(command.action_id, command.payload),
+                payload=command.payload,
+                receipt_snapshot=command.receipt_snapshot,
+                base_version=command.base_version,
+                base_app_revision=command.base_app_revision,
+            )
+            submit = self.start_session if action.kind == "start_session" else self.submit_action_command
+            receipt = submit(session_id, actor, action)
+        if receipt.session is not None and self._publish_change is not None:
+            self._publish_change(session_id)
+        return receipt
+
+    def read_fix_receipt(
+        self, session_id: str, actor: Actor, *, operation: str, client_action_id: str, **query
+    ) -> dict:
+        """Look up a Fix or scoped decision without replaying it, returning the original client correlation ID."""
+        key = client_action_id if operation == "fix" else action_command_id(session_id, actor, client_action_id)
+        receipt = self.get_fix_control_receipt(session_id, actor, operation=operation, client_action_id=key, **query)
+        return {**receipt, "client_action_id": client_action_id}
+
+    def observe_session(self, session_id: str, actor: Actor) -> SessionObservation:
+        """Authorize before subscribing and subscribe before reading state to avoid missing a commit.
+
+        On failure close the subscription. On success transfer it to the caller
+        with read callbacks that reauthorize in short scopes after request teardown.
+        """
+        self.authorize_session(session_id, actor)
+        subscription = self._subscribe_fn(session_id)
+        if subscription is None:
+            raise RuntimeError("Builder observation requires a subscription")
+
+        def read_view() -> SessionView:
+            """Recheck ownership and return a detached snapshot or propagate access loss."""
+            with self._stream_read_scope_fn():
+                return self.get_session_view(session_id, actor)
+
+        try:
+            view = self.get_session_view(session_id, actor)
+            snapshot = (
+                self._read_progress(tenant_id=actor.tenant_id, session_id=session_id)
+                if view.command_pending and self._read_progress is not None
+                else None
+            )
+            return SessionObservation(
+                view,
+                subscription,
+                snapshot if snapshot is not None and snapshot.at_version > view.version else None,
+                read_view,
+                lambda: self.is_conversation_cleared(session_id, actor),
+            )
+        except BaseException:
+            subscription.close()
+            raise
 
     def _validate_create_material(self, actor: Actor, attachments: list[str] | None) -> list[str]:
         from services.dify_builder.attachment_intake import validated_upload_ids
@@ -1099,9 +1190,9 @@ class DifyBuilderService:
     def _validate_model_config(self, actor: Actor, model_config: dict | None) -> dict:
         if model_config is not None and not isinstance(model_config, dict):
             raise BadRequestError("model_config must be an object")
-        if self._cognition_policy_fn is not None:
-            return self._cognition_policy_fn(actor, model_config)
-        return validate_model_config(actor.tenant_id, model_config)
+        if self._cognition_policy_fn is None:
+            raise RuntimeError("Builder model selection requires a cognition policy")
+        return self._cognition_policy_fn(actor, model_config)
 
     @staticmethod
     def _parse_checklist_errors(
@@ -1356,7 +1447,7 @@ class DifyBuilderService:
         """Streaming counterpart of ``create_fix_session``: subscribes to the
         session's progress channel BEFORE dispatching the initial
         ``request_fix`` advance, so no progress frames are lost."""
-        from services.dify_builder.wiring import stream_advance_frames
+        from services.dify_builder.stream import stream_advance_frames
 
         session_id, action = self.prepare_fix_session(
             app_id, actor, failed_run_id, checklist_errors, model_config, attachments, session_id, client_action_id
@@ -1448,7 +1539,7 @@ class DifyBuilderService:
     ) -> Iterator[str]:
         """Streaming counterpart of ``create_build_session``: subscribes BEFORE
         dispatching the initial ``start_build`` advance."""
-        from services.dify_builder.wiring import stream_advance_frames
+        from services.dify_builder.stream import stream_advance_frames
 
         session_id, action = self.prepare_build_session(app_id, actor, goal_text, model_config, attachments=attachments)
         initial_items = self._repo.list_conversation(session_id)
@@ -1541,7 +1632,7 @@ class DifyBuilderService:
         Subscribe before dispatching ``send_edit_goal`` and relay through its
         terminal frame.
         """
-        from services.dify_builder.wiring import stream_advance_frames
+        from services.dify_builder.stream import stream_advance_frames
 
         session_id, action = self.prepare_edit_session(app_id, actor, goal_text, model_config, attachments)
         initial_items = self._repo.list_conversation(session_id)
@@ -2178,7 +2269,7 @@ class DifyBuilderService:
         then -- for the dispatch case -- subscribes BEFORE enqueuing the advance
         so no progress frames are lost. Synchronously committed items are sent
         individually before the terminal projection."""
-        from services.dify_builder.wiring import stream_advance_frames
+        from services.dify_builder.stream import stream_advance_frames
 
         view, expect_advance, settled_items = self._prepare_action(session_id, actor, action)
         if not expect_advance:
@@ -2233,7 +2324,7 @@ class DifyBuilderService:
     ) -> Iterator[str]:
         queued = self._prepare_material_message(session_id, actor, text, base_version, client_turn_id, attachments)
         if queued is not None:
-            from services.dify_builder.wiring import stream_advance_frames
+            from services.dify_builder.stream import stream_advance_frames
 
             session, action = queued
             subscription = self._subscribe_fn(session_id) if action is not None else None
@@ -2313,6 +2404,17 @@ class DifyBuilderService:
         except BusyError:
             return ""  # The existing owner consumes this already accepted queue.
 
+    def handoff_material(self, session_id: str, actor: Actor) -> str:
+        """After release, skip paused or empty queues before rechecking authority for a dispatch."""
+        session, context = self._repo.get_session(session_id)
+        if (
+            context.paused
+            or self._attachment_intake is None
+            or not self._attachment_intake.pending(session, context, actor)
+        ):
+            return ""
+        return self.dispatch_pending_material(session_id, actor)
+
     def dispatch_pending_material(self, session_id: str, actor: Actor) -> str:
         """Handoff after lease release; a concurrent winner keeps the same lease owner."""
         if self._attachment_intake is None:
@@ -2334,7 +2436,6 @@ class DifyBuilderService:
         )
 
     def _acquire_workflow_writer(self, session_id: str, *, generation: int | None = None) -> str | None:
-        from configs import dify_config
         from services.dify_builder.task_controls import generation as task_generation
 
         if generation is None:
@@ -2344,9 +2445,7 @@ class DifyBuilderService:
         if token is None:
             return None
         try:
-            reserved = self._repo.reserve_workflow_writer(
-                session_id, token, generation, dify_config.DIFY_BUILDER_MAX_ADVANCE_SECONDS
-            )
+            reserved = self._repo.reserve_workflow_writer(session_id, token, generation, self._writer_lease_seconds)
         except BaseException:
             self._session_lock.release(session_id, token)
             raise

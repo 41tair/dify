@@ -8,8 +8,8 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from core.dify_builder.contract import FormField
-from core.dify_builder.models import DifyBuilderContext
+from domain.dify_builder.contract import FormField
+from domain.dify_builder.models import DifyBuilderContext
 from runtime_contracts.builder.presentation import BuilderText
 from services.dify_builder.agent.resources import ResourceRef, TenantResources
 from services.dify_builder.errors import PreflightError
@@ -438,8 +438,8 @@ def selection_failure_step(
     failed_step: str,
 ) -> Any:
     """Retain failed-plan history and return a fresh, non-executing choice gate."""
-    from core.dify_builder.contract import FormCard
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.contract import FormCard
+    from domain.dify_builder.state import PcState
     from runtime_contracts.builder.copy_ids import BuilderCopyId
     from runtime_contracts.builder.presentation import copy_text
     from services.dify_builder import trace_diagnostics

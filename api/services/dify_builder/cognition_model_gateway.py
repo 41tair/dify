@@ -3,9 +3,9 @@
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
-from core.dify_builder.models import Actor
 from core.entities.model_entities import ModelWithProviderEntity
 from core.model_manager import ModelInstance, ModelManager
+from domain.dify_builder.models import Actor
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
 from models.provider import ProviderType
@@ -218,3 +218,50 @@ class PolicyModelInstance:
             raise
         except Exception as exc:
             raise CognitionPolicyDeniedError("model_invocation_failed") from exc
+
+
+class ConfiguredInvocation:
+    def __init__(self, instance, parameters):
+        self._instance = instance
+        self.provider = instance.provider
+        self.model_name = instance.model_name
+        self._parameters = dict(parameters)
+
+    def get_model_schema(self):
+        """Expose native public limits to trusted generation budget clamps."""
+        return self._instance.get_model_schema()
+
+    def invoke_llm(self, *, owner_defaults: dict | None = None, **kwargs):
+        from services.dify_builder.agent.model_resolver import normalize_completion_params
+
+        # Copied session parameters can belong to a different configured option
+        # after fallback. Start clean from the selected policy and accept only
+        # defaults explicitly supplied by the trusted generation owner.
+        defaults, default_stop = normalize_completion_params(owner_defaults or {})
+        parameters, stop = normalize_completion_params(self._parameters)
+        merged = {**defaults, **parameters}
+        owner_limit = defaults.get("max_tokens")
+        policy_limit = parameters.get("max_tokens")
+        if isinstance(owner_limit, (int, float)) and isinstance(policy_limit, (int, float)):
+            merged["max_tokens"] = min(owner_limit, policy_limit)
+        kwargs.update(model_parameters=merged, stop=stop if "stop" in self._parameters else default_stop)
+        return self._instance.invoke_llm(**kwargs)
+
+
+def guarded_model(
+    tenant_id: str, *, account_id: str | None, resolve: Callable[[Actor], ConfiguredInvocation]
+) -> PolicyModelInstance:
+    """Capture the app for worker threads. Reject missing identities and re-resolve before each invocation."""
+    from flask import current_app
+
+    if not account_id:
+        raise CognitionPolicyDeniedError("policy_permission_denied")
+    actor = Actor(tenant_id=tenant_id, account_id=account_id)
+    app = current_app.app_context().app
+
+    def resolve_in_context() -> ConfiguredInvocation:
+        """Keep only the application, releasing its context before the provider call."""
+        with app.app_context():
+            return resolve(actor)
+
+    return PolicyModelInstance(resolve_in_context)

@@ -6,8 +6,8 @@ from typing import override
 
 import pytest
 
-from core.dify_builder.models import Action, Actor, ConversationItem, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import Action, Actor, ConversationItem, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.handlers_build import (
     _collect_adjustment,
     handle_capability_check,
@@ -19,7 +19,7 @@ from services.dify_builder.plan import WorkflowPlan
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.serde import context_from_dict, context_to_dict
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
 from tests.unit_tests.services.dify_builder.test_knowledge_discovery import MODEL, PLAN, confirm
 from tests.unit_tests.services.dify_builder.test_knowledge_source_cue import CAPTURED_MEETING_GOAL

@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import TypedDict
 
-from core.dify_builder.errors import ProposalWouldRunWrongError
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.errors import ProposalWouldRunWrongError
+from domain.dify_builder.models import Graph, MutationIntent
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from services.dify_builder import credentials, graph_ops

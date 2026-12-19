@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.dify_builder.models import Actor
+from domain.dify_builder.models import Actor
 from services.dify_builder.application.cognition_policy import (
     CognitionModel,
     CognitionPolicy,
@@ -164,13 +164,13 @@ def test_recovery_continue_reentering_cognition_still_checks_disabled_policy(sub
     from datetime import datetime
     from typing import Never
 
-    from core.dify_builder.models import Action, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
     from services.dify_builder.application.handlers_edit import edit_registry
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.cognition_model_gateway import PolicyModelInstance
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository
 
     policy, policies, models = subject
     policies.policy = CognitionPolicy(False, (), None, (), 1, CognitionPolicySource.EXPLICIT)

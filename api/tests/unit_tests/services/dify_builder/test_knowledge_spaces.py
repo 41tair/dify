@@ -4,8 +4,8 @@ from typing import Never
 
 import pytest
 
-from core.dify_builder.contract import KnowledgeChoiceDisabledReason
-from core.dify_builder.models import Graph
+from domain.dify_builder.contract import KnowledgeChoiceDisabledReason
+from domain.dify_builder.models import Graph
 from models.knowledge_fs import KnowledgeFSControlSpaceState, KnowledgeFSControlSpaceVisibility
 from services.dify_builder import knowledge_spaces
 from services.dify_builder.agent import build, resources
@@ -15,7 +15,7 @@ from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_dto import KnowledgeFSSpaceListItemResponse, KnowledgeFSTechnicalSummary
 from services.workflow.graph_check import validate_runtime_node
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
 from tests.unit_tests.services.dify_builder.test_knowledge_discovery import confirm
 
@@ -134,8 +134,8 @@ def test_no_substitution_for_required_retrieval() -> None:
 
 
 def test_existing_waiting_card_can_rediscover_without_waiving_its_goal(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.application.handlers_build import handle_goal_analysis
     from services.dify_builder.application.runner import Env
     from services.dify_builder.service import _actions_for

@@ -4,8 +4,8 @@ from typing import Never
 
 import pytest
 
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from services.dify_builder.agent import mock_inputs
@@ -68,7 +68,11 @@ def test_all_mock_input_paths_ground_prompt_in_current_business_context(
     """Dropping context at any caller must fail before a plausible but wrong sample is offered."""
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
     from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, FixtureEnv, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import (
+        FakeBuildDifyPort,
+        FixtureEnv,
+        InMemoryRepository,
+    )
 
     sample = '[{"status":"paid","amount":"12.30"},{"status":"cancelled","amount":"7.00"}]'
     model = _FakeInstance([json.dumps({"inputs": {"order_json": sample, "undeclared": "discard"}})])

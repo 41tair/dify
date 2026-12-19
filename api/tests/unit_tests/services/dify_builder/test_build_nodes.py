@@ -7,8 +7,8 @@ from unittest.mock import patch
 import pytest
 
 from core.app.app_config.entities import ModelConfig
-from core.dify_builder.models import BuildNodesResult, Graph, MutationIntent
 from core.workflow.generator.types import WorkflowGraphMode
+from domain.dify_builder.models import BuildNodesResult, Graph, MutationIntent
 from services.dify_builder.agent import build, resources
 
 

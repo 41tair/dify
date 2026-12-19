@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.dify_builder.models import Diagnosis, Graph, NodeOutput, Run
+from domain.dify_builder.models import Diagnosis, Graph, NodeOutput, Run
 from services.dify_builder.agent import fix
 from services.dify_builder.condition_evidence import build_evidence
 from tests.helpers.unit.core.model_fixtures import make_model_instance

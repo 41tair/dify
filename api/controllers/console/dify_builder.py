@@ -1,31 +1,7 @@
-"""Console HTTP surface for Dify Builder sessions and command streams.
+"""Console Builder requests, HTTP error translation and SSE serialization.
 
-Flask-RESTX resources under /console/api/dify-builder/*. Auth + CSRF come from
-the console guard stack (CSRF is enforced inside login_required for every
-method); RBAC/authz is enforced here at the
-boundary — the Celery advance task trusts the Actor. The route LOGIC lives in
-undecorated module functions (_create/_get_session/_conversation/_stream/
-_action/_message and the real-call consent _prepare_real_call/
-_confirm_real_call/_execute_real_call/_get_real_call) so they are unit
-testable without the Flask request stack; the Resource methods are thin
-auth-wrappers.
-
-Decorator injection contract (verified against controllers/console/wraps.py
-and the multi-decorator precedent in controllers/console/app/workflow_comment.py,
-e.g. ``def post(self, current_tenant_id, current_user, app_model, comment_id)``):
-``@with_current_user`` and ``@with_current_tenant_id`` do NOT inject their
-values as keyword arguments. Each calls its wrapped view as
-``view(self, injected_value, *args, **kwargs)`` — i.e. it PREPENDS the value
-as a positional argument immediately after ``self``. Stacking both means the
-decorator closer to the function (here, ``@with_current_tenant_id``, directly
-above ``@dify_builder_required``) contributes the positional argument
-closest to ``self``; the one above it (``@with_current_user``) contributes
-the next one. URL path parameters (e.g. ``session_id``) are untouched by
-either decorator and keep arriving as keyword arguments from Flask-RESTX's
-routing. ``dify_builder_required`` sits directly below
-``@with_current_tenant_id`` in the stack, so it receives ``current_tenant_id``
-positionally (as the argument right after ``self``), not as a keyword-only
-argument.
+Account and workspace admission precede feature checks. Operations with external
+leases or a live subscription also require an idle request session first.
 """
 
 import dataclasses
@@ -33,43 +9,35 @@ import functools
 import logging
 from collections.abc import Callable
 from enum import StrEnum
-from typing import TypedDict
 
 from flask import Response, request
-from flask.globals import app_ctx
 from flask_restx import Resource
 from pydantic import ValidationError
-from sqlalchemy.orm import scoped_session
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, ServiceUnavailable
 
+from adapters.dify_builder import require_builder_feature, require_idle_request_session
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
     register_schema_models,
     typed_event_stream_response,
 )
-from controllers.console.wraps import (
-    account_initialization_required,
-    edit_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
-)
-from core.dify_builder.errors import BadRequestError, BusyError, ConflictError, NotFoundError
-from core.dify_builder.models import Action, Actor
-from extensions.ext_database import db
+from controllers.console.flask_admission import console_account_admission
+from domain.dify_builder.errors import BadRequestError, BusyError, ConflictError, ModelUnavailableError, NotFoundError
+from domain.dify_builder.models import Actor
+from enums.account import TenantAccountRole
+from extensions.application_services.dify_builder import build_service
 from libs.helper import dump_response
-from libs.login import login_required
+from machinery.context import RequestContext
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError
-from services.dify_builder import knowledge_spaces, progress_bus, progress_snapshot
-from services.dify_builder.service import CommandSubmission, resolve_submitted_action
-from services.dify_builder.wiring import (
-    build_service,
-    dify_builder_error_response,
+from services.dify_builder import knowledge_spaces
+from services.dify_builder.application.access import BuilderAccessDeniedError
+from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
+from services.dify_builder.application.commands import ActionCommand, MessageCommand
+from services.dify_builder.stream import (
     session_view_to_dict,
     stream_session_frames,
 )
-from services.feature_service import FeatureService
 
 from . import console_ns
 from .dify_builder_fields import (
@@ -81,10 +49,7 @@ from .dify_builder_fields import (
     DifyBuilderConversationLifecycleResponse,
     DifyBuilderConversationListQuery,
     DifyBuilderConversationPageResponse,
-    DifyBuilderCreateBuildSessionPayload,
-    DifyBuilderCreateChecklistFixSessionPayload,
     DifyBuilderCreatedSessionResponse,
-    DifyBuilderCreateEditSessionPayload,
     DifyBuilderCreateSessionPayload,
     DifyBuilderErrorResponse,
     DifyBuilderFixControlQuery,
@@ -137,28 +102,20 @@ register_response_schema_models(
 )
 
 
+_EDIT_ROLES = frozenset(role for role in TenantAccountRole if TenantAccountRole.is_editing_role(role))
+
+
 def dify_builder_required(func: Callable) -> Callable:
     @functools.wraps(func)
-    def wrapper(self, current_tenant_id: str, *args, **kwargs):
-        if not FeatureService.get_features(current_tenant_id).dify_builder_enabled:
+    def wrapper(self, context: RequestContext, *args, **kwargs):
+        actor = Actor(account_id=context.account_id, tenant_id=context.active_workspace_id)
+        try:
+            require_builder_feature(actor)
+        except CognitionPolicyDeniedError:
             return {"code": "feature_unavailable"}, 403
-        return func(self, current_tenant_id, *args, **kwargs)
+        return func(self, actor, *args, **kwargs)
 
     return wrapper
-
-
-def _require_no_request_sql() -> None:
-    """Refuse a real-call request whose request-scoped session holds a transaction.
-
-    The feature check's billing/enterprise calls and, inside the consent owner
-    and dispatch coordinator, external metadata reads, the Redis lease and the
-    enqueue must not run under an open request transaction. This guard never
-    ends one: a transaction it did not begin may hold another owner's flushed
-    or Core writes, which neither a rollback nor a commit may decide here.
-    """
-    session = db.session() if isinstance(db.session, scoped_session) else db.session
-    if session.in_transaction() or session.new or session.dirty or session.deleted:
-        raise RuntimeError("real-call request holds an open request-scoped transaction")
 
 
 def without_request_read_transaction[**P, R](func: Callable[P, R]) -> Callable[P, R]:
@@ -166,26 +123,58 @@ def without_request_read_transaction[**P, R](func: Callable[P, R]) -> Callable[P
 
     @functools.wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        _require_no_request_sql()
+        require_idle_request_session()
         return func(*args, **kwargs)
 
     return wrapper
 
 
-def _actor(current_user, current_tenant_id: str) -> Actor:
-    return Actor(account_id=current_user.id, tenant_id=current_tenant_id)
-
-
 _SSE_HEADERS = {"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"}
 
 
-class _FixArguments(TypedDict, total=False):
-    session_id: str
-    client_action_id: str
-
-
-class _AttachmentArguments(TypedDict, total=False):
-    attachments: list[str]
+def dify_builder_error_response(exc: Exception) -> tuple[dict, int] | None:
+    if isinstance(exc, BuilderAccessDeniedError):
+        raise Forbidden() from None
+    if isinstance(exc, CognitionPolicyDeniedError):
+        return {
+            "code": "model_unavailable",
+            "message": "Workspace Builder configuration requires administrator attention",
+            "reason_code": exc.reason,
+            "recoverable": True,
+        }, 400
+    if isinstance(exc, BuilderExecutionPolicyError):
+        reason = exc.reason_code
+        if reason in {"native_owner_mismatch", "execution_owner_mismatch"}:
+            return {"code": "not_found"}, 404
+        if reason == "execution_permission_denied":
+            return {"code": "bad_request", "message": "Test permission denied", "reason_code": reason}, 403
+        unavailable = reason in {
+            "native_runtime_unavailable",
+            "native_profile_unavailable",
+            "native_binding_unavailable",
+            "native_disclosure_unavailable",
+        }
+        return {
+            "code": "feature_unavailable" if unavailable else "conflict",
+            "message": "Test capability unavailable"
+            if unavailable
+            else "Test state changed; refresh before continuing",
+            "reason_code": reason,
+            "recoverable": True,
+        }, 503 if unavailable else 409
+    if isinstance(exc, ModelUnavailableError):
+        return {"code": "model_unavailable", "message": "Builder model is unavailable", "recoverable": True}, 400
+    if isinstance(exc, BadRequestError):
+        return {"code": "bad_request"}, 400
+    # NotFoundError ALWAYS maps to a generic 404 regardless of message text
+    # (owner-mismatch must be indistinguishable from a missing session).
+    if isinstance(exc, NotFoundError):
+        return {"code": "not_found"}, 404
+    if isinstance(exc, ConflictError):
+        return {"code": "conflict"}, 409
+    if isinstance(exc, BusyError):
+        return {"code": "session_busy"}, 409
+    return None
 
 
 def _create(body, actor: Actor) -> dict | tuple[dict, int]:
@@ -195,48 +184,12 @@ def _create(body, actor: Actor) -> dict | tuple[dict, int]:
     except ValidationError:
         return {"code": "bad_request"}, 400
 
-    service = build_service()
-    model_config = dataclasses.asdict(payload.model_config_data) if payload.model_config_data else None
-    attachments = [str(attachment.upload_file_id) for attachment in payload.attachments]
-    attachment_arguments: _AttachmentArguments = {"attachments": attachments} if attachments else {}
     try:
-        if isinstance(payload, DifyBuilderCreateBuildSessionPayload):
-            session_id, opening = service.prepare_build_session(
-                app_id=payload.app_id,
-                actor=actor,
-                goal_text=payload.goal_text,
-                model_config=model_config,
-                **attachment_arguments,
-            )
-        elif isinstance(payload, DifyBuilderCreateEditSessionPayload):
-            session_id, opening = service.prepare_edit_session(
-                app_id=payload.app_id,
-                actor=actor,
-                model_config=model_config,
-                goal_text=payload.goal_text,
-                **attachment_arguments,
-            )
-        else:
-            fix_arguments: _FixArguments = {}
-            if payload.session_id is not None:
-                fix_arguments["session_id"] = payload.session_id
-            if payload.client_action_id is not None:
-                fix_arguments["client_action_id"] = payload.client_action_id
-            session_id, opening = service.prepare_fix_session(
-                app_id=payload.app_id,
-                actor=actor,
-                failed_run_id=payload.failed_run_id,
-                checklist_errors=(
-                    [error.model_dump() for error in payload.checklist_errors]
-                    if isinstance(payload, DifyBuilderCreateChecklistFixSessionPayload)
-                    else None
-                ),
-                model_config=model_config,
-                defer_existing=True,
-                **fix_arguments,
-                **attachment_arguments,
-            )
-        view = service.get_session_view(session_id, actor)
+        view, requires_start = build_service().open_session(
+            actor,
+            **payload.model_dump(by_alias=True, exclude={"attachments"}),
+            attachments=[str(item.upload_file_id) for item in payload.attachments],
+        )
     except Exception as exc:
         mapped = dify_builder_error_response(exc)
         if mapped is None:
@@ -244,34 +197,21 @@ def _create(body, actor: Actor) -> dict | tuple[dict, int]:
         return mapped
     return dump_response(
         DifyBuilderCreatedSessionResponse,
-        {"session": session_view_to_dict(view), "requires_start": opening is not None},
+        {"session": session_view_to_dict(view), "requires_start": requires_start},
     )
 
 
-def _action_command_id(session_id: str, actor: Actor, client_action_id: str | None) -> str:
-    """Use the existing action namespace at both command admission and receipt reads."""
-    from uuid import NAMESPACE_URL, uuid5
-
-    return (
-        str(
-            uuid5(NAMESPACE_URL, f"builder-action:{actor.tenant_id}:{actor.account_id}:{session_id}:{client_action_id}")
-        )
-        if client_action_id
-        else ""
-    )
-
-
-def _command_response(session_id: str, submit: Callable[[], CommandSubmission]) -> dict | tuple[dict, int]:
-    """Return a short admission receipt and invalidate the read model after synchronous writes."""
+def _command_response(
+    session_id: str, actor: Actor, command: ActionCommand | MessageCommand
+) -> dict | tuple[dict, int]:
+    """Serialize the admission receipt or translate a rejected command."""
     try:
-        receipt = submit()
+        receipt = build_service().submit_session_command(session_id, actor, command)
     except Exception as exc:
         mapped = dify_builder_error_response(exc)
         if mapped is None:
             raise
         return mapped
-    if receipt.session is not None:
-        progress_bus.publish_session_change(session_id)
     return dump_response(
         DifyBuilderCommandSubmissionResponse,
         {
@@ -288,17 +228,7 @@ def _action(session_id: str, body, actor: Actor) -> dict | tuple[dict, int]:
         payload = DifyBuilderSubmitActionPayload.model_validate(body)
     except ValidationError:
         return {"code": "bad_request"}, 400
-    action = Action(
-        command_id=_action_command_id(session_id, actor, payload.client_action_id),
-        kind=resolve_submitted_action(payload.action_id, payload.payload),
-        receipt_snapshot=payload.receipt_snapshot.model_dump() if payload.receipt_snapshot is not None else None,
-        payload=payload.payload,
-        base_version=payload.base_version,
-        base_app_revision=payload.base_app_revision,
-    )
-    service = build_service()
-    submit = service.start_session if action.kind == "start_session" else service.submit_action_command
-    return _command_response(session_id, lambda: submit(session_id, actor, action))
+    return _command_response(session_id, actor, ActionCommand(**payload.model_dump()))
 
 
 def _message(session_id: str, body, actor: Actor) -> dict | tuple[dict, int]:
@@ -309,17 +239,12 @@ def _message(session_id: str, body, actor: Actor) -> dict | tuple[dict, int]:
         return {"code": "bad_request"}, 400
     return _command_response(
         session_id,
-        lambda: build_service().submit_message_command(
-            session_id,
-            actor,
+        actor,
+        MessageCommand(
             payload.text,
             payload.base_version,
             payload.client_turn_id,
-            **(
-                {"attachments": [str(item.upload_file_id) for item in payload.attachments]}
-                if payload.attachments
-                else {}
-            ),
+            [str(item.upload_file_id) for item in payload.attachments],
         ),
     )
 
@@ -340,6 +265,8 @@ def _task_control(session_id: str, body, actor: Actor, *, operation: TaskControl
             client_action_id=payload.client_action_id,
             base_app_revision=payload.base_app_revision,
         )
+    except BuilderAccessDeniedError:
+        raise Forbidden() from None
     except NotFoundError:
         raise NotFound("Session not found.") from None
     except BadRequestError:
@@ -389,16 +316,13 @@ def _fix_control_receipt(session_id: str, query, actor: Actor):
     except ValidationError:
         raise BadRequest("Invalid Fix control receipt query.") from None
     try:
-        arguments = payload.model_dump()
-        if payload.operation != "fix":
-            arguments["client_action_id"] = _action_command_id(session_id, actor, payload.client_action_id)
-        receipt = build_service().get_fix_control_receipt(session_id, actor, **arguments)
+        receipt = build_service().read_fix_receipt(session_id, actor, **payload.model_dump())
     except Exception as error:
         mapped = dify_builder_error_response(error)
         if mapped is None:
             raise
         return mapped
-    return dump_response(DifyBuilderFixControlResponse, {**receipt, "client_action_id": payload.client_action_id})
+    return dump_response(DifyBuilderFixControlResponse, receipt)
 
 
 def _fix_intent(session_id: str, body, actor: Actor):
@@ -464,47 +388,29 @@ def _conversation(session_id: str, query_args, actor: Actor) -> dict | tuple[dic
 
 
 def _stream(session_id: str, actor: Actor) -> Response | tuple[dict, int]:
-    """Authorize the session and subscribe before reading any reconnect state."""
-    service = build_service()
+    """Encode an authorized observation and transfer subscription cleanup to the response."""
     try:
-        service.authorize_session(session_id, actor)
+        observation = build_service().observe_session(session_id, actor)
     except Exception as exc:
         mapped = dify_builder_error_response(exc)
         if mapped is None:
             raise
         return mapped
-
-    subscription = progress_bus.subscribe(session_id)
     try:
-        view = service.get_session_view(session_id, actor)
-        snapshot = (
-            progress_snapshot.read(tenant_id=actor.tenant_id, session_id=session_id) if view.command_pending else None
+        return Response(
+            stream_session_frames(
+                session_view_to_dict(observation.view),
+                observation.subscription,
+                read_session_view=lambda: session_view_to_dict(observation.read_view()),
+                initial_progress=observation.initial_progress,
+                conversation_cleared=observation.conversation_cleared,
+            ),
+            mimetype="text/event-stream",
+            headers=_SSE_HEADERS,
         )
-    except Exception as exc:
-        subscription.close()
-        mapped = dify_builder_error_response(exc)
-        if mapped is None:
-            raise
-        return mapped
-
-    app = app_ctx.app
-
-    def read_session_view() -> dict[str, object]:
-        """Reauthorize and project the current view in a short app context."""
-        with app.app_context():
-            return session_view_to_dict(service.get_session_view(session_id, actor))
-
-    return Response(
-        stream_session_frames(
-            session_view_to_dict(view),
-            subscription,
-            read_session_view=read_session_view,
-            initial_progress=snapshot if snapshot is not None and snapshot.at_version > view.version else None,
-            conversation_cleared=lambda: service.is_conversation_cleared(session_id, actor),
-        ),
-        mimetype="text/event-stream",
-        headers=_SSE_HEADERS,
-    )
+    except BaseException:
+        observation.subscription.close()
+        raise
 
 
 def _ping(body, actor: Actor) -> tuple[dict, int]:
@@ -522,20 +428,15 @@ def _ping(body, actor: Actor) -> tuple[dict, int]:
 class DifyBuilderKnowledgeBasesApi(Resource):
     @console_ns.doc(params=query_params_from_model(BuilderKnowledgeQuery))
     @console_ns.response(200, "Member-visible knowledge bases", console_ns.models[BuilderKnowledgePage.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def get(self, current_tenant_id, current_user):
+    def get(self, actor: Actor):
         try:
             query = BuilderKnowledgeQuery.model_validate(request.args.to_dict(flat=True))
         except ValidationError as exc:
             raise BadRequest("Invalid knowledge catalogue query.") from exc
         choices, has_more = knowledge_spaces.search_choices(
-            current_tenant_id, current_user.id, query.query, query.page, query.limit
+            actor.tenant_id, actor.account_id, query.query, query.page, query.limit
         )
         return dump_response(
             BuilderKnowledgePage,
@@ -552,15 +453,10 @@ class DifyBuilderSessionsApi(Resource):
         console_ns.models[DifyBuilderCreatedSessionResponse.__name__],
     )
     @console_ns.response(400, "Invalid request", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def post(self, current_tenant_id, current_user):
-        return _create(request.get_json(silent=True), _actor(current_user, current_tenant_id))
+    def post(self, actor: Actor):
+        return _create(request.get_json(silent=True), actor)
 
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>")
@@ -571,15 +467,10 @@ class DifyBuilderSessionApi(Resource):
         console_ns.models[DifyBuilderSessionViewResponse.__name__],
     )
     @console_ns.response(404, "Session not found", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def get(self, current_tenant_id, current_user, session_id):
-        return _get_session(session_id, _actor(current_user, current_tenant_id))
+    def get(self, actor: Actor, session_id: str):
+        return _get_session(session_id, actor)
 
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>/conversation")
@@ -592,18 +483,13 @@ class DifyBuilderConversationApi(Resource):
     )
     @console_ns.response(400, "Invalid request", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(404, "Session not found", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def get(self, current_tenant_id, current_user, session_id):
+    def get(self, actor: Actor, session_id: str):
         return _conversation(
             session_id,
             request.args.to_dict(flat=True),
-            _actor(current_user, current_tenant_id),
+            actor,
         )
 
 
@@ -616,15 +502,11 @@ class DifyBuilderSessionStreamApi(Resource):
         console_ns.models[DifyBuilderStreamEventResponse.__name__],
     )
     @console_ns.response(404, "Session not found", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
+    @without_request_read_transaction
     @dify_builder_required
-    def get(self, current_tenant_id, current_user, session_id):
-        return _stream(session_id, _actor(current_user, current_tenant_id))
+    def get(self, actor: Actor, session_id: str):
+        return _stream(session_id, actor)
 
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>/actions")
@@ -638,15 +520,10 @@ class DifyBuilderActionsApi(Resource):
     @console_ns.response(400, "Invalid request", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(404, "Session not found", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(409, "Session conflict", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
-        return _action(session_id, request.get_json(silent=True), _actor(current_user, current_tenant_id))
+    def post(self, actor: Actor, session_id: str):
+        return _action(session_id, request.get_json(silent=True), actor)
 
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>/stop")
@@ -657,19 +534,14 @@ class DifyBuilderTaskStopApi(Resource):
         "Stopped task session state",
         console_ns.models[DifyBuilderSessionViewResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @without_request_read_transaction
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
+    def post(self, actor: Actor, session_id: str):
         return _task_control(
             session_id,
             request.get_json(silent=True),
-            _actor(current_user, current_tenant_id),
+            actor,
             operation=TaskControlOperation.STOP,
         )
 
@@ -682,19 +554,14 @@ class DifyBuilderTaskResumeApi(Resource):
         "Resumed task session state",
         console_ns.models[DifyBuilderSessionViewResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @without_request_read_transaction
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
+    def post(self, actor: Actor, session_id: str):
         return _task_control(
             session_id,
             request.get_json(silent=True),
-            _actor(current_user, current_tenant_id),
+            actor,
             operation=TaskControlOperation.RESUME,
         )
 
@@ -705,19 +572,14 @@ class DifyBuilderConversationClearApi(Resource):
     @console_ns.response(
         200, "Conversation cleared", console_ns.models[DifyBuilderConversationLifecycleResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @without_request_read_transaction
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
+    def post(self, actor: Actor, session_id: str):
         return _conversation_control(
             session_id,
             request.get_json(silent=True),
-            _actor(current_user, current_tenant_id),
+            actor,
             operation=ConversationControlOperation.CLEAR,
         )
 
@@ -726,19 +588,14 @@ class DifyBuilderConversationClearApi(Resource):
 class DifyBuilderTaskAbandonApi(Resource):
     @console_ns.expect(console_ns.models[DifyBuilderConversationLifecyclePayload.__name__])
     @console_ns.response(200, "Task abandoned", console_ns.models[DifyBuilderConversationLifecycleResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @without_request_read_transaction
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
+    def post(self, actor: Actor, session_id: str):
         return _conversation_control(
             session_id,
             request.get_json(silent=True),
-            _actor(current_user, current_tenant_id),
+            actor,
             operation=ConversationControlOperation.ABANDON,
         )
 
@@ -752,30 +609,18 @@ class DifyBuilderFixIntentsApi(Resource):
     @console_ns.response(400, "Invalid receipt query", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(404, "Owned receipt not found", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(409, "Receipt task changed", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def get(self, current_tenant_id, current_user, session_id):
-        return _fix_control_receipt(
-            session_id, request.args.to_dict(flat=True), _actor(current_user, current_tenant_id)
-        )
+    def get(self, actor: Actor, session_id: str):
+        return _fix_control_receipt(session_id, request.args.to_dict(flat=True), actor)
 
     @console_ns.expect(console_ns.models[DifyBuilderFixIntentPayload.__name__])
     @console_ns.response(200, "Validated Fix intent", console_ns.models[DifyBuilderFixIntentResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @without_request_read_transaction
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
-        return _fix_intent(session_id, request.get_json(silent=True), _actor(current_user, current_tenant_id))
+    def post(self, actor: Actor, session_id: str):
+        return _fix_intent(session_id, request.get_json(silent=True), actor)
 
 
 @console_ns.route("/dify-builder/sessions/<string:session_id>/messages")
@@ -789,24 +634,15 @@ class DifyBuilderMessagesApi(Resource):
     @console_ns.response(400, "Invalid request", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(404, "Session not found", console_ns.models[DifyBuilderErrorResponse.__name__])
     @console_ns.response(409, "Session conflict", console_ns.models[DifyBuilderErrorResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(allowed_roles=_EDIT_ROLES)
     @dify_builder_required
-    def post(self, current_tenant_id, current_user, session_id):
-        return _message(session_id, request.get_json(silent=True), _actor(current_user, current_tenant_id))
+    def post(self, actor: Actor, session_id: str):
+        return _message(session_id, request.get_json(silent=True), actor)
 
 
 @console_ns.route("/dify-builder/agent/ping")
 class DifyBuilderAgentPingApi(Resource):
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission()
     @dify_builder_required
-    def post(self, current_tenant_id, current_user):
-        return _ping(request.get_json(silent=True), _actor(current_user, current_tenant_id))
+    def post(self, actor: Actor):
+        return _ping(request.get_json(silent=True), actor)

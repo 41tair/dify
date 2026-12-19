@@ -38,7 +38,7 @@ from sqlalchemy import Engine, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from core.dify_builder.models import Actor, Graph, MutationIntent, Run
+from domain.dify_builder.models import Actor, Graph, MutationIntent, Run
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.account import Account
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom

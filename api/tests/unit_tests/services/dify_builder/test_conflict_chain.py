@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 import tasks.dify_builder_advance_task as worker
-from core.dify_builder.errors import BadRequestError, ConflictError
-from core.dify_builder.models import (
+from domain.dify_builder.errors import BadRequestError, ConflictError
+from domain.dify_builder.models import (
     Action,
     Actor,
     Diagnosis,
@@ -20,8 +20,8 @@ from core.dify_builder.models import (
     Run,
     Session,
 )
-from core.dify_builder.models import Graph as BuilderGraph
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import Graph as BuilderGraph
+from domain.dify_builder.state import PcState
 from models.workflow import Workflow
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
@@ -46,10 +46,10 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session as DatabaseSession
     from sqlalchemy.orm import sessionmaker
 
-    from core.dify_builder.models import ConversationItem, Turn
+    from domain.dify_builder.models import ConversationItem, Turn
     from models.model import App
     from services.dify_builder.application.ports import DifyPort
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort
 
     type Owned = tuple[sessionmaker[DatabaseSession], Actor, App, Workflow, str, str]
     type QueuedCommands = tuple[

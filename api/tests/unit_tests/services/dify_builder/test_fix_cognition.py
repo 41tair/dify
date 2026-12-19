@@ -5,13 +5,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.dify_builder.models import Actor, Diagnosis, Graph, NodeOutput, Run
+from domain.dify_builder.models import Actor, Diagnosis, Graph, NodeOutput, Run
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from services.dify_builder import credentials
 from services.dify_builder.agent import fix, graph_prompt
 from services.dify_builder.preflight import preflight_errors
-from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
+from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort
 from tests.unit_tests.services.dify_builder.model_responses import text_result
 
 
@@ -118,13 +118,13 @@ def test_real_fix_cognition_routes_repairs_through_core_approval(
     """Dropping deterministic risk shaping would write a model switch before approval."""
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent import llm_agent
     from services.dify_builder.application.handlers_fix import fix_registry
     from services.dify_builder.application.runner import Env, Runner
     from services.workflow.node_defaults import generated_node_defaults
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, InMemoryRepository
 
     data = generated_node_defaults("llm")
     data.update(
@@ -215,12 +215,12 @@ def test_real_fix_aggregator_source_switch_waits_for_explicit_approval(
     """A preflight-valid upstream selector switch must not auto-apply as a config repair."""
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent import llm_agent
     from services.dify_builder.application.handlers_fix import fix_registry
     from services.dify_builder.application.runner import Env, Runner
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, InMemoryRepository
 
     graph: Graph = {
         "nodes": [
@@ -645,12 +645,12 @@ def test_real_fix_native_data_access_changes_wait_for_explicit_approval(
     """
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent import llm_agent
     from services.dify_builder.application.handlers_fix import fix_registry
     from services.dify_builder.application.runner import Env, Runner
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, InMemoryRepository
 
     graph: Graph = {
         "nodes": [

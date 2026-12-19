@@ -29,11 +29,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.core.wait_strategies import ExecWaitStrategy
 from testcontainers.postgres import PostgresContainer
 
-from core.dify_builder.contract import SessionView
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, MutationIntent
-from core.dify_builder.models import Session as DomainSession
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import SessionView
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, MutationIntent
+from domain.dify_builder.models import Session as DomainSession
+from domain.dify_builder.state import PcState
 from extensions.ext_database import db
 from models.account import Account
 from models.agent import WorkflowAgentNodeBinding
@@ -279,6 +279,7 @@ def task_world(task_postgres_engine: Engine, task_flask_app: Flask, monkeypatch:
         repo=repo,
         session_lock=FakeSessionLock(),
         enqueue_fn=enqueue,
+        read_task_dsl_fn=port.read_task_dsl,
         get_app_revision_fn=lambda app_id, actor: port.read_graph(app_id, actor)[1],
     )
     return TaskWorld(

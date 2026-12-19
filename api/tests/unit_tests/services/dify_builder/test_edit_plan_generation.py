@@ -7,7 +7,7 @@ from copy import deepcopy
 import pytest
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, TRIGGER_SCHEDULE_NODE_TYPE, TRIGGER_WEBHOOK_NODE_TYPE
-from core.dify_builder.models import Graph
+from domain.dify_builder.models import Graph
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import SystemPromptMessage, UserPromptMessage
 from services.dify_builder.agent import edit

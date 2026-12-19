@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool, StrictInt, StringConstraints, model_validator
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     ActionKind,
     AssistantTurnItem,
     BuilderErrorCode,
@@ -32,7 +32,7 @@ from core.dify_builder.contract import (
     TestResultCard,
     UserItem,
 )
-from core.dify_builder.models import TaskSummary
+from domain.dify_builder.models import TaskSummary
 from fields.base import ResponseModel
 from fields.workflow_stream_fields import WorkflowStreamPayload
 from runtime_contracts.builder.presentation import BuilderText

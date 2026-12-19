@@ -17,8 +17,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from typing_extensions import TypedDict
 
-from core.dify_builder.errors import ConflictError, NotFoundError
-from core.dify_builder.models import (
+from domain.dify_builder.errors import ConflictError, NotFoundError
+from domain.dify_builder.models import (
     Checkpoint,
     ConversationItem,
     DifyBuilderContext,
@@ -30,8 +30,8 @@ from core.dify_builder.models import (
     Snapshot,
     TestInput,
 )
-from core.dify_builder.models import Session as DomainSession
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import Session as DomainSession
+from domain.dify_builder.state import PcState
 from services.dify_builder.repository import SqlDifyBuilderRepository
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
@@ -453,7 +453,7 @@ def test_save_run_persists_error_field(repo: SqlDifyBuilderRepository) -> None:
 
 
 def test_verification_roundtrip_and_legacy(repo: SqlDifyBuilderRepository) -> None:
-    from core.dify_builder.models import OutputFinding, RunVerification
+    from domain.dify_builder.models import OutputFinding, RunVerification
 
     s = _make_domain_session()
     repo.create_session(s, DifyBuilderContext(), [])

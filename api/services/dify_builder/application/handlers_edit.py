@@ -12,16 +12,16 @@ import logging
 import uuid
 from dataclasses import replace
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     DecisionItem,
     ExecutionProgressStatus,
     FormCard,
     TestResultCard,
     TestResultStatus,
 )
-from core.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, ProposalWouldRunWrongError
-from core.dify_builder.input_schema import schema_hash, validate_runtime_inputs
-from core.dify_builder.models import (
+from domain.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, ProposalWouldRunWrongError
+from domain.dify_builder.input_schema import schema_hash, validate_runtime_inputs
+from domain.dify_builder.models import (
     Action,
     ChangeSet,
     Diagnosis,
@@ -36,8 +36,8 @@ from core.dify_builder.models import (
     TestInput,
     Turn,
 )
-from core.dify_builder.progress import ProgressReporter
-from core.dify_builder.state import PcState
+from domain.dify_builder.progress import ProgressReporter
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import BuilderText, copy_text, text_parts
 from services.dify_builder.application.handlers_fix import (

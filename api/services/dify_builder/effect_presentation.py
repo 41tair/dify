@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from core.dify_builder.models import NodeOutput
+from domain.dify_builder.models import NodeOutput
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import BuilderText, copy_text
 

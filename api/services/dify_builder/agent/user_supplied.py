@@ -19,8 +19,8 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
-from core.dify_builder import urls
-from core.dify_builder.credentials import is_credential_key, is_credential_param_key
+from domain.dify_builder import urls
+from domain.dify_builder.credentials import is_credential_key, is_credential_param_key
 
 __all__ = [
     "CREDENTIAL_PLACEHOLDER_RE",

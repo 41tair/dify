@@ -10,7 +10,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from core.dify_builder.models import Inputs, StartSchema
+from domain.dify_builder.models import Inputs, StartSchema
 from services.dify_builder import trace_diagnostics as diagnostics
 from services.dify_builder.agent import llm
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError

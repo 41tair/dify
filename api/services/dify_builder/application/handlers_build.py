@@ -15,7 +15,7 @@ import uuid
 from dataclasses import asdict, fields, replace
 from typing import Any
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     DecisionItem,
     ExecutionProgressStatus,
     FormCard,
@@ -24,9 +24,9 @@ from core.dify_builder.contract import (
     TestResultCard,
     TestResultStatus,
 )
-from core.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, NotFoundError
-from core.dify_builder.input_schema import schema_hash, validate_runtime_inputs
-from core.dify_builder.models import (
+from domain.dify_builder.errors import DraftWouldNotStartError, HashMismatchError, NotFoundError
+from domain.dify_builder.input_schema import schema_hash, validate_runtime_inputs
+from domain.dify_builder.models import (
     ConversationItem,
     Diagnosis,
     DifyBuilderContext,
@@ -39,8 +39,8 @@ from core.dify_builder.models import (
     TestInput,
     Turn,
 )
-from core.dify_builder.progress import ProgressReporter
-from core.dify_builder.state import PcState
+from domain.dify_builder.progress import ProgressReporter
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.execution import canonical_digest
 from runtime_contracts.builder.presentation import BuilderText, copy_text, text_parts
@@ -1045,7 +1045,7 @@ def handle_plan_approval(env: Env, turn: Turn, s: Session, fc: DifyBuilderContex
     # string-filtered when stored (handle_resource_recommendation).
     selected_resource_ids = list(fc.resource_selection.get("resource_ids") or [])
     # The text the user actually typed (goal + the requirements form as they
-    # submitted it) -- core/dify_builder cannot import services, so this is
+    # submitted it) -- domain/dify_builder cannot import services, so this is
     # built inline, matching services.dify_builder.agent.user_supplied's
     # trusted_text_for byte-for-byte (see test_plan_approval_passes_trusted_
     # text_matching_user_supplied_trusted_text_for). Lets build_nodes tell an

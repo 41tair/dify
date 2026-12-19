@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.dify_builder.models import Actor
+from domain.dify_builder.models import Actor
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from services.dify_builder.application.cognition_policy import (
     CognitionModel,

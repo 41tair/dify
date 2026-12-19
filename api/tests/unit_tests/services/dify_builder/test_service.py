@@ -13,8 +13,8 @@ from typing import Never, Protocol, override
 
 import pytest
 
-from core.dify_builder.errors import BadRequestError, BusyError, ConflictError, NotFoundError
-from core.dify_builder.models import (
+from domain.dify_builder.errors import BadRequestError, BusyError, ConflictError, NotFoundError
+from domain.dify_builder.models import (
     Action,
     Actor,
     ChecklistError,
@@ -27,16 +27,13 @@ from core.dify_builder.models import (
     Run,
     Session,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder import service as service_module
+from services.dify_builder.application.access import AppAccess
+from services.dify_builder.application.commands import ActionCommand, SessionSubscription, action_command_id
 from services.dify_builder.plan import WorkflowPlan
 from services.dify_builder.repository import SqlDifyBuilderRepository
-from services.dify_builder.service import (
-    AppAccess,
-    DifyBuilderService,
-    resolve_action_kind,
-    resolve_submitted_action,
-)
+from services.dify_builder.service import DifyBuilderService, resolve_action_kind, resolve_submitted_action
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text, english_tree
 
 type Enqueued = tuple[str, Action, Actor, str]
@@ -45,7 +42,7 @@ type Enqueued = tuple[str, Action, Actor, str]
 class ServiceFactory(Protocol):
     def __call__(
         self,
-        subscribe_fn: Callable[[str], service_module._SessionSubscription] | None = None,
+        subscribe_fn: Callable[[str], SessionSubscription] | None = None,
         enqueue_fn: Callable[[str, Action, Actor, str], None] | None = None,
     ) -> tuple[DifyBuilderService, Actor]: ...
 
@@ -96,15 +93,8 @@ class FakeSessionLock:
         return self._held.get(session_id)
 
 
-@pytest.fixture(autouse=True)
-def configured_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        service_module,
-        "validate_model_config",
-        lambda _tenant, config: (
-            config or {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
-        ),
-    )
+def configured_model(_actor: Actor, config: dict[str, object] | None) -> dict[str, object]:
+    return config or {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
 
 
 @pytest.fixture
@@ -122,7 +112,7 @@ def service(repo: SqlDifyBuilderRepository, lock: FakeSessionLock, enqueued: lis
     def enqueue_fn(session_id: str, action: Action, actor: Actor, token: str) -> None:
         enqueued.append((session_id, action, actor, token))
 
-    return DifyBuilderService(repo=repo, session_lock=lock, enqueue_fn=enqueue_fn)
+    return DifyBuilderService(repo=repo, session_lock=lock, enqueue_fn=enqueue_fn, cognition_policy_fn=configured_model)
 
 
 @pytest.fixture
@@ -135,7 +125,7 @@ def inmemory_service_factory_raw(
     capturing ``enqueued`` list the plain ``service`` fixture uses)."""
 
     def _factory(
-        subscribe_fn: Callable[[str], service_module._SessionSubscription] | None = None,
+        subscribe_fn: Callable[[str], SessionSubscription] | None = None,
         enqueue_fn: Callable[[str, Action, Actor, str], None] | None = None,
     ) -> tuple[DifyBuilderService, Actor]:
         svc = DifyBuilderService(
@@ -143,6 +133,7 @@ def inmemory_service_factory_raw(
             session_lock=lock,
             enqueue_fn=enqueue_fn or (lambda *_a, **_k: None),
             subscribe_fn=subscribe_fn,
+            cognition_policy_fn=configured_model,
         )
         return svc, _actor()
 
@@ -667,7 +658,7 @@ def _seed_session_at(repo: SqlDifyBuilderRepository, state: PcState, *, verified
     fc = DifyBuilderContext(failed_run_id="TR-1")
     run: Run | None = None
     if verified:
-        from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, successful_verification
+        from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, successful_verification
 
         run = Run(
             id="11111111-2222-3333-4444-555555555555",
@@ -686,7 +677,7 @@ def _seed_session_at(repo: SqlDifyBuilderRepository, state: PcState, *, verified
 
 
 def _allow_seeded_verification(service: DifyBuilderService) -> None:
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort
 
     dify = FakeBuildDifyPort()
     service._get_verification_identity_fn = lambda *_: (dify.hash, dify.graph_revision(dify.graph))
@@ -1113,11 +1104,7 @@ def test_submit_action_update_model_persists_without_dispatch(
         validated.append((tenant_id, config))
         return config
 
-    monkeypatch.setattr(
-        service_module,
-        "validate_model_config",
-        validate_model,
-    )
+    monkeypatch.setattr(service, "_cognition_policy_fn", lambda actor, config: validate_model(actor.tenant_id, config))
 
     view = service.submit_action(
         s.id,
@@ -1140,7 +1127,6 @@ def test_submit_action_update_model_persists_without_dispatch(
 def test_submit_action_stream_update_model_emits_terminal_command_finished_frame(
     service: DifyBuilderService,
     repo: SqlDifyBuilderRepository,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``update_model`` settles synchronously and bumps the version. The stream
     MUST emit a terminal ``command_finished`` frame carrying the new version -- otherwise a
@@ -1148,7 +1134,6 @@ def test_submit_action_stream_update_model_emits_terminal_command_finished_frame
     and its next action 409s (regression class from the 409 review)."""
     s = _seed_session_at(repo, PcState.FIX_AWAIT_VERIFY)
     model_config: Graph = {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
-    monkeypatch.setattr(service_module, "validate_model_config", lambda _tenant_id, config: config)
 
     action = Action(kind="update_model", payload={"model_config": model_config}, base_version=s.version)
     frames = list(service.submit_action_stream(s.id, _actor(), action))
@@ -1481,11 +1466,11 @@ def test_failed_build_planning_reload_reoffers_confirmed_requirements_and_retry_
     from dataclasses import asdict
     from datetime import datetime
 
-    from core.dify_builder.contract import FormCard, FormField
-    from core.dify_builder.models import Turn
+    from domain.dify_builder.contract import FormCard, FormField
+    from domain.dify_builder.models import Turn
     from services.dify_builder.application.handlers_build import build_registry
     from services.dify_builder.application.runner import Env, Runner
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 
     class UnavailablePlanner(StubAgent):
         def __init__(self) -> None:
@@ -1610,11 +1595,11 @@ def test_build_plan_adjustment_preserves_context_and_requires_another_approval(p
     from copy import deepcopy
     from datetime import datetime
 
-    from core.dify_builder.contract import CONFIRM_ACTION_ID, ResourceOption
-    from core.dify_builder.models import BuildNodesResult, Turn
+    from domain.dify_builder.contract import CONFIRM_ACTION_ID, ResourceOption
+    from domain.dify_builder.models import BuildNodesResult, Turn
     from services.dify_builder.application.handlers_build import build_registry
     from services.dify_builder.application.runner import Env, Runner
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 
     resource_id = "model:openai:gpt-4o"
     goal = "Create the quarterly report from CSV and POST to the supplied endpoint."
@@ -2038,7 +2023,7 @@ def test_get_session_view_surfaces_checkpoint_when_set(
 def test_recovery_ref_for() -> None:
     # A session whose fc has a recovery_class surfaces a RecoveryRef;
     # can_continue/can_restart follow the class.
-    from core.dify_builder.contract import RecoveryClass
+    from domain.dify_builder.contract import RecoveryClass
     from services.dify_builder.application import recovery
 
     ref = recovery.recovery_ref_for(str(RecoveryClass.STRUCTURAL_INVALIDATING))
@@ -2088,7 +2073,7 @@ def test_retry_whose_handler_raises_lands_in_restartable_failed_state(
     """
     import tasks.dify_builder_advance_task as advance_mod
     from extensions.application_services import dify_builder_cognition_policy as policy
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, StubAgent
 
     def select(actor: Actor, requested: Inputs | None) -> Inputs:
         assert actor == _actor()
@@ -2133,7 +2118,8 @@ def test_recovery_continue_retry_carries_the_working_states_access_tier() -> Non
     """A recovery_continue (Retry) re-runs the interrupted working handler, so it
     must be gated at that op's tier: RELEASE at publish states, TEST_AND_RUN at test
     states, EDIT elsewhere. recovery_restart (reset only) stays EDIT."""
-    from services.dify_builder.service import AppAccess, _app_access_for_action
+    from services.dify_builder.application.access import AppAccess
+    from services.dify_builder.service import _app_access_for_action
 
     assert _app_access_for_action(PcState.BUILD_PUBLISH, "recovery_continue") == AppAccess.RELEASE
     assert _app_access_for_action(PcState.FIX_PUBLISH, "recovery_continue") == AppAccess.RELEASE
@@ -2167,8 +2153,8 @@ def test_publish_verification_projection_and_submit(
     retest: str,
     status: str,
 ) -> None:
-    from core.dify_builder.models import Run, RunVerification
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, successful_verification
+    from domain.dify_builder.models import Run, RunVerification
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, successful_verification
 
     s = Session(app_id=APP_ID, tenant_id=TENANT_ID, owner_account_id=ACCOUNT_ID, entry_mode=mode, current_state=state)
     fc = DifyBuilderContext(verify_run_id="11111111-2222-3333-4444-555555555555")
@@ -2310,3 +2296,32 @@ def test_current_workspace_policy_is_rechecked_before_cognition_enqueue(
         )
     assert enqueued == []
     assert service.get_session_view(view.session_id, _actor()).session_id == view.session_id
+
+
+def test_settled_model_command_publishes_only_after_a_successful_write(
+    service: DifyBuilderService, repo: SqlDifyBuilderRepository
+) -> None:
+    session = _seed_session_at(repo, PcState.FIX_AWAIT_VERIFY)
+    actor = _actor()
+    published: list[tuple[str, int]] = []
+
+    def publish(session_id: str) -> None:
+        stored, _ = repo.get_session(session_id)
+        published.append((session_id, stored.version))
+
+    service._publish_change = publish
+    command = ActionCommand(
+        action_id="update_model",
+        client_action_id="change-model",
+        payload={"model_config": {"name": "new"}},
+        receipt_snapshot=None,
+        base_version=session.version,
+        base_app_revision="",
+    )
+    receipt = service.submit_session_command(session.id, actor, command)
+    assert receipt.command_id == action_command_id(session.id, actor, "change-model")
+    assert receipt.session is not None
+    assert published == [(session.id, receipt.session.version)]
+    with pytest.raises(ConflictError):
+        service.submit_session_command(session.id, actor, command)
+    assert len(published) == 1

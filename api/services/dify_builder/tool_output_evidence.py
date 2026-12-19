@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass
 from itertools import islice
 
-from core.dify_builder.models import Graph, NodeOutput
+from domain.dify_builder.models import Graph, NodeOutput
 
 _MAX_TEXT_BYTES = 16_000
 _MAX_NODES = 128

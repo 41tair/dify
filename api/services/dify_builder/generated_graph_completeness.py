@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from core.workflow.generator.types import WorkflowGraphMode
 
 if TYPE_CHECKING:
-    from core.dify_builder.models import MutationIntent
+    from domain.dify_builder.models import MutationIntent
 
 _CONTAINER_TYPES = frozenset({"iteration", "loop"})
 _MARKER_TYPES = frozenset({"iteration-start", "loop-start"})

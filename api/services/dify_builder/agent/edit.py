@@ -13,12 +13,12 @@ from typing import Any, TypedDict
 import json_repair
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.dify_builder.errors import ProposalWouldRunWrongError
-from core.dify_builder.models import MutationIntent, NodeOutput, Run
 from core.workflow.generator.prompts.builder_prompts import (
     CODE_FAILURE_POLICY_RULES,
     TOOL_PARAMETER_SEMANTICS_RULES,
 )
+from domain.dify_builder.errors import ProposalWouldRunWrongError
+from domain.dify_builder.models import MutationIntent, NodeOutput, Run
 from graphon.enums import BUILT_IN_NODE_TYPES
 from services.dify_builder import credentials, diagnostic_context, graph_ops, preflight
 from services.dify_builder import trace_diagnostics as diagnostics

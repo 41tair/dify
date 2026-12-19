@@ -6,7 +6,7 @@ from datetime import datetime
 
 import pytest
 
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Action,
     Actor,
     ChangeSet,
@@ -21,10 +21,10 @@ from core.dify_builder.models import (
     TaskSummaryOutcome,
     Turn,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.runner import Env
 from services.dify_builder.serde import context_from_dict, context_to_dict
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 
 
 def task_env() -> tuple[Env, Session, DifyBuilderContext]:
@@ -158,7 +158,7 @@ def test_summary_scope_is_independent_of_execution_generation_and_grants_no_auth
 @pytest.mark.parametrize("outcome", ["kept_draft", "published"])
 def test_actual_completion_exits_record_summary_with_native_evidence(mode: EntryMode, outcome: str) -> None:
     from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
-    from tests.unit_tests.core.dify_builder.fakes import successful_verification
+    from tests.unit_tests.services.dify_builder.application.fakes import successful_verification
 
     env, session, context = task_env()
     session.entry_mode = mode
@@ -268,7 +268,7 @@ def test_large_latest_summary_still_supplies_goal_and_evidence_within_prompt_bud
 
 def test_sealed_proof_for_another_native_run_is_not_this_runs_verification() -> None:
     from services.dify_builder.task_lifecycle import record_task_completion
-    from tests.unit_tests.core.dify_builder.fakes import successful_verification
+    from tests.unit_tests.services.dify_builder.application.fakes import successful_verification
 
     env, session, context = task_env()
     assert isinstance(env.dify, FakeDifyPort)
@@ -360,7 +360,7 @@ def test_memory_fix_selection_prefers_owned_writer_and_never_reuses_cleared_conv
 
 
 def test_memory_abandoned_activation_is_scoped_idempotent_and_appends_goal_once() -> None:
-    from core.dify_builder.errors import ConflictError, NotFoundError
+    from domain.dify_builder.errors import ConflictError, NotFoundError
 
     env, session, context = task_env()
     context.task_status = ContextTaskStatus.ABANDONED

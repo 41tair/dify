@@ -2,8 +2,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from core.dify_builder.models import ConversationItem, DifyBuilderContext
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import ConversationItem, DifyBuilderContext
+from domain.dify_builder.state import PcState
 from services.dify_builder.agent import chat
 
 

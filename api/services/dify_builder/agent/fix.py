@@ -10,7 +10,13 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from core.dify_builder.models import (
+from core.model_manager import ModelInstance
+from core.workflow.generator.prompts.builder_prompts import (
+    CODE_FAILURE_POLICY_RULES,
+    TOOL_OUTPUT_SEMANTICS_RULES,
+    TOOL_PARAMETER_SEMANTICS_RULES,
+)
+from domain.dify_builder.models import (
     ChecklistError,
     Diagnosis,
     Graph,
@@ -18,12 +24,6 @@ from core.dify_builder.models import (
     NodeOutput,
     Risk,
     Run,
-)
-from core.model_manager import ModelInstance
-from core.workflow.generator.prompts.builder_prompts import (
-    CODE_FAILURE_POLICY_RULES,
-    TOOL_OUTPUT_SEMANTICS_RULES,
-    TOOL_PARAMETER_SEMANTICS_RULES,
 )
 from graphon.enums import BUILT_IN_NODE_TYPES, BuiltinNodeTypes
 from services.dify_builder import (

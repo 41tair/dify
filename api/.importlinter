@@ -2551,11 +2551,15 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:builder-cognition-policy-application-boundary]
-name = Builder cognition policy contracts and service are framework and persistence neutral
+name = Builder admission, commands and cognition policy are independent of runtime and persistence
 type = forbidden
 source_modules =
+    services.dify_builder.application.access
+    services.dify_builder.application.commands
     services.dify_builder.application.cognition_policy
 forbidden_modules =
+    adapters
+    core
     configs
     controllers
     extensions
@@ -2571,10 +2575,44 @@ name = Builder cognition policy transport reaches persistence through its compos
 type = forbidden
 source_modules =
     controllers.console.dify_builder_policy
+    controllers.console.dify_builder_policy_fields
 forbidden_modules =
+    configs
+    core
+    extensions.ext_database
     models
     repositories
+    services.dify_builder.repository
+    services.dify_builder.dify_port
+    services.dify_builder.progress_snapshot
+    services.dify_builder.progress_bus
+    services.dify_builder.cognition_model_gateway
     sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:builder-session-application-boundary]
+name = Builder session use cases have no direct framework, legacy core or database dependencies
+type = forbidden
+source_modules =
+    services.dify_builder.service
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.dify_builder.repository
+    services.dify_builder.progress_bus
+    services.dify_builder.progress_snapshot
+    services.dify_builder.dify_port
+    services.dify_builder.agent.model_resolver
+    sqlalchemy
+    tasks
+    werkzeug
 allow_indirect_imports = True
 
 [importlinter:contract:builder-material-application-boundary]
@@ -2597,13 +2635,24 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:builder-material-controller-boundary]
-name = Builder material transport reaches persistence through its composition root
+name = Builder command and stream transport uses application services for data and runtime access
 type = forbidden
 source_modules =
     controllers.console.dify_builder
+    controllers.console.dify_builder_fields
 forbidden_modules =
+    configs
+    core
+    extensions.ext_database
     models
     repositories
+    services.dify_builder.repository
+    services.dify_builder.dify_port
+    services.dify_builder.progress_snapshot
+    services.dify_builder.progress_bus
+    services.dify_builder.cognition_model_gateway
+    sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:file-reference-parser-boundary]

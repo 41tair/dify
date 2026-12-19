@@ -16,8 +16,8 @@ from sqlalchemy import Engine, Table, create_engine, select
 from sqlalchemy.orm import Session as SqlSession
 from sqlalchemy.orm import sessionmaker
 
-from core.dify_builder.input_schema import SYSTEM_QUERY
-from core.dify_builder.models import Actor, Graph, NodeOutput, Run
+from domain.dify_builder.input_schema import SYSTEM_QUERY
+from domain.dify_builder.models import Actor, Graph, NodeOutput, Run
 from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.dify_builder import (
     DifyBuilderRun,

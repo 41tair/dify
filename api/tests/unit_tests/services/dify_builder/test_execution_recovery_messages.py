@@ -37,7 +37,7 @@ def test_known_model_failure_does_not_ask_user_to_change_requirements() -> None:
 
 @pytest.mark.parametrize("known_terminal", [True, False])
 def test_tool_configuration_error_is_distinct_from_unknown_execution(known_terminal: bool) -> None:
-    from core.dify_builder.models import Run, RunVerification
+    from domain.dify_builder.models import Run, RunVerification
     from runtime_contracts.builder.execution import ExecutionEvidenceSummary
     from services.dify_builder.application.verification import is_execution_policy_blocker, result_card
     from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
@@ -99,7 +99,7 @@ def test_change_scope_localizes_display_only(scope: str, expected: str) -> None:
 
 
 def test_preparation_failure_localizes_reason_and_retains_machine_evidence() -> None:
-    from core.dify_builder.models import Run, RunVerification
+    from domain.dify_builder.models import Run, RunVerification
     from runtime_contracts.builder.execution import ExecutionEvidenceSummary
     from services.dify_builder.application.verification import result_card
 

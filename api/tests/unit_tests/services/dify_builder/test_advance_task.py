@@ -22,7 +22,7 @@ from typing import NoReturn, TypedDict, override
 import pytest
 
 import tasks.dify_builder_advance_task as mod
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Action,
     Actor,
     ConversationItem,
@@ -36,10 +36,15 @@ from core.dify_builder.models import (
     Session,
     Turn,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, FakeEditDifyPort, StubAgent, saved_test_context
+from tests.unit_tests.services.dify_builder.application.fakes import (
+    FakeDifyPort,
+    FakeEditDifyPort,
+    StubAgent,
+    saved_test_context,
+)
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text, english_tree
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"

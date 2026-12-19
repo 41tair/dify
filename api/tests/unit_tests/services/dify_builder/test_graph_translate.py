@@ -1,4 +1,4 @@
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 
 
 def test_to_intents_translates_nodes_then_edges_preserving_ids() -> None:

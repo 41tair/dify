@@ -1,14 +1,14 @@
+from collections.abc import Callable
 from typing import Never, override
 
 import pytest
 import pytest_mock
 
-from core.dify_builder.errors import BadRequestError, ModelUnavailableError, NotFoundError
-from core.dify_builder.models import Actor, ConversationItem, DifyBuilderContext, Run, Session
-from services.dify_builder import service as service_mod
+from domain.dify_builder.errors import BadRequestError, ModelUnavailableError, NotFoundError
+from domain.dify_builder.models import Actor, ConversationItem, DifyBuilderContext, Run, Session
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import InMemoryRepository
 from tests.unit_tests.installed_spies import installed_mock
+from tests.unit_tests.services.dify_builder.application.fakes import InMemoryRepository
 
 MC: dict[str, object] = {"provider": "openai", "name": "gpt-4o", "mode": "chat", "completion_params": {}}
 
@@ -72,16 +72,17 @@ def actor() -> Actor:
     return Actor(account_id="acc-1", tenant_id="t1")
 
 
-def _service(repo: InMemoryRepository) -> DifyBuilderService:
+def _service(
+    repo: InMemoryRepository, select: Callable[[Actor, dict[str, object] | None], dict[str, object]]
+) -> DifyBuilderService:
     # enqueue is a no-op; dispatch still acquires/releases the fake lock.
-    return DifyBuilderService(repo, _FakeLock(), lambda *a, **k: None)  # noqa: ARG005
+    return DifyBuilderService(repo, _FakeLock(), lambda *a, **k: None, cognition_policy_fn=select)  # noqa: ARG005
 
 
 def test_build_session_stamps_model_config(monkeypatch: pytest.MonkeyPatch, actor: Actor) -> None:
-    monkeypatch.setattr(service_mod, "validate_model_config", lambda tenant_id, mc: mc)  # noqa: ARG005
     # get_session_view is called after dispatch; stub it to return the created fc's owner view path.
     repo = _FakeRepo()
-    svc = _service(repo)
+    svc = _service(repo, lambda _actor, config: config or {})
     monkeypatch.setattr(svc, "get_session_view", lambda sid, a: "VIEW")  # noqa: ARG005
     svc.create_build_session(app_id="app-1", actor=actor, goal_text="g", model_config=MC)
     assert repo.created_fc is not None
@@ -91,23 +92,22 @@ def test_build_session_stamps_model_config(monkeypatch: pytest.MonkeyPatch, acto
 def test_build_session_freezes_default_model_config(
     mocker: pytest_mock.MockerFixture, monkeypatch: pytest.MonkeyPatch, actor: Actor
 ) -> None:
-    validate = mocker.patch.object(service_mod, "validate_model_config", return_value=MC)
+    validate = mocker.Mock(return_value=MC)
     repo = _FakeRepo()
-    svc = _service(repo)
+    svc = _service(repo, validate)
     monkeypatch.setattr(svc, "get_session_view", lambda sid, a: "VIEW")  # noqa: ARG005
     svc.create_build_session(app_id="app-1", actor=actor, goal_text="g")
     assert repo.created_fc is not None
     assert repo.created_fc.model_config == MC
-    validate.assert_called_once_with(actor.tenant_id, None)
+    assert validate.call_args_list == [mocker.call(actor, None), mocker.call(actor, MC)]
 
 
-def test_invalid_model_config_raises_before_persist(monkeypatch: pytest.MonkeyPatch, actor: Actor) -> None:
-    def boom(tenant_id: str, mc: dict[str, object] | None) -> Never:  # noqa: ARG001
+def test_invalid_model_config_raises_before_persist(actor: Actor) -> None:
+    def boom(actor: Actor, mc: dict[str, object] | None) -> Never:  # noqa: ARG001
         raise BadRequestError("bad model")
 
-    monkeypatch.setattr(service_mod, "validate_model_config", boom)
     repo = _FakeRepo()
-    svc = _service(repo)
+    svc = _service(repo, boom)
     with pytest.raises(BadRequestError):
         svc.create_edit_session(app_id="app-1", actor=actor, goal_text="edit it", model_config=MC)
     assert repo.created_fc is None  # never persisted
@@ -117,11 +117,13 @@ def test_invalid_model_config_raises_before_persist(monkeypatch: pytest.MonkeyPa
 def test_authorization_precedes_model_resolution(
     mocker: pytest_mock.MockerFixture, actor: Actor, scenario: str
 ) -> None:
-    validate = mocker.patch.object(service_mod, "validate_model_config", return_value=MC)
+    validate = mocker.Mock(return_value=MC)
     repo = InMemoryRepository()
     mocker.spy(repo, "create_session")
     boundary = SchedulingBoundary(deny_access=True)
-    svc = DifyBuilderService(repo, _FakeLock(), boundary.enqueue, authorize_app_fn=boundary.authorize)
+    svc = DifyBuilderService(
+        repo, _FakeLock(), boundary.enqueue, authorize_app_fn=boundary.authorize, cognition_policy_fn=validate
+    )
 
     def create_session() -> None:
         if scenario == "build":
@@ -144,9 +146,7 @@ def test_authorization_precedes_model_resolution(
 def test_unavailable_model_rejected_before_session_subscription_or_dispatch(
     mocker: pytest_mock.MockerFixture, actor: Actor, scenario: str, streaming: bool, config: dict[str, object] | None
 ) -> None:
-    validate = mocker.patch.object(
-        service_mod, "validate_model_config", side_effect=ModelUnavailableError("unavailable")
-    )
+    validate = mocker.Mock(side_effect=ModelUnavailableError("unavailable"))
     repo = InMemoryRepository()
     mocker.spy(repo, "create_session")
     mocker.spy(repo, "save_run")
@@ -156,7 +156,9 @@ def test_unavailable_model_rejected_before_session_subscription_or_dispatch(
     enqueue = mocker.spy(boundary, "enqueue")
     subscribe = mocker.spy(boundary, "subscribe")
     authorize = mocker.spy(boundary, "authorize")
-    svc = DifyBuilderService(repo, lock, enqueue, subscribe_fn=subscribe, authorize_app_fn=authorize)
+    svc = DifyBuilderService(
+        repo, lock, enqueue, subscribe_fn=subscribe, authorize_app_fn=authorize, cognition_policy_fn=validate
+    )
 
     def create_session() -> None:
         if scenario == "build":
@@ -168,7 +170,7 @@ def test_unavailable_model_rejected_before_session_subscription_or_dispatch(
         else:
             create_fix = svc.create_fix_session_stream if streaming else svc.create_fix_session
             if scenario == "checklist":
-                from core.dify_builder.models import ChecklistError
+                from domain.dify_builder.models import ChecklistError
 
                 create_fix(
                     app_id="app-1",
@@ -182,7 +184,7 @@ def test_unavailable_model_rejected_before_session_subscription_or_dispatch(
     with pytest.raises(ModelUnavailableError):
         create_session()
     authorize.assert_called_once()
-    validate.assert_called_once_with(actor.tenant_id, config)
+    validate.assert_called_once_with(actor, config)
     _installed_spy_2 = installed_mock(repo.create_session)
     _installed_spy_2.assert_not_called()
     _installed_spy_3 = installed_mock(repo.save_run)

@@ -1,6 +1,6 @@
 """Revision-token policy shared by request admission and queued execution."""
 
-from core.dify_builder.models import Action
+from domain.dify_builder.models import Action
 
 
 def requires_app_revision(action: Action) -> bool:

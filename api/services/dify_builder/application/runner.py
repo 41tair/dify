@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     AgentMessageEventData,
     AssistantReplyMode,
     AssistantTurnItem,
@@ -36,8 +36,8 @@ from core.dify_builder.contract import (
     ReasoningEventData,
     UserItem,
 )
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import (
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import (
     Action,
     Actor,
     Checkpoint,
@@ -48,7 +48,7 @@ from core.dify_builder.models import (
     Snapshot,
     Turn,
 )
-from core.dify_builder.state import PcState, is_terminal, is_waiting
+from domain.dify_builder.state import PcState, is_terminal, is_waiting
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import BuilderText, copy_text
 from services.dify_builder import recovery, trace_diagnostics
@@ -518,7 +518,7 @@ class Runner:
             # input card when an interrupted test needs a new saved attempt.
             test_states = {PcState.BUILD_AWAIT_TESTDATA, PcState.EDIT_AWAIT_TESTDATA, PcState.FIX_AWAIT_TESTDATA}
             if s.current_state in test_states:
-                from core.dify_builder.input_schema import start_schema
+                from domain.dify_builder.input_schema import start_schema
                 from services.dify_builder.application.handlers_fix import (
                     append_assistant,
                     append_card,
@@ -545,7 +545,7 @@ class Runner:
                 self._commit(s, s.current_state, fc, items, settled=True)
                 return s
             if s.current_state == PcState.EDIT_CAPABILITY_CHECK and fc.goal_text:
-                from core.dify_builder.models import Action
+                from domain.dify_builder.models import Action
 
                 # The opening goal is durable ordinary user input. Re-enter
                 # cognition with the synchronized DSL, never an old approval.
@@ -559,7 +559,7 @@ class Runner:
                     ),
                 )
             if s.current_state == PcState.EDIT_IMPACT_ANALYSIS:
-                from core.dify_builder.models import Action
+                from domain.dify_builder.models import Action
 
                 turn = Turn(
                     actor=turn.actor,

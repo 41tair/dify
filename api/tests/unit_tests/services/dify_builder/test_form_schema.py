@@ -1,4 +1,4 @@
-from core.dify_builder.models import Graph
+from domain.dify_builder.models import Graph
 from services.dify_builder.agent.form_schema import reconcile_form_fields
 
 

@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.dify_builder.models import Graph, NodeOutput, Run
+from domain.dify_builder.models import Graph, NodeOutput, Run
 from services.dify_builder.agent import fix
 from services.dify_builder.cognition_model_gateway import PolicyModelInstance
 from services.dify_builder.condition_evidence import MAX_CONTEXT_BYTES, build_evidence

@@ -8,8 +8,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session as OrmSession
 
 from core.app.app_config.entities import ModelConfig
-from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import BuildNodesResult, Graph, Inputs
+from domain.dify_builder.contract import ResourceOption
+from domain.dify_builder.models import BuildNodesResult, Graph, Inputs
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from services.dify_builder.agent import build, resources
@@ -344,7 +344,7 @@ def test_discover_resources_retains_full_source_in_model_payload(monkeypatch: py
 
 
 def test_assess_capability_gap_retains_source_and_distinguishes_same_label_resource_ids() -> None:
-    from core.dify_builder.contract import ResourceOption
+    from domain.dify_builder.contract import ResourceOption
 
     goal = "A company endpoint returns the requested 文件 link. " * 200
     requirements = {"render_api_url": "", "artifact": "pptx"}
@@ -833,7 +833,7 @@ def test_analyze_goal_rejects_secret_text_mislabeled_as_boolean() -> None:
 
 def test_grounding_preserves_retrieval_config_without_dataset_assignment(monkeypatch: pytest.MonkeyPatch) -> None:
     from core.app.app_config.entities import ModelConfig
-    from core.dify_builder.models import MutationIntent
+    from domain.dify_builder.models import MutationIntent
 
     _stub_inventory(monkeypatch, datasets=[resources.ResourceRef(id="kb-real", label="Company KB")])
     intent = MutationIntent(
@@ -1316,11 +1316,11 @@ def test_business_clarification_hides_only_marked_internal_defaults_but_keeps_th
     from dataclasses import replace
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
     from services.dify_builder.application.handlers_build import handle_capability_check, handle_goal_analysis
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, FixtureEnv, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, FixtureEnv, InMemoryRepository
 
     goal = "构建一个需求分析工作流，用户输入需求，工作流自动联网调研市场、竞品等关键信息，最终给出需求分析报告。"
     values: Inputs = {
@@ -1455,11 +1455,11 @@ def test_business_clarification_keeps_explicit_optional_json_editable_through_re
     from dataclasses import replace
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
     from services.dify_builder.application.handlers_build import handle_capability_check, handle_goal_analysis
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, FixtureEnv, InMemoryRepository
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, FixtureEnv, InMemoryRepository
 
     original_options = {"include_summary": True, "sections": ["market", "competitors"]}
     edited_options = {"include_summary": False, "sections": ["competitors", "risks"]}
@@ -1650,11 +1650,15 @@ def test_preapproval_feasibility_unknown_is_disclosed_without_changing_approval(
     schema_reason: str | None,
 ) -> None:
     """Catches silent unknown, fabricated bindings and extra assessment retries."""
-    from core.dify_builder.models import Action, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
     from services.dify_builder.application.handlers_build import handle_initial_plan, handle_resource_recommendation
-    from tests.unit_tests.core.dify_builder.test_handlers_build import _actor, _new_env, _seed_build_session
+    from tests.unit_tests.services.dify_builder.application.test_handlers_build import (
+        _actor,
+        _new_env,
+        _seed_build_session,
+    )
     from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 
     provider = _FakeInstance(['{"resource_ids":[]}'] + replies)

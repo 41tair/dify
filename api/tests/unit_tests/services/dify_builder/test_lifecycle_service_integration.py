@@ -4,9 +4,9 @@ from typing import NoReturn
 
 import pytest
 
-from core.dify_builder.contract import RunStatus
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import (
+from domain.dify_builder.contract import RunStatus
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import (
     Action,
     Actor,
     ContextTaskStatus,
@@ -15,7 +15,7 @@ from core.dify_builder.models import (
     EntryMode,
     Session,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from tests.unit_tests.services.dify_builder.test_service import (
@@ -23,6 +23,7 @@ from tests.unit_tests.services.dify_builder.test_service import (
     APP_ID,
     TENANT_ID,
     FakeSessionLock,
+    configured_model,
 )
 
 pytest_plugins = ["tests.unit_tests.services.dify_builder.test_service"]
@@ -84,7 +85,7 @@ def test_service_task_metadata_uses_logical_identity_not_execution_generation(re
 
 
 def test_cleared_stream_never_emits_preexisting_payload() -> None:
-    from services.dify_builder.wiring import stream_advance_frames
+    from services.dify_builder.stream import stream_advance_frames
 
     frames = list(
         stream_advance_frames(
@@ -124,6 +125,7 @@ def test_abandoned_message_starts_one_fresh_task_before_worker_dispatch(repo: Sq
         repo,
         FakeSessionLock(),
         lambda *args: enqueued.append(args),
+        cognition_policy_fn=configured_model,
         read_task_dsl_fn=lambda *_args: ({"workflow": {"graph": {"nodes": [], "edges": []}}}, "revision-1"),
     )
     actor = Actor(account_id=ACCOUNT_ID, tenant_id=TENANT_ID)
@@ -172,7 +174,11 @@ def test_existing_create_fix_reuses_conversation_and_sees_atomic_source_run(repo
     failed = native_run(repo)
     enqueued = []
     service = DifyBuilderService(
-        repo, FakeSessionLock(), lambda *args: enqueued.append(args), fix_intent_repo=SqlFixIntentRepository(repo)
+        repo,
+        FakeSessionLock(),
+        lambda *args: enqueued.append(args),
+        cognition_policy_fn=configured_model,
+        fix_intent_repo=SqlFixIntentRepository(repo),
     )
     actor = Actor(account_id=ACCOUNT_ID, tenant_id=TENANT_ID)
     first = service.create_fix_session(APP_ID, actor, failed_run_id=failed)
@@ -207,6 +213,7 @@ def test_abandoned_goal_stream_replay_emits_terminal_without_dispatch(repo: SqlD
         repo,
         FakeSessionLock(),
         lambda *args: enqueued.append(args),
+        cognition_policy_fn=configured_model,
         read_task_dsl_fn=lambda *_args: ({"workflow": {"graph": {"nodes": [], "edges": []}}}, "revision-1"),
     )
     actor = Actor(account_id=ACCOUNT_ID, tenant_id=TENANT_ID)

@@ -7,7 +7,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.dify_builder.models import Graph
+from domain.dify_builder.models import Graph
 
 
 def _render(

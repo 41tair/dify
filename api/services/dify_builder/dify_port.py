@@ -4,7 +4,7 @@ Port of dify-enterprise/server/pkg/enterprise/data/dify_builder_dify.go, minus t
 token-forwarding (the P1 port plan's Global Constraints / ADR drop
 ``ForwardAuth`` entirely -- see ``services.dify_builder.application.ports.DifyPort``).
 
-``WorkflowServiceDifyPort`` wires the pure P1 domain (``core.dify_builder``)
+``WorkflowServiceDifyPort`` wires the pure P1 domain (``domain.dify_builder``)
 and the pure Task 1-3 helpers in this package (``graph_ops``, ``run_mapping``,
 ``identity``) to ``WorkflowService`` / ``AppGenerateService`` / the node-
 execution repository. It satisfies ``DifyPort`` structurally (the Protocol is
@@ -56,10 +56,10 @@ from configs import dify_config
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.dify_builder.changes import describe_changed_nodes
-from core.dify_builder.contract import CanvasEvent
-from core.dify_builder.input_schema import SYSTEM_QUERY, validate_query
-from core.dify_builder.models import (
+from domain.dify_builder.changes import describe_changed_nodes
+from domain.dify_builder.contract import CanvasEvent
+from domain.dify_builder.input_schema import SYSTEM_QUERY, validate_query
+from domain.dify_builder.models import (
     Actor,
     ApplyResult,
     Graph,
@@ -486,7 +486,7 @@ class WorkflowServiceDifyPort:
         Offloaded content is not fetched and iteration/retry evidence remains
         unknown even if only one successful row happens to be present.
         """
-        from core.dify_builder.errors import NotFoundError
+        from domain.dify_builder.errors import NotFoundError
 
         with _session_factory()() as session:
             app = load_app(session, app_id, actor)
@@ -1295,7 +1295,7 @@ class WorkflowServiceDifyPort:
                 select(App.id).where(App.id == app_id, App.tenant_id == actor.tenant_id).with_for_update()
             )
             if owner_id is None:
-                from core.dify_builder.errors import NotFoundError
+                from domain.dify_builder.errors import NotFoundError
 
                 raise NotFoundError(f"app not found: {app_id}")
 

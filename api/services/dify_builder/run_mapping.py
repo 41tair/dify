@@ -26,7 +26,7 @@ from dataclasses import replace
 from enum import Enum
 from typing import Any
 
-from core.dify_builder.models import NodeEvent, NodeOutput, Run, RunVerification
+from domain.dify_builder.models import NodeEvent, NodeOutput, Run, RunVerification
 from models.workflow import WorkflowRun
 
 _FAILED_NODE_STATUSES = {"failed", "exception"}

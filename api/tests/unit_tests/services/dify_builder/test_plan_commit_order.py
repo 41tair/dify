@@ -7,15 +7,15 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import ResourceOption
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState
 from models.base import Base
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.plan import WorkflowPlan
 from services.dify_builder.repository import SqlDifyBuilderRepository
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, StubAgent
 
 
 @pytest.mark.parametrize("clarify", [False, True])

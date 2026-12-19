@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, NoReturn, override
 
 import pytest
 
-from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import (
+from domain.dify_builder.contract import ResourceOption
+from domain.dify_builder.models import (
     Action,
     Actor,
     ContextTaskStatus,
@@ -17,13 +17,13 @@ from core.dify_builder.models import (
     Session,
     Turn,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder.agent import build, resources
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.ports import DifyBuilderAgent
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.plan import BuildClarification, ResourceDiscovery, WorkflowPlan
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_bound_resource_plan_reconciliation import ReconciliationAgent
 from tests.unit_tests.services.dify_builder.test_knowledge_source_cue import (
     CAPTURED_AGENT_GOAL,
@@ -424,7 +424,7 @@ def test_retained_goal_stays_adjustable_after_sql_stop_resume(
 ) -> None:
     from sqlalchemy import func, select
 
-    from core.dify_builder.models import Graph
+    from domain.dify_builder.models import Graph
     from models.dify_builder import DifyBuilderRun
     from runtime_contracts.builder.execution import canonical_digest
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
@@ -617,7 +617,7 @@ def test_forged_or_old_decision_field_does_not_modify_goal(selected: bool) -> No
 
 
 def test_old_decision_version_cannot_waive_after_retaining_goal() -> None:
-    from core.dify_builder.errors import ConflictError
+    from domain.dify_builder.errors import ConflictError
 
     runner, repo, sid, agent = decision_dialog(selected=True)
     session, context = repo.get_session(sid)

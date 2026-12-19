@@ -4,9 +4,9 @@ The repository owns the durable fence and public history boundary. Cancellation
 settles outside SQL; a receipt acknowledges revocation, never physical cleanup.
 """
 
-from core.dify_builder.contract import LifecycleSettlement, Phase, RunStatus, SessionTaskStatus, SessionView
-from core.dify_builder.errors import BadRequestError, ConflictError
-from core.dify_builder.models import Actor, DifyBuilderContext, Session
+from domain.dify_builder.contract import LifecycleSettlement, Phase, RunStatus, SessionTaskStatus, SessionView
+from domain.dify_builder.errors import BadRequestError, ConflictError
+from domain.dify_builder.models import Actor, DifyBuilderContext, Session
 from services.dify_builder.task_control_service import _settle_stop
 
 
@@ -72,7 +72,7 @@ def _control(service, session_id, actor, *, operation, base_version, client_acti
     _validate(base_version, client_action_id, expected_task_id)
     session, context = service._get_authorized_session(session_id, actor)
     if operation == "abandon" and context.test_input_ref:
-        from services.dify_builder.service import AppAccess
+        from services.dify_builder.application.access import AppAccess
 
         service._authorize_app(session.app_id, actor, AppAccess.TEST_AND_RUN)
     old_owner = service._session_lock.current_owner(session_id)
@@ -136,7 +136,7 @@ def stop_task_for_switch(
     _validate(1, client_action_id, expected_task_id)
     session, context = service._get_authorized_session(session_id, actor)
     if context.test_input_ref:
-        from services.dify_builder.service import AppAccess
+        from services.dify_builder.application.access import AppAccess
 
         service._authorize_app(session.app_id, actor, AppAccess.TEST_AND_RUN)
     old_owner = service._session_lock.current_owner(session_id)

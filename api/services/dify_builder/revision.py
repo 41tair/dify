@@ -8,7 +8,7 @@ from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.dify_builder.models import Graph
+from domain.dify_builder.models import Graph
 from graphon.enums import BuiltinNodeTypes
 from runtime_contracts.builder.execution import canonical_digest
 

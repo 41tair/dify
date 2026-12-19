@@ -2,8 +2,8 @@
 
 from collections.abc import Mapping
 
-from core.dify_builder.contract import InteractionResponseItem
-from core.dify_builder.errors import BadRequestError
+from domain.dify_builder.contract import InteractionResponseItem
+from domain.dify_builder.errors import BadRequestError
 
 
 def apply_receipt_snapshot(receipt: InteractionResponseItem, snapshot: Mapping[str, object]) -> None:

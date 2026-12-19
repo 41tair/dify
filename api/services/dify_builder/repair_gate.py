@@ -1,9 +1,9 @@
 """Stage Fix proposals and distinguish repair approval from an empty proposal."""
 
-from core.dify_builder.contract import Action, ActionKind, DecisionItem
-from core.dify_builder.models import DifyBuilderContext, Session, Turn
-from core.dify_builder.progress import ProgressReporter
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import Action, ActionKind, DecisionItem
+from domain.dify_builder.models import DifyBuilderContext, Session, Turn
+from domain.dify_builder.progress import ProgressReporter
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text, text_parts
 from services.dify_builder.application.handlers_fix import action_kind, append_assistant, append_card

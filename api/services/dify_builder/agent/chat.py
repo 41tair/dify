@@ -4,8 +4,8 @@ import json
 import logging
 from collections.abc import Callable
 
-from core.dify_builder.models import ConversationItem, DifyBuilderContext, Graph
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import ConversationItem, DifyBuilderContext, Graph
+from domain.dify_builder.state import PcState
 from services.dify_builder.agent import llm
 from services.dify_builder.agent.model_resolver import normalize_completion_params
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError

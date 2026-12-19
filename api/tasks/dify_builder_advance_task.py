@@ -14,7 +14,7 @@ from celery import shared_task
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     AgentMessageEventData,
     AssistantReplyMode,
     AssistantTurnItem,
@@ -28,9 +28,10 @@ from core.dify_builder.contract import (
     WorkflowEventData,
     post_canvas_action_id,
 )
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import CONFIRMED_TOOL_ACTION, Action, Actor, Session, Turn
-from core.dify_builder.state import PcState, is_terminal
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import CONFIRMED_TOOL_ACTION, Action, Actor, Session, Turn
+from domain.dify_builder.progress import ProgressSnapshot
+from domain.dify_builder.state import PcState, is_terminal
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from runtime_contracts.builder.copy_ids import BuilderCopyId
@@ -297,7 +298,7 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
             assert actor is not None
             try:
                 progress_snapshot.save(
-                    progress_snapshot.ProgressSnapshot(
+                    ProgressSnapshot(
                         session_id=session_id,
                         operation_id=progress.operation_id,
                         at_version=progress.at_version,
@@ -325,7 +326,7 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
 
         language_detector = LanguageDetector(agent.model_or_none, prior_language=_fc.reply_language)
 
-        from services.dify_builder.wiring import build_attachment_intake
+        from extensions.application_services.dify_builder import build_attachment_intake
 
         env = Env(
             dify=dify,
@@ -545,7 +546,7 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
         # error frame so the client stream always ends.
         try:
             repo, dify, actor = completed
-            from services.dify_builder.wiring import build_attachment_intake
+            from extensions.application_services.dify_builder import build_attachment_intake
 
             def get_verification_identity(app_id: str, owner: Actor) -> tuple[str, str]:
                 graph, revision = dify.read_graph(app_id, owner)
@@ -590,7 +591,7 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
                 logger.exception("dify_builder terminal error frame also failed to publish for session %s", session_id)
 
     if completed is not None and terminal_error is None:
-        from services.dify_builder.wiring import dispatch_pending_builder_material
+        from extensions.application_services.dify_builder import dispatch_pending_builder_material
 
         try:
             completed_repo, _, completed_actor = completed

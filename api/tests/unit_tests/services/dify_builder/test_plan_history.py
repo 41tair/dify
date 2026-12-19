@@ -8,9 +8,14 @@ from pydantic import ValidationError
 import controllers.console.dify_builder as controller
 from controllers.console.dify_builder_fields import DifyBuilderConversationPageResponse
 from core.db.session_factory import get_session_maker
-from core.dify_builder.contract import AssistantReplyMode, AssistantTurnItem, ExecutionProgress, ExecutionProgressStatus
-from core.dify_builder.models import Actor, ConversationItem, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import (
+    AssistantReplyMode,
+    AssistantTurnItem,
+    ExecutionProgress,
+    ExecutionProgressStatus,
+)
+from domain.dify_builder.models import Actor, ConversationItem, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock

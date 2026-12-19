@@ -7,11 +7,13 @@ Fallback is permitted only for local unavailability before an invocation starts.
 
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from core.dify_builder.models import Actor
+from domain.dify_builder.models import Actor
 from runtime_contracts.builder.string_enum import BuilderStringEnum
+from services.dify_builder.application.access import AppAccess
 
 
 class CognitionPolicySource(BuilderStringEnum):
@@ -103,6 +105,21 @@ class CognitionPolicyStatus:
     available: bool
     reason_code: str | None
 
+    def projection(self) -> dict[str, object]:
+        """Expose configured references and their health without leaking native instance or credential data."""
+        return {
+            "enabled": self.policy.enabled,
+            "models": [
+                {"id": model.id, **model.config(), "health": self.health[model.id]} for model in self.policy.models
+            ],
+            "default_model_id": self.policy.default_model_id,
+            "fallback_model_ids": self.policy.fallback_model_ids,
+            "revision": self.policy.revision,
+            "source": self.policy.source,
+            "available": self.available,
+            "reason_code": self.reason_code,
+        }
+
 
 class CognitionPolicyRepository(Protocol):
     def require_member(self, actor: Actor, *, admin: bool) -> None: ...
@@ -133,7 +150,15 @@ class CognitionModelGateway(Protocol):
 
 
 class CognitionPolicyService:
-    def __init__(self, repository: CognitionPolicyRepository, models: CognitionModelGateway):
+    def __init__(
+        self,
+        repository: CognitionPolicyRepository,
+        models: CognitionModelGateway,
+        *,
+        authorize_app: Callable[[Actor, str, AppAccess], None] | None = None,
+    ):
+        """Bind policy and model readers. Workspace-only callers cannot inspect App availability."""
+        self._authorize_app = authorize_app
         self._repository = repository
         self._models = models
 
@@ -217,6 +242,13 @@ class CognitionPolicyService:
         if not any(model.config() == selected.config() for model in policy.models):
             raise CognitionPolicyDeniedError("model_not_allowed")
 
+    def app_availability(self, actor: Actor, app_id: str) -> CognitionPolicyStatus:
+        """Require App edit permission before reading model readiness. Denials never probe models."""
+        if self._authorize_app is None:
+            raise CognitionPolicyDeniedError("policy_permission_denied")
+        self._authorize_app(actor, app_id, AppAccess.EDIT)
+        return self.availability(actor)
+
     def availability(self, actor: Actor, *, admin: bool = False) -> CognitionPolicyStatus:
         """Report default/fallback readiness, not the entire native model catalogue.
 
@@ -292,3 +324,54 @@ _NATIVE_CONTROL_ACTIONS = frozenset(
 
 def cognition_admission_required(kind: str) -> bool:
     return kind not in _NATIVE_CONTROL_ACTIONS
+
+
+def select_config(
+    actor: Actor,
+    requested: dict | None,
+    *,
+    require_feature: Callable[[Actor], None],
+    build_policy: Callable[[], CognitionPolicyService],
+) -> dict:
+    """Check the workspace feature before selecting a model. Unexpected failures must deny selection."""
+    try:
+        require_feature(actor)
+        return build_policy().select(actor, requested).config()
+    except CognitionPolicyDeniedError:
+        raise
+    except Exception as exc:
+        raise CognitionPolicyDeniedError("model_availability_unknown") from exc
+
+
+def resolve_invocation[T](
+    actor: Actor,
+    requested: dict | None,
+    *,
+    app_id: str | None,
+    require_feature: Callable[[Actor], None],
+    build_runtime: Callable[[], tuple[CognitionPolicyService, Callable[[Actor, CognitionModel], T]]],
+    check_current: Callable[[], None],
+    authorize_app: Callable[[Actor, str, AppAccess], None],
+) -> tuple[T, dict[str, Any]]:
+    """Resolve fresh credentials, then recheck task, selected policy, App and feature before dispatch.
+
+    A connectivity probe has no App. A denial or uncertain result never invokes the provider.
+    """
+    try:
+        require_feature(actor)
+        policy, resolve = build_runtime()
+        selected = policy.select(actor, requested)
+        instance = resolve(actor, selected)
+        check_current()
+        policy.authorize_selected(actor, selected)
+        if app_id is not None:
+            try:
+                authorize_app(actor, app_id, AppAccess.EDIT)
+            except Exception as exc:
+                raise CognitionPolicyDeniedError("policy_permission_denied") from exc
+        require_feature(actor)
+        return instance, selected.completion_params
+    except CognitionPolicyDeniedError:
+        raise
+    except Exception as exc:
+        raise CognitionPolicyDeniedError("model_availability_unknown") from exc

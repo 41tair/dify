@@ -56,8 +56,8 @@ def _system_captured(
 def test_fix_prompt_uses_persisted_language_with_english_evidence(
     monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
-    from core.dify_builder.models import Diagnosis, Graph, Run
     from core.model_manager import ModelInstance
+    from domain.dify_builder.models import Diagnosis, Graph, Run
     from services.dify_builder.agent import fix
 
     graph: Graph = {"nodes": [], "edges": []}

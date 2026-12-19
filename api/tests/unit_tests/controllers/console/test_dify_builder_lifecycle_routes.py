@@ -11,16 +11,17 @@ from pydantic import ValidationError
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.console import dify_builder as routes
 from controllers.console import dify_builder_fields as schemas
-from core.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from models.account import Account, TenantAccountJoin, TenantAccountRole
+from services.dify_builder.application.commands import action_command_id
 from services.dify_builder.fix_intent_repository import SqlFixIntentRepository
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from tests.unit_tests.controllers.console.test_dify_builder_routes import (
     _SESSION_ID,
-    _account,
+    _actor,
     _RequestSqlWorld,
     _route_service,
 )
@@ -75,7 +76,7 @@ def test_lifecycle_routes_return_only_the_lifecycle_receipt(operation: str, monk
         body["confirmed"] = True
     resource = routes.DifyBuilderConversationClearApi if operation == "clear" else routes.DifyBuilderTaskAbandonApi
     with Flask(__name__).test_request_context(json=body):
-        result = unwrap(resource.post)(object(), "ten-1", _account(), "s1")
+        result = unwrap(resource.post)(object(), _actor(), "s1")
     assert result == receipt
     assert calls == [("s1", Actor(account_id="acc-1", tenant_id="ten-1"), body)]
     assert "app_revision" not in result
@@ -123,10 +124,10 @@ def test_fix_control_get_uses_owner_and_returns_only_correlated_receipt(
         "expected_task_id": "s1:0",
     }
     with Flask(__name__).test_request_context(query_string=query):
-        result = unwrap(routes.DifyBuilderFixIntentsApi.get)(object(), "ten-1", _account(), "s1")
+        result = unwrap(routes.DifyBuilderFixIntentsApi.get)(object(), _actor(), "s1")
     assert result == receipt
     actor = Actor(account_id="acc-1", tenant_id="ten-1")
-    expected_id = "decision-1" if operation == "fix" else routes._action_command_id("s1", actor, "decision-1")
+    expected_id = "decision-1" if operation == "fix" else action_command_id("s1", actor, "decision-1")
     assert calls == [("s1", actor, {**query, "base_version": 3, "client_action_id": expected_id})]
     assert all(param["in"] == "query" for param in routes.DifyBuilderFixIntentsApi.get.__apidoc__["params"].values())
     for invalid in (
@@ -250,16 +251,3 @@ def test_real_http_action_and_fix_receipt_share_decision_namespace(request_sql_w
     world.client.environ_base[f"HTTP_{HEADER_NAME_CSRF_TOKEN.upper().replace('-', '_')}"] = csrf
     assert world.client.get(url + "/fix-intents", query_string=query).status_code == 404
     assert world.enqueued == []
-
-
-def test_action_namespace_retains_session_actor_tenant_and_optional_id() -> None:
-    actor = Actor(account_id="account-1", tenant_id="tenant-1")
-    identifiers = {
-        routes._action_command_id("session-1", actor, "raw-id"),
-        routes._action_command_id("session-2", actor, "raw-id"),
-        routes._action_command_id("session-1", Actor(account_id="account-2", tenant_id="tenant-1"), "raw-id"),
-        routes._action_command_id("session-1", Actor(account_id="account-1", tenant_id="tenant-2"), "raw-id"),
-    }
-    assert len(identifiers) == 4
-    assert "raw-id" not in identifiers
-    assert routes._action_command_id("session-1", actor, None) == ""

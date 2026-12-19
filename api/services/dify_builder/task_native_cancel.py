@@ -2,7 +2,7 @@
 
 from sqlalchemy import select
 
-from core.dify_builder.errors import NotFoundError
+from domain.dify_builder.errors import NotFoundError
 from models.dify_builder import DifyBuilderRun, DifyBuilderSession
 from models.enums import CreatorUserRole
 from models.model import App, AppMode

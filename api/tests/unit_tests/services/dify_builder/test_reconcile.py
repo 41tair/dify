@@ -22,8 +22,8 @@ from sqlalchemy.orm import sessionmaker
 
 import schedule.dify_builder_reconcile_task as mod
 from configs import dify_config
-from core.dify_builder.models import ConversationItem, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import ConversationItem, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
 from libs.datetime_utils import naive_utc_now
 from services.dify_builder.repository import SqlDifyBuilderRepository
 

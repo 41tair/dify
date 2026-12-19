@@ -9,7 +9,7 @@ import re
 from collections.abc import Mapping
 from enum import StrEnum
 
-from core.dify_builder.models import Run
+from domain.dify_builder.models import Run
 from runtime_contracts.builder.execution import FailureResourceKind
 
 FailureResource = tuple[FailureResourceKind, str, str]

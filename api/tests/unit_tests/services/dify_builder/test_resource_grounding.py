@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 from pydantic import JsonValue
 
-from core.dify_builder.models import Graph
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+from domain.dify_builder.models import Graph
 from services.dify_builder.agent import resources
 from services.dify_builder.agent.resources import TenantResources
 from services.entities.model_provider_entities import ProviderWithModelsResponse
@@ -141,7 +141,7 @@ def test_real_write_boundary_rechecks_workspace_before_opening_write_transaction
 
     import pytest
 
-    from core.dify_builder.models import Actor, MutationIntent
+    from domain.dify_builder.models import Actor, MutationIntent
     from services.dify_builder.dify_port import WorkflowServiceDifyPort
     from services.dify_builder.resource_grounding import ResourceBindingError
 
@@ -196,12 +196,12 @@ def test_named_missing_resource_never_offers_unrequested_alternatives(kind: str)
 def test_revising_goal_recovers_from_missing_resource_form(
     monkeypatch: pytest.MonkeyPatch, revised_goal: str, submit_title: bool
 ) -> None:
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.application.handlers_edit import handle_impact_analysis
     from services.dify_builder.plan import WorkflowPlan
     from services.dify_builder.resource_grounding import ground_edit_impact, resolve_edit_choices
-    from tests.unit_tests.core.dify_builder.test_runner import _new_env
+    from tests.unit_tests.services.dify_builder.application.test_runner import _new_env
 
     env, _ = _new_env()
     directory = resources.TenantResources(
@@ -306,15 +306,15 @@ def test_revising_goal_recovers_from_missing_resource_form(
 def test_unavailable_resource_public_form_recovers_from_fresh_catalogue_without_losing_request(
     monkeypatch: pytest.MonkeyPatch, kind: str, source_error: str | None
 ) -> None:
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.agent import edit
     from services.dify_builder.agent.llm_agent import LlmBuilderAgent
     from services.dify_builder.application.handlers_edit import edit_registry
     from services.dify_builder.application.runner import Runner
     from services.dify_builder.plan import WorkflowPlan
     from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.core.dify_builder.test_handlers_edit import _new_env
+    from tests.unit_tests.services.dify_builder.application.test_handlers_edit import _new_env
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
     goal = "Use requested and keep the title provided."
@@ -345,7 +345,7 @@ def test_unavailable_resource_public_form_recovers_from_fresh_catalogue_without_
         return WorkflowPlan("Change", "Input", "Output", ["Use confirmed resource"])
 
     monkeypatch.setattr(agent, "propose_edit_plan", plan)
-    from tests.unit_tests.core.dify_builder.fakes import FakeEditDifyPort
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeEditDifyPort
 
     dify = FakeEditDifyPort()
     env, repo = _new_env(agent=agent, dify=dify)
@@ -521,11 +521,11 @@ def test_real_edit_agent_discovers_actor_scoped_resource_choices(monkeypatch: py
 
 
 def test_edit_gate_resolves_resource_choices_before_asking_for_plan(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.application.handlers_edit import handle_impact_analysis
     from services.dify_builder.plan import WorkflowPlan
-    from tests.unit_tests.core.dify_builder.test_runner import _new_env
+    from tests.unit_tests.services.dify_builder.application.test_runner import _new_env
 
     env, _ = _new_env()
     seen: list[dict[str, JsonValue]] = []
@@ -771,7 +771,7 @@ def test_explicit_unchanged_target_must_match_its_confirmed_resource() -> None:
 def test_native_noop_rechecks_explicit_resource_choice_before_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
     import pytest
 
-    from core.dify_builder.models import Actor
+    from domain.dify_builder.models import Actor
     from services.dify_builder.dify_port import WorkflowServiceDifyPort
     from services.dify_builder.resource_grounding import ResourceBindingError
 
@@ -909,11 +909,11 @@ def test_unbound_tool_draft_preserves_only_unchanged_historical_nodes(change: st
 def test_configuration_failure_keeps_selected_resource_and_requests_a_plan_change(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
-    from core.dify_builder.progress import ProgressReporter
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
+    from domain.dify_builder.progress import ProgressReporter
+    from domain.dify_builder.state import PcState
     from services.dify_builder.resource_grounding import ResourceBindingError, selection_failure_step
-    from tests.unit_tests.core.dify_builder.test_runner import _new_env
+    from tests.unit_tests.services.dify_builder.application.test_runner import _new_env
     from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 
     env, _ = _new_env()
