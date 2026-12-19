@@ -1259,6 +1259,8 @@ def build_application_services(
             database_client=database_client, workflows=workflow_service, drafts=workflow_drafts, members=rbac.members
         ),
         workflow_debug=build_workflow_debug(
+            nodes=workflow_node_execution_repository,
+            workflows=workflow_service,
             sessions=database_client,
             generation=app_generation,
             retrieval=knowledge.retrieval,

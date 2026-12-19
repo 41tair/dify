@@ -8,7 +8,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
-from adapters.human_input_runtime import resolve_variable_select_input_options
+from adapters.human_input_runtime import resolve_form_input_options
 from configs import dify_config
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
@@ -134,22 +134,8 @@ class HumanInputService:
             isinstance(form_input, SelectInputConfig) and form_input.option_source.type == ValueSourceType.VARIABLE
             for form_input in inputs
         ):
-            inputs = resolve_variable_select_input_options(
-                inputs,
-                variable_pool=self._load_variable_pool_for_form(form),
-            )
-        return [
-            form_input.model_copy(
-                update={
-                    "option_source": form_input.option_source.model_copy(
-                        update={"type": ValueSourceType.CONSTANT, "selector": ()}
-                    )
-                }
-            )
-            if isinstance(form_input, SelectInputConfig) and form_input.option_source.type == ValueSourceType.VARIABLE
-            else form_input
-            for form_input in inputs
-        ]
+            return resolve_form_input_options(inputs, variable_pool=self._load_variable_pool_for_form(form))
+        return inputs
 
     def ensure_form_active(self, form: Form) -> None:
         """Check an owned v1 token without writing. Submission takes precedence over either timeout."""
