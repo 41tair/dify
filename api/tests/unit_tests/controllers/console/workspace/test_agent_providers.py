@@ -12,10 +12,10 @@ from controllers.console.workspace.agent_providers import (
 )
 from controllers.console.workspace.error import AccountNotInitializedError
 from core.agent.plugin_entities import AgentStrategyParameter
-from core.plugin.impl.exc import PluginNotFoundError
 from enums import DeploymentEdition
 from enums.account import AccountStatus
 from extensions.ext_application_services import ApplicationServices
+from libs.plugin_errors import PluginNotFoundError
 from models.account import Account
 from services.entities.agent_provider import PluginAgentProviderEntity
 from tests.helpers.unit.config_override import apply_config_overrides

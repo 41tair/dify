@@ -10,13 +10,13 @@ from pydantic import TypeAdapter
 from redis import RedisError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration, PluginModelProviderEntity
 from core.plugin.impl.plugin import PluginInstaller
 from core.provider_manager import ProviderManager
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from services.feature_service import ProviderCatalogBilling
 
 MODULE = "core.plugin.plugin_service"

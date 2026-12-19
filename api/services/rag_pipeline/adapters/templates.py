@@ -7,12 +7,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin_daemon import (
-    PluginDaemonInnerError,
-    PluginDatasourceProviderEntity,
-    PluginToolProviderEntity,
-)
-from core.plugin.impl.exc import PluginDaemonError
+from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity, PluginToolProviderEntity
+from libs.plugin_errors import PluginDaemonError, PluginDaemonInnerError
 from repositories.knowledge.pipeline_query_repository import read_pipeline_export
 from repositories.knowledge.rag_pipeline_repository import pipeline_export_source
 from services.entities.agent_provider import PluginAgentProviderEntity

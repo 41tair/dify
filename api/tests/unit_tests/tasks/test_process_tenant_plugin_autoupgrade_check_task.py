@@ -10,13 +10,14 @@ from celery.exceptions import Retry
 from redis import RedisError
 
 from core.plugin.entities.marketplace import MarketplacePluginSnapshot
-from core.plugin.entities.plugin import PluginCategory, PluginInstallationSource
+from core.plugin.entities.plugin import PluginCategory
 from extensions.ext_application_services import ApplicationServices
 from models.account import (
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategySetting,
 )
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from tasks import process_tenant_plugin_autoupgrade_check_task as upgrade_module
 from tasks.plugin_autoupgrade_coordination import (
     CHECK_SLOT_LEASE_SECONDS,

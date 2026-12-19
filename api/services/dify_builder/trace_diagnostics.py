@@ -366,7 +366,7 @@ def plugin_activation_unavailable(error: Exception) -> bool:
     The connector body is checked for shape, but is never exposed or used to
     infer dispatch, node execution, credentials, or infrastructure permissions.
     """
-    from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
+    from libs.plugin_errors import PluginDaemonInnerError
 
     if not isinstance(error, PluginDaemonInnerError) or error.code != -500:
         return False

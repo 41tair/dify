@@ -376,7 +376,7 @@ class TestPluginCategoryListApi:
                 return_value=[
                     Provider(
                         ToolProviderEntity.model_construct(
-                            identity=ToolProviderIdentity.model_construct(name=item.name)
+                            identity=ToolProviderIdentity.model_validate(item.model_dump())
                         )
                     )
                     for item in (search_provider, rag_provider)
@@ -567,7 +567,7 @@ class TestPluginFetchMarketplacePkgApi:
                 return_value=_plugin_declaration().model_dump(),
             ),
         ):
-            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), CONTEXT)
 
         assert result == {"manifest": _expected_plugin_declaration_dump()}
 
@@ -583,7 +583,9 @@ class TestPluginFetchMarketplacePkgApi:
             ),
         ):
             result = raised_error(
-                lambda: method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+                lambda: method(
+                    api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), CONTEXT
+                )
             )
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
@@ -599,7 +601,7 @@ class TestPluginFetchManifestApi:
             app.test_request_context("/?plugin_unique_identifier=p"),
             patch("services.plugin.catalog_gateway.DaemonCatalog.manifest", return_value=manifest),
         ):
-            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+            result = method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), CONTEXT)
 
         assert result == {"manifest": _expected_plugin_declaration_dump()}
 
@@ -615,6 +617,8 @@ class TestPluginFetchManifestApi:
             ),
         ):
             result = raised_error(
-                lambda: method(api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), "t1")
+                lambda: method(
+                    api, ParserPluginIdentifierQuery.model_validate({"plugin_unique_identifier": "p"}), CONTEXT
+                )
             )
             assert result == ({"code": "plugin_error", "message": "error"}, 400)

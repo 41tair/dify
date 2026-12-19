@@ -21,7 +21,6 @@ from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
 from core.model_context import use_credit_usage_metadata
 from core.model_manager import ModelInstance, QuotaManagedModelInstance
-from core.plugin.impl.exc import PluginDaemonClientSideError, PluginInvokeError
 from core.plugin.impl.plugin import PluginInstaller
 from core.prompt.utils.prompt_message_util import PromptMessageUtil
 from core.repositories.human_input_repository import (
@@ -72,6 +71,7 @@ from graphon.nodes.tool_runtime_entities import (
     ToolRuntimeParameter,
 )
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from libs.plugin_errors import PluginDaemonClientSideError, PluginInvokeError
 from libs.trace_context import ParentTraceContext
 from models.dataset import SegmentAttachmentBinding
 from models.model import UploadFile

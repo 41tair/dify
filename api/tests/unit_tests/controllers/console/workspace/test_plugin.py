@@ -15,6 +15,7 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
+from controllers.console.workspace.endpoint import DeprecatedEndpointCreateApi, EndpointCollectionApi
 from controllers.console.workspace.plugin import (
     ParserAutoUpgradeChange,
     ParserAutoUpgradeFetch,
@@ -46,14 +47,15 @@ from controllers.console.workspace.plugin import (
     PluginUploadFromPkgApi,
 )
 from controllers.console.workspace.plugin_permission import PluginChangePermissionApi, PluginFetchPermissionApi
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
 from libs.passport import PassportService
+from libs.plugin_errors import PluginDaemonClientSideError
 from libs.token import _real_cookie_name, generate_csrf_token
+from machinery.context import RequestContext
 from models.account import (
     Account,
     AccountStatus,
@@ -76,6 +78,8 @@ from services.plugin.lifecycle import PluginLifecycleService
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
+
+CONTEXT = RequestContext("request", None, "u1", "t1")
 
 
 def _expected_i18n(en_us: str) -> dict[str, str]:
@@ -153,7 +157,7 @@ class TestPluginDebuggingKeyApi:
             app.test_request_context("/"),
             patch("services.plugin.lifecycle.PluginLifecycleService.debugging", return_value={"key": "k"}),
         ):
-            result = method(api, "t1")
+            result = method(api, CONTEXT)
 
         assert result["key"] == "k"
 
@@ -168,7 +172,7 @@ class TestPluginDebuggingKeyApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, "t1"))
+            result = raised_error(lambda: method(api, CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -185,7 +189,7 @@ class TestPluginUploadFromPkgApi:
             app.test_request_context("/", data=data, content_type="multipart/form-data"),
             patch("services.plugin.lifecycle.PluginLifecycleService.upload_pkg", return_value={"ok": True}),
         ):
-            result = method(api, "t1")
+            result = method(api, CONTEXT)
 
         assert result["ok"] is True
 
@@ -203,7 +207,7 @@ class TestPluginUploadFromPkgApi:
             patch("services.plugin.lifecycle.PluginLifecycleService.upload_pkg") as upload_pkg_mock,
         ):
             with pytest.raises(ValueError, match="File size exceeds the maximum allowed size") as exc_info:
-                method(api, "t1")
+                method(api, CONTEXT)
             assert "File size exceeds the maximum allowed size" in str(exc_info.value)
 
         upload_pkg_mock.assert_not_called()
@@ -220,7 +224,7 @@ class TestPluginInstallFromPkgApi:
             app.test_request_context("/", json=payload),
             patch("services.plugin.lifecycle.PluginLifecycleService.install_from_local_pkg", return_value={"ok": True}),
         ):
-            result = method(api, ParserPluginIdentifiers.model_validate(payload), "t1")
+            result = method(api, ParserPluginIdentifiers.model_validate(payload), CONTEXT)
 
         assert result["ok"] is True
 
@@ -240,7 +244,7 @@ class TestPluginUninstallApi:
             app.test_request_context("/", json=payload),
             patch("services.plugin.lifecycle.PluginLifecycleService.uninstall", return_value=True) as uninstall_mock,
         ):
-            result = method(api, ParserUninstall.model_validate(payload), "t1")
+            result = method(api, ParserUninstall.model_validate(payload), CONTEXT)
 
         assert result["success"] is True
         uninstall_mock.assert_called_once_with(
@@ -261,7 +265,7 @@ class TestPluginUploadFromGithubApi:
             app.test_request_context("/", json=payload),
             patch("services.plugin.lifecycle.PluginLifecycleService.upload_pkg_from_github", return_value={"ok": True}),
         ):
-            result = method(api, ParserGithubUpload.model_validate(payload), "t1")
+            result = method(api, ParserGithubUpload.model_validate(payload), CONTEXT)
 
         assert result["ok"] is True
 
@@ -278,7 +282,7 @@ class TestPluginUploadFromGithubApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), "t1"))
+            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
     def test_download_error_reports_status(self, app: Flask) -> None:
@@ -294,7 +298,7 @@ class TestPluginUploadFromGithubApi:
                 side_effect=PluginDaemonClientSideError("Failed to download file: HTTP 403"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), "t1"))
+            result = raised_error(lambda: method(api, ParserGithubUpload.model_validate(payload), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "Failed to download file: HTTP 403"}, 400)
 
 
@@ -317,7 +321,7 @@ class TestPluginUploadFromBundleApi:
             ),
             patch("services.plugin.lifecycle.PluginLifecycleService.upload_bundle", return_value={"ok": True}),
         ):
-            result = method(api, "t1")
+            result = method(api, CONTEXT)
 
         assert result["ok"] is True
 
@@ -341,7 +345,7 @@ class TestPluginUploadFromBundleApi:
             patch("services.plugin.lifecycle.PluginLifecycleService.upload_bundle") as upload_bundle_mock,
         ):
             with pytest.raises(ValueError, match="File size exceeds the maximum allowed size") as exc_info:
-                method(api, "t1")
+                method(api, CONTEXT)
             assert "File size exceeds the maximum allowed size" in str(exc_info.value)
 
         upload_bundle_mock.assert_not_called()
@@ -363,7 +367,7 @@ class TestPluginInstallFromGithubApi:
             app.test_request_context("/", json=payload),
             patch("services.plugin.lifecycle.PluginLifecycleService.install_from_github", return_value={"ok": True}),
         ):
-            result = method(api, ParserGithubInstall.model_validate(payload), "t1")
+            result = method(api, ParserGithubInstall.model_validate(payload), CONTEXT)
 
         assert result["ok"] is True
 
@@ -385,7 +389,7 @@ class TestPluginInstallFromGithubApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserGithubInstall.model_validate(payload), "t1"))
+            result = raised_error(lambda: method(api, ParserGithubInstall.model_validate(payload), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -403,7 +407,7 @@ class TestPluginInstallFromMarketplaceApi:
                 return_value={"ok": True},
             ),
         ):
-            result = method(api, ParserPluginIdentifiers.model_validate(payload), "t1")
+            result = method(api, ParserPluginIdentifiers.model_validate(payload), CONTEXT)
 
         assert result["ok"] is True
 
@@ -420,7 +424,7 @@ class TestPluginInstallFromMarketplaceApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserPluginIdentifiers.model_validate(payload), "t1"))
+            result = raised_error(lambda: method(api, ParserPluginIdentifiers.model_validate(payload), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -436,7 +440,7 @@ class TestPluginFetchInstallTasksApi:
                 return_value=[_plugin_task()],
             ),
         ):
-            result = method(api, ParserTasks(), "t1")
+            result = method(api, ParserTasks(), CONTEXT)
 
         assert result == {"tasks": [_expected_plugin_task_dump()]}
 
@@ -451,7 +455,7 @@ class TestPluginFetchInstallTasksApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserTasks(), "t1"))
+            result = raised_error(lambda: method(api, ParserTasks(), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -464,7 +468,7 @@ class TestPluginFetchInstallTaskApi:
             app.test_request_context("/"),
             patch("services.plugin.lifecycle.PluginLifecycleService.fetch_install_task", return_value=_plugin_task()),
         ):
-            result = method(api, "t1", "x")
+            result = method(api, CONTEXT, "x")
 
         assert result == {"task": _expected_plugin_task_dump()}
 
@@ -479,7 +483,7 @@ class TestPluginFetchInstallTaskApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, "t1", "t"))
+            result = raised_error(lambda: method(api, CONTEXT, "t"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -492,7 +496,7 @@ class TestPluginDeleteInstallTaskApi:
             app.test_request_context("/"),
             patch("services.plugin.lifecycle.PluginLifecycleService.delete_tasks", return_value=True),
         ):
-            result = method(api, "t1", "x")
+            result = method(api, CONTEXT, "x")
 
         assert result["success"] is True
 
@@ -507,7 +511,7 @@ class TestPluginDeleteInstallTaskApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, "t1", "t"))
+            result = raised_error(lambda: method(api, CONTEXT, "t"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -520,7 +524,7 @@ class TestPluginDeleteAllInstallTaskItemsApi:
             app.test_request_context("/"),
             patch("services.plugin.lifecycle.PluginLifecycleService.delete_tasks", return_value=True),
         ):
-            result = method(api, "t1")
+            result = method(api, CONTEXT)
 
         assert result["success"] is True
 
@@ -535,7 +539,7 @@ class TestPluginDeleteAllInstallTaskItemsApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, "t1"))
+            result = raised_error(lambda: method(api, CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -548,7 +552,7 @@ class TestPluginDeleteInstallTaskItemApi:
             app.test_request_context("/"),
             patch("services.plugin.lifecycle.PluginLifecycleService.delete_tasks", return_value=True),
         ):
-            result = method(api, "t1", "task1", "item1")
+            result = method(api, CONTEXT, "task1", "item1")
 
         assert result["success"] is True
 
@@ -563,7 +567,7 @@ class TestPluginDeleteInstallTaskItemApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, "t1", "task1", "item1"))
+            result = raised_error(lambda: method(api, CONTEXT, "task1", "item1"))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -584,7 +588,7 @@ class TestPluginUpgradeFromMarketplaceApi:
                 return_value={"ok": True},
             ),
         ):
-            result = method(api, ParserMarketplaceUpgrade.model_validate(payload), "t1")
+            result = method(api, ParserMarketplaceUpgrade.model_validate(payload), CONTEXT)
 
         assert result["ok"] is True
 
@@ -604,7 +608,7 @@ class TestPluginUpgradeFromMarketplaceApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserMarketplaceUpgrade.model_validate(payload), "t1"))
+            result = raised_error(lambda: method(api, ParserMarketplaceUpgrade.model_validate(payload), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -628,7 +632,7 @@ class TestPluginUpgradeFromGithubApi:
                 return_value={"ok": True},
             ),
         ):
-            result = method(api, ParserGithubUpgrade.model_validate(payload), "t1")
+            result = method(api, ParserGithubUpgrade.model_validate(payload), CONTEXT)
 
         assert result["ok"] is True
 
@@ -651,7 +655,7 @@ class TestPluginUpgradeFromGithubApi:
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
-            result = raised_error(lambda: method(api, ParserGithubUpgrade.model_validate(payload), "t1"))
+            result = raised_error(lambda: method(api, ParserGithubUpgrade.model_validate(payload), CONTEXT))
             assert result == ({"code": "plugin_error", "message": "error"}, 400)
 
 
@@ -672,7 +676,7 @@ class TestPluginChangeAutoUpgradeApi:
         }
 
         with app.test_request_context("/", json=payload):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1")
+            result = method(api, ParserAutoUpgradeChange.model_validate(payload), CONTEXT)
 
         assert result["success"] is True
         saved = sqlite_session.scalar(
@@ -701,7 +705,7 @@ class TestPluginChangeAutoUpgradeApi:
         }
 
         with app.test_request_context("/", json=payload):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1")
+            result = method(api, ParserAutoUpgradeChange.model_validate(payload), CONTEXT)
 
         assert result["success"] is True
         saved = sqlite_session.scalar(
@@ -734,7 +738,7 @@ class TestPluginChangeAutoUpgradeApi:
             app.test_request_context("/", json=payload),
             patch("services.plugin.upgrade_settings.UpgradeSettingsService.change", return_value=False),
         ):
-            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1")
+            result = method(api, ParserAutoUpgradeChange.model_validate(payload), CONTEXT)
 
         assert result["success"] is False
 
@@ -765,7 +769,7 @@ class TestPluginFetchAutoUpgradeApi:
             result = method(
                 api,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.TOOL.value}),
-                "t1",
+                CONTEXT,
             )
 
         assert result["category"] == TenantPluginAutoUpgradeCategory.TOOL
@@ -781,7 +785,7 @@ class TestPluginFetchAutoUpgradeApi:
             result = method(
                 api,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.MODEL.value}),
-                "t1",
+                CONTEXT,
             )
 
         assert result == {
@@ -804,7 +808,7 @@ class TestPluginAutoUpgradeExcludePluginApi:
         payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
 
         with app.test_request_context("/", json=payload):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, ParserExcludePlugin.model_validate(payload), CONTEXT)
 
         assert result["success"] is True
         saved = sqlite_session.scalar(
@@ -826,7 +830,7 @@ class TestPluginAutoUpgradeExcludePluginApi:
             app.test_request_context("/", json=payload),
             patch("services.plugin.upgrade_settings.UpgradeSettingsService.exclude", return_value=False),
         ):
-            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, ParserExcludePlugin.model_validate(payload), CONTEXT)
 
         assert result["success"] is False
 
@@ -845,6 +849,7 @@ def _make_plugin_session_harness(
     application_service_graph: ApplicationServices,
     *,
     role: TenantAccountRole = TenantAccountRole.OWNER,
+    status: AccountStatus = AccountStatus.ACTIVE,
 ) -> _PluginSessionHarness:
     config_overrides(
         DEPLOYMENT_EDITION=DeploymentEdition.CLOUD,
@@ -859,8 +864,8 @@ def _make_plugin_session_harness(
         account = Account(
             email="plugin-owner@example.com",
             name="Plugin owner",
-            status=AccountStatus.ACTIVE,
-            initialized_at=now,
+            status=status,
+            initialized_at=now if status == AccountStatus.ACTIVE else None,
         )
         account.last_active_at = now
         tenant = Tenant(name="Plugin workspace")
@@ -888,6 +893,8 @@ def _make_plugin_session_harness(
 
     blueprint = Blueprint("console", __name__, url_prefix="/console/api")
     api = ExternalApi(blueprint)
+    api.add_resource(EndpointCollectionApi, "/workspaces/current/endpoints")
+    api.add_resource(DeprecatedEndpointCreateApi, "/workspaces/current/endpoints/create")
     api.add_resource(PluginChangePermissionApi, "/workspaces/current/plugin/permission/change")
     api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
     api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
@@ -919,6 +926,80 @@ def _make_plugin_session_harness(
 
 
 class TestPluginSessionRoutes:
+    @pytest.mark.parametrize("suffix", ["", "/create"])
+    @pytest.mark.parametrize(
+        ("role", "rbac", "granted", "expected"),
+        [
+            (TenantAccountRole.NORMAL, False, False, HTTPStatus.FORBIDDEN),
+            (TenantAccountRole.OWNER, True, False, HTTPStatus.FORBIDDEN),
+            (TenantAccountRole.NORMAL, True, True, HTTPStatus.UNPROCESSABLE_ENTITY),
+            (TenantAccountRole.ADMIN, False, False, HTTPStatus.UNPROCESSABLE_ENTITY),
+        ],
+    )
+    def test_endpoint_authorization_precedes_request_validation(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+        suffix: str,
+        role: TenantAccountRole,
+        rbac: bool,
+        granted: bool,
+        expected: HTTPStatus,
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory, config_overrides, application_service_graph, role=role
+        )
+        config_overrides(RBAC_ENABLED=rbac)
+        with patch("services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=granted) as check:
+            result = harness.client.post(
+                "/console/api/workspaces/current/endpoints" + suffix, headers=harness.headers, json={}
+            )
+        assert result.status_code == expected
+        assert check.called == rbac
+
+    @pytest.mark.parametrize("role", [TenantAccountRole.NORMAL, TenantAccountRole.ADMIN])
+    def test_endpoint_checks_management_role_before_initialization(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+        role: TenantAccountRole,
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory,
+            config_overrides,
+            application_service_graph,
+            role=role,
+            status=AccountStatus.UNINITIALIZED,
+        )
+        result = harness.client.post("/console/api/workspaces/current/endpoints", headers=harness.headers, json={})
+        if role == TenantAccountRole.NORMAL:
+            assert result.status_code == HTTPStatus.FORBIDDEN
+        else:
+            assert result.get_json()["code"] == "account_not_initialized"
+
+    def test_auto_upgrade_change_checks_local_admin_only_after_payload_validation(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory, config_overrides, application_service_graph, role=TenantAccountRole.NORMAL
+        )
+        url = "/console/api/workspaces/current/plugin/auto-upgrade/change"
+        invalid = harness.client.post(url, headers=harness.headers, json={})
+        assert invalid.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+        valid = harness.client.post(
+            url,
+            headers=harness.headers,
+            json={"category": TenantPluginAutoUpgradeCategory.TOOL.value, "auto_upgrade": {}},
+        )
+        assert valid.status_code == HTTPStatus.FORBIDDEN
+        with harness.session_factory() as session:
+            assert session.scalar(select(TenantPluginAutoUpgradeStrategy)) is None
+
     def test_permission_fetch_and_change_round_trip(
         self,
         sqlite_session_factory: sessionmaker[Session],

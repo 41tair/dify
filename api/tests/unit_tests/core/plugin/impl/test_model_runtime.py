@@ -13,7 +13,6 @@ import pytest
 from redis import Redis
 from redis.lock import Lock
 
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderEntity
 from core.plugin.impl import model_runtime as model_runtime_module
 from core.plugin.impl.model import PluginModelClient
@@ -32,6 +31,7 @@ from graphon.model_runtime.entities.message_entities import AssistantPromptMessa
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 
 
 def _recording_model_client(

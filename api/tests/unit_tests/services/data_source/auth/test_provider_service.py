@@ -20,12 +20,12 @@ from core.plugin.entities.plugin_daemon import (
     PluginOAuthCredentialsResponse,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginInvokeError
 from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType, PermissionEnum
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from libs.plugin_errors import PluginDaemonInternalServerError, PluginInvokeError
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.oauth import DatasourceOauthParamConfig, DatasourceProvider

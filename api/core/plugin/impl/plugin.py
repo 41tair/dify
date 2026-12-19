@@ -1,14 +1,10 @@
 from collections.abc import Sequence
 
-from core.plugin.entities.plugin import (
-    MissingPluginDependency,
-    PluginDeclaration,
-    PluginEntity,
-    PluginInstallation,
-)
+from core.plugin.entities.plugin import PluginDeclaration, PluginEntity, PluginInstallation
 from core.plugin.entities.plugin_daemon import PluginListResponse
 from core.plugin.impl.base import BasePluginClient
 from models.provider_ids import GenericProviderID
+from runtime_contracts.plugin.dependencies import MissingPluginDependency
 
 
 class PluginInstaller(BasePluginClient):

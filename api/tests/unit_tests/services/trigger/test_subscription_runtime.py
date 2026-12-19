@@ -10,11 +10,11 @@ from flask import has_app_context
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.trigger.client import PluginTriggerClient
-from core.plugin.impl.exc import PluginDaemonInternalServerError
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
+from libs.plugin_errors import PluginDaemonInternalServerError
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository

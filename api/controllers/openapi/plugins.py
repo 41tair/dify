@@ -37,8 +37,8 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.model_providers import ModelProviderApi
 from controllers.openapi.plugin_catalog import catalog_errors, provides_of, require_marketplace
 from controllers.openapi.tool_providers import ToolProviderApi
-from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalError
 from extensions.ext_application_services import application_services
+from libs.plugin_errors import PluginDaemonClientSideError, PluginDaemonInternalError
 from machinery.context import RequestContext
 from services.errors.plugin import PluginInstallationForbiddenError
 from services.plugin.catalog_contracts import InstalledPlugin

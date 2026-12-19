@@ -3,10 +3,10 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from clients.plugin.catalog import PluginListWithoutTotalResponse
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.impl.asset import PluginAssetManager
 from domain.plugins.catalog import CategoryFilter
 from extensions.ext_redis import RedisClientWrapper
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from services.entities.model_provider_entities import PluginModelProviderBinding
 from services.plugin.catalog_gateway import DaemonCatalog
 from services.plugin.remote_model_cache import RemoteModelCache

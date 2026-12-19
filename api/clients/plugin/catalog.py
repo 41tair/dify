@@ -6,10 +6,11 @@ from collections.abc import Mapping, Sequence
 from pydantic import BaseModel, Field
 from requests import HTTPError
 
-from core.plugin.entities.plugin import PluginCategory, PluginEntity, PluginInstallationSource
+from core.plugin.entities.plugin import PluginCategory, PluginEntity
 from core.plugin.entities.plugin_daemon import PluginListResponse, PluginModelProviderEntity
 from core.plugin.impl.base import BasePluginClient
 from core.plugin.impl.plugin import PluginInstaller
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 
 logger = logging.getLogger(__name__)
 

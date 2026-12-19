@@ -9,8 +9,8 @@ from typing import Any
 
 import contexts
 from adapters.trigger.client import PluginTriggerClient
-from core.plugin.impl.exc import PluginDaemonError, PluginNotFoundError
 from enums.credentials import CredentialType
+from libs.plugin_errors import PluginDaemonError, PluginNotFoundError
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from runtime_contracts.trigger.entities import PluginTriggerProviderEntity, Subscription

@@ -19,7 +19,6 @@ from core.entities.model_entities import (
     ModelWithProviderEntity,
 )
 from core.hosting_configuration import FreeHostingQuota, HostingConfiguration, HostingProvider, TrialHostingQuota
-from core.plugin.entities.plugin import PluginInstallationSource
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.model_catalog import build_catalog_providers, build_model_catalog
 from extensions.ext_redis import redis_client
@@ -44,6 +43,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from repositories.credentials.query_repository import CredentialQueryRepository
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
     CredentialConfiguration,
     CustomModelConfiguration,

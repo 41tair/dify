@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis import RedisError
 from redis.lock import Lock
 
-from core.plugin.entities.plugin import PluginDependency
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.entities.dsl_import_status import ImportMode
 from services.rag_pipeline.dsl.contracts import DatasetIconChoice, PendingImportStore, PendingPipelineImport
 from services.rag_pipeline.dsl.errors import PendingImportError, PipelineDslDependencyError

@@ -20,7 +20,6 @@ from core.entities.provider_configuration import ProviderConfiguration, Provider
 from core.helper import encrypter
 from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
 from core.helper.position_helper import is_filtered
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from domain.plugins.model_credentials import secret_variables
 from enums import DeploymentEdition
@@ -46,6 +45,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
     CredentialConfiguration,
     CustomConfiguration,

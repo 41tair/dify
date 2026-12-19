@@ -19,7 +19,9 @@ from pydantic import (
 from typing_extensions import TypedDict
 
 from core.plugin.entities import OAuthSchema
-from core.plugin.entities.parameters import (
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.constants import TOOL_SELECTOR_MODEL_IDENTITY
+from runtime_contracts.plugin.parameters import (
     MCPServerParameterType,
     PluginParameter,
     PluginParameterOption,
@@ -28,8 +30,6 @@ from core.plugin.entities.parameters import (
     cast_parameter_value,
     init_frontend_parameter,
 )
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.constants import TOOL_SELECTOR_MODEL_IDENTITY
 from runtime_contracts.provider_entities import ProviderConfig
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 

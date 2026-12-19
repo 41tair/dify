@@ -6,17 +6,13 @@ import httpx
 import pytest
 
 from clients.plugin.installer import PluginLifecycleClient
-from core.plugin.entities.plugin import (
-    PluginCategory,
-    PluginDeclaration,
-    PluginInstallationSource,
-    PluginResourceRequirements,
-)
-from core.plugin.impl.exc import (
+from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
+from core.tools.entities.common_entities import I18nObject
+from libs.plugin_errors import (
     PluginDaemonBadRequestError,
 )
-from core.tools.entities.common_entities import I18nObject
 from runtime_contracts.plugin.bundle import PluginBundleDependency, PluginBundleDependencyType
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.plugin.installation import (
     PluginDecodeResponse,
     PluginInstallTask,

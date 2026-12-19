@@ -17,8 +17,8 @@ import yaml
 from pydantic import ValidationError
 
 from configs import dify_config
-from core.plugin.entities.plugin import PluginDependency
 from enums import IconType
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.agent.agent_app_contracts import AgentAppNameConflictError
 from services.agent.dependency_service import extract_agent_soul_dependencies
 from services.agent.dsl_entities import (

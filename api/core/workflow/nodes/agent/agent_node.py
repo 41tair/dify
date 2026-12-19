@@ -100,7 +100,7 @@ class AgentNode(Node[AgentNodeData]):
         Normal executions retain their existing tool metadata; a snapshot failure
         during evaluation does not interrupt the Agent invocation.
         """
-        from core.plugin.impl.exc import PluginDaemonClientSideError
+        from libs.plugin_errors import PluginDaemonClientSideError
 
         dify_ctx = DifyRunContext.model_validate(self.require_run_context_value(DIFY_RUN_CONTEXT_KEY))
 

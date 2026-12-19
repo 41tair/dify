@@ -14,7 +14,7 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin import PluginDependency, PluginInstallation
+from core.plugin.entities.plugin import PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
@@ -39,6 +39,7 @@ from models.workflow import Workflow, WorkflowType
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.export_repository import AppExportRepository
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.agent.dsl_entities import AGENT_PACKAGE_REF_KEY
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.app import console_gateway

@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from clients.plugin.installer import PluginLifecycleClient
 from configs import dify_config
 from core.helper import marketplace
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.plugin_service import PluginService
 from enums.tool import ToolProviderType
 from extensions.ext_database import db
@@ -30,6 +29,7 @@ from models.provider_ids import ModelProviderID, ToolProviderID
 from models.tools import BuiltinToolProvider
 from models.workflow import Workflow
 from runtime_contracts.agent_tool import AgentToolEntity
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.plugin.installation import PluginInstallTaskStatus
 
 logger = logging.getLogger(__name__)

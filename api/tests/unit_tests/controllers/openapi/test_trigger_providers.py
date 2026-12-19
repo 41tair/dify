@@ -38,13 +38,13 @@ from controllers.openapi.trigger_providers import (
     TriggerProviderSubscriptionsApi,
     _subscription_errors,
 )
-from core.plugin.entities.parameters import PluginParameterOption
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.tools.entities.common_entities import I18nObject
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType
+from libs.plugin_errors import PluginDaemonInnerError
 from machinery.context import RequestContext
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.plugin.parameters import PluginParameterOption
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from runtime_contracts.trigger.entities import (
     EventIdentity,

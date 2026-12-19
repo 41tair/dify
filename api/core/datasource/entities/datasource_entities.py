@@ -13,7 +13,9 @@ from yarl import URL
 
 from configs import dify_config
 from core.plugin.entities import OAuthSchema
-from core.plugin.entities.parameters import (
+from core.tools.entities.common_entities import I18nObject
+from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
+from runtime_contracts.plugin.parameters import (
     PluginParameter,
     PluginParameterOption,
     PluginParameterType,
@@ -21,8 +23,6 @@ from core.plugin.entities.parameters import (
     cast_parameter_value,
     init_frontend_parameter,
 )
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
 from runtime_contracts.provider_entities import ProviderConfig
 
 

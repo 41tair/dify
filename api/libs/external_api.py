@@ -16,10 +16,10 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.http import HTTP_STATUS_CODES
 
 from configs import dify_config
-from core.plugin.impl.exc import PluginRuntimeError
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.flask_restx_compat import install_swagger_compatibility
+from libs.plugin_errors import PluginRuntimeError
 from libs.token import build_force_logout_cookie_headers
 from machinery.logging_context import get_request_id
 

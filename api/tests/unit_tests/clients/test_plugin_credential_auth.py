@@ -10,9 +10,14 @@ import pytest
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult
 from clients.plugin.errors import PluginNotImplementedError
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
-from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalServerError, PluginInvokeError
+from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.tool import PluginToolManager
+from libs.plugin_errors import (
+    PluginDaemonClientSideError,
+    PluginDaemonInnerError,
+    PluginDaemonInternalServerError,
+    PluginInvokeError,
+)
 
 ARTIFACT = "org/plugin:1.0.0@" + "a" * 64
 SECRET = "secret-that-must-not-escape"

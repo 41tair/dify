@@ -6,7 +6,7 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_object,
 )
 from core.plugin.impl.base import BasePluginClient
-from core.plugin.impl.exc import PluginDaemonClientSideError
+from libs.plugin_errors import PluginDaemonClientSideError
 from models.provider_ids import GenericProviderID
 from services.entities.agent_provider import PluginAgentProviderEntity
 

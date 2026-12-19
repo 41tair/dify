@@ -10,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from extensions.application_services.agent import build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -31,6 +30,7 @@ from models.enums import CreatorUserRole, CustomizeTokenStrategy
 from models.model import App, AppMode, IconType, Site, UploadFile
 from models.skill import AgentSkillBindingSnapshot, Skill
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.agent.roster_package_reader import RosterAgentPackageReader

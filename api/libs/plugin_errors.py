@@ -1,3 +1,5 @@
+"""Plugin daemon and invocation errors shared by clients, runtimes and callers."""
+
 from collections.abc import Mapping
 from typing import override
 
@@ -108,3 +110,12 @@ class PluginNotFoundError(PluginDaemonClientSideError):
 
 class PluginPermissionDeniedError(PluginDaemonClientSideError):
     description: str = "Permission Denied"
+
+
+class PluginDaemonInnerError(Exception):
+    code: int
+    message: str
+
+    def __init__(self, code: int, message: str):
+        self.code = code
+        self.message = message

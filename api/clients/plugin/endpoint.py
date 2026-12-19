@@ -4,7 +4,7 @@ from pydantic import model_validator
 
 from configs import dify_config
 from core.plugin.impl.base import BasePluginClient
-from core.plugin.impl.exc import PluginDaemonInternalServerError
+from libs.plugin_errors import PluginDaemonInternalServerError
 from runtime_contracts.plugin.endpoint import EndpointEntityWithInstance
 
 

@@ -1,12 +1,12 @@
 import pytest
 
-from core.entities.parameter_entities import (
+from runtime_contracts.parameter_entities import (
     AppSelectorScope,
     CommonParameterType,
     ModelSelectorScope,
     ToolSelectorScope,
 )
-from core.plugin.entities.parameters import PluginParameterType, cast_parameter_value
+from runtime_contracts.plugin.parameters import PluginParameterType, cast_parameter_value
 
 
 def test_common_parameter_type_values_are_stable() -> None:

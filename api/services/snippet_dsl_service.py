@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from constants.dsl_version import UNVERSIONED_DSL_VERSION
 from core.helper import ssrf_proxy
-from core.plugin.entities.plugin import PluginDependency
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
 from graphon.enums import BuiltinNodeTypes
@@ -24,6 +23,7 @@ from models.workflow import Workflow
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.agent.dependency_service import extract_package_dependencies
 from services.agent.dsl_entities import parse_agent_node_graph
 from services.agent.workflow_publish_service import WorkflowAgentPublishService

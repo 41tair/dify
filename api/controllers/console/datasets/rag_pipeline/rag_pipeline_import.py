@@ -20,13 +20,13 @@ from controllers.console.datasets.rag_pipeline.workflow_admission import (
     workflow_errors,
 )
 from controllers.console.wraps import validate_request
-from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.rag_pipeline_fields import RagPipelineImportResponse, rag_pipeline_import_fields
 from libs.helper import dump_response
 from libs.uuid_utils import UUIDStr
 from machinery.context import RequestContext
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.entities.dsl_import_status import ImportMode
 from services.rag_pipeline.dsl.contracts import ImportFailed, ImportPending, ImportPipelineCommand, PipelineImportResult
 from services.rag_pipeline.entity.workflow import PipelineScope

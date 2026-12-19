@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType, PluginInstallationSource
 from services.plugin.dependencies_analysis import DependenciesAnalysisService, MissingProviderError
 
 

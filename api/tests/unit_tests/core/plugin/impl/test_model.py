@@ -11,18 +11,8 @@ import pytest
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
-from core.plugin.entities.plugin import PluginInstallationSource
-from core.plugin.entities.plugin_daemon import (
-    PluginDaemonInnerError,
-    PluginModelProviderDeclaration,
-    PluginStringResultResponse,
-)
+from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration, PluginStringResultResponse
 from core.plugin.impl import base as client_module
-from core.plugin.impl.exc import (
-    PluginDaemonInternalServerError,
-    PluginInvokeError,
-    PluginLLMPollingUnsupportedError,
-)
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
@@ -38,6 +28,13 @@ from graphon.model_runtime.entities.llm_entities import (
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
+from libs.plugin_errors import (
+    PluginDaemonInnerError,
+    PluginDaemonInternalServerError,
+    PluginInvokeError,
+    PluginLLMPollingUnsupportedError,
+)
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 
 PLUGIN_IDENTIFIER = "org/plugin:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 

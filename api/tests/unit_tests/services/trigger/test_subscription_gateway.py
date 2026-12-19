@@ -9,8 +9,8 @@ import pytest
 
 from adapters.trigger.client import PluginTriggerClient
 from configs import dify_config
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from enums.credentials import CredentialType
+from libs.plugin_errors import PluginDaemonInnerError
 from models.provider_ids import TriggerProviderID
 from runtime_contracts.trigger.entities import Subscription
 from services.trigger.provider_loader import PluginTriggerProviderLoader

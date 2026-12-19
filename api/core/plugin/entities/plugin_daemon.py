@@ -8,13 +8,14 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
 from core.datasource.entities.datasource_entities import DatasourceProviderEntityWithPlugin
-from core.plugin.entities.parameters import PluginParameterOption
-from core.plugin.entities.plugin import PluginEntity, PluginInstallationSource
+from core.plugin.entities.plugin import PluginEntity
 from core.schemas.resolver import SchemaType
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from enums.credentials import CredentialType as _CredentialType
 from graphon.model_runtime.entities.model_entities import AIModelEntity
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
+from runtime_contracts.plugin.parameters import PluginParameterOption
 
 CredentialType = _CredentialType
 
@@ -184,15 +185,6 @@ class PluginDaemonError(BaseModel):
 
     error_type: str
     message: str
-
-
-class PluginDaemonInnerError(Exception):
-    code: int
-    message: str
-
-    def __init__(self, code: int, message: str):
-        self.code = code
-        self.message = message
 
 
 class PluginOAuthAuthorizationUrlResponse(BaseModel):

@@ -26,7 +26,6 @@ from constants.end_user_connections import END_USER_OAUTH_CONTEXT_PREFIX, Creden
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.plugin.impl.base import use_plugin_daemon_request_timeout
-from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
@@ -35,6 +34,7 @@ from core.tools.utils.encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
 from enums.credentials import CredentialType
 from extensions.ext_redis import RedisClientWrapper, redis_client
+from libs.plugin_errors import PluginDaemonError
 from models.provider_ids import ToolProviderID
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connections.contracts import (

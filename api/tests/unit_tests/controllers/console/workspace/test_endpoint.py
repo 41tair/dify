@@ -29,12 +29,15 @@ from controllers.console.workspace.endpoint import (
     LegacyEndpointUpdatePayload,
 )
 from controllers.console.wraps import RBACPermission
-from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginPermissionDeniedError
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
+from libs.plugin_errors import PluginDaemonInternalServerError, PluginPermissionDeniedError
+from machinery.context import RequestContext
 from runtime_contracts.plugin.endpoint import EndpointEntityWithInstance, EndpointProviderDeclaration
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+
+CONTEXT = RequestContext("request", None, "u1", "t1")
 
 
 def _endpoint_entity() -> EndpointEntityWithInstance:
@@ -67,11 +70,6 @@ def _endpoint_entity() -> EndpointEntityWithInstance:
 
 @pytest.mark.parametrize("method", [EndpointListApi.get, EndpointListForSinglePluginApi.get])
 def test_endpoint_lists_require_management_permission(method: FunctionType) -> None:
-    legacy_wrapper = inspect.unwrap(
-        method, stop=lambda wrapper: "is_admin_or_owner_required" in wrapper.__code__.co_qualname
-    )
-    assert "is_admin_or_owner_required" in legacy_wrapper.__code__.co_qualname
-
     [check] = rbac_checks(method)
     assert check.scene == RBACPermission.PLUGIN_MODEL_CONFIG
     assert isinstance(check.locator, Workspace)
@@ -88,7 +86,7 @@ class TestEndpointCollectionApi:
         @api.route("/workspaces/current/endpoints")
         class EndpointMutationApi(Resource):
             def post(self) -> dict[str, object]:
-                return method(EndpointCollectionApi(), payload, "t1", "u1")
+                return method(EndpointCollectionApi(), payload, CONTEXT)
 
         with patch(
             "core.plugin.impl.base.BasePluginClient._request",
@@ -123,7 +121,7 @@ class TestEndpointCollectionApi:
             app.test_request_context("/", json=payload),
             patch("clients.plugin.endpoint.PluginEndpointClient.create_endpoint", return_value=True),
         ):
-            result = method(api, req_data, "t1", "u1")
+            result = method(api, req_data, CONTEXT)
 
         assert result["success"] is True
 
@@ -146,7 +144,7 @@ class TestEndpointCollectionApi:
             ),
         ):
             with pytest.raises(ValueError, match="denied"):
-                method(api, req_data, "t1", "u1")
+                method(api, req_data, CONTEXT)
 
     def test_create_validation_error(self, app: Flask) -> None:
         api = EndpointCollectionApi()
@@ -162,7 +160,7 @@ class TestEndpointCollectionApi:
             app.test_request_context("/", json=raw_payload),
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointCreatePayload\\\nname"):
-                method(api, EndpointCreatePayload.model_validate(raw_payload), "t1", "u1")
+                method(api, EndpointCreatePayload.model_validate(raw_payload), CONTEXT)
 
 
 class TestDeprecatedEndpointCreateApi:
@@ -181,7 +179,7 @@ class TestDeprecatedEndpointCreateApi:
             app.test_request_context("/", json=payload),
             patch("clients.plugin.endpoint.PluginEndpointClient.create_endpoint", return_value=True),
         ):
-            result = method(api, req_data, "t1", "u1")
+            result = method(api, req_data, CONTEXT)
 
         assert result["success"] is True
 
@@ -199,7 +197,7 @@ class TestEndpointListApi:
                 return_value=[endpoint_entity],
             ),
         ):
-            result = method(api, EndpointListQuery(page=1, page_size=10), "t1", "u1")
+            result = method(api, EndpointListQuery(page=1, page_size=10), CONTEXT)
 
         endpoint = result["endpoints"][0]
         assert endpoint["id"] == "e1"
@@ -235,7 +233,7 @@ class TestEndpointListApi:
             app.test_request_context("/?page=0&page_size=10"),
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointListQuery\\\npage"):
-                method(api, EndpointListQuery.model_validate(raw_query), "t1", "u1")
+                method(api, EndpointListQuery.model_validate(raw_query), CONTEXT)
 
 
 class TestEndpointListForSinglePluginApi:
@@ -250,7 +248,7 @@ class TestEndpointListForSinglePluginApi:
                 return_value=[_endpoint_entity()],
             ),
         ):
-            result = method(api, EndpointListForPluginQuery(page=1, page_size=10, plugin_id="p1"), "t1", "u1")
+            result = method(api, EndpointListForPluginQuery(page=1, page_size=10, plugin_id="p1"), CONTEXT)
 
         assert result["endpoints"][0]["id"] == "e1"
         assert result["endpoints"][0]["settings"]["api_key"] == "pl********et"
@@ -264,7 +262,7 @@ class TestEndpointListForSinglePluginApi:
             app.test_request_context("/?page=1&page_size=10"),
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointListForPluginQuery\\\nplugin_id"):
-                method(api, EndpointListForPluginQuery.model_validate({"page": 1, "page_size": 10}), "t1", "u1")
+                method(api, EndpointListForPluginQuery.model_validate({"page": 1, "page_size": 10}), CONTEXT)
 
 
 class TestEndpointItemApi:
@@ -279,7 +277,7 @@ class TestEndpointItemApi:
                 return_value=True,
             ) as mock_delete,
         ):
-            result = method(api, "t1", "u1", "e1")
+            result = method(api, CONTEXT, "e1")
 
         assert result["success"] is True
         mock_delete.assert_called_once_with(tenant_id="t1", user_id="u1", endpoint_id="e1")
@@ -296,7 +294,7 @@ class TestEndpointItemApi:
             ),
         ):
             with pytest.raises(PluginDaemonInternalServerError):
-                method(api, "t1", "u1", "e1")
+                method(api, CONTEXT, "e1")
 
     def test_update_success(self, app: Flask) -> None:
         api = EndpointItemApi()
@@ -315,7 +313,7 @@ class TestEndpointItemApi:
                 return_value=True,
             ) as mock_update,
         ):
-            result = method(api, req_data, "t1", "u1", "e1")
+            result = method(api, req_data, CONTEXT, "e1")
 
         assert result["success"] is True
         mock_update.assert_called_once_with(
@@ -351,7 +349,7 @@ class TestEndpointItemApi:
             ),
         ):
             with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1", "e1")
+                method(api, req_data, CONTEXT, "e1")
 
 
 class TestDeprecatedEndpointDeleteApi:
@@ -366,7 +364,7 @@ class TestDeprecatedEndpointDeleteApi:
             app.test_request_context("/", json=payload),
             patch("clients.plugin.endpoint.PluginEndpointClient.delete_endpoint", return_value=True),
         ):
-            result = method(api, req_data, "t1", "u1")
+            result = method(api, req_data, CONTEXT)
 
         assert result["success"] is True
 
@@ -378,7 +376,7 @@ class TestDeprecatedEndpointDeleteApi:
             app.test_request_context("/", json={}),
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
-                method(api, EndpointIdPayload.model_validate({}), "t1", "u1")
+                method(api, EndpointIdPayload.model_validate({}), CONTEXT)
 
     def test_delete_service_failure(self, app: Flask) -> None:
         api = DeprecatedEndpointDeleteApi()
@@ -395,7 +393,7 @@ class TestDeprecatedEndpointDeleteApi:
             ),
         ):
             with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1")
+                method(api, req_data, CONTEXT)
 
 
 class TestDeprecatedEndpointUpdateApi:
@@ -409,7 +407,7 @@ class TestDeprecatedEndpointUpdateApi:
             app.test_request_context("/", json=req_data.model_dump()),
             patch("clients.plugin.endpoint.PluginEndpointClient.update_endpoint", return_value=True),
         ):
-            result = method(api, req_data, "t1", "u1")
+            result = method(api, req_data, CONTEXT)
 
         assert result["success"] is True
 
@@ -421,7 +419,7 @@ class TestDeprecatedEndpointUpdateApi:
             app.test_request_context("/", json={"endpoint_id": "e1", "settings": {}}),
         ):
             with pytest.raises(ValueError, match="1 validation error for LegacyEndpointUpdatePayload\\\nname"):
-                method(api, LegacyEndpointUpdatePayload.model_validate(request.get_json(silent=True) or {}), "t1", "u1")
+                method(api, LegacyEndpointUpdatePayload.model_validate(request.get_json(silent=True) or {}), CONTEXT)
 
     def test_update_service_failure(self, app: Flask) -> None:
         api = DeprecatedEndpointUpdateApi()
@@ -437,7 +435,7 @@ class TestDeprecatedEndpointUpdateApi:
             ),
         ):
             with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1")
+                method(api, req_data, CONTEXT)
 
 
 class TestEndpointRouteMetadata:
@@ -488,7 +486,7 @@ class TestEndpointEnableApi:
             app.test_request_context("/", json=payload),
             patch("clients.plugin.endpoint.PluginEndpointClient.enable_endpoint", return_value=True),
         ):
-            result = method(api, req_data, "t1", "u1")
+            result = method(api, req_data, CONTEXT)
 
         assert result["success"] is True
 
@@ -500,7 +498,7 @@ class TestEndpointEnableApi:
             app.test_request_context("/", json={}),
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
-                method(api, EndpointIdPayload.model_validate({}), "t1", "u1")
+                method(api, EndpointIdPayload.model_validate({}), CONTEXT)
 
     def test_enable_service_failure(self, app: Flask) -> None:
         api = EndpointEnableApi()
@@ -517,7 +515,7 @@ class TestEndpointEnableApi:
             ),
         ):
             with pytest.raises(PluginDaemonInternalServerError):
-                method(api, req_data, "t1", "u1")
+                method(api, req_data, CONTEXT)
 
 
 class TestEndpointDisableApi:
@@ -532,7 +530,7 @@ class TestEndpointDisableApi:
             app.test_request_context("/", json=payload),
             patch("clients.plugin.endpoint.PluginEndpointClient.disable_endpoint", return_value=True),
         ):
-            result = method(api, req_data, "t1", "u1")
+            result = method(api, req_data, CONTEXT)
 
         assert result["success"] is True
 
@@ -544,7 +542,7 @@ class TestEndpointDisableApi:
             app.test_request_context("/", json={}),
         ):
             with pytest.raises(ValueError, match="1 validation error for EndpointIdPayload\\\nendpoint_id"):
-                method(api, EndpointIdPayload.model_validate({}), "t1", "u1")
+                method(api, EndpointIdPayload.model_validate({}), CONTEXT)
 
 
 @pytest.fixture(autouse=True)

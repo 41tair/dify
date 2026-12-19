@@ -10,26 +10,14 @@ from packaging.version import Version
 from pydantic import BaseModel
 
 from core.plugin.entities.plugin import (
-    MissingPluginDependency,
     PluginCategory,
     PluginDeclaration,
     PluginEntity,
     PluginInstallation,
-    PluginInstallationSource,
     PluginResourceRequirements,
 )
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError, PluginListResponse
+from core.plugin.entities.plugin_daemon import CredentialType, PluginListResponse
 from core.plugin.impl.base import BasePluginClient, use_plugin_daemon_request_timeout
-from core.plugin.impl.exc import (
-    PluginDaemonBadRequestError,
-    PluginDaemonInternalServerError,
-    PluginDaemonNotFoundError,
-    PluginDaemonUnauthorizedError,
-    PluginInvokeError,
-    PluginNotFoundError,
-    PluginPermissionDeniedError,
-    PluginUniqueIdentifierError,
-)
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.impl.tool import PluginToolManager
 from core.tools.entities.common_entities import I18nObject
@@ -41,7 +29,19 @@ from graphon.model_runtime.errors.invoke import (
     InvokeServerUnavailableError,
 )
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from libs.plugin_errors import (
+    PluginDaemonBadRequestError,
+    PluginDaemonInnerError,
+    PluginDaemonInternalServerError,
+    PluginDaemonNotFoundError,
+    PluginDaemonUnauthorizedError,
+    PluginInvokeError,
+    PluginNotFoundError,
+    PluginPermissionDeniedError,
+    PluginUniqueIdentifierError,
+)
 from models.provider_ids import GenericProviderID
+from runtime_contracts.plugin.dependencies import MissingPluginDependency, PluginInstallationSource
 
 """
 Unit tests for Plugin Manager (PluginInstaller).

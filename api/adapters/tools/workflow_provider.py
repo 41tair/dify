@@ -5,7 +5,6 @@ from typing import override
 
 from adapters.tools.workflow_tool import WorkflowTool
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
-from core.plugin.entities.parameters import PluginParameterOption
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -20,6 +19,7 @@ from core.tools.entities.tool_entities import (
 from enums.app import AppMode
 from enums.tool import ToolProviderType
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
+from runtime_contracts.plugin.parameters import PluginParameterOption
 from services.tools.workflow_configuration import WorkflowToolConfigurationUtils
 from services.tools.workflow_contracts import WorkflowDefinition, WorkflowProviderRecord
 

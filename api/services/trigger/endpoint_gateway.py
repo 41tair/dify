@@ -7,11 +7,10 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from core.helper.provider_encryption import create_provider_encrypter
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.base import BasePluginClient
-from core.plugin.impl.exc import PluginNotFoundError
 from enums.credentials import CredentialType
 from libs.http_parser import deserialize_response
+from libs.plugin_errors import PluginDaemonInnerError, PluginNotFoundError
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from runtime_contracts.trigger.entities import Subscription

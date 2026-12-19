@@ -2,13 +2,13 @@ import json
 
 from pytest_mock import MockerFixture
 
-from core.plugin.impl import exc as exc_module
-from core.plugin.impl.exc import PluginDaemonError, PluginInvokeError
+from libs import plugin_errors as exc_module
+from libs.plugin_errors import PluginDaemonError, PluginInvokeError
 
 
-class TestPluginImplExceptions:
+class TestPluginDaemonErrors:
     def test_plugin_daemon_error_str_contains_request_id(self, mocker: MockerFixture) -> None:
-        mocker.patch("core.plugin.impl.exc.get_request_id", return_value="req-123")
+        mocker.patch("libs.plugin_errors.get_request_id", return_value="req-123")
         error = PluginDaemonError("bad")
 
         assert str(error) == "req_id: req-123 PluginDaemonError: bad"

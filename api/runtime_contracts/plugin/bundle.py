@@ -2,7 +2,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
-from core.plugin.entities.plugin import PluginDeclaration, PluginInstallationSource
+from core.plugin.entities.plugin import PluginDeclaration
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 
 
 class PluginBundleDependencyType(StrEnum):

@@ -3,17 +3,17 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
-from core.entities.parameter_entities import CommonParameterType
-from core.plugin.entities.parameters import (
-    PluginParameter,
-    as_normal_type,
-    cast_parameter_value,
-    init_frontend_parameter,
-)
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolIdentity,
     ToolProviderIdentity,
+)
+from runtime_contracts.parameter_entities import CommonParameterType
+from runtime_contracts.plugin.parameters import (
+    PluginParameter,
+    as_normal_type,
+    cast_parameter_value,
+    init_frontend_parameter,
 )
 
 

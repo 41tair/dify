@@ -11,7 +11,6 @@ from core.entities.model_entities import (
     ModelWithProviderEntity,
     ProviderModelWithStatusEntity,
 )
-from core.plugin.entities.plugin import PluginInstallationSource
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
@@ -28,6 +27,7 @@ from graphon.model_runtime.entities.provider_entities import (
     ProviderHelpEntity,
 )
 from models.provider import ProviderType
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
     CredentialConfiguration,
     CustomModelConfiguration,

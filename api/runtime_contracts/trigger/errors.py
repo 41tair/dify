@@ -1,6 +1,6 @@
 """Exceptions shared by plugin-daemon error decoding and trigger gateways."""
 
-from core.plugin.impl.exc import PluginInvokeError
+from libs.plugin_errors import PluginInvokeError
 
 
 class TriggerProviderCredentialValidationError(ValueError):

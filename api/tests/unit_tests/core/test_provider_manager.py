@@ -28,7 +28,6 @@ from core.hosting_configuration import (
     TrialHostingQuota,
 )
 from core.model_manager import ModelManager
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -77,6 +76,7 @@ from models.provider import (
 from models.provider_ids import ModelProviderID
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.model_provider.defaults import ModelDefaultsRepository
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
     CustomConfiguration,
     CustomProviderConfiguration,

@@ -5,8 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from core.entities.parameter_entities import CommonParameterType
 from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.parameter_entities import CommonParameterType
 
 
 class PluginParameterOption(BaseModel):

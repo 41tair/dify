@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any, override
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import DatasourceProviderType
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.workflow.system_variables import SystemVariableKey, get_system_segment
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -15,6 +14,7 @@ from graphon.enums import (
 from graphon.node_events import NodeRunResult, StreamCompletedEvent
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
+from libs.plugin_errors import PluginDaemonClientSideError
 from runtime_contracts.file_reference import resolve_local_file_record_id
 
 from .entities import DatasourceNodeData, DatasourceParameter, OnlineDriveDownloadFileParam

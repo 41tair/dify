@@ -3,7 +3,9 @@ from enum import StrEnum
 import pytest
 
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
-from core.plugin.entities.parameters import (
+from core.plugin.entities.plugin_daemon import CredentialType
+from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.plugin.parameters import (
     PluginParameter,
     PluginParameterOption,
     PluginParameterType,
@@ -11,8 +13,6 @@ from core.plugin.entities.parameters import (
     cast_parameter_value,
     init_frontend_parameter,
 )
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.common_entities import I18nObject
 
 
 class TestMarketplaceEntities:

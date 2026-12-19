@@ -45,7 +45,6 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
@@ -68,6 +67,7 @@ from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
 from libs.login import login_required
+from libs.plugin_errors import PluginInvokeError
 from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow

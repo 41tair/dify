@@ -7,13 +7,13 @@ from uuid import uuid4
 import pytest
 from flask import request
 
-from core.plugin.impl.exc import PluginDaemonInternalServerError
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from core.workflow.nodes.trigger_plugin.exc import TriggerEventParameterError
 from enums.credentials import CredentialType
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from libs.http_parser import deserialize_request, serialize_request
+from libs.plugin_errors import PluginDaemonInternalServerError
 from runtime_contracts.trigger.entities import Subscription
 from runtime_contracts.trigger.errors import TriggerPluginInvokeError
 from runtime_contracts.trigger.responses import TriggerInvokeEventResponse

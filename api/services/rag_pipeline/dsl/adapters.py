@@ -14,7 +14,6 @@ from typing import Any, Protocol
 from pydantic import ValidationError
 
 from core.datasource.entities.datasource_entities import DatasourceProviderType
-from core.plugin.entities.plugin import PluginDependency
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
@@ -31,6 +30,7 @@ from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData
 from machinery.context import RequestContext
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.dsl_source import YamlUrlFetchError
 from services.enterprise.rbac_service import try_sync_creator_access_policy_member_bindings
 from services.entities.knowledge_entities.rag_pipeline_entities import KnowledgeConfiguration

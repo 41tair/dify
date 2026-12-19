@@ -18,7 +18,6 @@ from blinker import Signal
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin import PluginDependency
 from core.plugin.impl.plugin import PluginInstaller
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from core.tools.tool_manager import ToolManager
@@ -45,6 +44,7 @@ from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepo
 from repositories.agent.agent_runtime_app import create_backing_agent_for_app
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError
 from services.agent.errors import (
     InvalidRosterAgentPackageError,

@@ -9,12 +9,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import IndexingEstimate
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.models.document import ChildDocument, Document
 from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.message_entities import UserPromptMessage
+from libs.plugin_errors import PluginDaemonClientSideError
 from models.dataset import Dataset, DatasetProcessRule
 from models.enums import ProcessRuleMode
 from models.model import UploadFile

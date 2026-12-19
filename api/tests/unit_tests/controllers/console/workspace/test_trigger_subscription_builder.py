@@ -13,9 +13,10 @@ import pytest
 from yarl import URL
 
 from adapters.trigger.client import PluginTriggerClient
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
+from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl import base as plugin_transport
 from extensions.ext_redis import redis_client
+from libs.plugin_errors import PluginDaemonInnerError
 from models.account import TenantAccountRole
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client
 from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _PROVIDER, _Harness

@@ -13,7 +13,6 @@ from sqlalchemy import Connection, Engine, event, inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound
 
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import AttachmentDocument, ChildDocument
@@ -22,6 +21,7 @@ from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInit
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
+from libs.plugin_errors import PluginDaemonClientSideError
 from models import Account
 from models.dataset import Dataset, DatasetKeywordTable, DatasetProcessRule, Document, DocumentSegment
 from models.enums import DataSourceType, IndexingStatus, ProcessRuleMode, SegmentStatus

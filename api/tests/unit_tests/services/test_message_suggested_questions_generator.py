@@ -22,7 +22,6 @@ import core.plugin.impl.model_runtime as model_runtime_module
 from core.memory.token_buffer_memory import HistoryPrompt, PreparedHistory
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance, ModelManager
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.base import _get_plugin_daemon_request_timeout
 from domain.model_runtime.parameters import normalize_completion_params
 from extensions.ext_database import db
@@ -31,6 +30,7 @@ from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule, ParameterType
+from libs.plugin_errors import PluginDaemonInnerError
 from models.provider import Provider, TenantDefaultModel
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from services.entities.message_entities import MessageEndUser, SuggestedQuestionsContext

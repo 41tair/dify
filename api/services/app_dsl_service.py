@@ -20,7 +20,6 @@ from constants.trigger import (
     TRIGGER_WEBHOOK_NODE_TYPE,
     default_schedule_config,
 )
-from core.plugin.entities.plugin import PluginDependency
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
@@ -60,6 +59,7 @@ from repositories.workflow.agent_package_export import read_workflow_agent_packa
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
 from repositories.workflow.app_versions import read_dsl_revision
 from repositories.workflow.version_repository import find_draft_workflow
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.agent.dependency_service import extract_agent_soul_dependencies, extract_package_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,

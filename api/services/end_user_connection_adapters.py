@@ -14,13 +14,13 @@ from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult
 from clients.plugin.errors import PluginNotImplementedError
 from constants.end_user_connections import ConnectionCredentialType, CredentialCheckStatus
 from core.helper.encrypter import decrypt_token, encrypt_token
-from core.plugin.impl.exc import PluginDaemonError, PluginDaemonNotFoundError, PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
 from core.plugin.plugin_service import PluginService
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from enums.credentials import CredentialType
+from libs.plugin_errors import PluginDaemonError, PluginDaemonNotFoundError, PluginNotFoundError
 from models.provider_ids import ToolProviderID
 from runtime_contracts.provider_entities import ProviderConfigType
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions

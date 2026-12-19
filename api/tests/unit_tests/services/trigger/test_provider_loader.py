@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 import contexts
 from adapters.trigger.client import PluginTriggerClient
-from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginNotFoundError
+from libs.plugin_errors import PluginDaemonInternalServerError, PluginNotFoundError
 from models.provider_ids import TriggerProviderID
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from tests.unit_tests.controllers.console.workspace import (

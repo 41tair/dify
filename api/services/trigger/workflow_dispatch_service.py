@@ -6,9 +6,9 @@ from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
-from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from enums import QuotaType
+from libs.plugin_errors import PluginInvokeError
 from models.enums import CreatorUserRole
 from runtime_contracts.trigger.responses import TriggerInvokeEventResponse
 from services.async_workflow_service import (

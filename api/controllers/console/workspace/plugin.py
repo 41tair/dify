@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 from werkzeug.datastructures import FileStorage
 
 from controllers.common.fields import SuccessResponse
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     register_enum_models,
@@ -17,21 +17,8 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import PluginOperationError
-from controllers.console.workspace.plugin_permission import plugin_admission
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    is_admin_or_owner_required,
-    local_plugin_package_paid_plan_required,
-    model_validate,
-    plugin_debugging_paid_plan_required,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-)
-from core.plugin.entities.parameters import PluginParameterOption
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
-from core.plugin.impl.exc import PluginDaemonClientSideError
+from controllers.console.workspace.plugin_permission import plugin_admission, plugin_preferences_admission
+from controllers.console.wraps import model_validate
 from domain.plugins.auto_upgrade import (
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
@@ -44,7 +31,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.external_api import error_responses
-from libs.login import login_required
+from libs.plugin_errors import PluginDaemonClientSideError, PluginDaemonInnerError
 from machinery.context import RequestContext
 from runtime_contracts.plugin.bundle import PluginBundleDependency
 from runtime_contracts.plugin.installation import (
@@ -52,6 +39,7 @@ from runtime_contracts.plugin.installation import (
     PluginInstallTask,
     PluginInstallTaskStartResponse,
 )
+from runtime_contracts.plugin.parameters import PluginParameterOption
 
 _PLUGIN_PACKAGE_UPLOAD_PARAMS = {
     "pkg": {
@@ -260,10 +248,9 @@ class PluginDebuggingKeyApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[PluginDebuggingKeyResponse.__name__])
     @plugin_admission(PluginAction.DEBUG, rbac=RBACPermission.PLUGIN_DEBUG)
-    @plugin_debugging_paid_plan_required
-    def get(self, tenant_id: str):
+    def get(self, context: RequestContext):
         try:
-            return application_services().plugins.lifecycle.debugging(tenant_id)
+            return application_services().plugins.lifecycle.debugging(context.active_workspace_id)
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -273,13 +260,12 @@ class PluginUploadFromPkgApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.doc(consumes=["multipart/form-data"], params=_PLUGIN_PACKAGE_UPLOAD_PARAMS)
     @console_ns.response(200, "Success", console_ns.models[PluginDecodeResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @local_plugin_package_paid_plan_required
-    def post(self, tenant_id: str):
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL, local_package=True)
+    def post(self, context: RequestContext):
         file = request.files["pkg"]
         content = _read_upload_content(file, application_services().plugins.lifecycle.package_limit)
         try:
-            response = application_services().plugins.lifecycle.upload_pkg(tenant_id, content)
+            response = application_services().plugins.lifecycle.upload_pkg(context.active_workspace_id, content)
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -291,13 +277,12 @@ class PluginUploadFromGithubApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserGithubUpload.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginDecodeResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @local_plugin_package_paid_plan_required
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL, local_package=True)
     @model_validate(ParserGithubUpload)
-    def post(self, req_data: ParserGithubUpload, tenant_id: str):
+    def post(self, req_data: ParserGithubUpload, context: RequestContext):
         try:
             response = application_services().plugins.lifecycle.upload_pkg_from_github(
-                tenant_id, req_data.repo, req_data.version, req_data.package
+                context.active_workspace_id, req_data.repo, req_data.version, req_data.package
             )
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
@@ -309,13 +294,12 @@ class PluginUploadFromGithubApi(Resource):
 class PluginUploadFromBundleApi(Resource):
     @console_ns.doc(consumes=["multipart/form-data"], params=_PLUGIN_BUNDLE_UPLOAD_PARAMS)
     @console_ns.response(200, "Success", console_ns.models[PluginBundleUploadResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @local_plugin_package_paid_plan_required
-    def post(self, tenant_id: str):
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL, local_package=True)
+    def post(self, context: RequestContext):
         file = request.files["bundle"]
         content = _read_upload_content(file, application_services().plugins.lifecycle.bundle_limit)
         try:
-            response = application_services().plugins.lifecycle.upload_bundle(tenant_id, content)
+            response = application_services().plugins.lifecycle.upload_bundle(context.active_workspace_id, content)
         except PluginDaemonClientSideError as e:
             raise ValueError(e) from e
 
@@ -327,13 +311,12 @@ class PluginInstallFromPkgApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserPluginIdentifiers.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @local_plugin_package_paid_plan_required
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL, local_package=True)
     @model_validate(ParserPluginIdentifiers)
-    def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
+    def post(self, req_data: ParserPluginIdentifiers, context: RequestContext):
         try:
             response = application_services().plugins.lifecycle.install_from_local_pkg(
-                tenant_id, req_data.plugin_unique_identifiers
+                context.active_workspace_id, req_data.plugin_unique_identifiers
             )
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
@@ -346,13 +329,12 @@ class PluginInstallFromGithubApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserGithubInstall.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @local_plugin_package_paid_plan_required
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL, local_package=True)
     @model_validate(ParserGithubInstall)
-    def post(self, req_data: ParserGithubInstall, tenant_id: str):
+    def post(self, req_data: ParserGithubInstall, context: RequestContext):
         try:
             response = application_services().plugins.lifecycle.install_from_github(
-                tenant_id,
+                context.active_workspace_id,
                 req_data.plugin_unique_identifier,
                 req_data.repo,
                 req_data.version,
@@ -371,10 +353,10 @@ class PluginInstallFromMarketplaceApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
     @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @model_validate(ParserPluginIdentifiers)
-    def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
+    def post(self, req_data: ParserPluginIdentifiers, context: RequestContext):
         try:
             response = application_services().plugins.lifecycle.install_from_marketplace_pkg(
-                tenant_id, req_data.plugin_unique_identifiers
+                context.active_workspace_id, req_data.plugin_unique_identifiers
             )
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
@@ -389,12 +371,12 @@ class PluginFetchInstallTasksApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[PluginTasksResponse.__name__])
     @plugin_admission(PluginAction.INSTALL)
     @model_validate(ParserTasks)
-    def get(self, req_data: ParserTasks, tenant_id: str):
+    def get(self, req_data: ParserTasks, context: RequestContext):
         try:
             return jsonable_encoder(
                 {
                     "tasks": application_services().plugins.lifecycle.fetch_install_tasks(
-                        tenant_id, req_data.page, req_data.page_size
+                        context.active_workspace_id, req_data.page, req_data.page_size
                     )
                 }
             )
@@ -407,10 +389,14 @@ class PluginFetchInstallTaskApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[PluginTaskResponse.__name__])
     @plugin_admission(PluginAction.INSTALL)
-    def get(self, tenant_id: str, task_id: str):
+    def get(self, context: RequestContext, task_id: str):
         try:
             return jsonable_encoder(
-                {"task": application_services().plugins.lifecycle.fetch_install_task(tenant_id, task_id)}
+                {
+                    "task": application_services().plugins.lifecycle.fetch_install_task(
+                        context.active_workspace_id, task_id
+                    )
+                }
             )
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
@@ -421,9 +407,11 @@ class PluginDeleteInstallTaskApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
     @plugin_admission(PluginAction.INSTALL)
-    def post(self, tenant_id: str, task_id: str):
+    def post(self, context: RequestContext, task_id: str):
         try:
-            return {"success": application_services().plugins.lifecycle.delete_tasks(tenant_id, task_id)}
+            return {
+                "success": application_services().plugins.lifecycle.delete_tasks(context.active_workspace_id, task_id)
+            }
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -433,9 +421,9 @@ class PluginDeleteAllInstallTaskItemsApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
     @plugin_admission(PluginAction.INSTALL)
-    def post(self, tenant_id: str):
+    def post(self, context: RequestContext):
         try:
-            return {"success": application_services().plugins.lifecycle.delete_tasks(tenant_id)}
+            return {"success": application_services().plugins.lifecycle.delete_tasks(context.active_workspace_id)}
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -445,9 +433,13 @@ class PluginDeleteInstallTaskItemApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
     @plugin_admission(PluginAction.INSTALL)
-    def post(self, tenant_id: str, task_id: str, identifier: str):
+    def post(self, context: RequestContext, task_id: str, identifier: str):
         try:
-            return {"success": application_services().plugins.lifecycle.delete_tasks(tenant_id, task_id, identifier)}
+            return {
+                "success": application_services().plugins.lifecycle.delete_tasks(
+                    context.active_workspace_id, task_id, identifier
+                )
+            }
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -459,11 +451,13 @@ class PluginUpgradeFromMarketplaceApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
     @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_MODEL_CONFIG)
     @model_validate(ParserMarketplaceUpgrade)
-    def post(self, req_data: ParserMarketplaceUpgrade, tenant_id: str):
+    def post(self, req_data: ParserMarketplaceUpgrade, context: RequestContext):
         try:
             return jsonable_encoder(
                 application_services().plugins.lifecycle.upgrade_plugin_with_marketplace(
-                    tenant_id, req_data.original_plugin_unique_identifier, req_data.new_plugin_unique_identifier
+                    context.active_workspace_id,
+                    req_data.original_plugin_unique_identifier,
+                    req_data.new_plugin_unique_identifier,
                 )
             )
         except PluginDaemonClientSideError as e:
@@ -475,14 +469,13 @@ class PluginUpgradeFromGithubApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserGithubUpgrade.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_MODEL_CONFIG)
-    @local_plugin_package_paid_plan_required
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_MODEL_CONFIG, local_package=True)
     @model_validate(ParserGithubUpgrade)
-    def post(self, req_data: ParserGithubUpgrade, tenant_id: str):
+    def post(self, req_data: ParserGithubUpgrade, context: RequestContext):
         try:
             return jsonable_encoder(
                 application_services().plugins.lifecycle.upgrade_plugin_with_github(
-                    tenant_id,
+                    context.active_workspace_id,
                     req_data.original_plugin_unique_identifier,
                     req_data.new_plugin_unique_identifier,
                     req_data.repo,
@@ -501,11 +494,11 @@ class PluginUninstallApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
     @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_DELETE)
     @model_validate(ParserUninstall)
-    def post(self, req_data: ParserUninstall, tenant_id: str):
+    def post(self, req_data: ParserUninstall, context: RequestContext):
         try:
             return {
                 "success": application_services().plugins.lifecycle.uninstall(
-                    tenant_id,
+                    context.active_workspace_id,
                     req_data.plugin_installation_id,
                     preserve_credentials=req_data.preserve_credentials,
                 )
@@ -584,17 +577,11 @@ class PluginFetchDynamicSelectOptionsWithCredentialsApi(Resource):
 class PluginChangeAutoUpgradeApi(Resource):
     @console_ns.expect(console_ns.models[ParserAutoUpgradeChange.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginAutoUpgradeChangeResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
-    @with_current_tenant_id
-    @model_validate(ParserAutoUpgradeChange)
-    @is_admin_or_owner_required
-    def post(self, req_data: ParserAutoUpgradeChange, tenant_id: str):
+    @plugin_preferences_admission(ParserAutoUpgradeChange, require_admin=True)
+    def post(self, req_data: ParserAutoUpgradeChange, context: RequestContext):
         auto_upgrade = req_data.auto_upgrade
         set_auto_upgrade_strategy_result = application_services().plugins.upgrades.change(
-            tenant_id,
+            context.active_workspace_id,
             req_data.category,
             UpgradeSettings(
                 auto_upgrade.strategy_setting,
@@ -614,13 +601,10 @@ class PluginChangeAutoUpgradeApi(Resource):
 class PluginFetchAutoUpgradeApi(Resource):
     @console_ns.doc(params=query_params_from_model(ParserAutoUpgradeFetch))
     @console_ns.response(200, "Success", console_ns.models[PluginAutoUpgradeFetchResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ParserAutoUpgradeFetch)
-    def get(self, req_data: ParserAutoUpgradeFetch, tenant_id: str):
-        settings = application_services().plugins.upgrades.fetch(tenant_id, req_data.category)
+    def get(self, req_data: ParserAutoUpgradeFetch, context: RequestContext):
+        settings = application_services().plugins.upgrades.fetch(context.active_workspace_id, req_data.category)
         return jsonable_encoder({"category": req_data.category, "auto_upgrade": settings})
 
 
@@ -628,13 +612,10 @@ class PluginFetchAutoUpgradeApi(Resource):
 class PluginAutoUpgradeExcludePluginApi(Resource):
     @console_ns.expect(console_ns.models[ParserExcludePlugin.__name__])
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()))
-    @with_current_tenant_id
-    @model_validate(ParserExcludePlugin)
-    def post(self, req_data: ParserExcludePlugin, tenant_id: str):
+    @plugin_preferences_admission(ParserExcludePlugin)
+    def post(self, req_data: ParserExcludePlugin, context: RequestContext):
         return {
-            "success": application_services().plugins.upgrades.exclude(tenant_id, req_data.category, req_data.plugin_id)
+            "success": application_services().plugins.upgrades.exclude(
+                context.active_workspace_id, req_data.category, req_data.plugin_id
+            )
         }

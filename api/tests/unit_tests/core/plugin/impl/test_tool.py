@@ -12,8 +12,8 @@ from core.plugin.entities.plugin_daemon import (
     PluginDaemonRawResponse,
     PluginToolProviderEntity,
 )
-from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.impl.tool import PluginToolManager
+from libs.plugin_errors import PluginDaemonError
 from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
     FakeTool,
     FakeToolDaemon,

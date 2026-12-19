@@ -25,14 +25,12 @@ from yarl import URL
 from clients.plugin.catalog import resolve_model_provider_installation_sources
 from clients.plugin.installer import PluginLifecycleClient
 from configs import dify_config
-from core.plugin.entities.plugin import (
-    PluginInstallationSource,
-)
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration, PluginModelProviderEntity
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.plugin import PluginInstaller
 from extensions.ext_redis import redis_client
 from models.provider_ids import GenericProviderID, ModelProviderID
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from services.plugin import installation
 
 logger = logging.getLogger(__name__)

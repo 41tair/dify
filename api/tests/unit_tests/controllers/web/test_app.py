@@ -33,11 +33,11 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
-from core.plugin.impl.exc import PluginDaemonBadRequestError
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
 from libs.passport import PassportService
+from libs.plugin_errors import PluginDaemonBadRequestError
 from machinery.context import AppRequestContext
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser

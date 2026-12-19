@@ -13,14 +13,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
-from core.plugin.entities.plugin import PluginInstallationSource
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.provider_manager import ProviderConfigurationCacheSource
 from enums import DeploymentEdition
 from extensions.application_services.plugin import build_plugin_catalog, build_plugin_management
 from extensions.ext_redis import RedisClientWrapper
+from libs.plugin_errors import PluginDaemonClientSideError
 from models import ProviderType
 from models.provider import Provider, ProviderCredential, TenantPreferredModelProvider
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.plugin.installation import PluginInstallTask, PluginInstallTaskStatus, PluginVerification
 from services.entities.feature_entities import (
     PluginInstallationPermissionModel,

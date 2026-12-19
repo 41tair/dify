@@ -6,7 +6,7 @@ from configs import dify_config
 from core.helper.download import download_with_size_limit
 from core.helper.marketplace import download_plugin_pkg
 from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
-from core.plugin.impl.exc import PluginDaemonClientSideError
+from libs.plugin_errors import PluginDaemonClientSideError
 from runtime_contracts.plugin.installation import PluginVerification
 from services.enterprise.plugin_manager_service import PluginManagerService, PreUninstallPluginRequest
 from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope

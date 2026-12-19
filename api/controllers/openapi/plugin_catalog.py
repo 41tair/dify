@@ -23,9 +23,9 @@ from controllers.openapi._models import (
     PluginProvides,
     PluginRow,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import WORKSPACE_READ_GUARDS
 from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
 from services.plugin.catalog_contracts import (
     CatalogRequestError,
     CatalogUnavailableError,
@@ -61,6 +61,7 @@ def provides_of(plugin: InstalledPlugin) -> PluginProvides:
 @openapi_ns.route("/workspaces/<string:workspace_id>/marketplace/plugins")
 class MarketplacePluginsApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.marketplace.plugin",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
@@ -73,17 +74,17 @@ class MarketplacePluginsApi(Resource):
         query=MarketplacePluginQuery,
         returns=(HTTPStatus.OK, MarketplacePluginListResponse, "Marketplace plugins"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: MarketplacePluginQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: MarketplacePluginQuery):
         require_marketplace()
         with catalog_errors():
             page, installed = application_services().plugin_catalog.marketplace(
-                ctx.request_context,
+                ctx,
                 query=query.query,
                 category=query.category.value if query.category else "",
                 page=query.page,
                 page_size=query.limit,
             )
-        language = ctx.account.interface_language
+        language = ctx.interface_language
         rows = [
             MarketplacePluginRow(
                 plugin_id=item.plugin_id,
@@ -105,6 +106,7 @@ class MarketplacePluginsApi(Resource):
 @openapi_ns.route("/workspaces/<string:workspace_id>/plugins")
 class PluginsApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.plugin",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -114,10 +116,10 @@ class PluginsApi(Resource):
         query=PluginListQuery,
         returns=(HTTPStatus.OK, PluginListResponse, "Installed plugins"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: PluginListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: PluginListQuery):
         with catalog_errors():
-            plugins = application_services().plugin_catalog.installed_versions(ctx.request_context, query.category)
-        language = ctx.account.interface_language
+            plugins = application_services().plugin_catalog.installed_versions(ctx, query.category)
+        language = ctx.interface_language
         return PluginListResponse(
             data=[
                 PluginRow(

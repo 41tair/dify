@@ -1,8 +1,8 @@
 import pytest
 
-from core.entities.parameter_entities import AppSelectorScope
 from core.tools.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.parameter_entities import AppSelectorScope
 from runtime_contracts.provider_entities import (
     BasicProviderConfig,
     ModelSettings,

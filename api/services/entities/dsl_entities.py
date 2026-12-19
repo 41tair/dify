@@ -7,12 +7,12 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from core.tools.entities.tool_entities import EmojiIconDict
 from enums import IconType
 from enums.app import AppMode
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType
 from services.dsl_version import check_version_compatibility
 from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus

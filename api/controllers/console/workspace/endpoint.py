@@ -14,29 +14,20 @@ from typing import Any, Literal
 from flask_restx import Resource
 from pydantic import BaseModel, Field
 
-from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    is_admin_or_owner_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user_id,
-)
-from core.entities.parameter_entities import (
+from controllers.console.workspace.plugin_permission import endpoint_admission
+from controllers.console.wraps import model_validate
+from extensions.ext_application_services import application_services
+from fields.base import ResponseModel
+from libs.helper import dump_response
+from libs.plugin_errors import PluginPermissionDeniedError
+from machinery.context import RequestContext
+from runtime_contracts.parameter_entities import (
     AppSelectorScope,
     ModelSelectorScope,
     ToolSelectorScope,
 )
-from core.plugin.impl.exc import PluginPermissionDeniedError
-from extensions.ext_application_services import application_services
-from fields.base import ResponseModel
-from libs.helper import dump_response
-from libs.login import login_required
 from runtime_contracts.provider_entities import ProviderConfigType
 
 
@@ -170,12 +161,12 @@ register_response_schema_models(
 )
 
 
-def _create_endpoint(tenant_id: str, user_id: str, req_data: EndpointCreatePayload) -> Literal[True]:
+def _create_endpoint(context: RequestContext, req_data: EndpointCreatePayload) -> Literal[True]:
     """Create a plugin endpoint for the injected workspace and user."""
     try:
         return application_services().plugins.endpoints.create_endpoint(
-            tenant_id=tenant_id,
-            user_id=user_id,
+            tenant_id=context.active_workspace_id,
+            user_id=context.account_id,
             plugin_unique_identifier=req_data.plugin_unique_identifier,
             name=req_data.name,
             settings=req_data.settings,
@@ -184,47 +175,33 @@ def _create_endpoint(tenant_id: str, user_id: str, req_data: EndpointCreatePaylo
         raise ValueError(e.description) from e
 
 
-def _update_endpoint(tenant_id: str, user_id: str, endpoint_id: str, req_data: EndpointUpdatePayload) -> Literal[True]:
+def _update_endpoint(context: RequestContext, endpoint_id: str, req_data: EndpointSettingsPayload) -> Literal[True]:
     """Update a plugin endpoint identified by the canonical path parameter."""
     return application_services().plugins.endpoints.update_endpoint(
-        tenant_id=tenant_id,
-        user_id=user_id,
+        tenant_id=context.active_workspace_id,
+        user_id=context.account_id,
         endpoint_id=endpoint_id,
         name=req_data.name,
         settings=req_data.settings,
     )
 
 
-def _legacy_update_endpoint(tenant_id: str, user_id: str, req_data: LegacyEndpointUpdatePayload) -> Literal[True]:
-    return application_services().plugins.endpoints.update_endpoint(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        endpoint_id=req_data.endpoint_id,
-        name=req_data.name,
-        settings=req_data.settings,
-    )
-
-
-def _delete_endpoint(tenant_id: str, user_id: str, endpoint_id: str) -> Literal[True]:
+def _delete_endpoint(context: RequestContext, endpoint_id: str) -> Literal[True]:
     """Delete a plugin endpoint identified by the canonical path parameter."""
     return application_services().plugins.endpoints.delete_endpoint(
-        tenant_id=tenant_id,
-        user_id=user_id,
+        tenant_id=context.active_workspace_id,
+        user_id=context.account_id,
         endpoint_id=endpoint_id,
     )
 
 
-def _delete_endpoint_from_payload(tenant_id: str, user_id: str, req_data: EndpointIdPayload) -> Literal[True]:
-    return _delete_endpoint(tenant_id=tenant_id, user_id=user_id, endpoint_id=req_data.endpoint_id)
-
-
-def _set_endpoint_enabled(tenant_id: str, user_id: str, req_data: EndpointIdPayload, *, enabled: bool) -> Literal[True]:
+def _set_endpoint_enabled(context: RequestContext, req_data: EndpointIdPayload, *, enabled: bool) -> Literal[True]:
     action = (
         application_services().plugins.endpoints.enable_endpoint
         if enabled
         else application_services().plugins.endpoints.disable_endpoint
     )
-    return action(tenant_id=tenant_id, user_id=user_id, endpoint_id=req_data.endpoint_id)
+    return action(tenant_id=context.active_workspace_id, user_id=context.account_id, endpoint_id=req_data.endpoint_id)
 
 
 @console_ns.route("/workspaces/current/endpoints")
@@ -240,18 +217,12 @@ class EndpointCollectionApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointCreatePayload)
-    def post(self, req_data: EndpointCreatePayload, tenant_id: str, user_id: str):
-        return EndpointMutationResponse(
-            success=_create_endpoint(tenant_id=tenant_id, user_id=user_id, req_data=req_data)
-        ).model_dump(mode="json")
+    def post(self, req_data: EndpointCreatePayload, context: RequestContext):
+        return EndpointMutationResponse(success=_create_endpoint(context=context, req_data=req_data)).model_dump(
+            mode="json"
+        )
 
 
 @console_ns.route("/workspaces/current/endpoints/create")
@@ -272,18 +243,12 @@ class DeprecatedEndpointCreateApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointCreatePayload)
-    def post(self, req_data: EndpointCreatePayload, tenant_id: str, user_id: str):
-        return EndpointMutationResponse(
-            success=_create_endpoint(tenant_id=tenant_id, user_id=user_id, req_data=req_data)
-        ).model_dump(mode="json")
+    def post(self, req_data: EndpointCreatePayload, context: RequestContext):
+        return EndpointMutationResponse(success=_create_endpoint(context=context, req_data=req_data)).model_dump(
+            mode="json"
+        )
 
 
 @console_ns.route("/workspaces/current/endpoints/list")
@@ -296,22 +261,16 @@ class EndpointListApi(Resource):
         "Success",
         console_ns.models[EndpointListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointListQuery)
-    def get(self, req_data: EndpointListQuery, tenant_id: str, user_id: str):
+    def get(self, req_data: EndpointListQuery, context: RequestContext):
         """Given authorized workspace IDs and a validated query, return JSON endpoint DTOs.
 
         Service failures propagate. This read does not change endpoint state.
         """
         endpoints = application_services().plugins.endpoints.list_endpoints(
-            tenant_id=tenant_id,
-            user_id=user_id,
+            tenant_id=context.active_workspace_id,
+            user_id=context.account_id,
             page=req_data.page,
             page_size=req_data.page_size,
         )
@@ -329,22 +288,16 @@ class EndpointListForSinglePluginApi(Resource):
         "Success",
         console_ns.models[EndpointListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointListForPluginQuery)
-    def get(self, req_data: EndpointListForPluginQuery, tenant_id: str, user_id: str):
+    def get(self, req_data: EndpointListForPluginQuery, context: RequestContext):
         """Given authorized workspace IDs and a validated query, return plugin endpoint DTOs.
 
         Service failures propagate. This read does not change endpoint state.
         """
         endpoints = application_services().plugins.endpoints.list_endpoints_for_single_plugin(
-            tenant_id=tenant_id,
-            user_id=user_id,
+            tenant_id=context.active_workspace_id,
+            user_id=context.account_id,
             plugin_id=req_data.plugin_id,
             page=req_data.page,
             page_size=req_data.page_size,
@@ -366,17 +319,11 @@ class EndpointItemApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
-    def delete(self, tenant_id: str, user_id: str, id: str):
-        return EndpointMutationResponse(
-            success=_delete_endpoint(tenant_id=tenant_id, user_id=user_id, endpoint_id=id)
-        ).model_dump(mode="json")
+    @endpoint_admission
+    def delete(self, context: RequestContext, id: str):
+        return EndpointMutationResponse(success=_delete_endpoint(context=context, endpoint_id=id)).model_dump(
+            mode="json"
+        )
 
     @console_ns.doc("update_endpoint")
     @console_ns.doc(description="Update a plugin endpoint")
@@ -388,17 +335,11 @@ class EndpointItemApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointUpdatePayload)
-    def patch(self, req_data: EndpointUpdatePayload, tenant_id: str, user_id: str, id: str):
+    def patch(self, req_data: EndpointUpdatePayload, context: RequestContext, id: str):
         return EndpointMutationResponse(
-            success=_update_endpoint(tenant_id=tenant_id, user_id=user_id, endpoint_id=id, req_data=req_data)
+            success=_update_endpoint(context=context, endpoint_id=id, req_data=req_data)
         ).model_dump(mode="json")
 
 
@@ -421,17 +362,11 @@ class DeprecatedEndpointDeleteApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointIdPayload)
-    def post(self, req_data: EndpointIdPayload, tenant_id: str, user_id: str):
+    def post(self, req_data: EndpointIdPayload, context: RequestContext):
         return EndpointMutationResponse(
-            success=_delete_endpoint_from_payload(tenant_id=tenant_id, user_id=user_id, req_data=req_data)
+            success=_delete_endpoint(context=context, endpoint_id=req_data.endpoint_id)
         ).model_dump(mode="json")
 
 
@@ -454,17 +389,11 @@ class DeprecatedEndpointUpdateApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(LegacyEndpointUpdatePayload)
-    def post(self, req_data: LegacyEndpointUpdatePayload, tenant_id: str, user_id: str):
+    def post(self, req_data: LegacyEndpointUpdatePayload, context: RequestContext):
         return EndpointMutationResponse(
-            success=_legacy_update_endpoint(tenant_id=tenant_id, user_id=user_id, req_data=req_data)
+            success=_update_endpoint(context=context, endpoint_id=req_data.endpoint_id, req_data=req_data)
         ).model_dump(mode="json")
 
 
@@ -479,17 +408,11 @@ class EndpointEnableApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointIdPayload)
-    def post(self, req_data: EndpointIdPayload, tenant_id: str, user_id: str):
+    def post(self, req_data: EndpointIdPayload, context: RequestContext):
         return EndpointMutationResponse(
-            success=_set_endpoint_enabled(tenant_id=tenant_id, user_id=user_id, req_data=req_data, enabled=True)
+            success=_set_endpoint_enabled(context=context, req_data=req_data, enabled=True)
         ).model_dump(mode="json")
 
 
@@ -504,15 +427,9 @@ class EndpointDisableApi(Resource):
         console_ns.models[EndpointMutationResponse.__name__],
     )
     @console_ns.response(HTTPStatus.FORBIDDEN, "Admin privileges required")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @endpoint_admission
     @model_validate(EndpointIdPayload)
-    def post(self, req_data: EndpointIdPayload, tenant_id: str, user_id: str):
+    def post(self, req_data: EndpointIdPayload, context: RequestContext):
         return EndpointMutationResponse(
-            success=_set_endpoint_enabled(tenant_id=tenant_id, user_id=user_id, req_data=req_data, enabled=False)
+            success=_set_endpoint_enabled(context=context, req_data=req_data, enabled=False)
         ).model_dump(mode="json")

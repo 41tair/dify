@@ -13,7 +13,6 @@ from core.credit_usage import CreditUsageCreatedBy
 from core.entities.knowledge_entities import IndexingEstimate, PreviewDetail, QAPreviewDetail
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
@@ -22,6 +21,7 @@ from enums import DeploymentEdition
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
+from libs.plugin_errors import PluginDaemonClientSideError
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.dataset_read_repository import get_dataset_process_rule_by_id
 from repositories.knowledge.dataset_repository import _get_dataset

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from constants import HIDDEN_VALUE
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from enums.credentials import CredentialType
+from libs.plugin_errors import PluginDaemonInnerError
 from machinery.context import RequestContext
 from models.provider_ids import TriggerProviderID
 from services.trigger.api_entities import (

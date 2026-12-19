@@ -5688,6 +5688,47 @@ forbidden_modules =
     services.credentials.tool_cache
 allow_indirect_imports = True
 
+[importlinter:contract:plugin-runtime-contracts]
+name = Shared plugin declarations and errors do not depend on daemon or application implementations
+type = forbidden
+source_modules =
+    runtime_contracts.plugin.parameters
+    runtime_contracts.plugin.dependencies
+    libs.plugin_errors
+    runtime_contracts.parameter_entities
+forbidden_modules =
+    adapters
+    clients
+    configs
+    controllers
+    core.plugin
+    core.entities
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+
+[importlinter:contract:plugin-contract-consumers]
+name = Plugin routes consume shared contracts and admitted identities
+type = forbidden
+source_modules =
+    controllers.console.workspace.plugin_permission
+    controllers.console.workspace.trigger_providers
+    controllers.openapi.app_dsl
+    controllers.openapi.plugin_catalog
+forbidden_modules =
+    controllers.common.session
+    controllers.openapi.auth.context
+    core.plugin
+    core.entities
+    extensions.ext_database
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
 [importlinter:contract:plugin-lifecycle-service]
 name = Plugin lifecycle and upgrade policy depend on contracts and detached values
 type = forbidden
@@ -5724,8 +5765,7 @@ forbidden_modules =
     clients
     configs
     controllers.common.session
-    core.plugin.impl.plugin
-    core.plugin.plugin_service
+    core
     extensions.ext_database
     models
     repositories

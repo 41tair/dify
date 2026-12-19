@@ -7,9 +7,9 @@ from typing import Any, Literal, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator, with_config
 
-from core.plugin.entities.plugin import PluginDependency
 from models.agent import Agent
 from models.agent_config_entities import AgentSoulConfig
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.entities.dsl_entities import AppDslHeader
 from services.entities.site_dsl import SiteDsl
 

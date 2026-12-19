@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
+from libs.plugin_errors import PluginDaemonInnerError
 from services.dify_builder import trace_diagnostics as diagnostics
 
 PREFIX = (

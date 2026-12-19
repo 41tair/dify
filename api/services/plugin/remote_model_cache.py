@@ -8,8 +8,8 @@ from typing import Protocol
 from redis.exceptions import RedisError
 
 from configs import dify_config
-from core.plugin.entities.plugin import PluginInstallationSource
 from extensions.ext_redis import RedisClientWrapper
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 
 logger = logging.getLogger(__name__)
 

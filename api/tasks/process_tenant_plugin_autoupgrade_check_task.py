@@ -12,7 +12,7 @@ from redis import RedisError
 
 from core.helper.marketplace import batch_fetch_plugin_manifests, get_plugin_pkg_url
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
-from core.plugin.entities.plugin import PluginInstallation, PluginInstallationSource
+from core.plugin.entities.plugin import PluginInstallation
 from core.plugin.impl.plugin import PluginInstaller
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
@@ -21,6 +21,7 @@ from models.account import (
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategySetting,
 )
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from tasks.plugin_autoupgrade_coordination import (
     CHECK_TASK_TIME_LIMIT,
     AcquireResult,

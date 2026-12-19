@@ -16,7 +16,6 @@ from adapters.evaluation.frameworks.ragas.ragas_evaluator import (
     _import_ragas_metrics_module,
     _score_ragas_metric,
 )
-from core.plugin.impl.exc import PluginInvokeError
 from domain.evaluation.config_entity import RagasConfig
 from domain.evaluation.evaluation_entity import (
     AgentEvaluationItem,
@@ -28,6 +27,7 @@ from domain.evaluation.evaluation_entity import (
 )
 from domain.evaluation.exceptions import safe_evaluation_error_text
 from graphon.model_runtime.errors.invoke import InvokeConnectionError
+from libs.plugin_errors import PluginInvokeError
 
 
 @dataclass(frozen=True)

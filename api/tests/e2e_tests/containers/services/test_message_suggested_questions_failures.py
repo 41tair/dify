@@ -27,7 +27,6 @@ from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelManager
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from core.plugin.impl import base as plugin_base
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.plugin.plugin_service import PluginService
 from extensions.ext_database import db
@@ -35,6 +34,7 @@ from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
+from libs.plugin_errors import PluginDaemonClientSideError
 from models.account import Account
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, Message

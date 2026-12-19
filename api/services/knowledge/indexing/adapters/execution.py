@@ -13,7 +13,6 @@ from werkzeug.local import LocalProxy
 
 from configs import dify_config
 from core.model_manager import ModelManager
-from core.plugin.impl.exc import PluginDaemonError
 from core.rag.datasource.keyword.jieba.jieba import Jieba
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.embedding.token_counter import calculate_segment_token_counts
@@ -40,6 +39,7 @@ from extensions.otel import propagate_context
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs import helper
 from libs.datetime_utils import naive_utc_now
+from libs.plugin_errors import PluginDaemonError
 from models.enums import DataSourceType
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository

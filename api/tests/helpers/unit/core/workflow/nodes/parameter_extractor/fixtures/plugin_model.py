@@ -7,7 +7,6 @@ from decimal import Decimal
 from json import dumps
 from typing import override
 
-from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import PluginModelProviderEntity
 from core.plugin.impl.model import PluginModelClient
 
@@ -29,6 +28,7 @@ from graphon.model_runtime.entities.model_entities import (
     ModelType,
 )
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 
 
 class MockModelClass(PluginModelClient):

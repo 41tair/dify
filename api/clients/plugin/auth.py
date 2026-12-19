@@ -25,7 +25,7 @@ from clients.plugin.auth_entities import (
 from clients.plugin.identifiers import plugin_id_from_unique_identifier
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.base import BasePluginClient, use_plugin_daemon_request_timeout
-from core.plugin.impl.exc import PluginDaemonInternalServerError
+from libs.plugin_errors import PluginDaemonInternalServerError
 from models.provider_ids import ToolProviderID
 from services.plugin.dispatch_identity import plugin_dispatch_headers
 

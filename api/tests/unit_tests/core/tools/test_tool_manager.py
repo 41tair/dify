@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from adapters.tools.workflow_tool import WorkflowTool
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
@@ -33,6 +32,7 @@ from core.tools.errors import ToolProviderCredentialValidationError, ToolProvide
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from enums.tool import ToolProviderType
+from libs.plugin_errors import PluginDaemonNotFoundError, PluginNotFoundError
 from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from runtime_contracts.generation import InvokeFrom

@@ -4,8 +4,11 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from extensions.ext_application_services import ApplicationServices
+from models.account import Account
 from services.plugin.catalog_contracts import InstalledPlugin
 from services.plugin.catalog_gateway import DaemonCatalog
 from services.plugin.catalog_service import PluginCatalogService
@@ -16,7 +19,7 @@ TOOL = InstalledPlugin(
     installation_id="installed",
     identifier="org/example:1",
     category="tool",
-    label={"en_US": "Example"},
+    label={"en_US": "Example", "zh_Hans": "示例"},
     version="1",
     source="github",
     model_provider=None,
@@ -24,10 +27,18 @@ TOOL = InstalledPlugin(
 )
 
 
+@pytest.mark.parametrize(("language", "expected"), [(None, "Example"), ("zh-Hans", "示例")])
 def test_filter_before_looking_up_versions(
-    admitted_bearer: AdmittedWorld, application_service_graph: ApplicationServices
+    admitted_bearer: AdmittedWorld,
+    application_service_graph: ApplicationServices,
+    sqlite_session: Session,
+    language: str | None,
+    expected: str,
 ) -> None:
     world = admitted_bearer
+    account = sqlite_session.scalars(select(Account).where(Account.email == "caller@example.com")).one()
+    account.interface_language = language
+    sqlite_session.commit()
     model = replace(TOOL, plugin_id="org/model", category="model")
     with (
         patch("controllers.openapi.plugin_catalog.application_services", return_value=application_service_graph),
@@ -44,7 +55,7 @@ def test_filter_before_looking_up_versions(
     versions.assert_called_once_with(["org/example"])
     (row,) = payload["data"]
     assert row["source"] == "github"
-    assert row["label"] == "Example"
+    assert row["label"] == expected
     assert row["provides"]["tool_provider"] == "org/example/tools"
 
 

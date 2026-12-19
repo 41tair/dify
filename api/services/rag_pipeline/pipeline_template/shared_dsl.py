@@ -5,7 +5,6 @@ from typing import Any
 
 import yaml
 
-from core.entities.parameter_entities import CommonParameterType
 from core.workflow.variable_prefixes import (
     CONVERSATION_VARIABLE_NODE_ID,
     ENVIRONMENT_VARIABLE_NODE_ID,
@@ -13,6 +12,7 @@ from core.workflow.variable_prefixes import (
 )
 from graphon.enums import BuiltinNodeTypes
 from graphon.variables.template_resolution import VARIABLE_PATTERN
+from runtime_contracts.parameter_entities import CommonParameterType
 from services.rag_pipeline.datasource_parameters import datasource_reference_name
 
 type ParameterTypes = Callable[[str, str, str, str], Mapping[str, str]]

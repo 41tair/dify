@@ -14,7 +14,6 @@ from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable, Unauth
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_CSRF_TOKEN, COOKIE_NAME_REFRESH_TOKEN
 from controllers.common.bearer_rate_limit import _BearerRateLimited
-from core.plugin.impl.exc import PluginRuntimeError
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from libs.exception import BaseHTTPException
 from libs.external_api import (
@@ -26,6 +25,7 @@ from libs.external_api import (
     error_responses,
     keeps_placeholder_error_code,
 )
+from libs.plugin_errors import PluginRuntimeError
 
 
 def _as_mapping(value: object) -> dict[str, object]:

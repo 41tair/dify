@@ -15,7 +15,6 @@ from sqlalchemy import Engine, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.storage.storage_type import StorageType
 from models.account import Tenant
@@ -37,6 +36,7 @@ from models.model import App, AppMode, AppModelConfig, InstalledApp, Site, Uploa
 from models.tools import ToolFile
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType
 from services.agent.dsl_entities import (
     AgentPackage,
     AgentPackageMetadata,

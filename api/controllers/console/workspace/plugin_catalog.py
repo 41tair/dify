@@ -228,12 +228,12 @@ class PluginFetchMarketplacePkgApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[PluginManifestResponse.__name__])
     @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @model_validate(ParserPluginIdentifierQuery)
-    def get(self, req_data: ParserPluginIdentifierQuery, tenant_id: str):
+    def get(self, req_data: ParserPluginIdentifierQuery, context: RequestContext):
         try:
             return jsonable_encoder(
                 {
                     "manifest": application_services().plugin_catalog.fetch_marketplace_pkg(
-                        tenant_id,
+                        context.active_workspace_id,
                         req_data.plugin_unique_identifier,
                     )
                 }
@@ -249,12 +249,12 @@ class PluginFetchManifestApi(Resource):
     @console_ns.response(200, "Success", console_ns.models[PluginManifestResponse.__name__])
     @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @model_validate(ParserPluginIdentifierQuery)
-    def get(self, req_data: ParserPluginIdentifierQuery, tenant_id: str):
+    def get(self, req_data: ParserPluginIdentifierQuery, context: RequestContext):
         try:
             return jsonable_encoder(
                 {
                     "manifest": application_services().plugin_catalog.content.manifest(
-                        tenant_id, req_data.plugin_unique_identifier
+                        context.active_workspace_id, req_data.plugin_unique_identifier
                     )
                 },
             )

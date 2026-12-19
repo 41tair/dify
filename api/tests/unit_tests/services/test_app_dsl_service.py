@@ -13,7 +13,6 @@ from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
@@ -35,6 +34,7 @@ from models.model import AppModelConfig, AppModelConfigDict, IconType, Site
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill
 from models.workflow import Workflow
 from repositories.workflow.app_versions import read_dsl_revision
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
 from services.agent.roster_package_entities import PackageIcon

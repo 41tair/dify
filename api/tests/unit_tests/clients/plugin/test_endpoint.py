@@ -7,7 +7,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from clients.plugin.endpoint import DaemonEndpoint, PluginEndpointClient
-from core.plugin.impl.exc import PluginDaemonInternalServerError
+from libs.plugin_errors import PluginDaemonInternalServerError
 
 
 class TestEndpointClientImplCases:

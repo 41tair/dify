@@ -4,11 +4,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
 from constants import HIDDEN_VALUE
-from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.plugin.parameters import PluginParameterOption
 from services.credentials.query import ToolCredentialSnapshot
 from services.trigger.credential_encryption import create_trigger_provider_encrypter
 from services.trigger.plugin_provider import PluginTriggerProvider

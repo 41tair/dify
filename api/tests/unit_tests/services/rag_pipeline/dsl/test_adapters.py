@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from core.plugin.entities.plugin import PluginDependency
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.dsl_source import YamlUrlFetchError
 from services.plugin.dependencies_analysis import UndeclarablePluginError
 from services.rag_pipeline.dsl.adapters import (

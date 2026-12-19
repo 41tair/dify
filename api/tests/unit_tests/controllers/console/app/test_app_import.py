@@ -30,7 +30,6 @@ from controllers.inner_api.app import dsl as inner
 from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
 from controllers.openapi._models import AppDslImportPayload
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
 from domain.rbac.permissions import RBACPermission
 from enums import DeploymentEdition
 from extensions.ext_redis import redis_client
@@ -40,6 +39,7 @@ from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
 from models.model import App, AppMode
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType
 from services import app_import_source
 from services.agent.errors import InvalidRosterAgentPackageError
 from services.agent.roster_package import RosterAgentPackageImportResult

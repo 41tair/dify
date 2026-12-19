@@ -1,4 +1,4 @@
-from core.plugin.impl.exc import PluginInvokeError
+from libs.plugin_errors import PluginInvokeError
 
 
 class PluginNotImplementedError(PluginInvokeError):

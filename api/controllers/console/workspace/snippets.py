@@ -35,7 +35,6 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from core.plugin.entities.plugin import PluginDependency
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.snippet_fields import (
@@ -49,6 +48,7 @@ from libs.helper import dump_response
 from libs.login import login_required
 from models import Account
 from models.snippet import SnippetType
+from runtime_contracts.plugin.dependencies import PluginDependency
 from services.entities.dsl_entities import DslImportWarning
 from services.snippet_dsl_service import ImportStatus, SnippetDslService
 from services.snippet_service import SnippetService

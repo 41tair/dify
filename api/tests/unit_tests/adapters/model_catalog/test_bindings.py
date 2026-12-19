@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from unittest.mock import patch
 
 from adapters.model_catalog.bindings import BindingClient
-from core.plugin.entities.plugin import PluginInstallationSource
+from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from services.entities.model_provider_entities import PluginModelProviderBinding
 
 

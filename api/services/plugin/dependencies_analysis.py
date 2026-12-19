@@ -9,7 +9,6 @@ from configs import dify_config
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.helper import marketplace
-from core.plugin.entities.plugin import PluginDependency, PluginDependencyType, PluginInstallationSource
 from core.plugin.impl.plugin import PluginInstaller
 from core.workflow.nodes.knowledge_retrieval.entities import KnowledgeRetrievalNodeData
 from enums.knowledge import RerankMode
@@ -18,6 +17,7 @@ from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from models.provider_ids import GenericProviderID, ModelProviderID, ToolProviderID
+from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType, PluginInstallationSource
 
 # Compile regex pattern for version extraction at module level for better performance
 _VERSION_REGEX = re.compile(r":(?P<version>[0-9]+(?:\.[0-9]+){2}(?:[+-][0-9A-Za-z.-]+)?)(?:@|$)")
