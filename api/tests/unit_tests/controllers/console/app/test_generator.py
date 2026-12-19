@@ -215,6 +215,26 @@ def test_instruction_generate_code_node(app: Flask, monkeypatch: pytest.MonkeyPa
     assert app_model.tenant_id == _CONTEXT.active_workspace_id
 
 
+@pytest.mark.parametrize("tenant_id", ["foreign", "t1"])
+def test_instruction_edit_reports_unavailable_draft_as_target_error(sqlite_session: Session, tenant_id: str) -> None:
+    _persist_app(sqlite_session, tenant_id=tenant_id)
+    payload = InstructionGeneratePayload.model_validate(
+        {
+            "flow_id": "app-1",
+            "node_id": "node-1",
+            "current": "old",
+            "instruction": "edit",
+            "model_config": _generator_api_model_config_payload(),
+        }
+    )
+    api = generator_module.InstructionGenerateApi()
+    response, status = _generator_api_unwrap(api.post)(api, payload, _CONTEXT)
+    assert status == 400
+    assert response == {
+        "error": "App not found." if tenant_id == "foreign" else "Workflow not found for the given app model."
+    }
+
+
 def test_instruction_generate_chat_modify(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     api = generator_module.InstructionGenerateApi()
     method = _generator_api_unwrap(api.post)
