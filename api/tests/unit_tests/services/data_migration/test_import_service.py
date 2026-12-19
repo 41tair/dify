@@ -7,6 +7,7 @@ import yaml
 from sqlalchemy import Engine, Executable, Select, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
+from core.helper import encrypter
 from enums.tool import ApiProviderSchemaType
 from events.app_event import app_published_workflow_was_updated
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -777,46 +778,26 @@ def test_api_tool_create_records_id_mapping(
     assert id_mapping["source-api-provider-id"] == created_provider.id
 
 
-def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyPatch, database: Database) -> None:
-    provider = _persist_mcp_provider(database.session, provider_id="target-provider-id")
+@pytest.mark.parametrize("headers", [{"X-Key": "new-token"}, {"X-Key": "ol*****en"}, {}])
+def test_mcp_tool_import_restores_exported_tool_list(
+    monkeypatch: pytest.MonkeyPatch, database: Database, headers: dict[str, str]
+) -> None:
+    provider = _persist_mcp_provider(database.session, provider_id="00000000-0000-4000-8000-000000000001")
+    provider.identity_mode = IdentityMode.IDP_TOKEN
+    provider.encrypted_headers = json.dumps({"X-Key": "sealed-old", "X-Removed": "sealed-other"})
+    database.session.commit()
     report_items: list[ResourceReportItem] = []
 
-    class StubMCPProviderStore:
-        def __init__(self, session: Session) -> None:
-            self.session = session
+    def encrypt(tenant_id: str, token: str) -> str:
+        assert tenant_id == "tenant-1"
+        return {"old-token": "sealed-old", "new-token": "sealed-new"}[token]
 
-        def update_provider(
-            self,
-            *,
-            tenant_id: str,
-            provider_id: str,
-            server_url: str,
-            name: str,
-            icon: str,
-            icon_type: str,
-            icon_background: str,
-            server_identifier: str,
-            headers: dict[str, str],
-            configuration: MCPConfiguration,
-            authentication: MCPAuthentication | None,
-            identity_mode: IdentityMode,
-        ) -> None:
-            del (
-                tenant_id,
-                provider_id,
-                server_url,
-                name,
-                icon,
-                icon_type,
-                icon_background,
-                server_identifier,
-                headers,
-                configuration,
-                authentication,
-                identity_mode,
-            )
+    def decrypt(tenant_id: str, token: str) -> str:
+        assert tenant_id == "tenant-1"
+        return {"sealed-old": "old-token", "sealed-new": "new-token"}[token]
 
-    monkeypatch.setattr(import_service, "MCPProviderStore", StubMCPProviderStore)
+    monkeypatch.setattr(encrypter, "encrypt_token", encrypt)
+    monkeypatch.setattr(encrypter, "decrypt_token", decrypt)
 
     MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
@@ -827,8 +808,9 @@ def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyP
                         "id": "source-provider-id",
                         "name": "my-test-mcp",
                         "server_identifier": "my-test-mcp",
-                        "server_url": "http://localhost:3000/mcp",
-                        "configuration": {},
+                        "server_url": "https://source.example.com/mcp",
+                        "headers": headers,
+                        "configuration": {"timeout": 45},
                         "tools": [{"name": "echo"}],
                     }
                 ],
@@ -850,13 +832,22 @@ def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyP
     database.session.refresh(provider)
     assert provider.tools == '[{"name": "echo"}]'
     assert provider.authed is True
+    assert provider.identity_mode == IdentityMode.IDP_TOKEN
+    assert provider.timeout == 45
+    assert provider.server_url == "http://localhost:3000/mcp"
+    assert report_items == [ResourceReportItem(ResourceType.MCP_TOOL, provider.id, "my-test-mcp", "updated")]
+    if headers:
+        expected = "new-token" if headers["X-Key"] == "new-token" else "old-token"
+        assert provider.to_entity().decrypt_headers() == {"X-Key": expected}
+        assert expected not in (provider.encrypted_headers or "")
+    else:
+        assert provider.encrypted_headers is None
 
 
 @pytest.mark.parametrize("conflict_strategy", [ConflictStrategy.SKIP, ConflictStrategy.UPDATE])
-def test_mcp_tool_existing_provider_records_id_mapping(
-    monkeypatch: pytest.MonkeyPatch, database: Database, conflict_strategy: ConflictStrategy
-) -> None:
-    _persist_mcp_provider(database.session, provider_id="target-mcp-provider-id")
+def test_mcp_tool_existing_provider_records_id_mapping(database: Database, conflict_strategy: ConflictStrategy) -> None:
+    target_id = "00000000-0000-4000-8000-000000000002"
+    _persist_mcp_provider(database.session, provider_id=target_id)
     _persist_mcp_provider(
         database.session,
         provider_id="other-mcp-provider-id",
@@ -866,43 +857,6 @@ def test_mcp_tool_existing_provider_records_id_mapping(
     )
     id_mapping: dict[str, str] = {}
     id_mapping_details: list[ResourceIdMapping] = []
-
-    class StubMCPProviderStore:
-        def __init__(self, session: Session) -> None:
-            self.session = session
-
-        def update_provider(
-            self,
-            *,
-            tenant_id: str,
-            provider_id: str,
-            server_url: str,
-            name: str,
-            icon: str,
-            icon_type: str,
-            icon_background: str,
-            server_identifier: str,
-            headers: dict[str, str],
-            configuration: MCPConfiguration,
-            authentication: MCPAuthentication | None,
-            identity_mode: IdentityMode,
-        ) -> None:
-            del (
-                tenant_id,
-                provider_id,
-                server_url,
-                name,
-                icon,
-                icon_type,
-                icon_background,
-                server_identifier,
-                headers,
-                configuration,
-                authentication,
-                identity_mode,
-            )
-
-    monkeypatch.setattr(import_service, "MCPProviderStore", StubMCPProviderStore)
 
     MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
@@ -933,10 +887,10 @@ def test_mcp_tool_existing_provider_records_id_mapping(
         session=database.session,
     )
 
-    assert id_mapping["source-mcp-provider-id"] == "target-mcp-provider-id"
+    assert id_mapping["source-mcp-provider-id"] == target_id
     assert "my-test-mcp" not in id_mapping
     assert id_mapping_details == [
-        ResourceIdMapping(ResourceType.MCP_TOOL, "my-test-mcp", "source-mcp-provider-id", "target-mcp-provider-id")
+        ResourceIdMapping(ResourceType.MCP_TOOL, "my-test-mcp", "source-mcp-provider-id", target_id)
     ]
 
 

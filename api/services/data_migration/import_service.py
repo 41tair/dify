@@ -27,8 +27,8 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
-from repositories.tools.mcp_providers import MCPProviderStore
-from runtime_contracts.mcp.provider import IdentityMode, MCPAuthentication, MCPConfiguration
+from repositories.tools.mcp_providers import MCPProviderStore, provider_validation_data
+from runtime_contracts.mcp.provider import UNCHANGED_SERVER_URL_PLACEHOLDER, MCPAuthentication, MCPConfiguration
 from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
@@ -757,6 +757,9 @@ class MigrationImportService:
                 continue
 
             service = MCPProviderStore(session=session)
+            server_url = self._required_string(mcp_data, "server_url", "mcp_tool")
+            raw_headers = mcp_data.get("headers")
+            headers = raw_headers if isinstance(raw_headers, dict) else {}
             configuration = MCPConfiguration.model_validate(mcp_data.get("configuration") or {})
             authentication = (
                 MCPAuthentication.model_validate(mcp_data["authentication"]) if mcp_data.get("authentication") else None
@@ -765,18 +768,20 @@ class MigrationImportService:
                 service.update_provider(
                     tenant_id=target.tenant_id,
                     provider_id=existing.id,
-                    server_url=self._required_string(mcp_data, "server_url", "mcp_tool"),
+                    server_url=server_url,
                     name=name,
                     icon=self._optional_string(mcp_data.get("icon")) or "",
                     icon_type=self._optional_string(mcp_data.get("icon_type")) or "emoji",
                     icon_background=self._optional_string(mcp_data.get("icon_background")) or "",
                     server_identifier=server_identifier,
-                    headers=mcp_data.get("headers") if isinstance(mcp_data.get("headers"), dict) else {},
+                    # Offline updates keep the target endpoint. Only a validated remote change can replace it.
+                    validation_data=provider_validation_data(
+                        existing, headers=headers, server_url=UNCHANGED_SERVER_URL_PLACEHOLDER
+                    ),
                     configuration=configuration,
                     authentication=authentication,
-                    # Re-import must not silently reset forwarding: preserve the
-                    # stored mode (update_provider now defaults to OFF when omitted).
-                    identity_mode=IdentityMode(existing.identity_mode),
+                    # Preserve forwarding on the locked target, including concurrent identity updates.
+                    identity_mode=None,
                 )
                 session.commit()
                 status = "updated"
@@ -786,13 +791,13 @@ class MigrationImportService:
                 service.create_provider(
                     tenant_id=target.tenant_id,
                     user_id=target.operator_id,
-                    server_url=self._required_string(mcp_data, "server_url", "mcp_tool"),
+                    server_url=server_url,
                     name=name,
                     icon=self._optional_string(mcp_data.get("icon")) or "",
                     icon_type=self._optional_string(mcp_data.get("icon_type")) or "emoji",
                     icon_background=self._optional_string(mcp_data.get("icon_background")) or "",
                     server_identifier=server_identifier,
-                    headers=mcp_data.get("headers") if isinstance(mcp_data.get("headers"), dict) else {},
+                    headers=headers,
                     configuration=configuration,
                     authentication=authentication,
                 )

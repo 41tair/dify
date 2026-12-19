@@ -53,6 +53,20 @@ class OAuthDataType(StrEnum):
     MIXED = "mixed"
 
 
+def provider_validation_data(
+    provider: MCPToolProvider, *, headers: dict[str, str], server_url: str
+) -> ProviderUrlValidationData:
+    """Resolve header replacements against an admitted provider for both migration and remote discovery."""
+    entity = provider.to_entity()
+    return ProviderUrlValidationData(
+        current_server_url_hash=provider.server_url_hash,
+        source_headers=provider.encrypted_headers,
+        headers=Secret(entity.resolve_headers(headers, server_url)),
+        timeout=entity.timeout,
+        sse_read_timeout=entity.sse_read_timeout,
+    )
+
+
 class MCPProviderStore:
     """Tenant-scoped SQL operations shared with import and execution in their existing transaction."""
 
@@ -658,15 +672,7 @@ class MCPProviders:
             provider = MCPProviderStore(session).get_provider_by_id(
                 tenant_id=key.tenant_id, provider_id=key.provider_id
             )
-            entity = provider.to_entity()
-            url_hash, source_headers = provider.server_url_hash, provider.encrypted_headers
-        return ProviderUrlValidationData(
-            current_server_url_hash=url_hash,
-            source_headers=source_headers,
-            headers=Secret(entity.resolve_headers(data.headers, data.server_url)),
-            timeout=entity.timeout,
-            sse_read_timeout=entity.sse_read_timeout,
-        )
+        return provider_validation_data(provider, headers=data.headers, server_url=data.server_url)
 
     def update(
         self,
