@@ -73,10 +73,10 @@ from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import EmailStr, dump_response, extract_remote_ip, timezone, to_timestamp
 from machinery.context import AccountRequestContext, RequestContext
 from services import account_errors
-from services.account_education_service import EDUCATION_EDITIONS
 from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER
 from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
+from services.feature_service import FeatureService
 from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
 
 
@@ -606,7 +606,7 @@ class EducationVerifyApi(Resource):
         EducationVerifyLimitError,
     )
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[EducationVerifyResponse.__name__])
-    @console_account_admission(editions=EDUCATION_EDITIONS)
+    @console_account_admission(capability=FeatureService.supports_education_program)
     def get(self, request_context: RequestContext):
         try:
             verification = application_services().accounts.education.verify(request_context)
@@ -631,7 +631,7 @@ class EducationApi(Resource):
     )
     @console_ns.expect(console_ns.models[EducationActivatePayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[EducationActivateResponse.__name__])
-    @console_account_admission(editions=EDUCATION_EDITIONS)
+    @console_account_admission(capability=FeatureService.supports_education_program)
     @model_validate(EducationActivatePayload)
     def post(self, args: EducationActivatePayload, request_context: RequestContext):
         try:
@@ -651,7 +651,7 @@ class EducationApi(Resource):
 
     @error_responses(BillingOperationFailedError, BillingRequestInProgressError, BillingUnavailableError)
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[EducationStatusResponse.__name__])
-    @console_account_admission(editions=EDUCATION_EDITIONS)
+    @console_account_admission(capability=FeatureService.supports_education_program)
     def get(self, request_context: RequestContext):
         try:
             status = application_services().accounts.education.status(request_context)
@@ -665,7 +665,7 @@ class EducationAutoCompleteApi(Resource):
     @error_responses(BillingOperationFailedError, BillingUnavailableError)
     @console_ns.doc(params=query_params_from_model(EducationAutocompleteQuery))
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[EducationAutocompleteResponse.__name__])
-    @console_account_admission(editions=EDUCATION_EDITIONS)
+    @console_account_admission(capability=FeatureService.supports_education_program)
     @model_validate(EducationAutocompleteQuery)
     def get(self, args: EducationAutocompleteQuery, request_context: RequestContext):
         try:

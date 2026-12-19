@@ -15,7 +15,6 @@ from controllers.console.wraps import (
     cloud_edition_billing_paid_plan_required,
     model_validate,
 )
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -29,6 +28,7 @@ from services.retention.workflow_run.archive_download_task import (
 from services.retention.workflow_run.archive_log_service import (
     WorkflowRunArchiveInvalidMonthError,
 )
+from services.system_feature_service import SystemFeatureService
 
 _WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
@@ -114,7 +114,7 @@ class WorkflowRunArchivesApi(Resource):
     @console_ns.doc(description="List monthly workflow-run archive metadata for the current workspace")
     @console_ns.response(200, "Success", console_ns.models[WorkflowRunArchiveListResponse.__name__])
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_workflow_run_archives,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
     @cloud_edition_billing_paid_plan_required
@@ -140,7 +140,7 @@ class WorkflowRunArchiveMonthApi(Resource):
         console_ns.models[WorkflowRunArchiveDeletionTaskResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_workflow_run_archives,
         # shortcut: allowed_roles only applies with RBAC disabled; add RBAC checks here when enabling it.
         allowed_roles=frozenset({TenantAccountRole.OWNER}),
     )
@@ -168,7 +168,7 @@ class WorkflowRunArchiveDownloadsApi(Resource):
         console_ns.models[WorkflowRunArchiveDownloadTaskResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_workflow_run_archives,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
     @cloud_edition_billing_paid_plan_required
@@ -189,7 +189,7 @@ class WorkflowRunArchiveDownloadApi(Resource):
     @console_ns.doc(description="Get a temporary workflow-run archive download task")
     @console_ns.response(200, "Success", console_ns.models[WorkflowRunArchiveDownloadTaskResponse.__name__])
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_workflow_run_archives,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
     @cloud_edition_billing_paid_plan_required
@@ -213,7 +213,7 @@ class WorkflowRunArchiveDownloadFileApi(Resource):
     )
     @console_ns.response(409, "Download task is not ready")
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.supports_workflow_run_archives,
         allowed_roles=_WORKFLOW_RUN_ARCHIVE_ALLOWED_ROLES,
     )
     @cloud_edition_billing_paid_plan_required

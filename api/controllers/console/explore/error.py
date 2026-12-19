@@ -1,7 +1,7 @@
 from http import HTTPStatus
 
-from core.logging.context import get_request_id
 from libs.exception import BaseHTTPException
+from machinery.logging_context import get_request_id
 
 
 class InstalledAppHTTPError(BaseHTTPException):

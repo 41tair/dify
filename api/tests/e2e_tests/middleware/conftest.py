@@ -87,7 +87,7 @@ def setup_account(request) -> Generator[Account]:
                 ip_address="localhost",
                 language="en-US",
             ),
-            initialization_validated=True,
+            session_validated=True,
         )
 
     with _CACHED_APP.test_request_context():

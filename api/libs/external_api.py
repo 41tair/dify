@@ -18,10 +18,10 @@ from werkzeug.http import HTTP_STATUS_CODES
 from configs import dify_config
 from core.errors.error import AppInvokeQuotaExceededError
 from core.plugin.impl.exc import PluginRuntimeError
-from extensions.ext_logging import get_request_id
 from libs.exception import BaseHTTPException, RelayedHTTPError
 from libs.flask_restx_compat import install_swagger_compatibility
 from libs.token import build_force_logout_cookie_headers
+from machinery.logging_context import get_request_id
 
 
 def http_status_message(code):

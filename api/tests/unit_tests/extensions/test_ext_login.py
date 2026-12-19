@@ -8,10 +8,10 @@ from flask import Flask, Response, request
 from sqlalchemy.orm import Session
 
 from constants import COOKIE_NAME_ACCESS_TOKEN
-from core.logging.context import clear_request_context, get_identity_context
 from extensions import ext_login
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import unauthorized_handler
+from machinery.logging_context import clear_request_context, get_identity_context
 from models.account import TenantAccountRole
 from models.enums import EndUserType
 

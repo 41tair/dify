@@ -66,8 +66,8 @@ from controllers.console import console_ns
 from controllers.console.workspace.error import IMBindingReadOnlyError, WorkspaceIMOverrideNotAllowedError
 from controllers.console.wraps import (
     account_initialization_required,
+    console_capability_required,
     edit_permission_required,
-    only_edition_enterprise,
     setup_required,
     with_current_tenant_id,
     with_current_user,
@@ -126,6 +126,7 @@ from services.human_input_v2.im_contact_sync.service import (
     IMSyncRunSummary,
 )
 from services.human_input_v2.node_data_migration import MigrationNode, NodeDataMigrationFailure
+from services.system_feature_service import SystemFeatureService
 
 from ._decorators import require_admin_or_owner, require_editor
 
@@ -511,7 +512,7 @@ class WorkspaceOrganizationCandidatesApi(Resource):
     @console_ns.doc(params=query_params_from_model(OrganizationCandidatesQuery))
     @console_ns.response(200, "Success", console_ns.models[ListOrganizationCandidatesResponse.__name__])
     @require_admin_or_owner
-    @only_edition_enterprise
+    @console_capability_required(SystemFeatureService.supports_organization_contacts)
     @with_current_tenant_id
     @with_session(write=False)
     def get(self, session: Session, tenant_id: str):
@@ -546,7 +547,7 @@ class WorkspacePlatformContactsApi(Resource):
     @console_ns.expect(console_ns.models[AddPlatformContactsRequest.__name__])
     @console_ns.response(200, "Success", console_ns.models[AddPlatformContactsResponse.__name__])
     @require_admin_or_owner
-    @only_edition_enterprise
+    @console_capability_required(SystemFeatureService.supports_organization_contacts)
     @with_current_user
     @with_current_tenant_id
     @with_session

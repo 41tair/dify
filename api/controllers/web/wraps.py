@@ -14,9 +14,9 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
-from core.logging.context import set_identity_context
 from extensions.ext_application_services import application_services
 from libs.token import extract_webapp_cookie_token, extract_webapp_passport
+from machinery.logging_context import set_identity_context
 from models.model import App, EndUser
 from services.entities.passport_entities import WebPassportIdentity
 from services.web_passport_service import (

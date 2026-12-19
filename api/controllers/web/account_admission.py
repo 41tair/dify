@@ -6,10 +6,10 @@ from flask import request
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from configs import dify_config
-from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from libs.token import extract_webapp_cookie_token
 from machinery.context import AccountRequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from services.consumer_service import ConsumerIdentity
 from services.web_identity_service import WebIdentityError
 from services.web_passport_service import WebPassportUnauthorizedError

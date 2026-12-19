@@ -12,18 +12,10 @@ from sqlalchemy import DateTime, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from configs import dify_config
-from enums.account import TenantAccountRole
+from enums.account import AccountStatus, TenantAccountRole
 
 from .base import TypeBase
 from .types import EnumText, LongText, StringUUID
-
-
-class AccountStatus(enum.StrEnum):
-    PENDING = "pending"
-    UNINITIALIZED = "uninitialized"
-    ACTIVE = "active"
-    BANNED = "banned"
-    CLOSED = "closed"
 
 
 class Account(UserMixin, TypeBase):

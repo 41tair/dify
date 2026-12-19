@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 from controllers.service_api.app import annotation as annotation_module
-from core.logging.context import clear_request_context
 from core.logging.filters import IdentityContextFilter
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
@@ -29,6 +28,7 @@ from extensions.ext_redis import RedisClientWrapper
 from extensions.otel.runtime import on_user_loaded, set_identity_span_attributes
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
 from libs.external_api import ExternalApi
+from machinery.logging_context import clear_request_context
 from models import Account, App, EndUser, Tenant
 from models.account import AccountStatus, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset

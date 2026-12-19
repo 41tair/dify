@@ -6,7 +6,6 @@ from typing import Any, Concatenate, Protocol, cast, overload
 
 from flask import abort, request
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import select
 from werkzeug.exceptions import Forbidden, ServiceUnavailable, UnprocessableEntity
 
 from configs import dify_config
@@ -16,16 +15,13 @@ from controllers.console.auth.error import AuthenticationFailedError, EmailCodeE
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.file_upload_source import FileUploadSource
 from controllers.console.workspace.error import AccountNotInitializedError
-from core.db.session_factory import session_factory
 from enums import CloudPlan, DeploymentEdition
+from enums.account import AccountStatus
 from extensions.ext_application_services import application_services
 from libs.encryption import FieldEncryption
 from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import Account
-from models.account import AccountStatus
-from models.model import DifySetup
-from services.entities.feature_entities import LicenseStatus
 from services.errors.billing import BillingError
 from services.feature_service import FeatureService
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
@@ -101,8 +97,7 @@ def _is_setup_completed() -> bool:
     never leaves a request-scoped transaction open for the wrappers and view
     that follow (nor touches one the request already holds).
     """
-    with session_factory.create_session() as session:
-        return session.scalar(select(DifySetup).limit(1)) is not None
+    return application_services().setup.get_status().completed
 
 
 @overload
@@ -130,37 +125,22 @@ def account_initialization_required[R](view: Callable[..., R]) -> Callable[..., 
     return decorated
 
 
-def only_edition_cloud[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-            abort(404)
+def console_capability_required[**P, R](available: Callable[[], bool]) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Given a deployment policy, hide unsupported routes at their declared admission step."""
 
-        return view(*args, **kwargs)
+    def decorate(view: Callable[P, R]) -> Callable[P, R]:
+        """Preserve the view's metadata and defer the capability check to each request."""
 
-    return decorated
+        @wraps(view)
+        def checked(*args: P.args, **kwargs: P.kwargs) -> R:
+            """Call the view unchanged if supported, otherwise stop with 404."""
+            if not available():
+                abort(404)
+            return view(*args, **kwargs)
 
+        return checked
 
-def only_edition_enterprise[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            abort(404)
-
-        return view(*args, **kwargs)
-
-    return decorated
-
-
-def only_edition_self_hosted[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs):
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            abort(404)
-
-        return view(*args, **kwargs)
-
-    return decorated
+    return decorate
 
 
 def is_cloud_edition_billing_paid_plan(tenant_id: str) -> bool:
@@ -277,7 +257,7 @@ def cloud_edition_billing_resource_check[**P, R](resource: str) -> Callable[[Cal
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs):
             _, current_tenant_id = current_account_with_tenant()
-            if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            if not SystemFeatureService.has_account_billing():
                 return view(*args, **kwargs)
 
             if resource == "vector_space":
@@ -362,7 +342,7 @@ def cloud_utm_record[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     def decorated(*args: P.args, **kwargs: P.kwargs):
         with contextlib.suppress(Exception):
             utm_info = request.cookies.get("utm_info")
-            if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD and utm_info:
+            if SystemFeatureService.records_utm() and utm_info:
                 _, current_tenant_id = current_account_with_tenant()
                 utm_info_dict: UtmInfo = json.loads(utm_info)
                 OperationService.record_utm(current_tenant_id, utm_info_dict)
@@ -385,12 +365,13 @@ def setup_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 
 
 def setup_required[R](view: Callable[..., R]) -> Callable[..., R]:
+    """Before authentication, require completed installation only on self-hosted deployments."""
+
     @wraps(view)
     def decorated(*args: Any, **kwargs: Any) -> R:
         # The overloads keep Resource methods method-aware for pyrefly while
         # preserving support for plain functions used in tests and utilities.
-        # check setup
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD and not _is_setup_completed():
+        if SystemFeatureService.requires_setup() and not _is_setup_completed():
             if dify_config.INIT_PASSWORD:
                 raise NotInitValidateError()
             raise NotSetupError()
@@ -401,13 +382,12 @@ def setup_required[R](view: Callable[..., R]) -> Callable[..., R]:
 
 
 def enterprise_license_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """For protected Console views, force logout before dispatch on a rejected license."""
+
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
-        if SystemFeatureService.get_license_status() in [
-            LicenseStatus.INACTIVE,
-            LicenseStatus.EXPIRED,
-            LicenseStatus.LOST,
-        ]:
+        """Fail closed on lookup errors and translate only explicit license denials."""
+        if not SystemFeatureService.allows_console_license_access():
             raise UnauthorizedAndForceLogout("Your license is invalid. Please contact your administrator.")
 
         return view(*args, **kwargs)

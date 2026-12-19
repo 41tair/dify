@@ -1,7 +1,15 @@
-"""Shared workspace membership roles, independent of persistence models."""
+"""Shared account statuses and workspace membership roles, independent of persistence models."""
 
 from enum import StrEnum
 from typing import Optional
+
+
+class AccountStatus(StrEnum):
+    PENDING = "pending"
+    UNINITIALIZED = "uninitialized"
+    ACTIVE = "active"
+    BANNED = "banned"
+    CLOSED = "closed"
 
 
 class TenantAccountRole(StrEnum):

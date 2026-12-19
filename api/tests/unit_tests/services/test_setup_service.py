@@ -1,40 +1,73 @@
 from collections.abc import Generator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from unittest.mock import Mock, create_autospec
+from typing import override
 
 import pytest
 
 from services.account.contracts import SetupInput, SetupStatus
+from services.init_validation_service import InitValidationService
 from services.setup_service import (
     InitializationValidationRequiredError,
     SetupAccountProvisioner,
     SetupAlreadyCompletedError,
     SetupLock,
     SetupService,
-    SetupState,
 )
 
 
-@pytest.fixture
-def state() -> Mock:
-    state = create_autospec(SetupState, instance=True, spec_set=True)
-    state.get_setup_at.return_value = None
-    state.has_tenants.return_value = False
-    return state
+@dataclass
+class Installation:
+    setup_at: datetime | None = None
+    tenants: bool = False
+    reads: int = 0
+    tenant_checks: int = 0
+
+    def get_setup_at(self) -> datetime | None:
+        self.reads += 1
+        return self.setup_at
+
+    def is_setup(self) -> bool:
+        return self.get_setup_at() is not None
+
+    def has_tenants(self) -> bool:
+        self.tenant_checks += 1
+        return self.tenants
 
 
 @pytest.fixture
-def accounts() -> Mock:
-    return create_autospec(SetupAccountProvisioner, instance=True, spec_set=True)
+def state() -> Installation:
+    return Installation()
+
+
+def _service(
+    *, state: Installation, accounts: SetupAccountProvisioner, lock: SetupLock, setup_required: bool
+) -> SetupService:
+    return SetupService(
+        state=state,
+        accounts=accounts,
+        lock=lock,
+        setup_required=setup_required,
+        validation=InitValidationService(state=state, setup_required=setup_required, expected_password="secret"),
+    )
+
+
+@dataclass
+class Accounts:
+    provisioned: SetupInput | None = None
+    failure: Exception | None = None
+
+    def provision(self, setup: SetupInput) -> None:
+        if self.failure is not None:
+            raise self.failure
+        assert self.provisioned is None
+        self.provisioned = setup
 
 
 @pytest.fixture
-def lock() -> Mock:
-    lock = create_autospec(SetupLock, instance=True, spec_set=True)
-    lock.acquire.return_value = nullcontext()
-    return lock
+def accounts() -> Accounts:
+    return Accounts()
 
 
 @pytest.fixture
@@ -63,6 +96,11 @@ class TrackingLock:
             self.exited = True
 
 
+@pytest.fixture
+def lock() -> TrackingLock:
+    return TrackingLock()
+
+
 class FailingLock:
     def __init__(self, error: Exception) -> None:
         self._error = error
@@ -73,148 +111,153 @@ class FailingLock:
         yield
 
 
-def test_cloud_status_is_finished_without_reading_persistence(state: Mock, accounts: Mock, lock: Mock) -> None:
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=False)
+def test_cloud_status_is_finished_without_reading_persistence(
+    state: Installation, accounts: Accounts, lock: TrackingLock
+) -> None:
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=False)
 
     assert service.get_status() == SetupStatus(completed=True)
-    state.get_setup_at.assert_not_called()
+    assert state.reads == 0
 
 
-def test_self_hosted_status_is_not_started_without_setup(state: Mock, accounts: Mock, lock: Mock) -> None:
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+def test_self_hosted_status_is_not_started_without_setup(
+    state: Installation, accounts: Accounts, lock: TrackingLock
+) -> None:
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     assert service.get_status() == SetupStatus(completed=False)
 
 
-def test_self_hosted_status_includes_setup_time(state: Mock, accounts: Mock, lock: Mock) -> None:
+def test_self_hosted_status_includes_setup_time(state: Installation, accounts: Accounts, lock: TrackingLock) -> None:
     setup_at = datetime(2026, 8, 6, 10, 30)
-    state.get_setup_at.return_value = setup_at
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    state.setup_at = setup_at
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     assert service.get_status() == SetupStatus(completed=True, setup_at=setup_at)
 
 
 def test_initialize_rejects_existing_setup(
-    state: Mock,
-    accounts: Mock,
-    lock: Mock,
+    state: Installation,
+    accounts: Accounts,
+    lock: TrackingLock,
     setup_input: SetupInput,
 ) -> None:
-    state.get_setup_at.return_value = datetime(2026, 8, 6, 10, 30)
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    state.setup_at = datetime(2026, 8, 6, 10, 30)
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     with pytest.raises(SetupAlreadyCompletedError):
-        service.initialize(setup_input, initialization_validated=True)
+        service.initialize(setup_input, session_validated=True)
 
-    state.has_tenants.assert_not_called()
-    accounts.provision.assert_not_called()
+    assert state.tenant_checks == 0
+    assert accounts.provisioned is None
 
 
 def test_initialize_rejects_existing_tenant(
-    state: Mock,
-    accounts: Mock,
-    lock: Mock,
+    state: Installation,
+    accounts: Accounts,
+    lock: TrackingLock,
     setup_input: SetupInput,
 ) -> None:
-    state.has_tenants.return_value = True
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    state.tenants = True
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     with pytest.raises(SetupAlreadyCompletedError):
-        service.initialize(setup_input, initialization_validated=True)
+        service.initialize(setup_input, session_validated=True)
 
-    accounts.provision.assert_not_called()
+    assert accounts.provisioned is None
 
 
 @pytest.mark.parametrize("persistent_state", ["setup", "tenant"])
 def test_initialize_prioritizes_existing_persistent_state_over_validation(
-    state: Mock,
-    accounts: Mock,
-    lock: Mock,
+    state: Installation,
+    accounts: Accounts,
+    lock: TrackingLock,
     setup_input: SetupInput,
     persistent_state: str,
 ) -> None:
     if persistent_state == "setup":
-        state.get_setup_at.return_value = datetime(2026, 8, 6, 10, 30)
+        state.setup_at = datetime(2026, 8, 6, 10, 30)
     else:
-        state.has_tenants.return_value = True
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+        state.tenants = True
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     with pytest.raises(SetupAlreadyCompletedError):
-        service.initialize(setup_input, initialization_validated=False)
+        service.initialize(setup_input, session_validated=False)
 
-    accounts.provision.assert_not_called()
+    assert accounts.provisioned is None
 
 
 def test_initialize_requires_initialization_validation(
-    state: Mock,
-    accounts: Mock,
-    lock: Mock,
+    state: Installation,
+    accounts: Accounts,
+    lock: TrackingLock,
     setup_input: SetupInput,
 ) -> None:
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     with pytest.raises(InitializationValidationRequiredError):
-        service.initialize(setup_input, initialization_validated=False)
+        service.initialize(setup_input, session_validated=False)
 
-    accounts.provision.assert_not_called()
+    assert accounts.provisioned is None
 
 
 def test_initialize_normalizes_email_and_provisions_account(
-    state: Mock,
-    accounts: Mock,
-    lock: Mock,
+    state: Installation,
+    accounts: Accounts,
+    lock: TrackingLock,
     setup_input: SetupInput,
 ) -> None:
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
-    service.initialize(setup_input, initialization_validated=True)
+    service.initialize(setup_input, session_validated=True)
 
-    accounts.provision.assert_called_once_with(
-        SetupInput(
-            email="admin@example.com",
-            name="Admin",
-            password="Passw0rd1",
-            ip_address="203.0.113.7",
-            language="en-US",
-        )
+    assert accounts.provisioned == SetupInput(
+        email="admin@example.com",
+        name="Admin",
+        password="Passw0rd1",
+        ip_address="203.0.113.7",
+        language="en-US",
     )
-    lock.acquire.assert_called_once_with()
+    assert lock.exited
 
 
-def test_initialize_reads_and_writes_only_while_holding_lock(
-    state: Mock,
-    accounts: Mock,
+def test_validated_initialize_reads_and_writes_only_while_holding_lock(
     setup_input: SetupInput,
 ) -> None:
     lock = TrackingLock()
 
-    def get_setup_at() -> None:
-        assert lock.inside
+    class LockedInstallation(Installation):
+        @override
+        def get_setup_at(self) -> None:
+            assert lock.inside
 
-    def has_tenants() -> bool:
-        assert lock.inside
-        return False
+        @override
+        def has_tenants(self) -> bool:
+            assert lock.inside
+            return False
 
-    def provision(_setup: SetupInput) -> None:
-        assert lock.inside
+    class LockedAccounts(Accounts):
+        @override
+        def provision(self, setup: SetupInput) -> None:
+            assert lock.inside
+            super().provision(setup)
 
-    state.get_setup_at.side_effect = get_setup_at
-    state.has_tenants.side_effect = has_tenants
-    accounts.provision.side_effect = provision
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    state = LockedInstallation()
+    accounts = LockedAccounts()
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
-    service.initialize(setup_input, initialization_validated=True)
+    service.initialize(setup_input, session_validated=True)
 
     assert lock.exited
 
 
 def test_initialize_does_not_read_or_write_when_lock_acquisition_fails(
-    state: Mock,
-    accounts: Mock,
+    state: Installation,
+    accounts: Accounts,
     setup_input: SetupInput,
 ) -> None:
     error = TimeoutError("lock acquisition timed out")
-    service = SetupService(
+    service = _service(
         state=state,
         accounts=accounts,
         lock=FailingLock(error),
@@ -222,26 +265,26 @@ def test_initialize_does_not_read_or_write_when_lock_acquisition_fails(
     )
 
     with pytest.raises(TimeoutError, match="lock acquisition timed out") as raised:
-        service.initialize(setup_input, initialization_validated=True)
+        service.initialize(setup_input, session_validated=True)
 
     assert raised.value is error
-    state.get_setup_at.assert_not_called()
-    state.has_tenants.assert_not_called()
-    accounts.provision.assert_not_called()
+    assert state.reads == 0
+    assert state.tenant_checks == 0
+    assert accounts.provisioned is None
 
 
 def test_initialize_releases_lock_and_propagates_provision_failure(
-    state: Mock,
-    accounts: Mock,
+    state: Installation,
+    accounts: Accounts,
     setup_input: SetupInput,
 ) -> None:
     lock = TrackingLock()
     error = RuntimeError("provision failed")
-    accounts.provision.side_effect = error
-    service = SetupService(state=state, accounts=accounts, lock=lock, setup_required=True)
+    accounts.failure = error
+    service = _service(state=state, accounts=accounts, lock=lock, setup_required=True)
 
     with pytest.raises(RuntimeError, match="provision failed") as raised:
-        service.initialize(setup_input, initialization_validated=True)
+        service.initialize(setup_input, session_validated=True)
 
     assert raised.value is error
     assert lock.exited

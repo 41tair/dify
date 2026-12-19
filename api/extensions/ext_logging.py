@@ -103,24 +103,14 @@ class _TextFormatter(logging.Formatter):
         return super().format(record)
 
 
-def get_request_id() -> str:
-    """Get request ID for current request context.
-
-    Deprecated: Use core.logging.context.get_request_id() directly.
-    """
-    from core.logging.context import get_request_id as _get_request_id
-
-    return _get_request_id()
-
-
 # Backward compatibility aliases
 class RequestIdFilter(logging.Filter):
     """Deprecated: Use TraceContextFilter from core.logging.filters instead."""
 
     @override
     def filter(self, record: logging.LogRecord) -> bool:
-        from core.logging.context import get_request_id as _get_request_id
-        from core.logging.context import get_trace_id as _get_trace_id
+        from machinery.logging_context import get_request_id as _get_request_id
+        from machinery.logging_context import get_trace_id as _get_trace_id
 
         record.req_id = _get_request_id()
         record.trace_id = _get_trace_id()

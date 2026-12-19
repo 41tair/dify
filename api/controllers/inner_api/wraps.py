@@ -9,9 +9,9 @@ from flask import abort, request
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.logging.context import get_request_id, get_trace_id
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from models.model import EndUser
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 

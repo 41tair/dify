@@ -5,7 +5,7 @@ import pytest
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 
-from core.logging.context import clear_request_context
+from machinery.logging_context import clear_request_context
 from models import Account
 from tests.helpers.unit.config_override import config_overrides_context
 

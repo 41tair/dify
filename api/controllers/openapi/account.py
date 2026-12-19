@@ -23,11 +23,11 @@ from controllers.openapi._models import (
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckScope, CheckSubject
 from controllers.openapi.auth.subjects import AccountSubject
-from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from libs.datetime_utils import to_utc_iso
 from libs.rate_limit import RateLimit, RateLimitScope, enforce
 from machinery.context import AccountRequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountSessionNotFoundError
 from services.entities.account_access_entities import AccountSessionSnapshot, AccountWorkspaceSnapshot

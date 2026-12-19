@@ -23,9 +23,9 @@ from controllers.openapi.auth.resource_access import authenticate_resource_token
 from controllers.openapi.auth.spec import EndpointSpec, Kind
 from controllers.openapi.auth.subjects import subject_from_auth
 from core.db.session_factory import session_factory
-from core.logging.context import get_trace_id
 from enums import DeploymentEdition
 from libs.token import extract_bearer_token
+from machinery.logging_context import get_trace_id
 from services.authorization_server.contracts import InvalidToken
 
 # One answer for every rejection reason - unknown prefix, no live row, expired, another server's

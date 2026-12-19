@@ -20,10 +20,10 @@ from controllers.service_api.app.error import (
     ProviderQuotaExceededError,
 )
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from core.logging.context import get_request_id
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, TTSAudioChunk
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
+from machinery.logging_context import get_request_id
 from models.account import Tenant
 from models.enums import ApiTokenType, EndUserType
 from models.model import ApiToken, App, AppMode, AppModelConfig, EndUser

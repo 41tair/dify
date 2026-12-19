@@ -13,10 +13,10 @@ from core.app.entities.app_invoke_entities import get_credit_usage_app_type
 from core.base.tts.audio_mime import get_model_audio_mime_type
 from core.credit_usage import CreditUsageCreatedBy
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
-from core.logging.context import get_request_id
 from core.model_manager import ModelManager
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeError
+from machinery.logging_context import get_request_id
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioVoice
 from services.errors.audio import AudioProviderError, AudioVoiceUnavailableError
 

@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Sequence
 from functools import wraps
-from http import HTTPStatus
 from typing import Concatenate
 
 from flask import Response, abort, request
@@ -17,14 +16,13 @@ from controllers.console.wraps import (
     account_initialization_required,
     cloud_edition_billing_rate_limit_check,
     cloud_edition_billing_resource_check,
+    console_capability_required,
     enable_change_email,
     enterprise_license_required,
     is_allow_transfer_owner,
     setup_required,
 )
-from core.logging.context import get_request_id, get_trace_id
-from enums import DeploymentEdition
-from enums.account import TenantAccountRole
+from enums.account import AccountStatus, TenantAccountRole
 from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
 from libs.login import (
     current_account_with_tenant,
@@ -33,8 +31,13 @@ from libs.login import (
 )
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
-from models.account import AccountStatus
+from machinery.logging_context import get_request_id, get_trace_id
 from services.system_feature_service import SystemFeatureService
+
+
+def _request_trace_id() -> str | None:
+    """For a live Console request, prefer its logging trace and fall back to the caller's trace header."""
+    return get_trace_id() or request.headers.get("X-Trace-Id")
 
 
 def console_personal_account_admission[T, **P, R](
@@ -48,9 +51,7 @@ def console_personal_account_admission[T, **P, R](
         if account is None or account.status != AccountStatus.ACTIVE:
             raise Unauthorized("Active account required.")
         context = AccountRequestContext(
-            account_id=account.id,
-            request_id=get_request_id(),
-            trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
+            account_id=account.id, request_id=get_request_id(), trace_id=_request_trace_id()
         )
         return view(self, context, *args, **kwargs)
 
@@ -102,7 +103,7 @@ def console_email_registration_admission[T, **P, R](
 
 def console_account_admission[T, **P, R](
     *,
-    editions: frozenset[DeploymentEdition] | None = None,
+    capability: Callable[[], bool] | None = None,
     require_change_email_enabled: bool = False,
     require_initialized: bool = True,
     require_valid_enterprise_license: bool = False,
@@ -119,9 +120,10 @@ def console_account_admission[T, **P, R](
 ]:
     """Declare Console account admission and inject a stable RequestContext.
 
-    Checks run in a fixed order: setup, login/CSRF, optional account
-    initialization, edition, license, feature and billing/rate-limit checks, role/RBAC
-    checks, then context construction.
+    Setup and login/CSRF precede workspace account initialization, deployment
+    capability, license, feature and billing/rate-limit checks. Role and RBAC
+    checks run before context construction. For workspace-optional requests,
+    initialization is checked when resolving the signed-in account.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
@@ -134,6 +136,7 @@ def console_account_admission[T, **P, R](
     ) -> Callable[Concatenate[T, P], R | Response]:
         @wraps(view)
         def inject_request_context(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+            """After earlier gates, authorize the caller and pass only a snapshot to the view."""
             if require_active_workspace:
                 account_with_tenant = current_account_with_tenant()
                 account = account_with_tenant.account
@@ -159,7 +162,7 @@ def console_account_admission[T, **P, R](
                 account_id=account.id,
                 active_workspace_id=tenant_id,
                 request_id=get_request_id(),
-                trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
+                trace_id=_request_trace_id(),
             )
             return view(self, request_context, *args, **kwargs)
 
@@ -179,8 +182,8 @@ def console_account_admission[T, **P, R](
             admitted = bearer_feature_required(admitted)
         if require_valid_enterprise_license:
             admitted = enterprise_license_required(admitted)
-        if editions is not None:
-            admitted = enforce_edition(admitted)
+        if capability is not None:
+            admitted = console_capability_required(capability)(admitted)
         if require_initialized and require_active_workspace:
             admitted = account_initialization_required(admitted)
         admitted = login_required(admitted)
@@ -189,16 +192,5 @@ def console_account_admission[T, **P, R](
             setattr(admitted, ACCOUNT_ONLY_ADMISSION_ATTR, True)
 
         return admitted
-
-    def enforce_edition(
-        admitted: Callable[Concatenate[T, P], R | Response],
-    ) -> Callable[Concatenate[T, P], R | Response]:
-        @wraps(admitted)
-        def checked(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
-            if editions is not None and dify_config.DEPLOYMENT_EDITION not in editions:
-                abort(HTTPStatus.NOT_FOUND)
-            return admitted(self, *args, **kwargs)
-
-        return checked
 
     return decorator

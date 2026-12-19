@@ -9,9 +9,9 @@ from core.app.apps.base_app_generate_response_converter import (
     ModerationUnavailableHTTPError,
     moderation_http_exception,
 )
-from core.logging.context import get_request_id
 from libs.exception import BaseHTTPException
 from libs.external_api import ExternalApi
+from machinery.logging_context import get_request_id
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.errors.base import NoPermissionError
 from services.moderation_invocation_errors import (

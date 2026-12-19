@@ -196,7 +196,7 @@ def init_app(app: DifyApp, *, external_agent_worker: bool = False) -> Celery:
 
     class FlaskTask(Task):
         def __call__(self, *args: object, **kwargs: object) -> object:
-            from core.logging.context import init_request_context
+            from machinery.logging_context import init_request_context
 
             with app.app_context():
                 # Initialize logging context for this task (similar to before_request in Flask)

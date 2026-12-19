@@ -17,7 +17,7 @@ from controllers.console.billing.error import (
 )
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
@@ -27,6 +27,7 @@ from machinery.context import RequestContext
 from models.account import TenantAccountRole
 from services.billing_client import billing
 from services.errors.billing import UnknownErrorReason
+from services.system_feature_service import SystemFeatureService
 
 _BILLING_PORTAL_ALLOWED_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})
 
@@ -135,7 +136,7 @@ class Subscription(Resource):
         console_ns.models[BillingUnavailableErrorResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.has_account_billing,
         allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES,
     )
     @model_validate(SubscriptionQuery)
@@ -167,7 +168,7 @@ class Invoices(Resource):
         console_ns.models[BillingUnavailableErrorResponse.__name__],
     )
     @console_account_admission(
-        editions=frozenset({DeploymentEdition.CLOUD}),
+        capability=SystemFeatureService.has_account_billing,
         allowed_roles=_BILLING_PORTAL_ALLOWED_ROLES,
     )
     def get(self, request_context: RequestContext):
