@@ -2136,7 +2136,7 @@ forbidden_modules =
     services.plugin.model_invocation
     services.plugin.node_invocation
     services.plugin.tool_invocation
-    services.plugin.upload_signature
+    adapters.files.signature
     sqlalchemy
     tasks
 allow_indirect_imports = True
@@ -2162,7 +2162,7 @@ forbidden_modules =
     repositories
     services.plugin.encryption_gateway
     services.plugin.model_gateway
-    services.plugin.upload_signature
+    adapters.files.signature
     sqlalchemy
     tasks
     werkzeug
@@ -2178,7 +2178,7 @@ source_modules =
     services.plugin.model_gateway
     services.plugin.node_invocation
     services.plugin.tool_invocation
-    services.plugin.upload_signature
+    adapters.files.signature
 forbidden_modules =
     controllers
     core.db

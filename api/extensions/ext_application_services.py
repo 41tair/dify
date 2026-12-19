@@ -112,7 +112,6 @@ from extensions.ext_storage import storage
 from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
-from models.model import EndUser
 from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
