@@ -11,8 +11,8 @@ from uuid import UUID, uuid4
 
 import yaml
 
+from enums.app import AppMode
 from machinery.context import RequestContext
-from models.model import AppMode
 from services.agent.errors import InvalidRosterAgentPackageError
 from services.agent.roster_package_entities import RosterAgentPackageExport
 from services.app_tracing_config_service import AppTraceSettings
@@ -119,10 +119,6 @@ class ConsoleApps(Protocol):
 
     def set_api_enabled(self, context: RequestContext, app_id: str, enabled: bool) -> AppChange: ...
 
-    def access_ready(self, context: RequestContext, app_id: str) -> bool: ...
-
-    def agent_role(self, context: RequestContext, app_id: str) -> str | None: ...
-
     def set_starred(self, context: RequestContext, app_id: str, starred: bool) -> None: ...
 
     def get_reference(self, context: RequestContext, app_id: str) -> AppReference: ...
@@ -226,14 +222,6 @@ class ConsoleAppService:
         self._creators = creators
         self._tracing = tracing
         self._lifecycle = lifecycle
-
-    def access_ready(self, context: RequestContext, app_id: str) -> bool:
-        """Whether an agent app has a published version its web app and Service API can serve."""
-        return self._apps.access_ready(context, app_id)
-
-    def agent_role(self, context: RequestContext, app_id: str) -> str | None:
-        """The role of an agent app's backing agent; None for other apps."""
-        return self._apps.agent_role(context, app_id)
 
     def import_app(self, context: RequestContext, params: AppImportParams, *, source: BinaryIO | None = None) -> Import:
         if source is not None:

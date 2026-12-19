@@ -8,7 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from models.model import AppMode, IconType
+from enums import IconType
+from enums.app import AppMode
 from services.entities.app_list_entities import AppListMode, AppListSortBy
 from services.entities.dsl_entities import DslImportWarning
 
@@ -207,6 +208,18 @@ class AppExportOptions:
     workflow_id: str | None = None
     version_id: UUID | None = None
     preserve_agent_bindings: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceApiSettings:
+    enable_api: bool
+    access_ready: bool
+    api_rpm: int
+    api_rph: int
+
+    @property
+    def enabled(self) -> bool:
+        return self.enable_api and self.access_ready
 
 
 @dataclass(frozen=True, slots=True)

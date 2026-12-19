@@ -4,9 +4,9 @@ from typing import Any, cast
 
 from sqlalchemy.orm import Session
 
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from core.agent.entities import AgentEntity
 from core.app.app_config.base_app_config_manager import BaseAppConfigManager
-from core.app.app_config.common.sensitive_word_avoidance.manager import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.easy_ui_based_app.agent.manager import AgentConfigManager
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
 from core.app.app_config.easy_ui_based_app.model_config.manager import ModelConfigManager
@@ -14,11 +14,13 @@ from core.app.app_config.easy_ui_based_app.prompt_template.manager import Prompt
 from core.app.app_config.easy_ui_based_app.variables.manager import BasicVariablesConfigManager
 from core.app.app_config.entities import EasyUIBasedAppConfig, EasyUIBasedAppModelConfigFrom
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
-from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
-from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
-from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 from core.entities.agent_entities import PlanningStrategy
+from domain.app.features import (
+    OpeningStatementConfigManager,
+    RetrievalResourceConfigManager,
+    SpeechToTextConfigManager,
+    TextToSpeechConfigManager,
+)
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )

@@ -21,7 +21,6 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 from core.plugin.entities.plugin import PluginDependency
 from core.workflow.llm_environment_variable import (
     LLMEnvironmentVariable,
@@ -31,6 +30,7 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
+from domain.app.features import TextToSpeechConfigManager
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )

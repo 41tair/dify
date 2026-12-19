@@ -553,18 +553,6 @@ class TestModerationFactoryIntegration:
         assert result.flagged is False
         mock_instance.moderation_for_inputs.assert_called_once()
 
-    @patch("core.moderation.factory.code_based_extension", autospec=True)
-    def test_factory_validate_config_delegates(self, mock_extension: Mock) -> None:
-        """Test ModerationFactory.validate_config delegates to extension."""
-        from core.moderation.factory import ModerationFactory
-
-        mock_class = MagicMock()
-        mock_extension.extension_class.return_value = mock_class
-
-        ModerationFactory.validate_config("keywords", "tenant", {"test": "config"})
-
-        mock_class.validate_config.assert_called_once()
-
 
 class TestModerationBase:
     """Test suite for base moderation classes and enums."""

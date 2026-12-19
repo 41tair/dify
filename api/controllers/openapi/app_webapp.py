@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http import HTTPStatus
 from typing import Final
+from uuid import UUID
 
 from flask_restx import Resource
 
@@ -27,7 +28,6 @@ from controllers.openapi._models import (
     WorkflowWebApp,
     WorkflowWebAppPatch,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     ADMIN_ROLES,
     EDITOR_ROLES,
@@ -36,7 +36,8 @@ from controllers.openapi.auth.requirements import (
     CheckWebAppAuthEnterprise,
     account_settings_guards,
 )
-from models import AppMode
+from enums.app import AppMode
+from machinery.context import RequestContext
 
 _SITE_READ: Final = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 _SITE_WRITE: Final = RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp())
@@ -59,6 +60,7 @@ _ACCESS_SET_EXAMPLE: Final = Example(
 @openapi_ns.route("/apps/<string:app_id>/webapp/workflow")
 class WorkflowWebAppApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp.workflow",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -67,10 +69,11 @@ class WorkflowWebAppApi(Resource):
         requirements=account_settings_guards(_SITE_READ, scope=Scope.APPS_READ, modes=(AppMode.WORKFLOW,), roles=None),
         returns=(HTTPStatus.OK, WorkflowWebApp, "Web app"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp(ctx, WorkflowWebApp)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp(ctx, str(UUID(app_id)), WorkflowWebApp)
 
     @endpoint(
+        context="workspace",
         op="set.webapp.workflow",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -82,13 +85,14 @@ class WorkflowWebAppApi(Resource):
         body=WorkflowWebAppPatch,
         returns=(HTTPStatus.OK, WorkflowWebApp, "Web app"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: WorkflowWebAppPatch):
-        return settings.update_webapp(ctx, body, WorkflowWebApp)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: WorkflowWebAppPatch):
+        return settings.webapp(ctx, str(UUID(app_id)), WorkflowWebApp, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/advanced-chat")
 class AdvancedChatWebAppApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp.advanced_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -99,10 +103,11 @@ class AdvancedChatWebAppApi(Resource):
         ),
         returns=(HTTPStatus.OK, AdvancedChatWebApp, "Web app"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp(ctx, AdvancedChatWebApp)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp(ctx, str(UUID(app_id)), AdvancedChatWebApp)
 
     @endpoint(
+        context="workspace",
         op="set.webapp.advanced_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -114,13 +119,14 @@ class AdvancedChatWebAppApi(Resource):
         body=AdvancedChatWebAppPatch,
         returns=(HTTPStatus.OK, AdvancedChatWebApp, "Web app"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: AdvancedChatWebAppPatch):
-        return settings.update_webapp(ctx, body, AdvancedChatWebApp)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: AdvancedChatWebAppPatch):
+        return settings.webapp(ctx, str(UUID(app_id)), AdvancedChatWebApp, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/chat")
 class ChatWebAppApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp.chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -129,10 +135,11 @@ class ChatWebAppApi(Resource):
         requirements=account_settings_guards(_SITE_READ, scope=Scope.APPS_READ, modes=(AppMode.CHAT,), roles=None),
         returns=(HTTPStatus.OK, ChatWebApp, "Web app"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp(ctx, ChatWebApp)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp(ctx, str(UUID(app_id)), ChatWebApp)
 
     @endpoint(
+        context="workspace",
         op="set.webapp.chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -144,13 +151,14 @@ class ChatWebAppApi(Resource):
         body=ChatWebAppPatch,
         returns=(HTTPStatus.OK, ChatWebApp, "Web app"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ChatWebAppPatch):
-        return settings.update_webapp(ctx, body, ChatWebApp)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ChatWebAppPatch):
+        return settings.webapp(ctx, str(UUID(app_id)), ChatWebApp, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/agent-chat")
 class AgentChatWebAppApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp.agent_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -161,10 +169,11 @@ class AgentChatWebAppApi(Resource):
         ),
         returns=(HTTPStatus.OK, ChatWebApp, "Web app"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp(ctx, ChatWebApp)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp(ctx, str(UUID(app_id)), ChatWebApp)
 
     @endpoint(
+        context="workspace",
         op="set.webapp.agent_chat",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -176,13 +185,14 @@ class AgentChatWebAppApi(Resource):
         body=ChatWebAppPatch,
         returns=(HTTPStatus.OK, ChatWebApp, "Web app"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ChatWebAppPatch):
-        return settings.update_webapp(ctx, body, ChatWebApp)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ChatWebAppPatch):
+        return settings.webapp(ctx, str(UUID(app_id)), ChatWebApp, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/completion")
 class CompletionWebAppApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp.completion",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -193,10 +203,11 @@ class CompletionWebAppApi(Resource):
         ),
         returns=(HTTPStatus.OK, WebApp, "Web app"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp(ctx, WebApp)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp(ctx, str(UUID(app_id)), WebApp)
 
     @endpoint(
+        context="workspace",
         op="set.webapp.completion",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -208,13 +219,14 @@ class CompletionWebAppApi(Resource):
         body=WebAppPatch,
         returns=(HTTPStatus.OK, WebApp, "Web app"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: WebAppPatch):
-        return settings.update_webapp(ctx, body, WebApp)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: WebAppPatch):
+        return settings.webapp(ctx, str(UUID(app_id)), WebApp, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/agent")
 class AgentWebAppApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -225,10 +237,11 @@ class AgentWebAppApi(Resource):
         ),
         returns=(HTTPStatus.OK, AgentWebApp, "Web app"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.agent_webapp(ctx)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp(ctx, str(UUID(app_id)), AgentWebApp)
 
     @endpoint(
+        context="workspace",
         op="set.webapp.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -240,13 +253,14 @@ class AgentWebAppApi(Resource):
         body=ChatWebAppPatch,
         returns=(HTTPStatus.OK, AgentWebApp, "Web app"),
     )
-    def patch(self, ctx: Context, app_id: str, *, body: ChatWebAppPatch):
-        return settings.update_agent_webapp(ctx, body)
+    def patch(self, ctx: RequestContext, app_id: str, *, body: ChatWebAppPatch):
+        return settings.webapp(ctx, str(UUID(app_id)), AgentWebApp, patch=body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp/agent:reset")
 class AgentWebAppResetApi(Resource):
     @endpoint(
+        context="workspace",
         op="reset.webapp.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -258,13 +272,14 @@ class AgentWebAppResetApi(Resource):
         ),
         returns=(HTTPStatus.OK, WebAppToken, "New URL token"),
     )
-    def post(self, ctx: Context, app_id: str):
-        return settings.reset_webapp(ctx)
+    def post(self, ctx: RequestContext, app_id: str):
+        return settings.reset_webapp(ctx, str(UUID(app_id)))
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp-access/agent")
 class AgentWebAppAccessApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp_access.agent",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -276,10 +291,11 @@ class AgentWebAppAccessApi(Resource):
         ),
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp_access(ctx)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp_access(str(UUID(app_id)))
 
     @endpoint(
+        context="workspace",
         op=SET_AGENT_WEBAPP_ACCESS_OP,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -294,13 +310,14 @@ class AgentWebAppAccessApi(Resource):
         body=WebAppAccessPayload,
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
-    def put(self, ctx: Context, app_id: str, *, body: WebAppAccessPayload):
-        return settings.update_webapp_access(ctx, body)
+    def put(self, ctx: RequestContext, app_id: str, *, body: WebAppAccessPayload):
+        return settings.update_webapp_access(str(UUID(app_id)), body)
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp:reset")
 class WebAppResetApi(Resource):
     @endpoint(
+        context="workspace",
         op="reset.webapp",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -312,13 +329,14 @@ class WebAppResetApi(Resource):
         ),
         returns=(HTTPStatus.OK, WebAppToken, "New URL token"),
     )
-    def post(self, ctx: Context, app_id: str):
-        return settings.reset_webapp(ctx)
+    def post(self, ctx: RequestContext, app_id: str):
+        return settings.reset_webapp(ctx, str(UUID(app_id)))
 
 
 @openapi_ns.route("/apps/<string:app_id>/webapp-access")
 class WebAppAccessApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.webapp_access",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -330,10 +348,11 @@ class WebAppAccessApi(Resource):
         ),
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return settings.webapp_access(ctx)
+    def get(self, ctx: RequestContext, app_id: str):
+        return settings.webapp_access(str(UUID(app_id)))
 
     @endpoint(
+        context="workspace",
         op=SET_WEBAPP_ACCESS_OP,
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -348,5 +367,5 @@ class WebAppAccessApi(Resource):
         body=WebAppAccessPayload,
         returns=(HTTPStatus.OK, WebAppAccess, "Web-app access"),
     )
-    def put(self, ctx: Context, app_id: str, *, body: WebAppAccessPayload):
-        return settings.update_webapp_access(ctx, body)
+    def put(self, ctx: RequestContext, app_id: str, *, body: WebAppAccessPayload):
+        return settings.update_webapp_access(str(UUID(app_id)), body)

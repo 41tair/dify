@@ -18,7 +18,6 @@ from core.app.app_config.entities import (
     EasyUIBasedAppModelConfigFrom,
     ModelConfigEntity,
     PromptTemplateEntity,
-    SensitiveWordAvoidanceEntity,
     WorkflowUIBasedAppConfig,
 )
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
@@ -55,6 +54,7 @@ from core.moderation.factory import get_app_moderation
 from core.moderation.input_moderation import InputModeration
 from core.moderation.output_moderation import ModerationRule as OutputModerationRule
 from core.moderation.output_moderation import OutputModeration
+from domain.app.moderation import SensitiveWordAvoidanceEntity
 from enums import DeploymentEdition
 from enums.provider import ProviderQuotaType
 from events.message_event import message_was_created

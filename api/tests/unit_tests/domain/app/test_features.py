@@ -1,10 +1,12 @@
 import pytest
 
-from core.app.app_config.entities import TextToSpeechEntity
-from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
-from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
-from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
+from domain.app.features import (
+    OpeningStatementConfigManager,
+    RetrievalResourceConfigManager,
+    SpeechToTextConfigManager,
+    TextToSpeechConfigManager,
+    TextToSpeechEntity,
+)
 
 
 class TestAdditionalFeatureManagers:

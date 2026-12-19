@@ -85,6 +85,7 @@ from services.app.console_admission import require_app_mode
 from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
 from services.app.draft_definition_contracts import DraftDefinitionApps
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
+from services.app.settings import SettingsQueries
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_tracing_config_service import AppTraceSettings
 from services.consumer_service import (
@@ -113,6 +114,7 @@ from services.entities.app_entities import (
     CreateAppParams,
     RecentAppListItem,
     RecentAppMode,
+    ServiceApiSettings,
     StarredAppListParams,
     UpdateAppParams,
 )
@@ -223,7 +225,9 @@ def console_app_actor(session: Session, context: RequestContext) -> Account:
     return account
 
 
-class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerReader, DraftDefinitionApps):
+class ConsoleAppRepository(
+    ConsoleApps, SettingsQueries, DiscoveryApps, RelatedApps, DraftOwnerReader, DraftDefinitionApps
+):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
@@ -793,6 +797,18 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
             changed = app.enable_api != enabled
             app = self.update_app_api_status(app, enabled, account_id=context.account_id, session=session)
             return AppChange(app_record(app, session=session, projection="detail"), changed)
+
+    @override
+    def service_api_settings(self, context: RequestContext, app_id: str) -> ServiceApiSettings:
+        """Read stored limits and publication readiness for one visible app in its owner workspace."""
+        with self._session_factory() as session:
+            app = require_console_app(session, context, app_id)
+            return ServiceApiSettings(
+                enable_api=app.enable_api,
+                access_ready=is_agent_app_access_ready(session, app),
+                api_rpm=app.api_rpm or 0,
+                api_rph=app.api_rph or 0,
+            )
 
     @override
     def access_ready(self, context: RequestContext, app_id: str) -> bool:

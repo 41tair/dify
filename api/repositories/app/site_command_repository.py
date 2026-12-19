@@ -43,7 +43,7 @@ class AppSiteCommandRepository(AppSiteStore):
         changes: AppSiteChanges,
     ) -> AppSiteCommandResult:
         with self._session_factory.begin() as session:
-            site = self._get_site(session, workspace_id, app_id)
+            site, mode = self._get_site(session, workspace_id, app_id)
             previous_icon_id = site.icon if site.icon_type == IconType.IMAGE else None
             for field_name, value in asdict(changes).items():
                 if value is not None:
@@ -60,7 +60,7 @@ class AppSiteCommandRepository(AppSiteStore):
             site.updated_by = actor_id
             site.updated_at = naive_utc_now()
             session.flush()
-            return self._to_command_result(site)
+            return self._to_command_result(site, mode)
 
     @override
     def reset_access_token(
@@ -71,24 +71,24 @@ class AppSiteCommandRepository(AppSiteStore):
         actor_id: str,
     ) -> AppSiteCommandResult:
         with self._session_factory.begin() as session:
-            site = self._get_site(session, workspace_id, app_id)
+            site, mode = self._get_site(session, workspace_id, app_id)
             site.code = Site.generate_code(16, session=session)
             site.updated_by = actor_id
             site.updated_at = naive_utc_now()
             session.flush()
-            return self._to_command_result(site)
+            return self._to_command_result(site, mode)
 
     @staticmethod
-    def _get_site(session: Session, workspace_id: str, app_id: str) -> Site:
-        site = session.scalar(
-            select(Site)
+    def _get_site(session: Session, workspace_id: str, app_id: str) -> tuple[Site, str]:
+        row = session.execute(
+            select(Site, App.mode)
             .join(App, App.id == Site.app_id)
             .where(*_console_app_conditions(workspace_id, app_id))
             .limit(1)
             .with_for_update()
-        )
-        if site is not None:
-            return site
+        ).one_or_none()
+        if row is not None:
+            return row[0], row[1]
 
         app_exists = session.scalar(select(App.id).where(*_console_app_conditions(workspace_id, app_id)).limit(1))
         if app_exists is None:
@@ -96,9 +96,10 @@ class AppSiteCommandRepository(AppSiteStore):
         raise AppSiteNotFoundError
 
     @staticmethod
-    def _to_command_result(site: Site) -> AppSiteCommandResult:
+    def _to_command_result(site: Site, mode: str) -> AppSiteCommandResult:
         return AppSiteCommandResult(
             app_id=site.app_id,
+            app_mode=mode,
             code=site.code,
             title=site.title,
             icon=site.icon,

@@ -42,6 +42,8 @@ from extensions.application_services.app import (
     build_app_definitions,
     build_app_scoped_end_users,
     build_app_services,
+    build_app_settings,
+    build_app_sites,
     build_service_api_services,
     build_web_app_runtime,
     build_workflow_test_credentials,
@@ -133,7 +135,6 @@ from repositories.annotation_repository import AnnotationRepository
 from repositories.api_based_extension_repository import APIBasedExtensionRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.mcp_server_repository import AppMCPServerRepository
-from repositories.app.site_command_repository import AppSiteCommandRepository
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
@@ -200,6 +201,7 @@ from services.api_based_extension_application_service import APIBasedExtensionAp
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_server_service import AppMCPServerService
+from services.app.settings import AppSettingsService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
 from services.app_definition_query_service import AppDefinitionQueryService
@@ -434,6 +436,7 @@ class ApplicationServices:
     app_mcp_servers: AppMCPServerService
     app_preview_details: AppPreviewDetails
     app_previews: AppPreviewQueryService
+    app_settings: AppSettingsService
     app_sites: AppSiteService
     conversation_variables: ConversationVariableQuery
     conversation_variable_commands: ConversationVariableCommandService
@@ -675,6 +678,7 @@ def build_application_services(
         provider=tracing.provider_configs,
     )
     messages = MessageRepository(session_factory=database_client)
+    app_sites = build_app_sites(database_client=database_client)
     apps = build_app_services(
         messages=messages,
         webapp_access=webapp_access,
@@ -1017,9 +1021,8 @@ def build_application_services(
             is_previewable=recommended_app_queries.is_previewable,
             redact_agent_composer=redact_published_agent_composer,
         ),
-        app_sites=AppSiteService(
-            sites=AppSiteCommandRepository(session_factory=database_client),
-        ),
+        app_settings=build_app_settings(console=apps.console, repository=console_apps, sites=app_sites),
+        app_sites=app_sites,
         conversation_variables=conversation_variables,
         conversation_variable_commands=build_conversation_variable_commands(variables=conversation_variables),
         app_api_keys=build_app_api_key_service(database_client=database_client),

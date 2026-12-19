@@ -2,15 +2,15 @@ from typing import Any, cast
 
 from sqlalchemy.orm import Session
 
+from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.base_app_config_manager import BaseAppConfigManager
-from core.app.app_config.common.sensitive_word_avoidance.manager import SensitiveWordAvoidanceConfigManager
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
 from core.app.app_config.easy_ui_based_app.model_config.manager import ModelConfigManager
 from core.app.app_config.easy_ui_based_app.prompt_template.manager import PromptTemplateConfigManager
 from core.app.app_config.easy_ui_based_app.variables.manager import BasicVariablesConfigManager
 from core.app.app_config.entities import EasyUIBasedAppConfig, EasyUIBasedAppModelConfigFrom
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
+from domain.app.features import TextToSpeechConfigManager
 from domain.conversation.more_like_this import MoreLikeThisConfigManager
 from models.model import AnnotationReplyConfig, App, AppMode, AppModelConfig, AppModelConfigDict
 
