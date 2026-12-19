@@ -24,6 +24,7 @@ from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictErr
 from services.app.settings import ConsoleOnlyAccessModeError, PublicAccessDisabledError
 from services.app_site_service import AppSiteAppNotFoundError, AppSiteChanges, AppSiteNotFoundError
 from services.entities.app_entities import AppFieldChanges
+from services.errors.app import ConsoleAppNotFoundError
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 
 REGULAR_MODES: Final = (
@@ -66,6 +67,8 @@ def app_info[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, 
     changes = None if patch is None else cast(AppFieldChanges, patch.model_dump(exclude_unset=True, exclude_none=True))
     try:
         app, role = application_services().app_settings.info(ctx, app_id, changes=changes)
+    except ConsoleAppNotFoundError as error:
+        raise NotFound(str(error)) from error
     except AgentAppNameConflictError as error:
         raise AgentNameConflictError from error
     return model.model_validate({**asdict(app), "role": role})
@@ -74,6 +77,8 @@ def app_info[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, 
 def service_api[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, enabled: bool | None = None) -> T:
     try:
         state = application_services().app_settings.service_api(ctx, app_id, enabled=enabled)
+    except ConsoleAppNotFoundError as error:
+        raise NotFound(str(error)) from error
     except AgentAppAccessNotReadyError as error:
         raise AgentAccessNotReadyError from error
     return model.model_validate(
@@ -93,7 +98,7 @@ def webapp[T: BaseModel](ctx: RequestContext, app_id: str, model: type[T], *, pa
         result = application_services().app_settings.webapp(
             ctx, app_id, changes=AppSiteChanges(**fields) if fields else None, enabled=patch.enabled if patch else None
         )
-    except (AppSiteNotFoundError, AppSiteAppNotFoundError) as error:
+    except (AppSiteNotFoundError, AppSiteAppNotFoundError, ConsoleAppNotFoundError) as error:
         raise NotFound(str(error)) from error
     except AgentAppAccessNotReadyError as error:
         raise AgentAccessNotReadyError from error

@@ -5,13 +5,15 @@ from http import HTTPStatus
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import NotFound
 
 from controllers.openapi import _app_settings
 from controllers.openapi._app_settings import WebAppPath
 from controllers.openapi._errors import WebAppAccessModeConsoleOnly, WebAppAccessUnavailable, WebAppPublicAccessDisabled
-from controllers.openapi._models import WebAppAccessPayload
+from controllers.openapi._models import AppSettingsInfo, ServiceApi, WebApp, WebAppAccessPayload
 from enums import WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
+from machinery.context import RequestContext
 from models import AppMode
 from models.agent import AgentSource
 from models.enums import CustomizeTokenStrategy
@@ -262,3 +264,18 @@ def test_webapp_patch_and_token_rotation_keep_site_fields(
     assert token
     assert token != "old"
     assert rotated.get_json()["url"] == f"https://apps.example.com/workflow/{token}"
+
+
+def test_settings_translate_missing_app_after_admission(
+    account_application_services: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When an admitted app disappears, all three cards must return the same missing-resource status."""
+    monkeypatch.setattr(_app_settings, "application_services", lambda: account_application_services)
+    context = RequestContext("read", None, str(uuid.uuid4()), str(uuid.uuid4()))
+    missing = str(uuid.uuid4())
+    with pytest.raises(NotFound):
+        _app_settings.app_info(context, missing, AppSettingsInfo)
+    with pytest.raises(NotFound):
+        _app_settings.service_api(context, missing, ServiceApi)
+    with pytest.raises(NotFound):
+        _app_settings.webapp(context, missing, WebApp)
