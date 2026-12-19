@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import Session as SqlSession
+from sqlalchemy.orm import sessionmaker
 
 from domain.dify_builder.errors import ConflictError
 from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session, Turn
 from domain.dify_builder.state import PcState
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.dify_builder import DifyBuilderSession as DomainRow
@@ -407,17 +409,23 @@ def test_actual_action_stream_closes_on_stop_of_blocked_command(
 
 
 def test_actual_wired_command_stream_reads_after_request_context_teardown(
-    repo: SqlDifyBuilderRepository, monkeypatch: pytest.MonkeyPatch
+    repo: SqlDifyBuilderRepository,
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
+    sqlite_session_factory: sessionmaker[SqlSession],
 ) -> None:
     from flask import Flask, current_app
     from flask_sqlalchemy import SQLAlchemy
 
+    from adapters import dify_builder as request_guard
     from domain.dify_builder.models import Action
     from extensions.application_services import dify_builder as wiring
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
     s = seed(repo, PcState.BUILD_PLAN_APPROVAL)
     app = Flask("task-control-stream")
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite://"
+    monkeypatch.setattr(request_guard, "db", SQLAlchemy(app))
 
     class Subscription:
         def receive(self, timeout: float | None = 0.1) -> bytes | None:
@@ -428,9 +436,6 @@ def test_actual_wired_command_stream_reads_after_request_context_teardown(
             pass
 
     lock = FakeSessionLock()
-    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite://"
-    database = SQLAlchemy(app)
-    monkeypatch.setattr(wiring, "db", database)
     monkeypatch.setattr(wiring, "SqlDifyBuilderRepository", lambda _: repo)
     monkeypatch.setattr(wiring, "session_lock", lock)
     monkeypatch.setattr(wiring, "_enqueue", lambda *_: None)
@@ -439,9 +444,8 @@ def test_actual_wired_command_stream_reads_after_request_context_teardown(
         assert current_app.app_context().app is app
         return app.name
 
-    monkeypatch.setattr(wiring, "authorize_builder_app", read_revision)
-    monkeypatch.setattr(wiring, "_get_app_revision", read_revision)
-    monkeypatch.setattr(wiring, "_get_verification_identity", lambda *_: (read_revision(), "graph"))
+    monkeypatch.setattr(wiring, "_authorizer", lambda *_: read_revision)
+    monkeypatch.setattr(WorkflowServiceDifyPort, "read_graph", lambda *_: ({}, read_revision()))
     policy_admissions: list[Actor] = []
 
     def admit_cognition(actor: Actor, requested: Graph | None) -> Graph:
@@ -453,11 +457,13 @@ def test_actual_wired_command_stream_reads_after_request_context_teardown(
         policy_admissions.append(actor)
         return requested or {"provider": "openai", "name": "gpt", "mode": "chat", "completion_params": {}}
 
-    monkeypatch.setattr(wiring, "select_cognition_config", admit_cognition)
+    monkeypatch.setattr(wiring, "select_config", lambda actor, requested, **_: admit_cognition(actor, requested))
     monkeypatch.setattr(wiring.progress_bus, "subscribe", lambda *_: Subscription())
     monkeypatch.setattr(wiring.progress_bus, "publish_native_change", lambda *_: None)
     with app.test_request_context("/"):
-        service = wiring.build_service()
+        service = wiring.build_builder_console(
+            sqlite_session_factory, application_service_graph.rbac.queries, app.app_context
+        ).sessions
         stream = service.submit_action_stream(
             s.id, _actor(), Action(kind="approve_repair", base_version=1, base_app_revision=app.name)
         )

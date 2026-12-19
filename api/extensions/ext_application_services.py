@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import cast
@@ -263,6 +264,7 @@ from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.credentials.runtime import RuntimeCredentialService
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
+from services.dify_builder.console import BuilderConsole
 from services.end_user_connections.execution import ConnectionExecutionService
 from services.end_user_connections.management import ConnectionService
 from services.end_user_connections.oauth import OAuthConnectionService
@@ -411,6 +413,7 @@ _EXTENSION_KEY = "application_services"
 
 @dataclass(frozen=True, slots=True)
 class ApplicationServices:
+    builder: BuilderConsole
     skill_reads: SkillReads
     skill_writes: SkillWrites
     skill_assistant: SkillAssistant
@@ -626,7 +629,10 @@ def build_application_services(
     deployment_edition: DeploymentEdition,
     initialization_password: str,
     redis: RedisClientWrapper,
+    builder_stream_scope: Callable[[], AbstractContextManager] | None = None,
 ) -> ApplicationServices:
+    from extensions.application_services.dify_builder import build_builder_console
+
     app_tasks = AppTaskControlService(redis_client=redis)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
@@ -940,6 +946,7 @@ def build_application_services(
     )
     return ApplicationServices(
         human_input_webhooks=webhooks,
+        builder=build_builder_console(database_client, rbac.queries, builder_stream_scope),
         skill_reads=skill_reads,
         skill_writes=skill_writes,
         skill_assistant=build_skill_assistant(writes=skill_writes),
@@ -1325,6 +1332,7 @@ def init_app(app: Flask) -> None:
     ToolManager.configure_credential_resolver(resolve_tool_credentials)
     services = build_application_services(
         database_client=get_session_maker(),
+        builder_stream_scope=app.app_context,
         deployment_edition=dify_config.DEPLOYMENT_EDITION,
         initialization_password=dify_config.INIT_PASSWORD,
         redis=redis_client,

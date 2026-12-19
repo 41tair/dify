@@ -7,7 +7,7 @@ without requiring a logged-in Flask request context.
 
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from inspect import unwrap
 from pathlib import Path
@@ -46,6 +46,7 @@ from domain.dify_builder.models import Session as DomainSession
 from domain.dify_builder.state import PcState
 from enums import DeploymentEdition
 from extensions.application_services import dify_builder as wiring
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_application_services import init_app as init_application_services
 from extensions.ext_login import login_manager
 from libs.passport import PassportService
@@ -56,6 +57,7 @@ from models.base import Base, TypeBase
 from models.model import App, AppMode, DifySetup
 from services.dify_builder import progress_bus, progress_snapshot, stream
 from services.dify_builder.application.commands import CommandSubmission
+from services.dify_builder.knowledge_spaces import KnowledgeChoice
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
 from services.enterprise.rbac_service import RBACService
@@ -141,7 +143,7 @@ def test_conversation_get_validates_query_and_returns_json_page(
         first_seq=2,
         last_seq=2,
     )
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     response = mod._conversation("s1", {"before_seq": "3", "limit": "10"}, _actor())
 
@@ -173,7 +175,7 @@ def test_conversation_get_rejects_competing_cursors(
 ) -> None:
     service = _route_service()
     mocker.patch.object(service, "get_conversation_page")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     assert mod._conversation("s1", {"before_seq": "3", "after_seq": "1"}, _actor()) == (
         {"code": "bad_request"},
@@ -255,7 +257,7 @@ def test_create_persists_session_without_dispatching(
     mocker.patch.object(service, "create_fix_session")
     prepare = mocker.patch.object(service, method_name, return_value=("s1", Action()))
     mocker.patch.object(service, "get_session_view", return_value=_session_view())
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     actor = _actor()
 
     response = mod._create(payload, actor)
@@ -306,7 +308,7 @@ def test_create_rejects_malformed_or_legacy_payload_before_service(
     mocker.patch.object(service, "prepare_fix_session")
     mocker.patch.object(service, "submit_message_command")
     mocker.patch.object(service, "submit_action_command")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     assert mod._create(payload, _actor()) == ({"code": "bad_request"}, 400)
     assert not any(
@@ -328,7 +330,7 @@ def test_create_returns_recoverable_model_error(
     mocker.patch.object(service, "prepare_build_session")
     _installed_spy_12 = installed_mock(service.prepare_build_session)
     _installed_spy_12.side_effect = ModelUnavailableError("provider credential detail")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     result = mod._create({"scenario": "build", "app_id": "a1", "goal_text": "Build it"}, _actor())
 
@@ -346,7 +348,7 @@ def test_action_returns_admission_receipt_and_resolves_action_id(
     mocker.patch.object(service, "submit_action_command")
     _installed_spy_13 = installed_mock(service.submit_action_command)
     _installed_spy_13.return_value = CommandSubmission("command-1", pending=True)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     actor = _actor()
 
     response = mod._action(
@@ -379,7 +381,7 @@ def test_action_keeps_receipt_snapshot_separate_from_raw_submission(
     mocker.patch.object(service, "submit_action_command")
     _installed_spy_16 = installed_mock(service.submit_action_command)
     _installed_spy_16.return_value = CommandSubmission("command-1", pending=True)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     raw = {"goal": "Goal {{name}} <tag>", "enabled": True}
     snapshot = {
         "interaction_kind": "form",
@@ -445,7 +447,7 @@ def test_action_rejects_malformed_or_legacy_payload_before_service(
     mocker.patch.object(service, "prepare_fix_session")
     mocker.patch.object(service, "submit_message_command")
     mocker.patch.object(service, "submit_action_command")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     assert mod._action("s1", payload, _actor()) == ({"code": "bad_request"}, 400)
     assert not any(
@@ -465,7 +467,7 @@ def test_action_maps_admission_conflict(mocker: pytest_mock.MockerFixture, monke
     mocker.patch.object(service, "submit_action_command")
     _installed_spy_18 = installed_mock(service.submit_action_command)
     _installed_spy_18.side_effect = ConflictError("stale")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     result = mod._action(
         "s1",
@@ -487,7 +489,7 @@ def test_message_returns_admission_receipt(mocker: pytest_mock.MockerFixture, mo
     mocker.patch.object(service, "submit_message_command")
     _installed_spy_19 = installed_mock(service.submit_message_command)
     _installed_spy_19.return_value = CommandSubmission("command-1", pending=True)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     actor = _actor()
 
     response = mod._message(
@@ -528,7 +530,7 @@ def test_message_rejects_malformed_or_legacy_payload_before_service(
     mocker.patch.object(service, "prepare_fix_session")
     mocker.patch.object(service, "submit_message_command")
     mocker.patch.object(service, "submit_action_command")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     assert mod._message("s1", payload, _actor()) == ({"code": "bad_request"}, 400)
     assert not any(
@@ -569,7 +571,7 @@ def test_stream_authorizes_then_subscribes_before_reading_state(
         return subscription
 
     stream = mocker.patch.object(mod, "stream_session_frames", return_value=iter(["data: {}\n\n"]))
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     monkeypatch.setattr(progress_bus, "subscribe", subscribe)
     monkeypatch.setattr(progress_snapshot, "read", read_snapshot)
 
@@ -619,7 +621,7 @@ def test_reconnect_heartbeat_recovers_without_retaining_the_request_context(
 
     _installed_spy_25 = installed_mock(service.get_session_view)
     _installed_spy_25.side_effect = read_view
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     monkeypatch.setattr(progress_bus, "subscribe", lambda _session_id: subscription)
     monkeypatch.setattr(progress_snapshot, "read", lambda **_kwargs: None)
 
@@ -650,7 +652,7 @@ def test_stream_closes_subscription_when_state_is_unavailable(
     _installed_spy_28 = installed_mock(service.get_session_view)
     _installed_spy_28.side_effect = NotFoundError("missing")
     monkeypatch.setattr(progress_bus, "subscribe", lambda _session_id: subscription)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     result = mod._stream("s1", _actor())
 
@@ -667,13 +669,16 @@ def test_stream_authorizes_before_opening_subscription(
     _installed_spy_30 = installed_mock(service.authorize_session)
     _installed_spy_30.side_effect = NotFoundError("missing")
     subscribe = mocker.patch.object(progress_bus, "subscribe")
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     assert mod._stream("s1", _actor()) == ({"code": "not_found"}, 404)
     subscribe.assert_not_called()
 
 
-def test_disabled_workspace_cannot_open_a_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_disabled_workspace_cannot_open_a_stream(
+    monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> None:
+    monkeypatch.setattr(mod, "application_services", lambda: application_service_graph)
     context = RequestContext(account_id="acc-1", active_workspace_id="ten-1", request_id="r", trace_id=None)
     monkeypatch.setattr(FeatureService, "get_features", lambda _tenant_id: FeatureModel(dify_builder_enabled=False))
 
@@ -698,10 +703,102 @@ def test_stream_closes_subscription_if_initial_progress_read_fails(monkeypatch: 
     monkeypatch.setattr(service, "get_session_view", lambda *_: processing)
     monkeypatch.setattr(progress_bus, "subscribe", lambda _: subscription)
     monkeypatch.setattr(progress_snapshot, "read", fail_read)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     with pytest.raises(RuntimeError, match="progress unavailable"):
         mod._stream("s1", _actor())
     assert subscription.closed
+
+
+def test_ping_uses_the_admitted_actor_and_reports_model_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
+) -> None:
+    calls: list[tuple[str, str, object]] = []
+
+    def probe(tenant_id: str, model_config: object, *, account_id: str) -> dict[str, object]:
+        calls.append((tenant_id, account_id, model_config))
+        raise RuntimeError("offline")
+
+    builder = replace(application_service_graph.builder, ping_model=probe)
+    monkeypatch.setattr(mod, "application_services", lambda: replace(application_service_graph, builder=builder))
+    assert mod._ping({"tenant_id": "foreign", "model_config": {"name": "demo"}}, _actor()) == (
+        {"ok": False, "error": "offline"},
+        200,
+    )
+    assert calls == [("ten-1", "acc-1", {"name": "demo"})]
+
+
+def test_knowledge_catalogue_uses_the_admitted_member_and_preserves_pagination(
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
+) -> None:
+    def search(tenant: str, account: str, query: str, page: int, limit: int) -> tuple[list[KnowledgeChoice], bool]:
+        assert (tenant, account, query, page, limit) == ("ten-1", "acc-1", "term", 2, 1)
+        return [KnowledgeChoice("space", "Guide", None)], True
+
+    builder = replace(application_service_graph.builder, search_choices=search)
+    monkeypatch.setattr(mod, "application_services", lambda: replace(application_service_graph, builder=builder))
+    with Flask(__name__).test_request_context("/?query=term&page=2&limit=1&tenant_id=foreign"):
+        result = unwrap(mod.DifyBuilderKnowledgeBasesApi.get)(object(), _actor())
+    assert result == {"data": [{"id": "space", "label": "Guide", "disabled_reason": None}], "page": 2, "has_more": True}
+
+
+def test_authenticated_stream_subscribes_without_open_sql_and_closes_on_disconnect(
+    request_sql_world: "_RequestSqlWorld",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = request_sql_world
+    subscription = _ProgressSubscription()
+    with world.client.application.app_context():
+        service = mod.application_services().builder.sessions
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
+    monkeypatch.setattr(service, "get_session_view", lambda *_: _session_view(_SESSION_ID))
+
+    def subscribe(session_id: str) -> _ProgressSubscription:
+        assert session_id == _SESSION_ID
+        world.boundaries.append(("subscribe", world.registry().in_transaction(), world.witness.count))
+        return subscription
+
+    monkeypatch.setattr(progress_bus, "subscribe", subscribe)
+    response = world.client.get(f"/console/api/dify-builder/sessions/{_SESSION_ID}/stream", buffered=False)
+    try:
+        assert response.status_code == 200
+        assert response.mimetype == "text/event-stream"
+        assert world.boundaries == [("feature", False, 0), ("subscribe", False, 0)]
+    finally:
+        response.close()
+    assert subscription.closed
+
+
+def test_stream_rechecks_transaction_after_admission_before_opening_subscription(
+    request_sql_world: "_RequestSqlWorld",
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = request_sql_world
+    monkeypatch.setattr(mod, "_sessions", lambda: mod.application_services().builder.sessions)
+    check_idle = request_guard.require_idle_request_session
+    checks: list[bool] = []
+
+    def witness_guard() -> None:
+        checks.append(world.registry().in_transaction())
+        check_idle()
+
+    monkeypatch.setattr(request_guard, "require_idle_request_session", witness_guard)
+    monkeypatch.setattr(
+        progress_bus, "subscribe", lambda _: pytest.fail("must not subscribe during an open transaction")
+    )
+
+    def feature(_tenant_id: str) -> FeatureModel:
+        world.registry.add(DifySetup(version="staged-by-another-owner"))
+        world.registry.flush()
+        return FeatureModel(dify_builder_enabled=True)
+
+    monkeypatch.setattr(FeatureService, "get_features", feature)
+    response = world.client.get(f"/console/api/dify-builder/sessions/{_SESSION_ID}/stream")
+    assert response.status_code == 500
+    assert response.mimetype != "text/event-stream"
+    assert checks == [True]
+    assert world.teardown == [(True, True, False)]
 
 
 def test_stream_rejects_open_request_transaction_without_ending_it(request_sql_world: "_RequestSqlWorld") -> None:
@@ -736,7 +833,7 @@ def test_action_resolves_confirm_through_the_option_the_client_chose(
     mocker.patch.object(service, "submit_action_command")
     _installed_spy_35 = installed_mock(service.submit_action_command)
     _installed_spy_35.return_value = CommandSubmission("command-1", pending=True)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     response = mod._action(
         "s1",
@@ -765,7 +862,7 @@ def test_action_still_accepts_a_client_posting_the_bare_action_id(
     mocker.patch.object(service, "submit_action_command")
     _installed_spy_37 = installed_mock(service.submit_action_command)
     _installed_spy_37.return_value = CommandSubmission("command-1", pending=True)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
 
     mod._action(
         "s1",
@@ -805,7 +902,7 @@ def test_conversation_result_preserves_terminal_evidence_through_derived_json(
         first_seq=0,
         last_seq=0,
     )
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     payload = json.loads(json.dumps(mod._conversation("s1", {}, _actor())))["data"][0]["payload"]
     assert payload["terminal_outputs"] == evidence
     if evidence:
@@ -828,7 +925,7 @@ def test_conversation_historical_result_keeps_missing_evidence_unavailable(
         first_seq=0,
         last_seq=0,
     )
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     response = mod._conversation("s1", {}, _actor())
     assert isinstance(response, dict)
     payload = response["data"][0]["payload"]
@@ -1009,7 +1106,6 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     registry = scoped_session(factory)
     database = _RouteDatabase(session=registry, engine=engine)
     monkeypatch.setattr(session_factory_module, "_session_maker", factory)
-    monkeypatch.setattr(wiring, "db", database)
     monkeypatch.setattr(request_guard, "db", database)
     apply_config_overrides(
         monkeypatch,
@@ -1089,7 +1185,7 @@ def request_sql_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         enqueue,
         authorize_app_fn=wiring.authorize_builder_app,
     )
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     app = Flask("dify-builder-request-sql")
     app.config["TESTING"] = True
     app.register_blueprint(console_bp)
@@ -1161,7 +1257,7 @@ def test_task_control_routes_delegate_fixed_operation_and_return_session_json(
     resume = mocker.patch.object(service, "resume_task")
     command = stop if operation == "stop" else resume
     command.return_value = _session_view(run_status=RunStatus.PAUSED)
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     resource = mod.DifyBuilderTaskStopApi if operation == "stop" else mod.DifyBuilderTaskResumeApi
     app = Flask(__name__)
     with app.test_request_context(json={"base_version": 7, "client_action_id": " control-1 "}):
@@ -1196,7 +1292,7 @@ def test_task_control_routes_delegate_fixed_operation_and_return_session_json(
 def test_task_control_invalid_payload_never_calls_service(
     operation: str, body: object, mocker: pytest_mock.MockerFixture
 ) -> None:
-    factory = mocker.patch.object(mod, "build_service", side_effect=AssertionError("service must not be built"))
+    factory = mocker.patch.object(mod, "_sessions", side_effect=AssertionError("session commands must not be accessed"))
     resource = mod.DifyBuilderTaskStopApi if operation == "stop" else mod.DifyBuilderTaskResumeApi
     with Flask(__name__).test_request_context(json=body), pytest.raises(mod.BadRequest):
         unwrap(resource.post)(object(), _actor(), "s1")
@@ -1220,7 +1316,7 @@ def test_task_control_domain_errors_raise_standard_http_errors(
     stop = mocker.patch.object(service, "stop_task")
     resume = mocker.patch.object(service, "resume_task")
     (stop if operation == "stop" else resume).side_effect = error
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     resource = mod.DifyBuilderTaskStopApi if operation == "stop" else mod.DifyBuilderTaskResumeApi
     with Flask(__name__).test_request_context(json={"base_version": 1, "client_action_id": "c"}):
         with pytest.raises(HTTPException) as raised:
@@ -1252,7 +1348,7 @@ def test_task_control_served_json_preserves_trusted_actor_and_no_request_sql(
         return _session_view(run_status=RunStatus.PAUSED)
 
     command.side_effect = control
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     response = world.client.post(
         f"/console/api/dify-builder/sessions/s1/{operation}",
         json={
@@ -1282,7 +1378,7 @@ def test_task_control_served_errors_follow_console_contract(
     resume = mocker.patch.object(service, "resume_task")
     command = stop if operation == "stop" else resume
     command.side_effect = NotFoundError("private owner") if failure == "owner" else Forbidden()
-    monkeypatch.setattr(mod, "build_service", lambda: service)
+    monkeypatch.setattr(mod, "_sessions", lambda: service)
     body = {"base_version": 3, "client_action_id": "c"}
     response = request_sql_world.client.post(
         f"/console/api/dify-builder/sessions/s1/{operation}", json=body if failure != "invalid" else {}
@@ -1300,7 +1396,7 @@ def test_task_control_requires_authentication_before_service(
     request_sql_world: _RequestSqlWorld,
     mocker: pytest_mock.MockerFixture,
 ) -> None:
-    factory = mocker.patch.object(mod, "build_service", side_effect=AssertionError("service must not be built"))
+    factory = mocker.patch.object(mod, "_sessions", side_effect=AssertionError("session commands must not be accessed"))
     request_sql_world.client.environ_base.pop("HTTP_AUTHORIZATION")
     response = request_sql_world.client.post(
         f"/console/api/dify-builder/sessions/s1/{operation}", json={"base_version": 3, "client_action_id": "c"}

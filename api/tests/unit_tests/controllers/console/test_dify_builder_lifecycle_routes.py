@@ -70,7 +70,7 @@ def test_lifecycle_routes_return_only_the_lifecycle_receipt(operation: str, monk
     monkeypatch.setattr(
         service, operation + "_conversation" if operation == "clear" else "abandon_task", control, raising=False
     )
-    monkeypatch.setattr(routes, "build_service", lambda: service)
+    monkeypatch.setattr(routes, "_sessions", lambda: service)
     body = {"base_version": 3, "client_action_id": "lifecycle-3", "expected_task_id": "s1:0"}
     if operation == "clear":
         body["confirmed"] = True
@@ -115,7 +115,7 @@ def test_fix_control_get_uses_owner_and_returns_only_correlated_receipt(
         return receipt
 
     monkeypatch.setattr(service, "get_fix_control_receipt", read, raising=False)
-    monkeypatch.setattr(routes, "build_service", lambda: service)
+    monkeypatch.setattr(routes, "_sessions", lambda: service)
     query = {
         "operation": operation,
         "client_action_id": "decision-1",
@@ -148,7 +148,7 @@ def test_fix_control_get_declares_its_existing_builder_error_body(status: int) -
 def test_real_http_action_and_fix_receipt_share_decision_namespace(request_sql_world: _RequestSqlWorld) -> None:
     """Signed Console requests traverse the real adapter, service and SQL intent owner."""
     world = request_sql_world
-    service = routes.build_service()
+    service = routes._sessions()
     repo = SqlDifyBuilderRepository(world.registry.session_factory)
     intents = SqlFixIntentRepository(repo)
     service._fix_intent_repo = intents

@@ -2,13 +2,14 @@
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
+from dataclasses import dataclass
 from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from domain.dify_builder.models import Graph
+from domain.dify_builder.models import Actor, Graph
 from graphon.enums import BuiltinNodeTypes
 from runtime_contracts.builder.execution import canonical_digest
 
@@ -228,3 +229,19 @@ def executable_graph_revision(graph: Graph) -> str:
     return hashlib.sha256(
         json.dumps(normalize_execution_graph(graph), sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class BuilderRevisions:
+    """Read the trusted editor and execution identities from a single authorized graph snapshot."""
+
+    read_graph: Callable[[str, Actor], tuple[Graph, str]]
+
+    def current(self, app_id: str, actor: Actor) -> str:
+        """Return the stored revision without computing an executable graph digest."""
+        return self.read_graph(app_id, actor)[1]
+
+    def verification_identity(self, app_id: str, actor: Actor) -> tuple[str, str]:
+        """Never combine a revision with a digest from another edit."""
+        graph, revision = self.read_graph(app_id, actor)
+        return revision, executable_graph_revision(graph)

@@ -14,6 +14,7 @@ from controllers.console import dify_builder_policy as controller
 from controllers.console.dify_builder_policy_fields import DifyBuilderPolicyPayload, DifyBuilderPolicyResponse
 from domain.dify_builder.errors import NotFoundError
 from domain.dify_builder.models import Actor
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from services.dify_builder.application.access import AppAccess, BuilderAccessDeniedError
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError, CognitionPolicySource
@@ -102,13 +103,16 @@ def test_disabled_builder_blocks_policy_and_availability(
     operation: Callable[..., object],
     http_method: str,
     path_params: dict[str, UUID],
+    application_service_graph: ApplicationServices,
 ) -> None:
     apply_config_overrides(monkeypatch, DIFY_BUILDER_ENABLED=False)
 
-    def unexpected_service_call() -> None:
+    def unexpected_service_call(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Disabled Builder must not read or write policy")
 
-    monkeypatch.setattr(controller, "build_cognition_policy_service", unexpected_service_call)
+    monkeypatch.setattr(controller, "application_services", lambda: application_service_graph)
+    for method in ("availability", "put_status", "app_availability"):
+        monkeypatch.setattr(application_service_graph.builder.policy, method, unexpected_service_call)
     with Flask(__name__).test_request_context(method=http_method, json=PAYLOAD):
         handler = unwrap(operation)
         assert handler(resource(), CONTEXT, **path_params) == ({"code": "feature_unavailable"}, 403)
@@ -120,6 +124,7 @@ def test_admin_policy_routes_serialize_missing_and_unknown_default_status(
     monkeypatch: pytest.MonkeyPatch,
     operation: str,
     reason: str,
+    application_service_graph: ApplicationServices,
 ) -> None:
     from services.dify_builder.application.cognition_policy import CognitionPolicy, CognitionPolicyStatus
 
@@ -141,7 +146,9 @@ def test_admin_policy_routes_serialize_missing_and_unknown_default_status(
             assert proposed.enabled
             return status
 
-    monkeypatch.setattr(controller, "build_cognition_policy_service", lambda: Service())
+    monkeypatch.setattr(controller, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(application_service_graph.builder.policy, "availability", Service().availability)
+    monkeypatch.setattr(application_service_graph.builder.policy, "put_status", Service().put_status)
     with Flask(__name__).test_request_context(json=PAYLOAD):
         method = controller.DifyBuilderPolicyApi.get if operation == "get" else controller.DifyBuilderPolicyApi.put
         body, code = unwrap(method)(controller.DifyBuilderPolicyApi(), CONTEXT)
@@ -154,7 +161,10 @@ def test_admin_policy_routes_serialize_missing_and_unknown_default_status(
 
 @pytest.mark.parametrize(("error", "expected"), [(NotFoundError, NotFound), (BuilderAccessDeniedError, Forbidden)])
 def test_app_availability_denied_before_model_probe(
-    monkeypatch: pytest.MonkeyPatch, error: type[Exception], expected: type[Exception]
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
+    expected: type[Exception],
+    application_service_graph: ApplicationServices,
 ) -> None:
     from services.dify_builder.application.cognition_policy import CognitionPolicyService
     from tests.unit_tests.services.dify_builder.test_cognition_policy import Models, Policies
@@ -170,7 +180,8 @@ def test_app_availability_denied_before_model_probe(
         raise error()
 
     service = CognitionPolicyService(Policies(), models, authorize_app=deny)
-    monkeypatch.setattr(controller, "build_cognition_policy_service", lambda: service)
+    monkeypatch.setattr(controller, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(application_service_graph.builder.policy, "app_availability", service.app_availability)
     with pytest.raises(expected):
         unwrap(controller.DifyBuilderAvailabilityApi.get)(controller.DifyBuilderAvailabilityApi(), CONTEXT, app_id)
     assert models.inspections == []

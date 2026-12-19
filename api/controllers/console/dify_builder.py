@@ -6,7 +6,6 @@ leases or a live subscription also require an idle request session first.
 
 import dataclasses
 import functools
-import logging
 from collections.abc import Callable
 from enum import StrEnum
 
@@ -15,7 +14,6 @@ from flask_restx import Resource
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound, ServiceUnavailable
 
-from adapters.dify_builder import require_builder_feature, require_idle_request_session
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -26,14 +24,14 @@ from controllers.console.flask_admission import console_account_admission
 from domain.dify_builder.errors import BadRequestError, BusyError, ConflictError, ModelUnavailableError, NotFoundError
 from domain.dify_builder.models import Actor
 from enums.account import TenantAccountRole
-from extensions.application_services.dify_builder import build_service
+from extensions.ext_application_services import application_services
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError
-from services.dify_builder import knowledge_spaces
 from services.dify_builder.application.access import BuilderAccessDeniedError
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 from services.dify_builder.application.commands import ActionCommand, MessageCommand
+from services.dify_builder.service import DifyBuilderService
 from services.dify_builder.stream import (
     session_view_to_dict,
     stream_session_frames,
@@ -74,7 +72,9 @@ class ConversationControlOperation(StrEnum):
     ABANDON = "abandon"
 
 
-logger = logging.getLogger(__name__)
+def _sessions() -> DifyBuilderService:
+    """Use the session commands bound to this application."""
+    return application_services().builder.sessions
 
 
 register_schema_models(
@@ -110,7 +110,7 @@ def dify_builder_required(func: Callable) -> Callable:
     def wrapper(self, context: RequestContext, *args, **kwargs):
         actor = Actor(account_id=context.account_id, tenant_id=context.active_workspace_id)
         try:
-            require_builder_feature(actor)
+            application_services().builder.require_feature(actor)
         except CognitionPolicyDeniedError:
             return {"code": "feature_unavailable"}, 403
         return func(self, actor, *args, **kwargs)
@@ -123,7 +123,7 @@ def without_request_read_transaction[**P, R](func: Callable[P, R]) -> Callable[P
 
     @functools.wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        require_idle_request_session()
+        application_services().builder.require_idle()
         return func(*args, **kwargs)
 
     return wrapper
@@ -185,7 +185,7 @@ def _create(body, actor: Actor) -> dict | tuple[dict, int]:
         return {"code": "bad_request"}, 400
 
     try:
-        view, requires_start = build_service().open_session(
+        view, requires_start = _sessions().open_session(
             actor,
             **payload.model_dump(by_alias=True, exclude={"attachments"}),
             attachments=[str(item.upload_file_id) for item in payload.attachments],
@@ -206,7 +206,7 @@ def _command_response(
 ) -> dict | tuple[dict, int]:
     """Serialize the admission receipt or translate a rejected command."""
     try:
-        receipt = build_service().submit_session_command(session_id, actor, command)
+        receipt = _sessions().submit_session_command(session_id, actor, command)
     except Exception as exc:
         mapped = dify_builder_error_response(exc)
         if mapped is None:
@@ -256,7 +256,7 @@ def _task_control(session_id: str, body, actor: Actor, *, operation: TaskControl
     except ValidationError:
         raise BadRequest("Invalid task control request.") from None
     try:
-        service = build_service()
+        service = _sessions()
         command = service.stop_task if operation == "stop" else service.resume_task
         view = command(
             session_id,
@@ -299,7 +299,7 @@ def _conversation_control(session_id: str, body, actor: Actor, *, operation: Con
     except ValidationError:
         raise BadRequest("Invalid conversation control request.") from None
     try:
-        service = build_service()
+        service = _sessions()
         command = service.clear_conversation if operation == "clear" else service.abandon_task
         receipt = command(session_id, actor, **payload.model_dump())
     except Exception as error:
@@ -316,7 +316,7 @@ def _fix_control_receipt(session_id: str, query, actor: Actor):
     except ValidationError:
         raise BadRequest("Invalid Fix control receipt query.") from None
     try:
-        receipt = build_service().read_fix_receipt(session_id, actor, **payload.model_dump())
+        receipt = _sessions().read_fix_receipt(session_id, actor, **payload.model_dump())
     except Exception as error:
         mapped = dify_builder_error_response(error)
         if mapped is None:
@@ -331,7 +331,7 @@ def _fix_intent(session_id: str, body, actor: Actor):
     except ValidationError:
         raise BadRequest("Invalid Fix intent request.") from None
     try:
-        receipt = build_service().prepare_fix_intent(
+        receipt = _sessions().prepare_fix_intent(
             session_id,
             actor,
             base_version=payload.base_version,
@@ -357,7 +357,7 @@ def _fix_intent(session_id: str, body, actor: Actor):
 
 def _get_session(session_id: str, actor: Actor) -> dict | tuple[dict, int]:
     try:
-        view = build_service().get_session_view(session_id, actor)
+        view = _sessions().get_session_view(session_id, actor)
     except Exception as exc:
         mapped = dify_builder_error_response(exc)
         if mapped is None:
@@ -372,7 +372,7 @@ def _conversation(session_id: str, query_args, actor: Actor) -> dict | tuple[dic
     except ValidationError:
         return {"code": "bad_request"}, 400
     try:
-        page = build_service().get_conversation_page(
+        page = _sessions().get_conversation_page(
             session_id,
             actor,
             limit=query.limit,
@@ -390,7 +390,7 @@ def _conversation(session_id: str, query_args, actor: Actor) -> dict | tuple[dic
 def _stream(session_id: str, actor: Actor) -> Response | tuple[dict, int]:
     """Encode an authorized observation and transfer subscription cleanup to the response."""
     try:
-        observation = build_service().observe_session(session_id, actor)
+        observation = _sessions().observe_session(session_id, actor)
     except Exception as exc:
         mapped = dify_builder_error_response(exc)
         if mapped is None:
@@ -415,13 +415,7 @@ def _stream(session_id: str, actor: Actor) -> Response | tuple[dict, int]:
 
 def _ping(body, actor: Actor) -> tuple[dict, int]:
     model_config = body.get("model_config") if isinstance(body, dict) else None
-    try:
-        from services.dify_builder.agent.ping import ping_model
-
-        return ping_model(actor.tenant_id, model_config, account_id=actor.account_id), 200
-    except Exception as exc:  # a health check returns ok:false rather than 500
-        logger.warning("dify_builder agent ping failed: %s", exc)
-        return {"ok": False, "error": str(exc)}, 200
+    return application_services().builder.ping(actor, model_config), 200
 
 
 @console_ns.route("/dify-builder/knowledge-bases")
@@ -435,13 +429,8 @@ class DifyBuilderKnowledgeBasesApi(Resource):
             query = BuilderKnowledgeQuery.model_validate(request.args.to_dict(flat=True))
         except ValidationError as exc:
             raise BadRequest("Invalid knowledge catalogue query.") from exc
-        choices, has_more = knowledge_spaces.search_choices(
-            actor.tenant_id, actor.account_id, query.query, query.page, query.limit
-        )
-        return dump_response(
-            BuilderKnowledgePage,
-            {"data": [dataclasses.asdict(choice) for choice in choices], "has_more": has_more, "page": query.page},
-        )
+        page = application_services().builder.knowledge(actor, query.query, query.page, query.limit)
+        return dump_response(BuilderKnowledgePage, page)
 
 
 @console_ns.route("/dify-builder/sessions")

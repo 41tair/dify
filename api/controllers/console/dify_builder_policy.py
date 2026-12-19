@@ -5,15 +5,12 @@ from flask_restx import Resource
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
-from adapters.dify_builder import builder_policy_enabled
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from domain.dify_builder.errors import NotFoundError
 from domain.dify_builder.models import Actor
-from extensions.application_services.dify_builder_cognition_policy import (
-    build_cognition_policy_service,
-)
+from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
@@ -60,12 +57,12 @@ class DifyBuilderPolicyApi(Resource):
     @console_account_admission()
     def get(self, context: RequestContext):
         """Read policy for an admitted workspace administrator when Builder is enabled."""
-        if not builder_policy_enabled():
+        builder = application_services().builder
+        if not builder.policy_enabled():
             return {"code": "feature_unavailable"}, 403
         actor = _actor(context)
-        service = build_cognition_policy_service()
         try:
-            result = service.availability(actor, admin=True).projection()
+            result = builder.admin_policy(actor)
         except CognitionPolicyDeniedError as error:
             _raise_policy_error(error)
         return dump_response(DifyBuilderPolicyResponse, result), 200
@@ -79,15 +76,13 @@ class DifyBuilderPolicyApi(Resource):
     @console_account_admission()
     def put(self, context: RequestContext):
         """Validate and save policy for an admitted workspace administrator when Builder is enabled."""
-        if not builder_policy_enabled():
+        builder = application_services().builder
+        if not builder.policy_enabled():
             return {"code": "feature_unavailable"}, 403
         actor = _actor(context)
         try:
             payload = DifyBuilderPolicyPayload.model_validate(request.get_json(silent=True))
-            service = build_cognition_policy_service()
-            result = service.put_status(
-                actor, payload.policy(), expected_revision=payload.expected_revision
-            ).projection()
+            result = builder.update_policy(actor, payload.policy(), expected_revision=payload.expected_revision)
         except (ValidationError, ValueError) as error:
             raise BadRequest("Invalid Workspace Builder policy.") from error
         except CognitionPolicyDeniedError as error:
@@ -104,11 +99,12 @@ class DifyBuilderAvailabilityApi(Resource):
     @console_account_admission()
     def get(self, context: RequestContext, app_id):
         """Inspect model readiness for an admitted app editor when Builder is enabled."""
-        if not builder_policy_enabled():
+        builder = application_services().builder
+        if not builder.policy_enabled():
             return {"code": "feature_unavailable"}, 403
         actor = _actor(context)
         try:
-            result = build_cognition_policy_service().app_availability(actor, str(app_id)).projection()
+            result = builder.app_availability(actor, str(app_id))
         except BuilderAccessDeniedError:
             raise Forbidden() from None
         except NotFoundError as error:

@@ -48,7 +48,7 @@ from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
 from services.dify_builder.errors import HashMismatchError
 from services.dify_builder.repository import SqlDifyBuilderRepository
-from services.dify_builder.revision import executable_graph_revision
+from services.dify_builder.revision import BuilderRevisions
 from services.dify_builder.service import DifyBuilderService, _phase_for
 from services.dify_builder.session_lock import active_advance_time_limit
 from services.dify_builder.task_controls import ExecutionFence, execution_scope, generation, require_active
@@ -548,16 +548,13 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
             repo, dify, actor = completed
             from extensions.application_services.dify_builder import build_attachment_intake
 
-            def get_verification_identity(app_id: str, owner: Actor) -> tuple[str, str]:
-                graph, revision = dify.read_graph(app_id, owner)
-                return revision, executable_graph_revision(graph)
-
+            revisions = BuilderRevisions(dify.read_graph)
             view = DifyBuilderService(
                 repo,
                 session_lock,
                 lambda *a, **k: None,
-                get_app_revision_fn=lambda app_id, owner: dify.read_graph(app_id, owner)[1],
-                get_verification_identity_fn=get_verification_identity,
+                get_app_revision_fn=revisions.current,
+                get_verification_identity_fn=revisions.verification_identity,
                 attachment_intake=build_attachment_intake(repo),
             ).get_session_view(session_id, actor)
             progress_bus.publish(
@@ -591,10 +588,10 @@ def advance_session(session_id: str, action_dict: dict, actor_dict: dict, token:
                 logger.exception("dify_builder terminal error frame also failed to publish for session %s", session_id)
 
     if completed is not None and terminal_error is None:
-        from extensions.application_services.dify_builder import dispatch_pending_builder_material
+        from extensions.application_services.dify_builder import build_material_handoff
 
         try:
             completed_repo, _, completed_actor = completed
-            dispatch_pending_builder_material(completed_repo, session_id, completed_actor)
+            build_material_handoff(completed_repo).handoff_material(session_id, completed_actor)
         except Exception:
             logger.exception("dify_builder pending material handoff unavailable for session %s", session_id)

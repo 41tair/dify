@@ -1,11 +1,10 @@
-import dataclasses
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 import pytest
 import pytest_mock
-from sqlalchemy import Engine, create_engine, event, insert, select
+from sqlalchemy import create_engine, event, insert, select
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from domain.dify_builder.errors import NotFoundError
@@ -24,12 +23,6 @@ from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.installed_spies import installed_mock
 
 
-@dataclasses.dataclass(frozen=True)
-class _WiringDatabase:
-    session: scoped_session[Session]
-    engine: Engine
-
-
 def _rbac_queries(mocker: pytest_mock.MockerFixture) -> ResourceQueryService:
     queries = wiring.application_services().rbac.queries
     mocker.patch.object(queries, "get_app_agent_binding", return_value=None)
@@ -45,14 +38,12 @@ class _AuthorizerDb(NamedTuple):
 
 @pytest.fixture
 def authorizer_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[_AuthorizerDb]:
-    """Real App/membership rows; ``wiring.db`` is a real request-scoped session over SQLite."""
+    """Use the actual application graph and an independent request-scoped session over SQLite."""
     engine = create_engine(f"sqlite:///{tmp_path / 'authorizer.sqlite3'}")
     Base.metadata.create_all(engine)
     TypeBase.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     registry = scoped_session(factory)
-    database = _WiringDatabase(session=registry, engine=engine)
-    monkeypatch.setattr(wiring, "db", database)
     from configs import dify_config
     from extensions.ext_application_services import build_application_services
     from extensions.ext_redis import redis_client

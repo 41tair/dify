@@ -3526,6 +3526,11 @@ source_modules =
     controllers.console.dify_builder_policy
     controllers.console.dify_builder_policy_fields
 forbidden_modules =
+    adapters
+    extensions.application_services.dify_builder
+    extensions.application_services.dify_builder_cognition_policy
+    services.dify_builder.agent.ping
+    services.dify_builder.knowledge_spaces
     configs
     core
     extensions.ext_database
@@ -3545,6 +3550,7 @@ name = Builder session use cases have no direct framework, legacy core or databa
 type = forbidden
 source_modules =
     services.dify_builder.service
+    services.dify_builder.console
 forbidden_modules =
     adapters
     configs
@@ -3590,6 +3596,11 @@ source_modules =
     controllers.console.dify_builder
     controllers.console.dify_builder_fields
 forbidden_modules =
+    adapters
+    extensions.application_services.dify_builder
+    extensions.application_services.dify_builder_cognition_policy
+    services.dify_builder.agent.ping
+    services.dify_builder.knowledge_spaces
     configs
     core
     extensions.ext_database

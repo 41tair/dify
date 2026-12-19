@@ -13,7 +13,12 @@ from graphon.variables import SecretVariable, StringVariable
 from models.workflow import Workflow
 from services.app.console_gateway import _CHATFLOW_STARTER_GRAPH
 from services.dify_builder.graph_ops import apply_connect, apply_create_node
-from services.dify_builder.revision import executable_graph_revision, execution_revision, merge_canvas_presentation
+from services.dify_builder.revision import (
+    BuilderRevisions,
+    executable_graph_revision,
+    execution_revision,
+    merge_canvas_presentation,
+)
 from services.dify_builder.service import DifyBuilderService
 from tests.unit_tests.services.dify_builder.application.fakes import InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
@@ -497,3 +502,18 @@ def test_edge_reordering_remains_revision_sensitive(workflow: Workflow) -> None:
     workflow.graph = json.dumps(graph)
 
     assert execution_revision(workflow) != revision
+
+
+def test_verification_revision_and_digest_come_from_a_single_authorized_snapshot() -> None:
+    actor = Actor(account_id="owner", tenant_id="workspace")
+    reads: list[tuple[str, Actor]] = []
+    graph: Graph = {"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": []}
+
+    def read_graph(app_id: str, owner: Actor) -> tuple[Graph, str]:
+        reads.append((app_id, owner))
+        return graph, f"revision-{len(reads)}"
+
+    revisions = BuilderRevisions(read_graph)
+    assert revisions.verification_identity("app", actor) == ("revision-1", executable_graph_revision(graph))
+    assert reads == [("app", actor)]
+    assert revisions.current("app", actor) == "revision-2"

@@ -4,6 +4,7 @@ from sqlalchemy.orm import scoped_session
 
 from domain.dify_builder.models import Actor
 from extensions.ext_database import db
+from services.dify_builder.application.commands import SessionSubscription
 
 
 def require_idle_request_session() -> None:
@@ -34,3 +35,11 @@ def require_builder_feature(actor: Actor) -> None:
 
     if not FeatureService.get_features(actor.tenant_id).dify_builder_enabled:
         raise CognitionPolicyDeniedError("feature_unavailable")
+
+
+def subscribe_to_session(session_id: str) -> SessionSubscription:
+    """Check again after feature and App admission, immediately before opening the external subscription."""
+    from services.dify_builder import progress_bus
+
+    require_idle_request_session()
+    return progress_bus.subscribe(session_id)
