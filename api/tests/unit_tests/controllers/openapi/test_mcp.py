@@ -23,8 +23,8 @@ from core.mcp import types as mcp_types
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from services.authorization_server.contracts import BearerVerifier, VerifiedBearer
-from services.entities.feature_entities import LicenseStatus
-from tests.helpers.unit.controllers.openapi.auth._world import GRANT_ACCESS_SERVICES, system_features, verifying_with
+from services.enterprise.enterprise_service import EnterpriseService
+from tests.helpers.unit.controllers.openapi.auth._world import GRANT_ACCESS_SERVICES, verifying_with
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
 
 MCP_PATH = "/openapi/v1/mcp"
@@ -126,7 +126,7 @@ def test_a_rate_limited_token_answers_429_with_retry_after(
     def limited(_token: str) -> None:
         raise _BearerRateLimited(5)
 
-    monkeypatch.setattr("controllers.openapi.auth.router.enforce_bearer_rate_limit", limited)
+    monkeypatch.setattr("controllers.openapi.auth.bearer.enforce_bearer_rate_limit", limited)
 
     response = _post(admitted_bearer.client, _initialize(), admitted_bearer.headers)
 
@@ -153,8 +153,9 @@ def test_initialize_answers_403_for_a_broken_licence(
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
     monkeypatch.setattr(
-        "controllers.openapi.auth.requirements.SystemFeatureService.get_public_system_features",
-        lambda: system_features(license_status=LicenseStatus.EXPIRED),
+        EnterpriseService,
+        "get_info",
+        lambda: {"License": {"status": "expired"}},
     )
 
     response = _post(admitted_bearer.client, _initialize(), admitted_bearer.headers)

@@ -115,6 +115,14 @@ class SystemFeatureService:
         """Return whether Console sign-in uses the hosted Turnstile integration."""
         return deployment_edition == DeploymentEdition.CLOUD
 
+    @staticmethod
+    def supports_openapi_external_sso() -> bool:
+        """Return the deployment capability without consulting a license or a caller.
+
+        External discovery routes and authenticated external subjects require the same capability.
+        """
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+
     @classmethod
     def get_license_status(cls) -> feature_entities.LicenseStatus:
         """Return the deployment license status used by internal admission policies."""

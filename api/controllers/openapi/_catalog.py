@@ -5,7 +5,7 @@ carries as ``__spec__``: the flat input schema (path + query + body, ``$ref``s i
 and the ``bind`` table are derived here and nowhere else. Frozen to canonical bytes,
 fingerprinted with sha256, served at ``GET /openapi/v1/_catalog``, and the fingerprint
 rides on every response in ``X-Dify-Catalog``. A guarded request carries the fingerprint
-of the catalog it was built from in the same header; any other value, or none, is refused
+of the catalog it was built from in the same header; a different value is refused
 with 412 before a handler runs (``auth/pipelines``), so a request only ever acts on the
 server's current op table.
 """
@@ -26,7 +26,6 @@ from flask.globals import app_ctx
 from pydantic import BaseModel
 from werkzeug.routing import Rule
 
-from configs import dify_config
 from constants import HEADER_NAME_CATALOG
 from controllers.openapi._upload import has_binary_leaf
 from controllers.openapi.auth.spec import EndpointSpec, spec_of
@@ -159,10 +158,11 @@ def iter_handlers(app: Flask) -> Iterator[tuple[Rule, str, Any]]:
 
 
 def _register(app: Flask) -> dict[str, RegisteredOp]:
+    """Build entries for the app's visible operations without consulting credentials or license state."""
     ops: dict[str, RegisteredOp] = {}
     for rule, verb, handler in iter_handlers(app):
         spec = spec_of(handler)
-        if spec is None or not spec.allows(dify_config.DEPLOYMENT_EDITION):
+        if spec is None or not spec.is_visible():
             continue
         meta = spec.catalog
         path_params = sorted(rule.arguments)

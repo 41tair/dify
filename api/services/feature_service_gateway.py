@@ -5,6 +5,7 @@ from typing import override
 from services.entities.feature_entities import (
     FeatureModel,
     LicenseModel,
+    LicenseStatus,
     SystemFeatureModel,
     VectorSpaceLimitationModel,
 )
@@ -31,6 +32,11 @@ class FeatureServiceGateway(FeatureQueryGateway):
     @override
     def get_public_system_features(self) -> SystemFeatureModel:
         return SystemFeatureService.get_public_system_features()
+
+    @override
+    def get_license_status(self) -> LicenseStatus:
+        """Return the current status without loading quota details or reading Enterprise outside EE."""
+        return SystemFeatureService.get_license_status()
 
     @override
     def get_license(self) -> LicenseModel:

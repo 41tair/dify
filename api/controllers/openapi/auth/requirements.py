@@ -51,19 +51,16 @@ from controllers.openapi.auth.loaders import (
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from domain.plugins.permissions import PluginAction, TenantPluginInstallPermission
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from models import AppMode
 from models.account import TenantAccountRole
 from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
-from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
 from services.system_feature_service import SystemFeatureService
-
-_DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST})
 
 
 class Rank(IntEnum):
@@ -111,12 +108,6 @@ class CheckSubject(Requirement):
             token_id=str(subject.token_id) if subject.token_id else None,
         )
         raise Forbidden("unsupported_token_type")
-
-
-def assert_license_valid() -> None:
-    """The router's deployment-wide gate, answered before `extract_bearer_token`."""
-    if SystemFeatureService.get_public_system_features().license.status in _DEAD_LICENSE_STATUSES:
-        raise Forbidden("license_invalid")
 
 
 # The routes live in `app_info`, which imports this module, so the op ids are spelled out; a test pins them.
@@ -245,8 +236,9 @@ class CheckAppMode(Requirement):
 class CheckWebAppAuthEnterprise(Requirement):
     @staticmethod
     def available() -> bool:
+        """Return whether the deployment and its current settings support WebApp access controls."""
         return (
-            dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+            SystemFeatureService.is_webapp_auth_enabled()
             and SystemFeatureService.get_public_system_features().webapp_auth.enabled
         )
 
@@ -261,7 +253,8 @@ class CheckAppQuota(Requirement):
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+        """For metered deployments, refuse creation when the admitted workspace has reached its app limit."""
+        if not FeatureService.has_app_subscription_limits():
             return
         apps = FeatureService.get_features(load_workspace(ctx).id, exclude_vector_space=True).apps
         if 0 < apps.limit <= apps.size:
@@ -390,9 +383,10 @@ class CheckAppAccess(Requirement):
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+        """Check the resolved app for account and external callers when WebApp authentication applies."""
         if isinstance(subject, ResourceAccessSubject):
             return
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
+        if not SystemFeatureService.is_webapp_auth_enabled():
             return
         access_mode = self._access_mode(load_app(ctx).id)
         if SystemFeatureService.get_public_system_features().webapp_auth.enabled:

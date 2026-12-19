@@ -71,7 +71,6 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceMember,
     CheckWorkspaceRole,
     Requirement,
-    assert_license_valid,
 )
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
@@ -139,23 +138,6 @@ class TestRequirementsCases:
             client_id=CLIENT_ID,
             token_id=TOKEN_ID,
         )
-
-    @staticmethod
-    @pytest.mark.parametrize(
-        ("status", "denied"),
-        [
-            (LicenseStatus.INACTIVE, True),
-            (LicenseStatus.LOST, True),
-            (LicenseStatus.NONE, False),
-        ],
-    )
-    def test_assert_license_valid_denies_only_dead_licences(status: LicenseStatus, denied: bool) -> None:
-        with patch(FEATURES, return_value=system_features(license_status=status)):
-            if denied:
-                with pytest.raises(Forbidden, match="license_invalid"):
-                    assert_license_valid()
-            else:
-                assert_license_valid()
 
     @staticmethod
     def test_an_app_requirement_off_an_app_route_is_a_wiring_bug(
@@ -2636,6 +2618,7 @@ def _run_case(
     features = _system_features(
         edition=edition, webapp_auth=scenario.webapp_auth, license_status=scenario.license_status
     )
+    monkeypatch.setattr(EnterpriseService, "get_info", lambda: {"License": {"status": scenario.license_status}})
     settings = _access_mode_settings(scenario.access_mode)
 
     headers: dict[str, str] = {CATALOG_HEADER: catalog_for(app)[1]}

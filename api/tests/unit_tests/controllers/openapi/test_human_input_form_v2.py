@@ -284,6 +284,7 @@ def test_external_sso_can_only_approve_its_own_initiator_grant(
     original_end_user: bool,
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE)
+    monkeypatch.setattr("services.enterprise.enterprise_service.EnterpriseService.get_info", lambda: {})
     monkeypatch.setattr(
         "services.system_feature_service.SystemFeatureService.get_public_system_features",
         lambda: SystemFeatureModel(

@@ -1,8 +1,8 @@
 """GET /openapi/v1/permitted-external-apps — external-subject app discovery (EE only).
 
 `dfoe_` (External SSO) callers reach apps gated by ACL access-mode
-(public / sso_verified). License-gated: CE deploys never enable the
-EE blueprint chain so this module is unreachable there.
+(public / sso_verified). The deployment capability hides both routes
+before license and bearer admission.
 """
 
 from __future__ import annotations
@@ -29,13 +29,11 @@ from controllers.openapi.auth.requirements import (
     CheckSubject,
 )
 from controllers.openapi.auth.subjects import ExternalSsoSubject
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from machinery.context import AppRequestContext
 from services.app.query_service import AppDiscoveryQuery
 from services.errors.app import AppDiscoveryNotFoundError, PermittedAppsUnavailableError
-
-_ENTERPRISE_ONLY = frozenset({DeploymentEdition.ENTERPRISE})
+from services.system_feature_service import SystemFeatureService
 
 
 @openapi_ns.route("/permitted-external-apps")
@@ -52,7 +50,7 @@ class PermittedExternalAppsListApi(Resource):
         ),
         query=PermittedExternalAppsListQuery,
         returns=(HTTPStatus.OK, PermittedExternalAppsListResponse, "Permitted external apps list"),
-        edition=_ENTERPRISE_ONLY,
+        visible_when=SystemFeatureService.supports_openapi_external_sso,
     )
     def get(self, *, query: PermittedExternalAppsListQuery):
         try:
@@ -85,7 +83,7 @@ class PermittedExternalAppDescribeApi(Resource):
         ),
         query=AppDescribeQuery,
         returns=(200, AppDescribeResponse, "Permitted external app description"),
-        edition=_ENTERPRISE_ONLY,
+        visible_when=SystemFeatureService.supports_openapi_external_sso,
     )
     def get(self, ctx: AppRequestContext, app_id: str, *, query: AppDescribeQuery):
         try:

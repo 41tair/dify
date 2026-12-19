@@ -44,7 +44,6 @@ from controllers.openapi.auth.requirements import Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Effect, EndpointSpec, Example, Kind
 from controllers.openapi.auth.subjects import Subject
-from enums import DeploymentEdition
 
 __all__ = [
     "MULTIPART_HEADER_BYTES_PER_PART",
@@ -243,7 +242,7 @@ def endpoint(
     query: type[BaseModel] | None = None,
     body: type[BaseModel] | None = None,
     returns: ReturnSpec | Sequence[ReturnSpec] | None = None,
-    edition: frozenset[DeploymentEdition] | None = None,
+    visible_when: Callable[[], bool] | None = None,
     context: AdmissionContext | None = "orm",
     internal: bool = False,
     deprecated: bool = False,
@@ -257,6 +256,9 @@ def endpoint(
     serialisation — auth, then ``accepts``, then ``returns``. Exposes
     ``view.__handler__`` (the bare handler) and ``view.__spec__`` (the exact
     `EndpointSpec` instance the router runs).
+
+    ``visible_when`` declares a deployment capability for both catalog inclusion and routing.
+    A hidden operation answers 404 before admission.
 
     ``context`` selects the handler's ``ctx`` argument and admission Session lifetime:
 
@@ -288,7 +290,7 @@ def endpoint(
             raise TypeError(f"requirements must be instances of Requirement, not {requirement!r}")
     spec = EndpointSpec(
         requirements=requirements,
-        edition=edition,
+        visible_when=visible_when,
         context=context,
         pat_policy=pat_policy,
         mcp=mcp,
