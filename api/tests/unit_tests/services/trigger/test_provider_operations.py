@@ -107,10 +107,17 @@ def test_describe_keeps_credentials_masked_and_scoped_after_admission(harness: _
             subscriptions=subscriptions,
         )
         ctx = RequestContext(
-            request_id="request", trace_id=None, account_id=harness.account_id, active_workspace_id=harness.tenant_id
+            request_id="request",
+            trace_id=None,
+            account_id=harness.account_id,
+            active_workspace_id=harness.tenant_id,
+            interface_language="zh-Hans",
         )
         with_context = copy_context()
-        _, _, visible = with_context.run(operations.describe, ctx, _PROVIDER, can_read_subscriptions=lambda: True)
+        _, language, visible = with_context.run(
+            operations.describe, ctx, _PROVIDER, can_read_subscriptions=lambda: True
+        )
+        assert language == "zh-Hans"
         assert visible is not None
         [masked] = visible
         assert masked.id == row.id

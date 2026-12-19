@@ -15,7 +15,6 @@ from enums import QuotaType
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
-from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
@@ -114,7 +113,6 @@ def build_trigger_services(
     *,
     database_client: sessionmaker[Session],
     redis: RedisClientWrapper,
-    accounts: SQLAlchemyAccountRepository,
     credentials: CredentialQueryRepository,
     subscriptions: TriggerSubscriptionRepository,
     provider_loader: PluginTriggerProviderLoader,
@@ -198,7 +196,6 @@ def build_trigger_services(
             subscriptions=trigger_subscriptions,
             builders=trigger_builders,
             management=trigger_subscription_management,
-            get_account=accounts.get,
         ),
         providers=trigger_providers,
         subscriptions=trigger_subscriptions,
