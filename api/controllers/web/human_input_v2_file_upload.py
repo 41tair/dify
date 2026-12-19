@@ -33,14 +33,14 @@ from controllers.web.human_input_file_upload import (
     InvalidUploadTokenUnauthorizedError,
 )
 from controllers.web.human_input_form_access_request import _raise_public_form_error
+from extensions.ext_application_services import application_services
 from fields.file_fields import FileWithSignedUrl
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from services import remote_file_service as remote_errors
 from services.errors import file as file_errors
-from services.human_input_file_upload_service import InvalidUploadTokenError
-from services.human_input_v2.file_upload_service import V2_UPLOAD_TOKEN_PREFIX, build_file_upload_service
 from services.human_input_v2.form_errors import HumanInputFormError
+from services.human_input_v2.upload_contracts import V2_UPLOAD_TOKEN_PREFIX, InvalidUploadTokenError
 
 register_response_schema_models(web_ns, FileWithSignedUrl)
 
@@ -150,7 +150,7 @@ def _upload_file(*, remote: bool):
     scheme, token = authorization
     if scheme.lower() != "bearer" or not token.startswith(V2_UPLOAD_TOKEN_PREFIX):
         raise InvalidUploadTokenBadRequestError()
-    service = build_file_upload_service()
+    service = application_services().human_input_v2_file_uploads
     try:
         context = service.validate_upload_token(token)
     except InvalidUploadTokenError as error:

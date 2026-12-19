@@ -21,23 +21,35 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
-from core.workflow.human_input_adapter import EmailDeliveryConfig
-from core.workflow.nodes.human_input_v2.entities import (
-    AllWorkspaceContacts,
-    Contact,
-    DynamicEmail,
-    HumanInputNodeData,
-    Initiator,
-    OnetimeEmail,
-    RecipientConfig,
-)
+from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
-from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+from domain.human_input.delivery import EmailDeliveryConfig
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
-from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType, TargetSnapshot
+from domain.human_input_v2.delivery import (
+    DeliveryCreateParams,
+    HumanInputDeliveryError,
+    InitiatorSnapshot,
+    SubmissionAuthType,
+    TargetSnapshot,
+)
 from domain.human_input_v2.entities import DebugChannel
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.recipients import (
+    AllWorkspaceContacts,
+    Contact,
+    ContactRecipientSubject,
+    DynamicEmail,
+    EmailRecipientSubject,
+    EndUserRecipientSubject,
+    Initiator,
+    OnetimeEmail,
+    Recipient,
+    RecipientConfig,
+    RecipientCreateParams,
+    RecipientSubject,
+)
 from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, TenantId
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
@@ -49,14 +61,6 @@ from libs.datetime_utils import naive_utc_now
 from models.workflow import WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.human_input_v2.form_repository import FormCreateParams
-from repositories.human_input_v2.recipient_repository import (
-    ContactRecipientSubject,
-    EmailRecipientSubject,
-    EndUserRecipientSubject,
-    Recipient,
-    RecipientCreateParams,
-    RecipientSubject,
-)
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
@@ -132,7 +136,12 @@ class HumanInputDeliveryTestFormService:
             raise HumanInputTestFormError("A valid Human Input v2 form is required.") from exc
         token = generate_form_link_token()
         try:
-            request_url = build_form_request_url(token, SubmissionAuthType.CONSOLE)
+            request_url = build_form_request_url(
+                token,
+                SubmissionAuthType.CONSOLE,
+                console_web_url=dify_config.CONSOLE_WEB_URL,
+                app_web_url=dify_config.APP_WEB_URL,
+            )
         except ValueError as exc:
             raise HumanInputTestFormError(str(exc)) from exc
         duration = (

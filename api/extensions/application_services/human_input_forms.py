@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_v2.submissions import build_submission_file, enqueue_card_updates, enqueue_resume
 from domain.human_input_v2.resolved_form import ResolvedForm
+from extensions.application_services.human_input_delivery import build_card_service
 from extensions.application_services.human_input_otp import build_email_otp_service
 from extensions.ext_redis import RedisClientWrapper
 from factories.human_input_v2_form_presentation import refresh_form_file_urls
@@ -58,7 +59,7 @@ def build_submission_service(*, session_factory: sessionmaker[Session]) -> Human
         transactions=SQLAlchemyFormTransactions(session_factory=session_factory),
         refresh=refresh_form_file_urls,
         build_file=build_submission_file,
-        enqueue_updates=partial(enqueue_card_updates, session_factory),
+        enqueue_updates=partial(enqueue_card_updates, build_card_service(session_factory=session_factory)),
         resume=enqueue_resume,
         broker_error=OperationalError,
     )

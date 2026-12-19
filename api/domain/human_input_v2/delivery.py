@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, NaiveDatetime
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, JsonValue, NaiveDatetime
 
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import MessageLocator
@@ -107,5 +108,36 @@ class Delivery:
     token_hash: str
     auth_type: SubmissionAuthType
     target_snapshot: TargetSnapshot
+    created_at: NaiveDatetime
+    updated_at: NaiveDatetime
+
+
+class HumanInputDeliveryError(Exception):
+    """No delivery succeeded; the node must emit failed execution, not pause."""
+
+
+class DeliveryStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryAttemptCreateParams:
+    """Completed send result; the caller supplies operator-safe error details."""
+
+    status: DeliveryStatus
+    error_message: str | None
+    response: Mapping[str, JsonValue]
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryAttempt:
+    id: str
+    tenant_id: TenantId
+    form_id: str
+    delivery_id: str
+    status: DeliveryStatus
+    error_message: str | None
+    response: Mapping[str, JsonValue]
     created_at: NaiveDatetime
     updated_at: NaiveDatetime

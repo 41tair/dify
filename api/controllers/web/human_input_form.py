@@ -24,7 +24,6 @@ from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
 from services.human_input_service import (
     FormExpiredError,
-    FormNotFoundError,
     FormSubmittedError,
     InvalidFormDataError,
 )
@@ -111,9 +110,10 @@ class HumanInputFormUploadTokenApi(Resource):
         _FORM_UPLOAD_TOKEN_RATE_LIMITER.increment_rate_limit(ip_address)
 
         try:
-            application_services().human_input_commands.public_recipient(form_token)
             token = application_services().human_input_file_uploads.issue_upload_token(form_token)
-        except (FormNotFoundError, HumanInputFormError) as caught_error:
+        except FormStateError as error:
+            raise form_state_error(error) from error
+        except HumanInputFormError as caught_error:
             raise NotFoundError("Form not found") from caught_error
 
         return HumanInputUploadTokenResponse(

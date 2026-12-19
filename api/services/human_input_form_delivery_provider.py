@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.workflow.human_input_adapter import (
+from domain.human_input.delivery import (
     DeliveryMethodType,
     EmailDeliveryConfig,
     EmailDeliveryMethod,

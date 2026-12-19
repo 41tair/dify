@@ -2,23 +2,27 @@ from unittest.mock import patch
 
 import pytest
 from faker import Faker
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.mcp_providers import MCPRemote
 from enums.tool import ToolProviderType
 from models import Account, Tenant
 from models.tools import MCPToolProvider
-from services.tools.mcp_tools_manage_service import UNCHANGED_SERVER_URL_PLACEHOLDER, MCPToolManageService
+from repositories.tools.mcp_providers import MCPProviders, MCPProviderStore
+from runtime_contracts.mcp.provider import UNCHANGED_SERVER_URL_PLACEHOLDER
+from runtime_contracts.mcp.types import Tool
+from services.tools.mcp_providers import MCPProviderService, ProviderKey
 
 
-class TestMCPToolManageService:
-    """Integration tests for MCPToolManageService using testcontainers."""
+class TestMCPProviderStore:
+    """Integration tests for MCPProviderStore using testcontainers."""
 
     @pytest.fixture
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
-            patch("services.tools.mcp_tools_manage_service.encrypter") as mock_encrypter,
-            patch("services.tools.mcp_tools_manage_service.ToolTransformService") as mock_tool_transform_service,
+            patch("repositories.tools.mcp_providers.encrypter") as mock_encrypter,
+            patch("repositories.tools.mcp_providers.ToolTransformService") as mock_tool_transform_service,
         ):
             # Setup default mock returns
             from runtime_contracts.i18n import I18nObject
@@ -151,7 +155,7 @@ class TestMCPToolManageService:
 
         # Act: Execute the method under test
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         result = service.get_provider_by_id(provider_id=mcp_provider.id, tenant_id=tenant.id)
 
         # Assert: Verify the expected outcomes
@@ -187,7 +191,7 @@ class TestMCPToolManageService:
 
         # Act & Assert: Verify proper error handling
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool not found"):
             service.get_provider_by_id(provider_id=non_existent_id, tenant_id=tenant.id)
 
@@ -219,7 +223,7 @@ class TestMCPToolManageService:
 
         # Act & Assert: Verify tenant isolation
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool not found"):
             service.get_provider_by_id(provider_id=mcp_provider1.id, tenant_id=tenant2.id)
 
@@ -246,7 +250,7 @@ class TestMCPToolManageService:
 
         # Act: Execute the method under test
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         result = service.get_provider_by_server_identifier(
             server_identifier=mcp_provider.server_identifier, tenant_id=tenant.id
         )
@@ -284,7 +288,7 @@ class TestMCPToolManageService:
 
         # Act & Assert: Verify proper error handling
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool not found"):
             service.get_provider_by_server_identifier(server_identifier=non_existent_identifier, tenant_id=tenant.id)
 
@@ -316,7 +320,7 @@ class TestMCPToolManageService:
 
         # Act & Assert: Verify tenant isolation
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool not found"):
             service.get_provider_by_server_identifier(
                 server_identifier=mcp_provider1.server_identifier, tenant_id=tenant2.id
@@ -359,9 +363,9 @@ class TestMCPToolManageService:
         )
 
         # Act: Execute the method under test
-        from core.entities.mcp_provider import MCPConfiguration
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         result = service.create_provider(
             tenant_id=tenant.id,
             name="Test MCP Provider",
@@ -421,9 +425,9 @@ class TestMCPToolManageService:
         )
 
         # Create first provider
-        from core.entities.mcp_provider import MCPConfiguration
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         service.create_provider(
             tenant_id=tenant.id,
             name="Test MCP Provider",
@@ -474,9 +478,9 @@ class TestMCPToolManageService:
         )
 
         # Create first provider
-        from core.entities.mcp_provider import MCPConfiguration
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         service.create_provider(
             tenant_id=tenant.id,
             name="Test MCP Provider 1",
@@ -527,9 +531,9 @@ class TestMCPToolManageService:
         )
 
         # Create first provider
-        from core.entities.mcp_provider import MCPConfiguration
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         service.create_provider(
             tenant_id=tenant.id,
             name="Test MCP Provider 1",
@@ -638,7 +642,7 @@ class TestMCPToolManageService:
 
         # Act: Execute the method under test
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         result = service.list_providers(tenant_id=tenant.id)
 
         # Assert: Verify the expected outcomes
@@ -676,7 +680,7 @@ class TestMCPToolManageService:
 
         # Act: Execute the method under test
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         result = service.list_providers(tenant_id=tenant.id)
 
         # Assert: Verify the expected outcomes
@@ -749,7 +753,7 @@ class TestMCPToolManageService:
 
         # Act: Execute the method under test for both tenants
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         result1 = service.list_providers(tenant_id=tenant1.id)
         result2 = service.list_providers(tenant_id=tenant2.id)
 
@@ -796,23 +800,21 @@ class TestMCPToolManageService:
 
             # Mock MCPClient and its context manager
             mock_tools = [
-                type(
-                    "MockTool", (), {"model_dump": lambda self: {"name": "test_tool_1", "description": "Test tool 1"}}
-                )(),
-                type(
-                    "MockTool", (), {"model_dump": lambda self: {"name": "test_tool_2", "description": "Test tool 2"}}
-                )(),
+                Tool(name="test_tool_1", description="Test tool 1", inputSchema={}),
+                Tool(name="test_tool_2", description="Test tool 2", inputSchema={}),
             ]
 
-            with patch("services.tools.mcp_tools_manage_service.MCPClientWithAuthRetry") as mock_mcp_client:
+            with patch("adapters.mcp_providers.MCPClientWithAuthRetry") as mock_mcp_client:
                 # Setup mock client
                 mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
                 mock_client_instance.list_tools.return_value = mock_tools
 
                 # Act: Execute the method under test
 
-                service = MCPToolManageService(db_session_with_containers)
-                result = service.list_provider_tools(tenant_id=tenant.id, provider_id=mcp_provider.id)
+                service = MCPProviderService(
+                    MCPProviders(sessionmaker(db_session_with_containers.get_bind())), MCPRemote(), lambda: False, ""
+                )
+                result = service.refresh(ProviderKey(tenant.id, mcp_provider.id))
 
         # Assert: Verify the expected outcomes
         assert result is not None
@@ -866,7 +868,7 @@ class TestMCPToolManageService:
             mock_decrypt.return_value = "https://example.com/mcp"
 
             # Mock MCPClient to raise authentication error
-            with patch("services.tools.mcp_tools_manage_service.MCPClientWithAuthRetry") as mock_mcp_client:
+            with patch("adapters.mcp_providers.MCPClientWithAuthRetry") as mock_mcp_client:
                 from clients.mcp.error import MCPAuthError
 
                 mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
@@ -874,9 +876,11 @@ class TestMCPToolManageService:
 
                 # Act & Assert: Verify proper error handling
 
-                service = MCPToolManageService(db_session_with_containers)
+                service = MCPProviderService(
+                    MCPProviders(sessionmaker(db_session_with_containers.get_bind())), MCPRemote(), lambda: False, ""
+                )
                 with pytest.raises(ValueError, match="Please auth the tool first"):
-                    service.list_provider_tools(tenant_id=tenant.id, provider_id=mcp_provider.id)
+                    service.refresh(ProviderKey(tenant.id, mcp_provider.id))
 
         # Verify database state was not changed
         db_session_with_containers.refresh(mcp_provider)
@@ -918,7 +922,7 @@ class TestMCPToolManageService:
             mock_decrypt.return_value = "https://example.com/mcp"
 
             # Mock MCPClient to raise connection error
-            with patch("services.tools.mcp_tools_manage_service.MCPClientWithAuthRetry") as mock_mcp_client:
+            with patch("adapters.mcp_providers.MCPClientWithAuthRetry") as mock_mcp_client:
                 from clients.mcp.error import MCPError
 
                 mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
@@ -926,9 +930,11 @@ class TestMCPToolManageService:
 
                 # Act & Assert: Verify proper error handling
 
-                service = MCPToolManageService(db_session_with_containers)
+                service = MCPProviderService(
+                    MCPProviders(sessionmaker(db_session_with_containers.get_bind())), MCPRemote(), lambda: False, ""
+                )
                 with pytest.raises(ValueError, match="Failed to connect to MCP server: Connection failed"):
-                    service.list_provider_tools(tenant_id=tenant.id, provider_id=mcp_provider.id)
+                    service.refresh(ProviderKey(tenant.id, mcp_provider.id))
 
         # Verify database state was not changed
         db_session_with_containers.refresh(mcp_provider)
@@ -960,7 +966,7 @@ class TestMCPToolManageService:
         assert db_session_with_containers.query(MCPToolProvider).filter_by(id=mcp_provider.id).first() is not None
 
         # Act: Execute the method under test
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         service.delete_provider(tenant_id=tenant.id, provider_id=mcp_provider.id)
 
         # Assert: Verify the expected outcomes
@@ -987,7 +993,7 @@ class TestMCPToolManageService:
 
         # Act & Assert: Verify proper error handling
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool not found"):
             service.delete_provider(tenant_id=tenant.id, provider_id=non_existent_id)
 
@@ -1019,7 +1025,7 @@ class TestMCPToolManageService:
 
         # Act & Assert: Verify tenant isolation
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool not found"):
             service.delete_provider(tenant_id=tenant2.id, provider_id=mcp_provider1.id)
 
@@ -1051,9 +1057,9 @@ class TestMCPToolManageService:
         db_session_with_containers.commit()
 
         # Act: Execute the method under test
-        from core.entities.mcp_provider import MCPConfiguration
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         service.update_provider(
             tenant_id=tenant.id,
             provider_id=mcp_provider.id,
@@ -1115,9 +1121,9 @@ class TestMCPToolManageService:
         db_session_with_containers.commit()
 
         # Act & Assert: Verify proper error handling for duplicate name
-        from core.entities.mcp_provider import MCPConfiguration
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        service = MCPToolManageService(db_session_with_containers)
+        service = MCPProviderStore(db_session_with_containers)
         with pytest.raises(ValueError, match="MCP tool First Provider already exists"):
             service.update_provider(
                 tenant_id=tenant.id,
@@ -1164,7 +1170,7 @@ class TestMCPToolManageService:
 
         # Mock the provider controller and encryption
         with (
-            patch("core.tools.mcp_tool.provider.MCPToolProviderController") as mock_controller,
+            patch("adapters.tools.mcp_provider.MCPToolProviderController") as mock_controller,
             patch("core.tools.utils.encryption.ProviderConfigEncrypter") as mock_encrypter,
         ):
             # Setup mocks
@@ -1176,7 +1182,7 @@ class TestMCPToolManageService:
 
             # Act: Execute the method under test
 
-            service = MCPToolManageService(db_session_with_containers)
+            service = MCPProviderStore(db_session_with_containers)
             service.update_provider_credentials(
                 provider_id=mcp_provider.id,
                 tenant_id=tenant.id,
@@ -1225,7 +1231,7 @@ class TestMCPToolManageService:
 
         # Mock the provider controller and encryption
         with (
-            patch("core.tools.mcp_tool.provider.MCPToolProviderController") as mock_controller,
+            patch("adapters.tools.mcp_provider.MCPToolProviderController") as mock_controller,
             patch("core.tools.utils.encryption.ProviderConfigEncrypter") as mock_encrypter,
         ):
             # Setup mocks
@@ -1237,7 +1243,7 @@ class TestMCPToolManageService:
 
             # Act: Execute the method under test
 
-            service = MCPToolManageService(db_session_with_containers)
+            service = MCPProviderStore(db_session_with_containers)
             service.update_provider_credentials(
                 provider_id=mcp_provider.id,
                 tenant_id=tenant.id,
@@ -1279,13 +1285,13 @@ class TestMCPToolManageService:
             type("MockTool", (), {"model_dump": lambda self: {"name": "test_tool_2", "description": "Test tool 2"}})(),
         ]
 
-        with patch("clients.mcp.mcp_client.MCPClient") as mock_mcp_client:
+        with patch("adapters.mcp_providers.MCPClient") as mock_mcp_client:
             # Setup mock client
             mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
             mock_client_instance.list_tools.return_value = mock_tools
 
             # Act: Execute the method under test
-            result = MCPToolManageService._reconnect_with_url(
+            result = MCPRemote.reconnect(
                 server_url="https://example.com/mcp",
                 headers={"X-Test": "1"},
                 timeout=mcp_provider.timeout,
@@ -1337,14 +1343,14 @@ class TestMCPToolManageService:
         )
 
         # Mock MCPClient to raise authentication error
-        with patch("clients.mcp.mcp_client.MCPClient") as mock_mcp_client:
+        with patch("adapters.mcp_providers.MCPClient") as mock_mcp_client:
             from clients.mcp.error import MCPAuthError
 
             mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
             mock_client_instance.list_tools.side_effect = MCPAuthError("Authentication required")
 
             # Act: Execute the method under test
-            result = MCPToolManageService._reconnect_with_url(
+            result = MCPRemote.reconnect(
                 server_url="https://example.com/mcp",
                 headers={},
                 timeout=mcp_provider.timeout,
@@ -1379,7 +1385,7 @@ class TestMCPToolManageService:
         )
 
         # Mock MCPClient to raise connection error
-        with patch("clients.mcp.mcp_client.MCPClient") as mock_mcp_client:
+        with patch("adapters.mcp_providers.MCPClient") as mock_mcp_client:
             from clients.mcp.error import MCPError
 
             mock_client_instance = mock_mcp_client.return_value.__enter__.return_value
@@ -1387,7 +1393,7 @@ class TestMCPToolManageService:
 
             # Act & Assert: Verify proper error handling
             with pytest.raises(ValueError, match="Failed to re-connect MCP server: Connection failed"):
-                MCPToolManageService._reconnect_with_url(
+                MCPRemote.reconnect(
                     server_url="https://example.com/mcp",
                     headers={"X-Test": "1"},
                     timeout=mcp_provider.timeout,

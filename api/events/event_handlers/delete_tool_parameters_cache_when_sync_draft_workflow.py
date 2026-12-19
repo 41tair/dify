@@ -4,7 +4,7 @@ from adapters.tools.parameter_cache import ToolParameterCache, ToolParameterCach
 from adapters.tools.parameters import ToolParameterConfigurationManager
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.tool_manager import ToolManager
-from core.workflow.human_input_adapter import adapt_node_config_for_graph
+from domain.workflow.node_payload import adapt_node_config_for_graph
 from enums.tool import ToolProviderType
 from events.app_event import app_draft_workflow_was_synced
 from graphon.nodes import BuiltinNodeTypes

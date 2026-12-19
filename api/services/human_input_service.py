@@ -115,11 +115,6 @@ class FormSubmittedError(BaseHTTPException, HumanInputError):
         BaseHTTPException.__init__(self, description=description)
 
 
-class FormNotFoundError(BaseHTTPException, HumanInputError):
-    error_code = "human_input_form_not_found"
-    code = 404
-
-
 class InvalidFormDataError(BaseHTTPException, HumanInputError):
     error_code = "invalid_form_data"
     code = 400

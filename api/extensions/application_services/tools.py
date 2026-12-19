@@ -113,7 +113,12 @@ def build_workflow_tools(database_client: sessionmaker[Session]) -> "WorkflowToo
 
 
 def build_tool_providers(database_client: sessionmaker[Session]) -> "ToolCommonService":
-    """Use the common detached API provider reader for the mixed catalog."""
+    """Bind scoped API and MCP readers for the mixed catalogue."""
+    from repositories.tools.mcp_providers import MCPProviders
     from services.tools.tools_manage_service import ToolCommonService
 
-    return ToolCommonService(build_api_tools(database_client), build_workflow_tools(database_client))
+    return ToolCommonService(
+        build_api_tools(database_client),
+        build_workflow_tools(database_client),
+        MCPProviders(database_client).catalog_entries,
+    )

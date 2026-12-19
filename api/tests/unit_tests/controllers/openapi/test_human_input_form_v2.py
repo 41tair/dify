@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi.auth.data import AuthContext
-from core.workflow.nodes.human_input_v2.entities import Initiator
 from domain.human_input.enums import ButtonStyle, HumanInputFormStatus
 from domain.human_input_v2.delivery import (
     DeliveryCreateParams,
@@ -23,6 +22,7 @@ from domain.human_input_v2.delivery import (
     InitiatorSnapshot,
     SubmissionAuthType,
 )
+from domain.human_input_v2.recipients import ContactRecipientSubject, Initiator, RecipientCreateParams
 from domain.human_input_v2.resolved_form import ParagraphInput, ResolvedForm, UserAction
 from domain.human_input_v2.values import ContactId, TenantId
 from enums import DeploymentEdition, WebAppAccessMode
@@ -42,7 +42,6 @@ from models.human_input_v2 import (
 from models.model import AppMode, EndUser
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
 from repositories.human_input_v2.form_repository import FormCreateParams
-from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, RecipientCreateParams
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository

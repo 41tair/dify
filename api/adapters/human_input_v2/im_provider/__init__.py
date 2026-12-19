@@ -1,6 +1,6 @@
 """Stable types owned by the IM provider adapter boundary."""
 
-from .protocols import (
+from domain.human_input_v2.im_protocols import (
     IMCardEventDecoder,
     IMDirectory,
     IMDynamicCardMessaging,

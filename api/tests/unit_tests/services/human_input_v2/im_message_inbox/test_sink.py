@@ -12,13 +12,14 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_message_inbox import IMInboxRecordId, InboxEventValidationError
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_message_inbox import IMInboxRecordId, InboxEventValidationError
 from domain.human_input_v2.im_provider import AuthenticatedIMEvent, EventAcceptance, IMEventIngressKind
 from domain.human_input_v2.values import IMChannelId
+from extensions.application_services.human_input_webhooks import publish_inbox_record
 from models.human_input_v2 import IMMessageEvent
+from repositories.human_input_v2.im_message_inbox.storage import IMInboxStorage
 from services.human_input_v2.im_message_inbox.sink import IMMessageInboxSink
-from services.human_input_v2.im_message_inbox.storage import IMInboxStorage
 from services.human_input_v2.im_message_inbox.telemetry import IMInboxMetricKind
 
 _NOW = datetime(2026, 8, 2, 8, tzinfo=UTC)
@@ -66,7 +67,7 @@ class _RecordingMetrics:
 def task_publisher(monkeypatch: pytest.MonkeyPatch) -> _TaskPublisher:
     publisher = _TaskPublisher()
     monkeypatch.setattr(
-        "services.human_input_v2.im_message_inbox.sink.process_im_message_inbox_record.apply_async",
+        "tasks.im_message_inbox_tasks.process_im_message_inbox_record.apply_async",
         publisher.apply_async,
     )
     return publisher
@@ -96,6 +97,7 @@ def _sink(sqlite_engine: Engine) -> tuple[IMMessageInboxSink, sessionmaker[Sessi
     metrics = _RecordingMetrics()
     return (
         IMMessageInboxSink(
+            publish=publish_inbox_record,
             channel_id=IMChannelId("channel-1"),
             expected_provider=IMProvider.FEISHU,
             expected_provider_tenant_id="tenant-1",
@@ -215,6 +217,7 @@ def test_sink_preserves_provider_metadata_and_payload(sqlite_engine: Engine) -> 
     maximum_event_type = "y" * 128
     session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     sink = IMMessageInboxSink(
+        publish=publish_inbox_record,
         channel_id=IMChannelId("channel-1"),
         expected_provider=IMProvider.FEISHU,
         expected_provider_tenant_id=maximum_tenant_id,
@@ -254,6 +257,7 @@ def test_sink_rejects_oversized_bound_provider_identity(sqlite_engine: Engine) -
 
     with pytest.raises(InboxEventValidationError, match="provider tenant id"):
         IMMessageInboxSink(
+            publish=publish_inbox_record,
             channel_id=IMChannelId("channel-1"),
             expected_provider=IMProvider.FEISHU,
             expected_provider_tenant_id="t" * 129,

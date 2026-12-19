@@ -1,40 +1,28 @@
 """Compose authenticated IM intake and durable card approval processing."""
 
 import logging
-from datetime import UTC, datetime
+from collections.abc import Callable
 from traceback import extract_tb
 
 from pydantic import ValidationError
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.human_input_v2.im_provider.factory import build_im_provider_adapter
-from adapters.human_input_v2.im_provider.protocols import IMCardEventDecoder
-from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
-from core.db.session_factory import session_factory
-from core.human_input_v2.im_message_inbox.contracts import IMInboxRecord
-from dify_app import DifyApp
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import IMProviderCredentials
+from domain.human_input_v2.im_message_inbox import IMInboxRecord, InboxPersistenceError
+from domain.human_input_v2.im_protocols import IMCardEventDecoder, IMProviderAdapter
 from domain.human_input_v2.im_provider import (
     IMCardEventDecodingError,
     UnrecognizedIMEvent,
     WebhookRequest,
     WebhookResponse,
 )
-from domain.human_input_v2.values import IMChannelId, WorkspaceScope
-from extensions.application_services.human_input_forms import build_submission_service
-from extensions.ext_key_provider import key_provider_manager
-from libs.key_providers.base import BaseKeyProvider
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import SQLAlchemyIMWebhookChannelRepository
+from domain.human_input_v2.values import IMChannelId, TenantId, WorkspaceScope
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-from services.human_input_v2.im_channel_contracts import WebhookId
+from services.human_input_v2.im_channel_contracts import IMChannel, IMWebhookChannelRoute, WebhookId
 from services.human_input_v2.im_credential_codec import IMCredentialCodec, IMCredentialError
-from services.human_input_v2.im_message_inbox.processor import IMInboxProcessor
 from services.human_input_v2.im_message_inbox.sink import IMMessageInboxSink
-from services.human_input_v2.im_message_inbox.storage import IMInboxStorage
-from services.human_input_v2.im_message_inbox.telemetry import OpenTelemetryIMInboxMetrics
 from services.human_input_v2.submission_contracts import IMFormActor
-from tasks.im_message_inbox_tasks import configure_im_inbox_task_runtime
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 logger = logging.getLogger(__name__)
 
@@ -42,39 +30,42 @@ logger = logging.getLogger(__name__)
 class IMWebhookIngressService:
     """Resolve current routing before recovering Provider credentials."""
 
-    def __init__(self, *, sessions: sessionmaker[Session], key_provider: BaseKeyProvider) -> None:
-        self._sessions = sessions
-        self._key_provider = key_provider
+    def __init__(
+        self,
+        *,
+        lookup: Callable[[WebhookId], IMWebhookChannelRoute | None],
+        credentials: Callable[[TenantId], IMCredentialCodec],
+        adapter: Callable[[IMProviderCredentials], IMProviderAdapter],
+        sink: Callable[[IMChannel], IMMessageInboxSink],
+        maximum_bytes: Callable[[], int],
+    ) -> None:
+        self._lookup = lookup
+        self._credentials = credentials
+        self._adapter = adapter
+        self._sink = sink
+        self.maximum_bytes = maximum_bytes
 
     def handle(self, webhook_id: WebhookId, request: WebhookRequest) -> WebhookResponse:
         try:
-            with self._sessions() as session:
-                route = SQLAlchemyIMWebhookChannelRepository(session).find_by_webhook_id(webhook_id)
+            route = self._lookup(webhook_id)
             if route is None:
                 return WebhookResponse(404, (), b"")
             if not isinstance(route.scope, WorkspaceScope):
                 # Deployment credential provisioning has an independent owner.
                 # Never decrypt a deployment envelope with a workspace key.
                 raise IMCredentialError("Deployment IM credentials are unavailable")
-            cipher = TenantBoundCredentialCipher(self._key_provider, str(route.scope.id))
-            credentials = IMCredentialCodec(cipher).load(route.channel.provider, route.channel.encrypted_credentials)
-            adapter = build_im_provider_adapter(credentials)
+            credentials = self._credentials(route.scope.id).load(
+                route.channel.provider, route.channel.encrypted_credentials
+            )
+            adapter = self._adapter(credentials)
             try:
-                sink = IMMessageInboxSink(
-                    channel_id=IMChannelId(str(route.channel.id)),
-                    expected_provider=route.channel.provider,
-                    expected_provider_tenant_id=route.channel.provider_tenant_id,
-                    repository=IMInboxStorage(self._sessions),
-                    clock=lambda: datetime.now(UTC),
-                    metrics=OpenTelemetryIMInboxMetrics(),
-                )
-                handler = adapter.create_webhook_handler(sink)
+                handler = adapter.create_webhook_handler(self._sink(route.channel))
                 if handler is None:
                     return WebhookResponse(404, (), b"")
                 return handler.handle(request)
             finally:
                 adapter.close()
-        except (SQLAlchemyError, ValidationError, IMCredentialError, OSError) as error:
+        except (InboxPersistenceError, ValidationError, IMCredentialError, OSError) as error:
             # SDK and database exception text can retain credentials or callback
             # values. Log the type and source frames without messages or locals.
             logger.exception(
@@ -90,43 +81,17 @@ class IMWebhookIngressService:
             return WebhookResponse(503, (), b"")
 
 
-def build_im_webhook_ingress_service() -> IMWebhookIngressService:
-    return IMWebhookIngressService(
-        sessions=session_factory.get_session_maker(),
-        key_provider=key_provider_manager.provider,
-    )
-
-
-def _card_decoder(provider: IMProvider) -> IMCardEventDecoder | None:
-    from adapters.human_input_v2.im_provider.dingtalk import DingTalkIMProviderAdapter
-    from adapters.human_input_v2.im_provider.feishu_lark import FeishuIMProviderAdapter, LarkIMProviderAdapter
-    from adapters.human_input_v2.im_provider.ms_teams import MSTeamsIMProviderAdapter
-    from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
-    from adapters.human_input_v2.im_provider.wecom import WeComIMProviderAdapter
-
-    match provider:
-        case IMProvider.SLACK:
-            return SlackIMProviderAdapter.card_event_decoder()
-        case IMProvider.FEISHU:
-            return FeishuIMProviderAdapter.card_event_decoder()
-        case IMProvider.LARK:
-            return LarkIMProviderAdapter.card_event_decoder()
-        case IMProvider.MS_TEAMS:
-            return MSTeamsIMProviderAdapter.card_event_decoder()
-        case IMProvider.DING_TALK:
-            return DingTalkIMProviderAdapter.card_event_decoder()
-        case IMProvider.WE_COM:
-            return WeComIMProviderAdapter.card_event_decoder()
-
-
 class IMCardSubmissionConsumer:
     """Authorize the saved delivery against the authenticated Provider actor."""
 
-    def __init__(self, *, sessions: sessionmaker[Session]) -> None:
-        self._submission_service = build_submission_service(session_factory=sessions)
+    def __init__(
+        self, *, submissions: HumanInputSubmissionService, decoder: Callable[[IMProvider], IMCardEventDecoder | None]
+    ) -> None:
+        self._submission_service = submissions
+        self._decoder = decoder
 
     def consume(self, record: IMInboxRecord) -> None:
-        decoder = _card_decoder(record.event.provider)
+        decoder = self._decoder(record.event.provider)
         if decoder is None:
             return
         try:
@@ -161,15 +126,3 @@ class IMCardSubmissionConsumer:
                 actor.channel_id,
                 error.code.value,
             )
-
-
-def configure_im_webhook_runtime(app: DifyApp) -> None:
-    def processor_factory() -> IMInboxProcessor:
-        sessions = session_factory.get_session_maker()
-        return IMInboxProcessor(
-            repository=IMInboxStorage(sessions),
-            consumer=IMCardSubmissionConsumer(sessions=sessions),
-            clock=lambda: datetime.now(UTC),
-        )
-
-    configure_im_inbox_task_runtime(app, processor_factory=processor_factory)

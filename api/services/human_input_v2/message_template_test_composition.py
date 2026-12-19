@@ -3,9 +3,9 @@
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_v2.im_provider.factory import build_im_provider_adapter
-from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
 from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
+from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.values import AccountId, TenantId
 from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager

@@ -18,7 +18,12 @@ from core.repositories.human_input_repository import (
     _HumanInputFormRecipientEntityImpl,
     _WorkspaceMemberInfo,
 )
-from core.workflow.human_input_adapter import (
+from core.workflow.nodes.human_input.entities import (
+    FormDefinition,
+    HumanInputNodeData,
+    UserActionConfig,
+)
+from domain.human_input.delivery import (
     DeliveryMethodType,
     EmailDeliveryConfig,
     EmailDeliveryMethod,
@@ -32,11 +37,6 @@ from core.workflow.human_input_adapter import (
     InstantMessageUserRecipient,
     MemberRecipient,
     WebAppDeliveryMethod,
-)
-from core.workflow.nodes.human_input.entities import (
-    FormDefinition,
-    HumanInputNodeData,
-    UserActionConfig,
 )
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now

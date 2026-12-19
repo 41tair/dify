@@ -48,17 +48,6 @@ from core.repositories.human_input_repository import (
     HumanInputFormRecipientEntity,
     HumanInputFormRepository,
 )
-from core.workflow.human_input_adapter import (
-    DeliveryMethodType,
-    EmailDeliveryConfig,
-    EmailDeliveryMethod,
-    EmailRecipients,
-    EmailRecipientType,
-    ExternalRecipient,
-    MemberRecipient,
-    WebAppDeliveryMethod,
-    _WebAppDeliveryConfig,
-)
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime
 from core.workflow.nodes.human_input._exc import ExtensionsNotSetErrorValueError
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
@@ -78,6 +67,17 @@ from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import SessionBinding
 from core.workflow.system_variables import build_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
+from domain.human_input.delivery import (
+    DeliveryMethodType,
+    EmailDeliveryConfig,
+    EmailDeliveryMethod,
+    EmailRecipients,
+    EmailRecipientType,
+    ExternalRecipient,
+    MemberRecipient,
+    WebAppDeliveryMethod,
+    _WebAppDeliveryConfig,
+)
 from domain.human_input.enums import (
     ButtonStyle,
     FormInputType,
@@ -593,57 +593,6 @@ class TestHumanInputNodeData:
         node_data = HumanInputNodeData(title="Human Input", form_content=content)
         field_names = node_data.outputs_field_names()
         assert field_names == ["content", "ending"]
-
-
-class TestRecipients:
-    """Test email recipient entities."""
-
-    def test_member_recipient(self):
-        """Test member recipient creation."""
-        recipient = MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")
-
-        assert recipient.type == EmailRecipientType.MEMBER
-        assert recipient.reference_id == "user-123"
-
-    def test_external_recipient(self):
-        """Test external recipient creation."""
-        recipient = ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="test@example.com")
-
-        assert recipient.type == EmailRecipientType.EXTERNAL
-        assert recipient.email == "test@example.com"
-
-    def test_email_recipients_bound_group(self):
-        """Test email recipients with the bound group enabled."""
-        recipients = EmailRecipients(
-            include_bound_group=True,
-            items=[MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")],
-        )
-
-        assert recipients.include_bound_group is True
-        assert len(recipients.items) == 1  # Items are preserved even when include_bound_group is True
-
-    def test_email_recipients_specific_users(self):
-        """Test email recipients with specific users."""
-        recipients = EmailRecipients(
-            include_bound_group=False,
-            items=[
-                MemberRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123"),
-                ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="external@example.com"),
-            ],
-        )
-
-        assert recipients.include_bound_group is False
-        assert len(recipients.items) == 2
-        assert recipients.items[0].reference_id == "user-123"
-        assert recipients.items[1].email == "external@example.com"
-
-    def test_legacy_recipient_keys_are_rejected(self):
-        with pytest.raises(ValidationError):
-            MemberRecipient(type=EmailRecipientType.MEMBER, user_id="user-123")
-
-        recipients = EmailRecipients(whole_workspace=True, items=[])
-        assert recipients.include_bound_group is True
-        assert recipients.items == []
 
 
 class TestHumanInputNodeVariableResolution:

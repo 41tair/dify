@@ -19,14 +19,15 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_v2.im_provider import slack as slack_adapter_module
 from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
-from core.human_input_v2.im_message_inbox import IMInboxRecordId
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_credentials import SlackCredentials
+from domain.human_input_v2.im_message_inbox import IMInboxRecordId
 from domain.human_input_v2.im_provider import AuthenticatedIMEvent, EventAcceptance, WebhookRequest
 from domain.human_input_v2.values import IMChannelId
+from extensions.application_services.human_input_webhooks import publish_inbox_record
 from models.human_input_v2 import IMMessageEvent
+from repositories.human_input_v2.im_message_inbox.storage import IMInboxStorage
 from services.human_input_v2.im_message_inbox.sink import IMMessageInboxSink
-from services.human_input_v2.im_message_inbox.storage import IMInboxStorage
 from services.human_input_v2.im_message_inbox.telemetry import NoopIMInboxMetrics
 
 _SIGNING_SECRET = "sanitized-signing-material"
@@ -62,7 +63,7 @@ class _TaskPublisher:
 def task_publisher(monkeypatch: pytest.MonkeyPatch) -> _TaskPublisher:
     publisher = _TaskPublisher()
     monkeypatch.setattr(
-        "services.human_input_v2.im_message_inbox.sink.process_im_message_inbox_record.apply_async",
+        "tasks.im_message_inbox_tasks.process_im_message_inbox_record.apply_async",
         publisher.apply_async,
     )
     return publisher
@@ -126,6 +127,7 @@ def _signed_request(body: bytes, *, valid_signature: bool = True) -> WebhookRequ
 def _build_sink(sqlite_engine: Engine) -> tuple[IMMessageInboxSink, sessionmaker[Session]]:
     session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
     sink = IMMessageInboxSink(
+        publish=publish_inbox_record,
         channel_id=_CHANNEL_ID,
         expected_provider=IMProvider.SLACK,
         expected_provider_tenant_id=_PROVIDER_TENANT_ID,

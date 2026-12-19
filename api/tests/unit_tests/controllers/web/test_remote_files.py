@@ -25,6 +25,7 @@ from controllers.web import remote_files as remote_files_module
 from enums.creator import CreatorUserRole
 from libs.exception import BaseHTTPException
 from models.model import AppMode
+from services.entities.remote_file import RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import (
     BlockedFileExtensionError as ServiceBlockedFileExtensionError,
@@ -34,7 +35,7 @@ from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedF
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
 )
-from services.remote_file_service import RemoteFileError, RemoteFileInfoResult, RemoteFileUploadResult
+from services.remote_file_service import RemoteFileError, RemoteFileInfoResult
 from services.remote_file_service import (
     RemoteFileInvalidResponseError as RemoteFileInvalidResponseServiceError,
 )

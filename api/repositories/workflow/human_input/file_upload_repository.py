@@ -6,19 +6,19 @@ from typing import override
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from enums.creator import CreatorUserRole
-from models.account import Account, Tenant
+from domain.human_input.recipients import allows_public_link
 from models.human_input import (
     HumanInputForm,
     HumanInputFormRecipient,
     HumanInputFormUploadFile,
     HumanInputFormUploadToken,
 )
-from models.model import App, EndUser
+from models.model import App
 from repositories.file.upload_file_repository import (
     lock_and_validate_owned_upload_files_in_session,
 )
-from services.human_input_file_upload_service import (
+from repositories.human_input_v2.sqlalchemy_file_upload_repository import SQLAlchemyFileUploadRepository
+from services.human_input_v2.upload_contracts import (
     HumanInputFileUploadRepository,
     HumanInputUploadFormRecord,
     HumanInputUploadGrantRecord,
@@ -26,9 +26,9 @@ from services.human_input_file_upload_service import (
 )
 
 
-class SQLAlchemyHumanInputFileUploadRepository(HumanInputFileUploadRepository):
+class SQLAlchemyHumanInputFileUploadRepository(SQLAlchemyFileUploadRepository, HumanInputFileUploadRepository):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
-        self._session_factory = session_factory
+        super().__init__(session_factory, require_tenant=True)
 
     @override
     def get_form_by_recipient_token(self, form_token: str) -> HumanInputUploadFormRecord | None:
@@ -43,6 +43,8 @@ class SQLAlchemyHumanInputFileUploadRepository(HumanInputFileUploadRepository):
             if row is None:
                 return None
             recipient, form = row
+            if not allows_public_link(recipient.recipient_type):
+                return None
             return self._to_form_record(form=form, recipient_id=recipient.id)
 
     @override
@@ -75,64 +77,6 @@ class SQLAlchemyHumanInputFileUploadRepository(HumanInputFileUploadRepository):
                 upload_token_id=token.id,
                 form=self._to_form_record(form=form, recipient_id=token.recipient_id),
             )
-
-    @override
-    def get_upload_owner(
-        self,
-        *,
-        owner_id: str,
-        owner_role: CreatorUserRole,
-        tenant_id: str,
-        app_id: str,
-    ) -> Account | EndUser | None:
-        with self._session_factory() as session:
-            if owner_role == CreatorUserRole.END_USER:
-                return session.scalar(
-                    select(EndUser)
-                    .where(
-                        EndUser.id == owner_id,
-                        EndUser.tenant_id == tenant_id,
-                        EndUser.app_id == app_id,
-                    )
-                    .limit(1)
-                )
-
-            if owner_role != CreatorUserRole.ACCOUNT:
-                return None
-
-            account = session.scalar(select(Account).where(Account.id == owner_id).limit(1))
-            tenant = session.scalar(select(Tenant).where(Tenant.id == tenant_id).limit(1))
-            if account is None or tenant is None:
-                return None
-
-            account.set_current_tenant_with_session(tenant, session=session)
-            if account.current_tenant_id != tenant_id:
-                return None
-            return account
-
-    @override
-    def get_delivery_test_upload_owner(self, *, tenant_id: str, app_id: str) -> Account | None:
-        with self._session_factory() as session:
-            app = session.scalar(
-                select(App)
-                .where(
-                    App.id == app_id,
-                    App.tenant_id == tenant_id,
-                )
-                .limit(1)
-            )
-            if app is None or app.created_by is None:
-                return None
-
-            account = session.scalar(select(Account).where(Account.id == app.created_by).limit(1))
-            tenant = session.scalar(select(Tenant).where(Tenant.id == tenant_id).limit(1))
-            if account is None or tenant is None:
-                return None
-
-            account.set_current_tenant_with_session(tenant, session=session)
-            if account.current_tenant_id != tenant_id:
-                return None
-            return account
 
     @override
     def add_file(

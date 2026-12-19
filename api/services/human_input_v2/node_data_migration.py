@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from core.workflow.human_input_adapter import EmailDeliveryMethod, MemberRecipient
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.migration import (
@@ -19,6 +18,7 @@ from core.workflow.nodes.human_input_v2.migration import (
     ResolvedMemberContact,
     convert_legacy_human_input_node_data,
 )
+from domain.human_input.delivery import EmailDeliveryMethod, MemberRecipient
 from domain.human_input_v2.values import AccountId, TenantId
 from services.human_input_v2.contact_contracts import ContactRepository, ContactType
 

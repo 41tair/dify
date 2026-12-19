@@ -1,8 +1,11 @@
-from typing import Any, Self, override
+from dataclasses import dataclass
+from typing import Any, Self, cast, override
 
 from jsonschema import Draft202012Validator, SchemaError
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.mcp_provider import IdentityMode, MCPProviderEntity
+from adapters.tools.mcp_tool import MCPTool
+from clients.mcp.provider import MCPProviderEntity
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import (
@@ -12,11 +15,13 @@ from core.tools.entities.tool_entities import (
     ToolProviderEntityWithPlugin,
     ToolProviderIdentity,
 )
-from core.tools.mcp_tool.tool import MCPTool
+from core.tools.errors import ToolProviderNotFoundError
 from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.mcp.provider import IdentityMode
 from runtime_contracts.mcp.types import Tool as RemoteMCPTool
+from runtime_contracts.tools.labels import EmojiIconDict
 from runtime_contracts.tools.parameters import ToolParameter
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -203,3 +208,37 @@ class MCPToolProviderController(ToolProviderController[ToolProviderEntityWithPlu
             )
             for tool_entity in self.entity.tools
         ]
+
+
+@dataclass(frozen=True, slots=True)
+class MCPProviderRuntime:
+    """Resolve legacy row IDs and current server identifiers under the same workspace scope."""
+
+    sessions: sessionmaker[Session]
+
+    def _resolve(self, tenant_id: str, provider_id: str) -> MCPProviderEntity:
+        """Read a detached scoped provider or raise the tool runtime's missing-provider error."""
+        from repositories.tools.mcp_providers import MCPProviderStore
+
+        with self.sessions() as session:
+            try:
+                return MCPProviderStore(session).get_provider_entity_by_persisted_reference(
+                    id_or_server_identifier=provider_id, tenant_id=tenant_id
+                )
+            except ValueError as error:
+                raise ToolProviderNotFoundError(f"mcp provider {provider_id} not found") from error
+
+    def identifier(self, *, tenant_id: str, provider_id: str) -> str:
+        """Normalize either persisted reference to the tenant's current server identifier."""
+        return self._resolve(tenant_id, provider_id).server_identifier
+
+    def controller(self, tenant_id: str, provider_id: str) -> MCPToolProviderController:
+        """Construct the runtime controller only after releasing the reference lookup."""
+        return MCPToolProviderController.from_entity(self._resolve(tenant_id, provider_id))
+
+    def icon(self, tenant_id: str, provider_id: str) -> EmojiIconDict | str:
+        """Resolve the installed provider icon or preserve the generic fallback on failure."""
+        try:
+            return cast(EmojiIconDict | str, self._resolve(tenant_id, provider_id).provider_icon)
+        except Exception:
+            return {"background": "#252525", "content": "\ud83d\ude01"}

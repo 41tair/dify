@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from core.workflow.human_input_adapter import DeliveryMethodType, InstantMessageProvider, InstantMessageRecipientType
+from domain.human_input.delivery import DeliveryMethodType, InstantMessageProvider, InstantMessageRecipientType
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.recipients import RecipientType
 from libs.helper import generate_string

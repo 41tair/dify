@@ -10,9 +10,10 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.workflow.human_input_adapter import adapt_node_config_for_graph, parse_human_input_delivery_methods
 from core.workflow.node_factory import DifyNodeFactory, resolve_workflow_node_class
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
+from domain.human_input.delivery import parse_human_input_delivery_methods
+from domain.workflow.node_payload import adapt_node_config_for_graph
 from enums.app import AppMode
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter

@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 
-from core.human_input_v2.im_message_inbox import IMInboxConsumer, IMInboxRecordId, IMMessageInboxRepository
+from domain.human_input_v2.im_message_inbox import IMInboxConsumer, IMInboxRecordId, IMMessageInboxRepository
 
 logger = logging.getLogger(__name__)
 

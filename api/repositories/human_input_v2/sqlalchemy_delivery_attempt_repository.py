@@ -7,16 +7,12 @@ from typing import override
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from domain.human_input_v2.delivery import DeliveryAttempt, DeliveryAttemptCreateParams
 from domain.human_input_v2.values import TenantId
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import DeliveryResponse, HumanInputDelivery, HumanInputDeliveryAttempt
-
-from .delivery_attempt_repository import (
-    DeliveryAttempt,
-    DeliveryAttemptCreateParams,
-    DeliveryAttemptRepository,
-)
+from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptRepository
 
 
 class SQLAlchemyDeliveryAttemptRepository(DeliveryAttemptRepository):

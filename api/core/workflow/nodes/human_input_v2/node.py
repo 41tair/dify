@@ -10,7 +10,16 @@ from collections.abc import Generator, Mapping, Sequence
 from typing import assert_never, override
 
 from core.workflow.nodes.human_input.session_binding import default_session_binding
+from core.workflow.nodes.human_input_v2.entities import (
+    HUMAN_INPUT_V2_VERSION,
+    DebugModeConfig,
+    HumanInputNodeData,
+    MessageTemplateConfig,
+)
+from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime
 from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import HumanInputDeliveryError
+from domain.human_input_v2.recipients import DynamicEmail
 from factories.human_input_v2_form_presentation import render_filled_content
 from graphon.engine_events import NodeEvent
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
@@ -23,13 +32,11 @@ from graphon.runtime.init_params import InitParams
 from graphon.runtime.runtime_state import RuntimeState
 from graphon.variables.segments import Segment, StringSegment
 
-from .entities import HUMAN_INPUT_V2_VERSION, DebugModeConfig, DynamicEmail, HumanInputNodeData, MessageTemplateConfig
 from .events import (
     NodeRunHumanInputV2FormFilledEvent,
     NodeRunHumanInputV2FormRequiredEvent,
     NodeRunHumanInputV2FormTimeoutEvent,
 )
-from .runtime import HumanInputDeliveryError, HumanInputRuntime
 
 
 class HumanInputNode(Node[HumanInputNodeData]):

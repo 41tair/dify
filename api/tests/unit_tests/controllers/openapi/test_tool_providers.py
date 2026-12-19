@@ -173,6 +173,10 @@ def test_unknown_provider_type_is_rejected() -> None:
 _PROVIDER = "langgenius/tavily/tavily"
 
 
+def _context() -> RequestContext:
+    return RequestContext(request_id="request", trace_id=None, account_id="caller", active_workspace_id="ws")
+
+
 def _credential(credential_id: str) -> ToolProviderCredentialApiEntity:
     return ToolProviderCredentialApiEntity(
         id=credential_id, name="main", provider=_PROVIDER, credential_type=CredentialType.API_KEY
@@ -193,7 +197,7 @@ def test_delete_removes_a_visible_credential(
 ) -> None:
     deleted: list[tuple[str, str, str]] = []
 
-    ctx = RequestContext("request", None, "user", "ws")
+    ctx = _context()
 
     def credentials(**_kwargs: object) -> list[ToolProviderCredentialApiEntity]:
         assert _kwargs == {"tenant_id": "ws", "provider_name": _PROVIDER, "user_id": ctx.account_id}
@@ -245,7 +249,7 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
         ),
         pytest.raises(CredentialNotFound),
     ):
-        _handler(api.delete)(api, RequestContext("request", None, "user", "ws"), "ws", _PROVIDER, "missing")
+        _handler(api.delete)(api, _context(), "ws", _PROVIDER, "missing")
 
     assert deleted == []
 
@@ -268,3 +272,20 @@ def test_workflow_list_uses_workspace_and_admitted_language(
         response = _handler(api.get)(api, ctx, "ws", query=ToolListQuery.model_validate({"provider_type": "workflow"}))
     assert isinstance(response, ToolListResponse)
     assert response.data[0].label == "摘要"
+
+
+def test_tool_list_uses_admitted_account_language(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _context()._replace(interface_language="zh-Hans")
+    tool = _tool("search", [])
+    tool.label = I18nObject(en_US="Search", zh_Hans="搜索")
+    provider = _provider("uuid-1", ToolProviderType.MCP, [tool], server_identifier="my-server")
+
+    def catalogue(identity: RequestContext) -> list[ToolProviderApiEntity]:
+        assert identity == ctx
+        return [provider]
+
+    monkeypatch.setitem(tool_providers._TOOL_SOURCES, tool_providers.ToolSource.MCP, catalogue)
+    api = tool_providers.ToolsApi()
+    page = _handler(api.get)(api, ctx, "ws", query=ToolListQuery(provider_type=tool_providers.ToolSource.MCP))
+    assert isinstance(page, ToolListResponse)
+    assert page.data[0].label == "搜索"

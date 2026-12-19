@@ -10,7 +10,14 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 
-from core.workflow.human_input_adapter import (
+from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
+from core.workflow.nodes.human_input_v2.entities import (
+    HUMAN_INPUT_NODE_TYPE,
+    DebugModeConfig,
+    HumanInputNodeData,
+    MessageTemplateConfig,
+)
+from domain.human_input.delivery import (
     DeliveryChannelConfig,
     EmailDeliveryConfig,
     EmailDeliveryMethod,
@@ -18,21 +25,9 @@ from core.workflow.human_input_adapter import (
     MemberRecipient,
     WebAppDeliveryMethod,
 )
-from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.recipients import AllWorkspaceContacts, Contact, Initiator, OnetimeEmail, RecipientConfig
 from domain.human_input_v2.values import ContactId, NormalizedEmail
-
-from .entities import (
-    HUMAN_INPUT_NODE_TYPE,
-    AllWorkspaceContacts,
-    Contact,
-    DebugModeConfig,
-    HumanInputNodeData,
-    Initiator,
-    MessageTemplateConfig,
-    OnetimeEmail,
-    RecipientConfig,
-)
 
 
 @dataclass(frozen=True, slots=True)

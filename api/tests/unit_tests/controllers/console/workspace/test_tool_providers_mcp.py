@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
-from collections.abc import Iterator
 from inspect import unwrap
-from tempfile import TemporaryDirectory
 from types import TracebackType
-from typing import override
 
 import pytest
 from flask import Flask
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from clients.mcp.entities import AuthAction, AuthActionType, AuthResult, OAuthCallbackState
+from adapters import mcp_providers
 from clients.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
+from clients.mcp.provider import MCPProviderEntity
 from controllers.console.workspace.tool_providers import (
     MCPAuthPayload,
     MCPAuthResponse,
+    MCPProviderCreatePayload,
     MCPProviderDeletePayload,
     MCPProviderUpdatePayload,
     SimpleResultResponse,
@@ -32,94 +29,29 @@ from controllers.console.workspace.tool_providers import (
     ToolProviderListResponse,
     ToolProviderMCPApi,
 )
-from core.entities.mcp_provider import MCPProviderEntity
-from core.helper import encrypter
-from extensions.ext_key_provider import key_provider_manager
-from extensions.ext_storage import storage
-from models.account import Account, Tenant
-from models.engine import db
+from enums import DeploymentEdition
+from models.account import Account
 from models.tools import MCPToolProvider
+from runtime_contracts.mcp.provider import (
+    AuthAction,
+    AuthActionType,
+    AuthResult,
+    IdentityMode,
+    OAuthCallbackState,
+    ReconnectResult,
+)
 from runtime_contracts.mcp.types import OAuthClientInformation, OAuthTokens, Tool
-from services.tools.mcp_tools_manage_service import MCPToolManageService
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.controllers.mcp_providers import (
+    CONTEXT,
+    PROVIDER_ID,
+    SERVER_URL,
+    TENANT_ID,
+    USER_ID,
+    persist_provider,
+)
 
-PROVIDER_ID = "0b2bd1e4-3a7d-4a0b-9f2a-9b2d6f3c1e55"
-TENANT_ID = "3f0a1c4e-1f3d-4a4e-9a1f-2a6f8c5d0b11"
-USER_ID = "00000000-0000-4000-8000-000000000010"
-SERVER_URL = "https://mcp.example.com/sse"
-
-
-@pytest.fixture(autouse=True)
-def tenant_encryption_app(
-    sqlite_engine: Engine,
-    sqlite_session_factory: sessionmaker[Session],
-) -> Iterator[Flask]:
-    """Provision a real local RSA key pair for the test tenant on SQLite."""
-    previous_storage = storage.__dict__.copy()
-    previous_key_provider = key_provider_manager._provider
-    with (
-        TemporaryDirectory(prefix="mcp-provider-keys-") as storage_path,
-        config_overrides_context(
-            KEY_PROVIDER_TYPE="local",
-            STORAGE_TYPE="local",
-            STORAGE_LOCAL_PATH=storage_path,
-        ),
-    ):
-        test_app = Flask(__name__)
-        test_app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
-        db.init_app(test_app)
-        storage.init_app(test_app)
-        key_provider_manager.init_app(test_app)
-
-        with sqlite_session_factory.begin() as session:
-            tenant = Tenant(name="MCP Workspace")
-            tenant.id = TENANT_ID
-            session.add(tenant)
-            session.flush()
-            tenant.encrypt_public_key = key_provider_manager.provider.generate_key_pair(tenant.id)
-
-        try:
-            with test_app.app_context():
-                yield test_app
-        finally:
-            with test_app.app_context():
-                db.session.remove()
-                db.engine.dispose()
-            storage.__dict__.clear()
-            storage.__dict__.update(previous_storage)
-            key_provider_manager._provider = previous_key_provider
-
-
-def _persist_provider(
-    sqlite_session_factory: sessionmaker[Session],
-    *,
-    provider_id: str = PROVIDER_ID,
-    name: str = "Docs MCP",
-    server_identifier: str = "docs_mcp",
-    server_url: str = SERVER_URL,
-    authed: bool = False,
-    credentials: dict[str, str] | None = None,
-) -> MCPToolProvider:
-    encrypted_credentials = (
-        json.dumps({key: encrypter.encrypt_token(TENANT_ID, value) for key, value in credentials.items()})
-        if credentials is not None
-        else None
-    )
-    provider = MCPToolProvider(
-        name=name,
-        server_identifier=server_identifier,
-        server_url=encrypter.encrypt_token(TENANT_ID, server_url),
-        server_url_hash=hashlib.sha256(server_url.encode()).hexdigest(),
-        icon="icon",
-        tenant_id=TENANT_ID,
-        user_id=USER_ID,
-        authed=authed,
-        encrypted_credentials=encrypted_credentials,
-    )
-    provider.id = provider_id
-    with sqlite_session_factory.begin() as session:
-        session.add(provider)
-    return provider
+pytestmark = pytest.mark.usefixtures("mcp_provider_app")
 
 
 def _persist_account(sqlite_session_factory: sessionmaker[Session]) -> Account:
@@ -184,34 +116,12 @@ class _FailingMCPClient:
         return None
 
 
-class _StaticToolsMCPService(MCPToolManageService):
-    def __init__(
-        self,
-        session: Session,
-        tools: list[Tool],
-        calls: list[tuple[str, dict[str, str], str]],
-    ) -> None:
-        super().__init__(session=session)
-        self._static_tools = tools
-        self._calls = calls
-
-    @override
-    def _retrieve_remote_mcp_tools(
-        self,
-        server_url: str,
-        headers: dict[str, str],
-        provider_entity: MCPProviderEntity,
-    ) -> list[Tool]:
-        self._calls.append((server_url, headers, provider_entity.id))
-        return list(self._static_tools)
-
-
 def test_tool_provider_mcp_put_updates_provider_in_two_short_sessions(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(sqlite_session_factory)
+    persist_provider(sqlite_session_factory)
 
-    api = ToolProviderMCPApi(session_maker=sqlite_session_factory)
+    api = ToolProviderMCPApi()
     payload = MCPProviderUpdatePayload(
         provider_id=PROVIDER_ID,
         server_url=SERVER_URL,
@@ -222,7 +132,7 @@ def test_tool_provider_mcp_put_updates_provider_in_two_short_sessions(
         server_identifier="docs_mcp_v2",
     )
 
-    raw_response = unwrap(api.put)(api, payload, TENANT_ID)
+    raw_response = unwrap(api.put)(api, payload, CONTEXT)
     response = SimpleResultResponse.model_validate(raw_response)
 
     assert response.result == "success"
@@ -234,16 +144,14 @@ def test_tool_provider_mcp_put_updates_provider_in_two_short_sessions(
     assert updated.to_entity().decrypt_server_url() == SERVER_URL
 
 
-def test_tool_provider_mcp_delete_commits_removal_via_injected_session(
-    sqlite_session: Session,
+def test_tool_provider_mcp_delete_commits_removal_in_scoped_transaction(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(sqlite_session_factory)
+    persist_provider(sqlite_session_factory)
     api = ToolProviderMCPApi()
     payload = MCPProviderDeletePayload(provider_id=PROVIDER_ID)
 
-    raw_response = unwrap(api.delete)(api, sqlite_session, payload, TENANT_ID)
-    sqlite_session.commit()
+    raw_response = unwrap(api.delete)(api, payload, CONTEXT)
     response = SimpleResultResponse.model_validate(raw_response)
 
     assert response.result == "success"
@@ -251,15 +159,14 @@ def test_tool_provider_mcp_delete_commits_removal_via_injected_session(
         assert verify_session.get(MCPToolProvider, PROVIDER_ID) is None
 
 
-def test_tool_mcp_detail_get_reads_provider_via_injected_session(
-    sqlite_session: Session,
+def test_tool_mcp_detail_get_reads_provider_in_scoped_transaction(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _persist_account(sqlite_session_factory)
-    _persist_provider(sqlite_session_factory)
+    persist_provider(sqlite_session_factory)
     api = ToolMCPDetailApi()
 
-    raw_response = unwrap(api.get)(api, sqlite_session, TENANT_ID, PROVIDER_ID)
+    raw_response = unwrap(api.get)(api, CONTEXT, PROVIDER_ID)
     response = ToolProviderApiEntityResponse.model_validate(raw_response)
 
     assert response.id == PROVIDER_ID
@@ -268,28 +175,26 @@ def test_tool_mcp_detail_get_reads_provider_via_injected_session(
 
 
 def test_tool_mcp_detail_get_falls_back_to_anonymous_without_global_session(
-    sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(sqlite_session_factory)
+    persist_provider(sqlite_session_factory)
     api = ToolMCPDetailApi()
 
-    raw_response = unwrap(api.get)(api, sqlite_session, TENANT_ID, PROVIDER_ID)
+    raw_response = unwrap(api.get)(api, CONTEXT, PROVIDER_ID)
     response = ToolProviderApiEntityResponse.model_validate(raw_response)
 
     assert response.id == PROVIDER_ID
     assert response.author == "Anonymous"
 
 
-def test_tool_mcp_list_all_get_reads_providers_via_injected_session(
-    sqlite_session: Session,
+def test_tool_mcp_list_all_get_reads_providers_in_scoped_transaction(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _persist_account(sqlite_session_factory)
-    _persist_provider(sqlite_session_factory)
+    persist_provider(sqlite_session_factory)
     api = ToolMCPListAllApi()
 
-    raw_response = unwrap(api.get)(api, sqlite_session, TENANT_ID)
+    raw_response = unwrap(api.get)(api, CONTEXT)
     response = ToolProviderListResponse.model_validate(raw_response)
 
     assert [item.id for item in response.root] == [PROVIDER_ID]
@@ -297,18 +202,23 @@ def test_tool_mcp_list_all_get_reads_providers_via_injected_session(
 
 
 def test_tool_mcp_update_get_refreshes_and_persists_tools(
-    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _persist_account(sqlite_session_factory)
-    _persist_provider(sqlite_session_factory, authed=True)
+    persist_provider(sqlite_session_factory, authed=True)
 
     discovered = [Tool(name="search_docs", description="Search documentation", inputSchema={"type": "object"})]
     calls: list[tuple[str, dict[str, str], str]] = []
-    api = ToolMCPUpdateApi(service_factory=lambda session: _StaticToolsMCPService(session, discovered, calls))
 
-    raw_response = unwrap(api.get)(api, sqlite_session, TENANT_ID, PROVIDER_ID)
-    sqlite_session.commit()
+    def discover(provider: MCPProviderEntity) -> list[Tool]:
+        calls.append((provider.decrypt_server_url(), provider.decrypt_headers(), provider.id))
+        return discovered
+
+    monkeypatch.setattr(mcp_providers.MCPRemote, "tools", staticmethod(discover))
+    api = ToolMCPUpdateApi()
+
+    raw_response = unwrap(api.get)(api, CONTEXT, PROVIDER_ID)
     response = ToolProviderApiEntityResponse.model_validate(raw_response)
 
     assert response.id == PROVIDER_ID
@@ -321,15 +231,14 @@ def test_tool_mcp_update_get_refreshes_and_persists_tools(
 
 
 def test_tool_mcp_auth_post_marks_provider_authed_when_client_connects(
+    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(sqlite_session_factory, authed=False)
+    persist_provider(sqlite_session_factory, authed=False)
 
-    api = ToolMCPAuthApi(
-        session_maker=sqlite_session_factory,
-        mcp_client_factory=_SuccessfulMCPClient,
-    )
-    raw_response = unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), TENANT_ID)
+    monkeypatch.setattr(mcp_providers, "MCPClient", _SuccessfulMCPClient)
+    api = ToolMCPAuthApi()
+    raw_response = unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), CONTEXT)
     response = MCPAuthResponse.model_validate(raw_response)
 
     assert response.result == "success"
@@ -340,9 +249,10 @@ def test_tool_mcp_auth_post_marks_provider_authed_when_client_connects(
 
 
 def test_tool_mcp_auth_post_executes_oauth_actions_on_auth_error(
+    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(sqlite_session_factory, authed=False)
+    persist_provider(sqlite_session_factory, authed=False)
     failing_client = _FailingMCPClient(MCPAuthError("auth required"))
 
     def _fake_auth(
@@ -368,12 +278,10 @@ def test_tool_mcp_auth_post_executes_oauth_actions_on_auth_error(
             response={"result": "success"},
         )
 
-    api = ToolMCPAuthApi(
-        session_maker=sqlite_session_factory,
-        mcp_client_factory=failing_client,
-        auth_handler=_fake_auth,
-    )
-    raw_response = unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), TENANT_ID)
+    monkeypatch.setattr(mcp_providers, "MCPClient", failing_client)
+    monkeypatch.setattr(mcp_providers, "auth", _fake_auth)
+    api = ToolMCPAuthApi()
+    raw_response = unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), CONTEXT)
     response = MCPAuthResponse.model_validate(raw_response)
 
     assert response.result == "success"
@@ -386,9 +294,10 @@ def test_tool_mcp_auth_post_executes_oauth_actions_on_auth_error(
 
 
 def test_tool_mcp_auth_post_clears_credentials_on_refresh_token_error(
+    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(
+    persist_provider(
         sqlite_session_factory,
         authed=True,
         credentials={"access_token": "stale-token"},
@@ -407,13 +316,11 @@ def test_tool_mcp_auth_post_clears_credentials_on_refresh_token_error(
         assert scope_hint is None
         raise MCPRefreshTokenError("refresh expired")
 
-    api = ToolMCPAuthApi(
-        session_maker=sqlite_session_factory,
-        mcp_client_factory=_FailingMCPClient(MCPAuthError("expired")),
-        auth_handler=_fail_refresh,
-    )
+    monkeypatch.setattr(mcp_providers, "MCPClient", _FailingMCPClient(MCPAuthError("expired")))
+    monkeypatch.setattr(mcp_providers, "auth", _fail_refresh)
+    api = ToolMCPAuthApi()
     with pytest.raises(ValueError, match="Failed to refresh token"):
-        unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), TENANT_ID)
+        unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), CONTEXT)
 
     with sqlite_session_factory() as verify_session:
         persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
@@ -423,20 +330,19 @@ def test_tool_mcp_auth_post_clears_credentials_on_refresh_token_error(
 
 
 def test_tool_mcp_auth_post_clears_credentials_on_connection_error(
+    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(
+    persist_provider(
         sqlite_session_factory,
         authed=True,
         credentials={"access_token": "stale-token"},
     )
 
-    api = ToolMCPAuthApi(
-        session_maker=sqlite_session_factory,
-        mcp_client_factory=_FailingMCPClient(MCPError("connection refused")),
-    )
+    monkeypatch.setattr(mcp_providers, "MCPClient", _FailingMCPClient(MCPError("connection refused")))
+    api = ToolMCPAuthApi()
     with pytest.raises(ValueError, match="Failed to connect to MCP server"):
-        unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), TENANT_ID)
+        unwrap(api.post)(api, MCPAuthPayload(provider_id=PROVIDER_ID), CONTEXT)
 
     with sqlite_session_factory() as verify_session:
         persisted = verify_session.get(MCPToolProvider, PROVIDER_ID)
@@ -446,10 +352,11 @@ def test_tool_mcp_auth_post_clears_credentials_on_connection_error(
 
 
 def test_tool_mcp_callback_get_exchanges_code_then_persists_tokens(
-    tenant_encryption_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    mcp_provider_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _persist_provider(sqlite_session_factory, authed=False)
+    persist_provider(sqlite_session_factory, authed=False)
 
     def _fake_handle_callback(state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]:
         assert state_key == "state-xyz"
@@ -465,11 +372,9 @@ def test_tool_mcp_callback_get_exchanges_code_then_persists_tokens(
         tokens = OAuthTokens(access_token="oauth-access-token", token_type="Bearer")
         return state, tokens
 
-    api = ToolMCPCallbackApi(
-        session_maker=sqlite_session_factory,
-        callback_handler=_fake_handle_callback,
-    )
-    with tenant_encryption_app.test_request_context("/mcp/oauth/callback?code=code-123&state=state-xyz"):
+    monkeypatch.setattr(mcp_providers, "handle_callback", _fake_handle_callback)
+    api = ToolMCPCallbackApi()
+    with mcp_provider_app.test_request_context("/mcp/oauth/callback?code=code-123&state=state-xyz"):
         response = api.get()
 
     assert response.status_code == 302
@@ -480,3 +385,81 @@ def test_tool_mcp_callback_get_exchanges_code_then_persists_tokens(
     assert persisted is not None
     assert persisted.authed is True
     assert persisted.to_entity().decrypt_credentials()["access_token"] == "oauth-access-token"
+
+
+@pytest.mark.parametrize(
+    ("edition", "requested", "expected"),
+    [
+        (DeploymentEdition.ENTERPRISE, None, IdentityMode.IDP_TOKEN),
+        (DeploymentEdition.ENTERPRISE, IdentityMode.OFF, IdentityMode.OFF),
+        (DeploymentEdition.COMMUNITY, None, IdentityMode.OFF),
+        (DeploymentEdition.COMMUNITY, IdentityMode.IDP_TOKEN, IdentityMode.OFF),
+    ],
+)
+def test_console_updates_apply_identity_policy(
+    sqlite_session_factory: sessionmaker[Session],
+    edition: DeploymentEdition,
+    requested: IdentityMode | None,
+    expected: IdentityMode,
+) -> None:
+    provider = persist_provider(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.merge(provider).identity_mode = IdentityMode.IDP_TOKEN
+    payload = MCPProviderUpdatePayload(
+        provider_id=PROVIDER_ID,
+        server_url=SERVER_URL,
+        name="Docs MCP",
+        icon="test",
+        icon_type="emoji",
+        server_identifier="docs_mcp",
+        identity_mode=requested,
+    )
+    api = ToolProviderMCPApi()
+    with config_overrides_context(DEPLOYMENT_EDITION=edition):
+        unwrap(api.put)(api, payload, CONTEXT)
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert saved.identity_mode == expected
+
+
+def test_console_creation_survives_unreachable_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable(**kwargs: object) -> ReconnectResult:
+        assert kwargs["server_url"] == SERVER_URL
+        raise ValueError("offline")
+
+    monkeypatch.setattr(mcp_providers.MCPRemote, "reconnect", staticmethod(unavailable))
+    payload = MCPProviderCreatePayload(
+        server_url=SERVER_URL,
+        name="Docs MCP",
+        icon="test",
+        icon_type="emoji",
+        server_identifier="docs_mcp",
+        identity_mode=IdentityMode.IDP_TOKEN,
+    )
+    api = ToolProviderMCPApi()
+    with config_overrides_context(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE):
+        saved = ToolProviderApiEntityResponse.model_validate(unwrap(api.post)(api, payload, CONTEXT))
+    assert saved.identity_mode == IdentityMode.IDP_TOKEN
+    assert not saved.is_team_authorization
+
+
+def test_callback_failure_leaves_saved_credentials(
+    monkeypatch: pytest.MonkeyPatch, mcp_provider_app: Flask, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    persist_provider(sqlite_session_factory, authed=True, credentials={"access_token": "old"})
+
+    def fail(state: str, code: str) -> tuple[OAuthCallbackState, OAuthTokens]:
+        assert (state, code) == ("bad", "code")
+        raise ValueError("Invalid state")
+
+    monkeypatch.setattr(mcp_providers, "handle_callback", fail)
+    with (
+        mcp_provider_app.test_request_context("/mcp/oauth/callback?code=code&state=bad"),
+        pytest.raises(ValueError, match="Invalid state"),
+    ):
+        ToolMCPCallbackApi().get()
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert saved.to_entity().decrypt_credentials()["access_token"] == "old"

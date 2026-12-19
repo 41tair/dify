@@ -7,13 +7,13 @@ import yaml
 from sqlalchemy import Engine, Executable, Select, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
-from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from enums.tool import ApiProviderSchemaType
 from events.app_event import app_published_workflow_was_updated
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
+from runtime_contracts.mcp.provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from services.app_dsl_service import Import
 from services.data_migration import import_service
 from services.data_migration.entities import (
@@ -781,7 +781,7 @@ def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyP
     provider = _persist_mcp_provider(database.session, provider_id="target-provider-id")
     report_items: list[ResourceReportItem] = []
 
-    class StubMCPToolManageService:
+    class StubMCPProviderStore:
         def __init__(self, session: Session) -> None:
             self.session = session
 
@@ -816,7 +816,7 @@ def test_mcp_tool_import_restores_exported_tool_list(monkeypatch: pytest.MonkeyP
                 identity_mode,
             )
 
-    monkeypatch.setattr(import_service, "MCPToolManageService", StubMCPToolManageService)
+    monkeypatch.setattr(import_service, "MCPProviderStore", StubMCPProviderStore)
 
     MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
@@ -867,7 +867,7 @@ def test_mcp_tool_existing_provider_records_id_mapping(
     id_mapping: dict[str, str] = {}
     id_mapping_details: list[ResourceIdMapping] = []
 
-    class StubMCPToolManageService:
+    class StubMCPProviderStore:
         def __init__(self, session: Session) -> None:
             self.session = session
 
@@ -902,7 +902,7 @@ def test_mcp_tool_existing_provider_records_id_mapping(
                 identity_mode,
             )
 
-    monkeypatch.setattr(import_service, "MCPToolManageService", StubMCPToolManageService)
+    monkeypatch.setattr(import_service, "MCPProviderStore", StubMCPProviderStore)
 
     MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(
@@ -943,7 +943,7 @@ def test_mcp_tool_existing_provider_records_id_mapping(
 def test_mcp_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, database: Database) -> None:
     id_mapping: dict[str, str] = {}
 
-    class StubMCPToolManageService:
+    class StubMCPProviderStore:
         def __init__(self, session: Session) -> None:
             self.session = session
 
@@ -971,7 +971,7 @@ def test_mcp_tool_create_records_id_mapping(monkeypatch: pytest.MonkeyPatch, dat
                 tenant_id=tenant_id,
             )
 
-    monkeypatch.setattr(import_service, "MCPToolManageService", StubMCPToolManageService)
+    monkeypatch.setattr(import_service, "MCPProviderStore", StubMCPProviderStore)
 
     MigrationImportService()._import_mcp_tools(
         MigrationPackage.from_mapping(

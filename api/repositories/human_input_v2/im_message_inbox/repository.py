@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.im_message_inbox.contracts import (
+from domain.human_input_v2.im_message_inbox import (
     AcceptanceKind,
     IMInboxRecord,
     IMInboxRecordId,

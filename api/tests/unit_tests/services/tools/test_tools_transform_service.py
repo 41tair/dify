@@ -7,7 +7,6 @@ from pytest_mock import MockerFixture
 
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from enums.tool import ToolProviderType
-from models.account import Account
 from models.tools import MCPToolProvider
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.types import Tool as MCPTool
@@ -25,45 +24,7 @@ type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, J
 class TestMcpToolsTransformCases:
     @staticmethod
     @pytest.fixture
-    def mock_user() -> Account:
-        """Provides a real mapped account returned by the provider lookup."""
-        return Account(name="Test User", email="user@example.com")
-
-    @staticmethod
-    @pytest.fixture
-    def mock_provider(mock_user: Account, mocker: MockerFixture) -> MCPToolProvider:
-        """Provides a mock MCPToolProvider with a loaded user."""
-        provider = MCPToolProvider(
-            name="Test Provider",
-            server_identifier="test-provider",
-            server_url="https://example.com",
-            server_url_hash="hash",
-            icon="icon",
-            tenant_id="tenant-id",
-            user_id="user-id",
-        )
-        mocker.patch.object(provider, "load_user", return_value=mock_user)
-        return provider
-
-    @staticmethod
-    @pytest.fixture
-    def mock_provider_no_user(mocker: MockerFixture) -> MCPToolProvider:
-        """Provides a mock MCPToolProvider with no user."""
-        provider = MCPToolProvider(
-            name="Test Provider",
-            server_identifier="test-provider",
-            server_url="https://example.com",
-            server_url_hash="hash",
-            icon="icon",
-            tenant_id="tenant-id",
-            user_id="user-id",
-        )
-        mocker.patch.object(provider, "load_user", return_value=None)
-        return provider
-
-    @staticmethod
-    @pytest.fixture
-    def mock_provider_full(mock_user: Account, mocker: MockerFixture) -> MCPToolProvider:
+    def mock_provider_full() -> MCPToolProvider:
         """Provides a fully configured mock MCPToolProvider for detailed tests."""
         provider = MCPToolProvider(
             name="Test MCP Provider",
@@ -80,7 +41,6 @@ class TestMcpToolsTransformCases:
         provider.id = "provider-id-123"
         provider.updated_at = datetime.fromtimestamp(1234567890, UTC)
 
-        mocker.patch.object(provider, "load_user", return_value=mock_user)
         return provider
 
     @staticmethod
@@ -112,7 +72,7 @@ class TestMcpToolsTransformCases:
     class TestMCPToolTransform:
         """Test cases for MCP tool transformation methods."""
 
-        def test_mcp_tool_to_user_tool_with_none_description(self, mock_provider: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_with_none_description(self) -> None:
             """Test that mcp_tool_to_user_tool handles None description correctly."""
             # Create MCP tools with None description
             tools = [
@@ -132,7 +92,7 @@ class TestMcpToolsTransformCases:
             ]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(tools, user_name="Test User")
 
             # Verify the result
             assert len(result) == 2
@@ -152,7 +112,7 @@ class TestMcpToolsTransformCases:
             assert result[1].description.en_US == ""
             assert result[1].description.zh_Hans == ""
 
-        def test_mcp_tool_to_user_tool_with_description(self, mock_provider: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_with_description(self) -> None:
             """Test that mcp_tool_to_user_tool handles normal description correctly."""
             # Create MCP tools with description
             tools = [
@@ -164,7 +124,7 @@ class TestMcpToolsTransformCases:
             ]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(tools, user_name="Test User")
 
             # Verify the result
             assert len(result) == 1
@@ -173,27 +133,25 @@ class TestMcpToolsTransformCases:
             assert result[0].description.en_US == "This is a test tool that does something useful"
             assert result[0].description.zh_Hans == "This is a test tool that does something useful"
 
-        def test_mcp_tool_to_user_tool_with_no_user(self, mock_provider_no_user: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_with_no_user(self) -> None:
             """Test that mcp_tool_to_user_tool handles None user correctly."""
             # Create MCP tool
             tools = [MCPTool(name="tool1", description="Test tool", inputSchema={"type": "object", "properties": {}})]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider_no_user, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(tools, user_name="")
 
             # Verify the result
             assert len(result) == 1
             assert result[0].author == "Anonymous"
 
-        def test_mcp_tool_to_user_tool_with_complex_schema(
-            self, mock_provider: MCPToolProvider, sample_mcp_tools: dict[str, MCPTool]
-        ) -> None:
+        def test_mcp_tool_to_user_tool_with_complex_schema(self, sample_mcp_tools: dict[str, MCPTool]) -> None:
             """Test that mcp_tool_to_user_tool correctly converts complex input schemas."""
             # Use complex tool from fixtures
             tools = [sample_mcp_tools["complex"]]
 
             # Call the method
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(tools, user_name="Test User")
 
             # Verify the result
             assert len(result) == 1
@@ -361,7 +319,7 @@ class TestMcpToolsTransformCases:
             }
             mocker.patch.object(mock_provider_full, "to_entity", return_value=mock_entity)
 
-            result = ToolTransformService.mcp_provider_to_user_provider(mock_provider_full)
+            result = ToolTransformService.mcp_provider_to_user_provider(mock_provider_full, user_name="Test User")
 
             # Verify the result
             assert isinstance(result, ToolProviderApiEntity)
@@ -403,7 +361,7 @@ class TestMcpToolsTransformCases:
             }
             mocker.patch.object(mock_provider_full, "to_entity", return_value=mock_entity)
 
-            result = ToolTransformService.mcp_provider_to_user_provider(mock_provider_full)
+            result = ToolTransformService.mcp_provider_to_user_provider(mock_provider_full, user_name="Test User")
 
             # Verify the result
             assert isinstance(result, ToolProviderApiEntity)
@@ -416,9 +374,7 @@ class TestMcpToolsTransformCases:
             assert len(result.tools) == 1
             assert result.tools[0].description.en_US == "Tool description"
 
-        def test_mcp_tool_to_user_tool_falls_back_to_name_when_title_is_null(
-            self, mock_provider: MCPToolProvider
-        ) -> None:
+        def test_mcp_tool_to_user_tool_falls_back_to_name_when_title_is_null(self) -> None:
             """Tools where the server returned ``title: null`` should fall back to the tool name.
 
             Regression test for langgenius/dify#42453: Exa's MCP server returns
@@ -439,7 +395,7 @@ class TestMcpToolsTransformCases:
                 ),
             ]
 
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(tools, user_name="Test User")
 
             assert len(result) == 2
             # title is explicitly null -> must fall back to ``name``
@@ -451,7 +407,7 @@ class TestMcpToolsTransformCases:
             assert result[1].label.en_US == "get_content"
             assert result[1].label.zh_Hans == "get_content"
 
-        def test_mcp_tool_to_user_tool_uses_title_when_provided(self, mock_provider: MCPToolProvider) -> None:
+        def test_mcp_tool_to_user_tool_uses_title_when_provided(self) -> None:
             """When the server provides a non-null title, it should be used for the label."""
             tools = [
                 MCPTool(
@@ -462,7 +418,7 @@ class TestMcpToolsTransformCases:
                 )
             ]
 
-            result = ToolTransformService.mcp_tool_to_user_tool(mock_provider, tools)
+            result = ToolTransformService.mcp_tool_to_user_tool(tools, user_name="Test User")
 
             assert len(result) == 1
             assert result[0].name == "search_web"

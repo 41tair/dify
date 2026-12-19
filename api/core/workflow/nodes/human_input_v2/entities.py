@@ -1,9 +1,8 @@
-import enum
 import typing
 from collections.abc import Sequence
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Discriminator, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from core.workflow.nodes.human_input.entities import (
     FormInputConfig,
@@ -14,55 +13,8 @@ from core.workflow.nodes.human_input.entities import (
     validate_unique_input_names,
 )
 from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.recipients import RecipientConfig
 from graphon.entities.base_node_data import BaseNodeData
-
-
-class RecipientType(enum.StrEnum):
-    CONTACT = enum.auto()
-    DYNAMIC_EMAIL = enum.auto()
-    ONETIME_EMAIL = enum.auto()
-    INITIATOR = enum.auto()
-    ALL_WORKSPACE_CONTACTS = enum.auto()
-
-
-class Contact(BaseModel):
-    type: Literal[RecipientType.CONTACT] = RecipientType.CONTACT
-
-    contact_id: str
-
-
-class DynamicEmail(BaseModel):
-    type: Literal[RecipientType.DYNAMIC_EMAIL] = RecipientType.DYNAMIC_EMAIL
-
-    selector: Sequence[str]
-
-
-class OnetimeEmail(BaseModel):
-    type: Literal[RecipientType.ONETIME_EMAIL] = RecipientType.ONETIME_EMAIL
-
-    email: str
-
-
-class Initiator(BaseModel):
-    type: Literal[RecipientType.INITIATOR] = RecipientType.INITIATOR
-
-
-class AllWorkspaceContacts(BaseModel):
-    """Migration marker preserving legacy whole-workspace recipient intent.
-
-    Runtime expansion is deliberately owned by the recipient resolver rather
-    than the node-data migration helper.
-    """
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-    type: Literal[RecipientType.ALL_WORKSPACE_CONTACTS] = RecipientType.ALL_WORKSPACE_CONTACTS
-
-
-RecipientConfig = Annotated[
-    Contact | DynamicEmail | OnetimeEmail | Initiator | AllWorkspaceContacts,
-    Discriminator("type"),
-]
 
 
 class MessageTemplateConfig(BaseModel):

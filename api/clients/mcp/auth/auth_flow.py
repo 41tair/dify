@@ -10,11 +10,11 @@ import httpx
 from httpx import RequestError
 from pydantic import ValidationError
 
-from clients.mcp.entities import AuthAction, AuthActionType, AuthResult, OAuthCallbackState
 from clients.mcp.error import MCPRefreshTokenError
-from core.entities.mcp_provider import MCPProviderEntity, MCPSupportGrantType
+from clients.mcp.provider import MCPProviderEntity, MCPSupportGrantType
 from core.helper import ssrf_proxy
 from extensions.ext_redis import redis_client
+from runtime_contracts.mcp.provider import AuthAction, AuthActionType, AuthResult, OAuthCallbackState
 from runtime_contracts.mcp.types import (
     LATEST_PROTOCOL_VERSION,
     OAuthClientInformation,

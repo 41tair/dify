@@ -19,7 +19,6 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from enums.tool import ApiProviderSchemaType
 from extensions.application_services.tools import build_api_tools, build_workflow_tools
 from extensions.ext_database import db
@@ -28,6 +27,8 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from repositories.tools.mcp_providers import MCPProviderStore
+from runtime_contracts.mcp.provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
@@ -46,7 +47,6 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.entities.dsl_entities import ImportStatus
-from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_contracts import ExistingWorkflowTool, NewWorkflowTool, WorkflowToolSettings
 from services.workflow_service import WorkflowService
 
@@ -756,7 +756,7 @@ class MigrationImportService:
                 report_items.append(ResourceReportItem(ResourceType.MCP_TOOL, existing.id, name, "skipped"))
                 continue
 
-            service = MCPToolManageService(session=session)
+            service = MCPProviderStore(session=session)
             configuration = MCPConfiguration.model_validate(mcp_data.get("configuration") or {})
             authentication = (
                 MCPAuthentication.model_validate(mcp_data["authentication"]) if mcp_data.get("authentication") else None

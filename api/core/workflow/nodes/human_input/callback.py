@@ -9,8 +9,8 @@ from typing import Any
 from adapters.human_input_runtime import resolve_variable_select_input_options
 from configs import dify_config
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormEntity, HumanInputFormRepository
-from core.workflow.human_input_adapter import DeliveryChannelConfig
 from core.workflow.node_runtime import DifyFileReferenceFactory
+from domain.human_input.delivery import DeliveryChannelConfig
 from domain.human_input.enums import HumanInputFormStatus
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, HITLDecision, PauseRequested
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool

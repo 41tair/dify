@@ -11,15 +11,13 @@ from sqlalchemy.orm import Session
 
 from clients.mcp.auth_client import MCPClientWithAuthRetry
 from clients.mcp.error import MCPConnectionError
-from configs import dify_config
-from core.entities.mcp_provider import IdentityMode
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
-from enums import DeploymentEdition
 from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
+from runtime_contracts.mcp.provider import IdentityMode, schema_accepts_multiple_types
 from runtime_contracts.mcp.types import (
     FORWARDED_IDENTITY_HEADER,
     AudioContent,
@@ -32,23 +30,6 @@ from runtime_contracts.mcp.types import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def schema_accepts_multiple_types(schema: Mapping[str, Any]) -> bool:
-    """Whether a JSON schema property accepts more than one JSON type, e.g. `string` or `array`."""
-    branches = [schema]
-    for union_key in ("anyOf", "oneOf"):
-        union_schemas = schema.get(union_key)
-        if isinstance(union_schemas, list):
-            branches.extend(branch for branch in union_schemas if isinstance(branch, Mapping))
-
-    type_names: set[str] = set()
-    for branch in branches:
-        declared = branch.get("type")
-        for type_name in declared if isinstance(declared, list) else [declared]:
-            if isinstance(type_name, str) and type_name != "null":
-                type_names.add("number" if type_name in ("integer", "float") else type_name)
-    return len(type_names) > 1
 
 
 class MCPTool(Tool):
@@ -303,7 +284,9 @@ class MCPTool(Tool):
         the deployment actually has the enterprise side that can mint tokens.
         Non-enterprise installs treat the DB value as a no-op — a stale row
         won't trigger a 5xx against a missing inner-API endpoint."""
-        return self.identity_mode != IdentityMode.OFF and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE
+        from services.feature_service import FeatureService
+
+        return self.identity_mode != IdentityMode.OFF and FeatureService.is_mcp_identity_forwarding_enabled()
 
     def invoke_remote_mcp_tool(
         self,
@@ -311,24 +294,22 @@ class MCPTool(Tool):
         user_id: str | None = None,
         app_id: str | None = None,
     ) -> CallToolResult:
-        # Fail closed: forwarding requires user_id (refuse before any DB I/O).
-        if self._forwarding_requested and not user_id:
+        """Require identity before lookup when forwarding is active, then invoke only after the provider read closes."""
+        forwarding = self._forwarding_requested
+        if forwarding and not user_id:
             raise ToolInvokeError(
                 "Forward-user-identity is enabled for this MCP provider but no end-user context was supplied."
             )
 
-        headers = self.headers.copy() if self.headers else {}
         tool_parameters = self._handle_none_parameter(tool_parameters)
 
-        from sqlalchemy.orm import Session
-
         from extensions.ext_database import db
-        from services.tools.mcp_tools_manage_service import MCPToolManageService
+        from repositories.tools.mcp_providers import MCPProviderStore
 
         # Step 1: Load provider entity and credentials in a short-lived session
         # This minimizes database connection hold time
         with Session(db.engine, expire_on_commit=False) as session:
-            mcp_service = MCPToolManageService(session=session)
+            mcp_service = MCPProviderStore(session=session)
             provider_entity = mcp_service.get_provider_entity_by_server_identifier(
                 server_identifier=self.server_identifier, tenant_id=self.tenant_id
             )
@@ -348,7 +329,7 @@ class MCPTool(Tool):
         # untouched. The MCP server is expected to read X-Dify-SSO-Token
         # when identity forwarding is configured.
         forward_identity_active = False
-        if self._forwarding_requested and user_id:
+        if forwarding and user_id:
             self._inject_forwarded_identity(headers, user_id=user_id, app_id=app_id, audience=server_url)
             forward_identity_active = True
 

@@ -38,14 +38,6 @@ from websockets.asyncio.client import ClientConnection
 
 from adapters.human_input_v2.im_provider.avatar import read_avatars
 from adapters.human_input_v2.im_provider.message_locator import _Base64JSONLocatorPayload
-from adapters.human_input_v2.im_provider.protocols import (
-    IMCardEventDecoder,
-    IMDirectory,
-    IMDynamicCardMessaging,
-    IMEventConsumer,
-    IMMessaging,
-    IMWebhookHandler,
-)
 from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
@@ -60,6 +52,14 @@ from domain.human_input_v2.im_credentials import (
     FeishuCredentials,
     LarkCredentials,
     _FeishuLarkCredentials,
+)
+from domain.human_input_v2.im_protocols import (
+    IMCardEventDecoder,
+    IMDirectory,
+    IMDynamicCardMessaging,
+    IMEventConsumer,
+    IMMessaging,
+    IMWebhookHandler,
 )
 from domain.human_input_v2.im_provider import (
     AuthenticatedIMEvent,

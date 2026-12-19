@@ -12,7 +12,8 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 
-from core.human_input_v2.im_message_inbox import (
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_message_inbox import (
     AcceptanceKind,
     IMMessageInboxRepository,
     InboxPersistenceError,
@@ -20,10 +21,8 @@ from core.human_input_v2.im_message_inbox import (
     validate_inbox_event,
     validate_inbox_provider_tenant_id,
 )
-from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import AuthenticatedIMEvent, EventAcceptance
 from domain.human_input_v2.values import IMChannelId
-from tasks.im_message_inbox_tasks import process_im_message_inbox_record
 
 from .telemetry import IMInboxMetricKind, IMInboxMetrics
 
@@ -49,6 +48,7 @@ class IMMessageInboxSink:
         repository: IMMessageInboxRepository,
         clock: Callable[[], datetime],
         metrics: IMInboxMetrics,
+        publish: Callable[[str], None],
     ) -> None:
         if not expected_provider_tenant_id.strip():
             raise ValueError("expected provider tenant id must not be blank")
@@ -59,6 +59,7 @@ class IMMessageInboxSink:
         self._repository = repository
         self._clock = clock
         self._metrics = metrics
+        self._publish = publish
 
     def accept(self, event: AuthenticatedIMEvent, *, request_ip_address: str | None = None) -> EventAcceptance:
         """Commit or resolve the event before returning transport acceptance."""
@@ -109,7 +110,7 @@ class IMMessageInboxSink:
             self._metrics.record(IMInboxMetricKind.DUPLICATE, provider=event.provider)
 
         try:
-            process_im_message_inbox_record.apply_async(args=(str(accepted.record_id),), retry=False)
+            self._publish(str(accepted.record_id))
         except Exception:
             self._metrics.record(
                 IMInboxMetricKind.DISPATCH_FAILURE,

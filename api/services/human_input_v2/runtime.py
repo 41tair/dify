@@ -6,9 +6,9 @@ import logging
 from typing import override
 
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
-from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, HumanInputRuntime, PreparedForm
+from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime, PreparedForm
+from domain.human_input_v2.delivery import DeliveryStatus, HumanInputDeliveryError
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
-from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
 
 from .delivery_service import HumanInputDeliveryService
 from .form_service import HumanInputFormService

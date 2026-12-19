@@ -24,7 +24,6 @@ from constants.oauth_bearer import SubjectType
 from controllers.common.human_input import HumanInputFormSubmitPayload
 from controllers.openapi._i18n import localized
 from controllers.openapi._upload import UploadPart, UploadParts
-from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from core.plugin.entities.plugin import PluginCategory
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from enums import DeploymentEdition, WebAppAccessMode
@@ -38,6 +37,7 @@ from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
+from runtime_contracts.mcp.provider import MCPAuthentication, MCPConfiguration
 from runtime_contracts.plugin.installation import PluginInstallTaskStatus
 from runtime_contracts.tools.api import ToolApiEntity
 from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration

@@ -1,7 +1,7 @@
 """Integration coverage for the console MCP provider HTTP endpoint."""
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from flask import Flask
@@ -75,17 +75,8 @@ def test_create_mcp_provider_populates_tools(
 ) -> None:
     account, _tenant = create_console_account_and_tenant(db_session_with_containers)
     headers = authenticate_console_client(client, account)
-    service = MagicMock()
-    service.create_provider.return_value = MagicMock(id="provider-1")
-    service.get_provider.return_value = MagicMock(id="provider-1", tenant_id="t1")
-
-    with (
-        patch("controllers.console.workspace.tool_providers.MCPToolManageService", return_value=service, autospec=True),
-        patch(
-            "services.tools.tools_transform_service.ToolTransformService.mcp_provider_to_user_provider",
-            return_value=_provider_entity(),
-            autospec=True,
-        ),
+    with patch(
+        "services.tools.mcp_providers.MCPProviderService.create", return_value=_provider_entity(), autospec=True
     ):
         response = client.post(
             "/console/api/workspaces/current/tool-provider/mcp",

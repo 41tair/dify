@@ -32,6 +32,7 @@ from machinery.context import RequestContext
 from machinery.errors import ActiveWorkspaceRequiredError
 from models import Account, Tenant
 from models.account import AccountStatus
+from services.entities.remote_file import RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import (
     BlockedFileExtensionError as ServiceBlockedFileExtensionError,
@@ -41,7 +42,7 @@ from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedF
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
 )
-from services.remote_file_service import RemoteFileError, RemoteFileInfoResult, RemoteFileUploadResult
+from services.remote_file_service import RemoteFileError, RemoteFileInfoResult
 from services.remote_file_service import (
     RemoteFileInvalidResponseError as RemoteFileInvalidResponseServiceError,
 )

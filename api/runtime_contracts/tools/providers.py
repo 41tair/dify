@@ -6,10 +6,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from enums.tool import ToolProviderType
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.mcp.provider import MCPAuthentication, MCPConfiguration
 from runtime_contracts.tools.api import ToolApiEntity
 from runtime_contracts.tools.parameters import ToolParameter
 

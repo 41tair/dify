@@ -6,6 +6,7 @@ from ``create_app()``.
 """
 
 from domain.human_input_v2.credential_test import CredentialTestFailure, CredentialTestSuccess
+from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_credentials import (
     DingTalkCredentials,
     FeishuCredentials,
@@ -15,8 +16,7 @@ from domain.human_input_v2.im_credentials import (
     SlackCredentials,
     WeComCredentials,
 )
-
-from .protocols import IMProviderAdapter
+from domain.human_input_v2.im_protocols import IMCardEventDecoder, IMProviderAdapter
 
 
 def build_im_provider_adapter(credentials: IMProviderCredentials) -> IMProviderAdapter:
@@ -60,3 +60,25 @@ def check_credentials(credentials: IMProviderCredentials) -> CredentialTestSucce
 
 
 __all__ = ["build_im_provider_adapter", "check_credentials"]
+
+
+def card_decoder(provider: IMProvider) -> IMCardEventDecoder | None:
+    from adapters.human_input_v2.im_provider.dingtalk import DingTalkIMProviderAdapter
+    from adapters.human_input_v2.im_provider.feishu_lark import FeishuIMProviderAdapter, LarkIMProviderAdapter
+    from adapters.human_input_v2.im_provider.ms_teams import MSTeamsIMProviderAdapter
+    from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
+    from adapters.human_input_v2.im_provider.wecom import WeComIMProviderAdapter
+
+    match provider:
+        case IMProvider.SLACK:
+            return SlackIMProviderAdapter.card_event_decoder()
+        case IMProvider.FEISHU:
+            return FeishuIMProviderAdapter.card_event_decoder()
+        case IMProvider.LARK:
+            return LarkIMProviderAdapter.card_event_decoder()
+        case IMProvider.MS_TEAMS:
+            return MSTeamsIMProviderAdapter.card_event_decoder()
+        case IMProvider.DING_TALK:
+            return DingTalkIMProviderAdapter.card_event_decoder()
+        case IMProvider.WE_COM:
+            return WeComIMProviderAdapter.card_event_decoder()
