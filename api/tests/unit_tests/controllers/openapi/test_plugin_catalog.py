@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from controllers.openapi._models import MarketplacePluginQuery, PluginListQuery
 from extensions.ext_application_services import ApplicationServices
 from models.account import Account
 from services.plugin.catalog_contracts import InstalledPlugin
@@ -25,6 +26,20 @@ TOOL = InstalledPlugin(
     model_provider=None,
     tool_provider="org/example/tools",
 )
+
+
+@pytest.mark.parametrize("query", [MarketplacePluginQuery, PluginListQuery])
+def test_catalog_queries_publish_the_same_plugin_categories(
+    query: type[MarketplacePluginQuery | PluginListQuery],
+) -> None:
+    assert query.model_json_schema()["$defs"]["PluginCategory"]["enum"] == [
+        "tool",
+        "model",
+        "extension",
+        "agent-strategy",
+        "datasource",
+        "trigger",
+    ]
 
 
 @pytest.mark.parametrize(("language", "expected"), [(None, "Example"), ("zh-Hans", "示例")])

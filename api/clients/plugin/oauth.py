@@ -4,9 +4,10 @@ from typing import Any
 
 from werkzeug import Request
 
-from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
+from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.plugin.impl.base import BasePluginClient
 from libs.plugin_oauth_request import serialize_oauth_callback
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from services.plugin.dispatch_identity import plugin_dispatch_headers
 
 

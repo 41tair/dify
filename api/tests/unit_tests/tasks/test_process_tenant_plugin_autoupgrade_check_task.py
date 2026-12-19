@@ -10,7 +10,7 @@ from celery.exceptions import Retry
 from redis import RedisError
 
 from core.plugin.entities.marketplace import MarketplacePluginSnapshot
-from core.plugin.entities.plugin import PluginCategory
+from domain.plugins.catalog import PluginCategory
 from extensions.ext_application_services import ApplicationServices
 from models.account import (
     TenantPluginAutoUpgradeCategory,

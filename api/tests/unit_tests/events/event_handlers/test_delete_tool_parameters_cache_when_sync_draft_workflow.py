@@ -5,11 +5,11 @@ from typing import Never
 
 import pytest
 
-from core.tools.errors import ToolProviderNotFoundError
 from events.event_handlers import delete_tool_parameters_cache_when_sync_draft_workflow as handler_module
 from graphon.nodes.tool.entities import ToolEntity, ToolProviderType
 from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowType
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 
 
 def test_missing_tool_provider_does_not_log_error_traceback(

@@ -16,7 +16,6 @@ from controllers.common.schema import query_params_from_model, register_response
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate, setup_required
-from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
@@ -26,6 +25,7 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from runtime_contracts.provider_entities import ProviderConfig
 from services.data_source.entities.provider_auth import (
     DatasourceCredentialRateLimitedError,

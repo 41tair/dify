@@ -6,7 +6,8 @@ import httpx
 import pytest
 
 from clients.plugin.installer import PluginLifecycleClient
-from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
+from core.plugin.entities.plugin import PluginDeclaration, PluginResourceRequirements
+from domain.plugins.catalog import PluginCategory
 from libs.plugin_errors import (
     PluginDaemonBadRequestError,
 )

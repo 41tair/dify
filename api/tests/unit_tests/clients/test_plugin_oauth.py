@@ -10,11 +10,9 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.test import EnvironBuilder
 
 from clients.plugin.oauth import OAuthHandler
-from core.plugin.entities.plugin_daemon import (
-    PluginOAuthAuthorizationUrlResponse,
-    PluginOAuthCredentialsResponse,
-)
+from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from libs.plugin_oauth_request import serialize_oauth_callback
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 
 
 def _build_request(body: bytes = b"payload") -> Request:

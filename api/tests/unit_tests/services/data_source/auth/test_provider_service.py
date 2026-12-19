@@ -14,11 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.plugin.oauth import OAuthHandler
 from constants import HIDDEN_VALUE
 from core.helper import encrypter
-from core.plugin.entities.plugin_daemon import (
-    PluginDatasourceProviderEntity,
-    PluginOAuthAuthorizationUrlResponse,
-    PluginOAuthCredentialsResponse,
-)
+from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity, PluginOAuthCredentialsResponse
 from core.plugin.impl.datasource import PluginDatasourceManager
 from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
@@ -32,6 +28,7 @@ from models.oauth import DatasourceOauthParamConfig, DatasourceProvider
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from services.data_source.auth.provider_gateway import (
     DatasourceCredentialManagementAccess,
     DatasourceProxyContexts,

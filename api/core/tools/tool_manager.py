@@ -30,7 +30,6 @@ from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.entities.tool_entities import ToolInvokeFrom
-from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.utils.encryption import create_tool_provider_encrypter
@@ -44,6 +43,7 @@ from models.tools import ApiToolProvider, BuiltinToolProvider
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.tools.api import ToolProviderTypeApiLiteral
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.labels import EmojiIconDict, emoji_icon_adapter
 from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.tools_transform_service import ToolTransformService

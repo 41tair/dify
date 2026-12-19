@@ -25,7 +25,6 @@ from core.tools.errors import (
     ToolNotSupportedError,
     ToolParameterValidationError,
     ToolProviderCredentialValidationError,
-    ToolProviderNotFoundError,
 )
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_value
 from enums.creator import CreatorUserRole
@@ -35,6 +34,7 @@ from libs.datetime_utils import utc_now
 from models.enums import MessageFileBelongsTo
 from models.model import Message, MessageFile
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.parameters import ToolParameter
 
 logger = logging.getLogger(__name__)

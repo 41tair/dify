@@ -1,10 +1,6 @@
 from core.tools.entities.tool_entities import ToolInvokeMeta
 
 
-class ToolProviderNotFoundError(ValueError):
-    pass
-
-
 class ToolNotFoundError(ValueError):
     pass
 

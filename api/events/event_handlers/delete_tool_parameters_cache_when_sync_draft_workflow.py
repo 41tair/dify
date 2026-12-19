@@ -2,13 +2,13 @@ import logging
 
 from adapters.tools.parameter_cache import ToolParameterCache, ToolParameterCacheType
 from adapters.tools.parameters import ToolParameterConfigurationManager
-from core.tools.errors import ToolProviderNotFoundError
 from core.tools.tool_manager import ToolManager
 from domain.workflow.node_payload import adapt_node_config_for_graph
 from enums.tool import ToolProviderType
 from events.app_event import app_draft_workflow_was_synced
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.tool.entities import ToolEntity
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 
 logger = logging.getLogger(__name__)
 

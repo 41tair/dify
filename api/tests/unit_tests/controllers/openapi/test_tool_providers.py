@@ -7,7 +7,7 @@ from werkzeug.exceptions import BadRequest
 
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import tool_providers
-from controllers.openapi._errors import CredentialNotFound
+from controllers.openapi._errors import CredentialNotFound, ProviderNotFound
 from controllers.openapi._models import PageQuery, ToolListQuery, ToolListResponse
 from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_errors, tool_rows
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -16,6 +16,7 @@ from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.parameters import ToolParameter
 from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.builtin_contracts import CredentialWriteError, ToolProviderCredentialApiEntity
@@ -33,6 +34,15 @@ def test_other_failures_are_bad_request_with_the_service_message(message: str) -
     with pytest.raises(BadRequest, match=message):
         with _credential_errors():
             raise CredentialWriteError(message)
+
+
+def test_missing_provider_preserves_the_documented_error_and_message() -> None:
+    with pytest.raises(ProviderNotFound) as exc, _credential_errors():
+        raise ToolProviderNotFoundError("provider tavily not found")
+
+    assert exc.value.code == 404
+    assert exc.value.error_code == "provider_not_found"
+    assert exc.value.description == "provider tavily not found"
 
 
 Form = ToolParameter.ToolParameterForm

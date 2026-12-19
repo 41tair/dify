@@ -17,13 +17,14 @@ from constants.end_user_connections import ConnectionCredentialType, CredentialC
 from core.helper.encrypter import decrypt_token, encrypt_token
 from core.plugin.impl.tool import PluginToolManager
 from core.plugin.plugin_service import PluginService
-from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
+from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from enums.credentials import CredentialType
 from libs.plugin_errors import PluginDaemonError, PluginDaemonNotFoundError, PluginNotFoundError
 from models.provider_ids import ToolProviderID
 from runtime_contracts.provider_entities import ProviderConfigType
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.contracts import ConnectionTargetInput
 from services.end_user_connections.entities import ToolConnectionTarget, WebConnectionContext

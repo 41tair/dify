@@ -19,10 +19,10 @@ from core.tools.entities.tool_entities import (
     ToolProviderEntity,
     ToolProviderIdentity,
 )
-from core.tools.errors import ToolProviderNotFoundError
 from enums.tool import ToolLabelEnum, ToolProviderType
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 
 
 class _FakeBuiltinTool(BuiltinTool):

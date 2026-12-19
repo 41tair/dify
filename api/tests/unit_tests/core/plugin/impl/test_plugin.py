@@ -9,17 +9,12 @@ import pytest
 from packaging.version import Version
 from pydantic import BaseModel
 
-from core.plugin.entities.plugin import (
-    PluginCategory,
-    PluginDeclaration,
-    PluginEntity,
-    PluginInstallation,
-    PluginResourceRequirements,
-)
+from core.plugin.entities.plugin import PluginDeclaration, PluginEntity, PluginInstallation, PluginResourceRequirements
 from core.plugin.entities.plugin_daemon import CredentialType, PluginListResponse
 from core.plugin.impl.base import BasePluginClient, use_plugin_daemon_request_timeout
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.impl.tool import PluginToolManager
+from domain.plugins.catalog import PluginCategory
 from graphon.model_runtime.errors.invoke import (
     InvokeAuthorizationError,
     InvokeBadRequestError,

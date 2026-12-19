@@ -25,7 +25,7 @@ from core.tools.entities.tool_entities import (
     ToolInvokeFrom,
     ToolProviderEntityWithPlugin,
 )
-from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
+from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from enums.tool import ToolProviderType
@@ -34,6 +34,7 @@ from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.parameters import ToolParameter
 from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever

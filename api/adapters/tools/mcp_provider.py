@@ -15,12 +15,12 @@ from core.tools.entities.tool_entities import (
     ToolProviderEntityWithPlugin,
     ToolProviderIdentity,
 )
-from core.tools.errors import ToolProviderNotFoundError
 from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.provider import IdentityMode
 from runtime_contracts.mcp.types import Tool as RemoteMCPTool
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.labels import EmojiIconDict
 from runtime_contracts.tools.parameters import ToolParameter
 from services.tools.tools_transform_service import ToolTransformService

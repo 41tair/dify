@@ -2,6 +2,16 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum, auto
+
+
+class PluginCategory(StrEnum):
+    Tool = auto()
+    Model = auto()
+    Extension = auto()
+    AgentStrategy = "agent-strategy"
+    Datasource = "datasource"
+    Trigger = "trigger"
 
 
 @dataclass(frozen=True, slots=True)

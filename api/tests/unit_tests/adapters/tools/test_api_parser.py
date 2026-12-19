@@ -6,8 +6,9 @@ import pytest
 from yaml import YAMLError
 
 from adapters.tools.api_parser import ApiBasedToolSchemaParser
-from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
+from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError
 from enums.tool import ApiProviderSchemaType
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.parameters import ToolParameter
 
 

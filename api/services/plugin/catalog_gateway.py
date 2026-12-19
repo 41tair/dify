@@ -10,12 +10,11 @@ from clients.plugin.endpoint import PluginEndpointClient
 from clients.plugin.installer import PluginLifecycleClient
 from configs import dify_config
 from core.helper.position_helper import is_filtered
-from core.plugin.entities.plugin import PluginCategory
 from core.plugin.impl.asset import PluginAssetManager
 from core.plugin.impl.plugin import PluginInstaller
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.tool_manager import ToolManager
-from domain.plugins.catalog import CategoryFilter
+from domain.plugins.catalog import CategoryFilter, PluginCategory
 from libs.plugin_errors import PluginDaemonClientSideError, PluginDaemonInternalError
 from models.provider_ids import ToolProviderID
 from services.plugin import installation

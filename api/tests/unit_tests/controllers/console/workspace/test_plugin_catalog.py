@@ -25,9 +25,9 @@ from controllers.console.workspace.plugin_catalog import (
     PluginListLatestVersionsApi,
     PluginReadmeApi,
 )
-from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallation
+from core.plugin.entities.plugin import PluginDeclaration, PluginEntity, PluginInstallation
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
-from domain.plugins.catalog import CategoryFilter
+from domain.plugins.catalog import CategoryFilter, PluginCategory
 from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext

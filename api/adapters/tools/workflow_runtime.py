@@ -4,9 +4,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools.workflow_provider import WorkflowToolProviderController
 from adapters.tools.workflow_tool import WorkflowTool
-from core.tools.errors import ToolProviderNotFoundError
 from repositories.tools.workflow_providers import read_workflow_icon, read_workflow_providers
 from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.labels import EmojiIconDict, emoji_icon_adapter
 from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.tools_transform_service import ToolTransformService

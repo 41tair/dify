@@ -11,9 +11,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.tools.mcp_provider import MCPProviderRuntime, MCPToolProviderController
 from adapters.tools.mcp_tool import MCPTool
 from clients.mcp.provider import MCPProviderEntity
-from core.tools.errors import ToolProviderNotFoundError
 from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 
 
 def _build_mcp_entity(*, icon: str = "icon.svg") -> MCPProviderEntity:

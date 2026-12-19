@@ -3,7 +3,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from clients.plugin.catalog import PluginCatalogClient
-from core.plugin.entities.plugin import PluginCategory
+from domain.plugins.catalog import PluginCategory
 
 
 class TestPluginCatalogClient:

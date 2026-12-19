@@ -8,9 +8,10 @@ from typing import Any, TypedDict
 from yaml import YAMLError, safe_load
 
 from core.helper import ssrf_proxy
-from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
+from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError
 from enums.tool import ApiProviderSchemaType
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.parameters import ToolParameter
 from services.tools.api_bundle import ApiToolBundle
 

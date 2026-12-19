@@ -1,6 +1,5 @@
 import datetime
 from collections.abc import Mapping
-from enum import StrEnum, auto
 from typing import Any
 
 from packaging.version import InvalidVersion, Version
@@ -10,6 +9,7 @@ from core.agent.plugin_entities import AgentStrategyProviderEntity
 from core.datasource.entities.datasource_entities import DatasourceProviderEntity
 from core.plugin.entities.base import BasePluginEntity
 from core.tools.entities.tool_entities import ToolProviderEntity
+from domain.plugins.catalog import PluginCategory
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
@@ -50,15 +50,6 @@ class PluginResourceRequirements(BaseModel):
         storage: Storage | None = Field(default=None)
 
     permission: Permission | None = Field(default=None)
-
-
-class PluginCategory(StrEnum):
-    Tool = auto()
-    Model = auto()
-    Extension = auto()
-    AgentStrategy = "agent-strategy"
-    Datasource = "datasource"
-    Trigger = "trigger"
 
 
 class PluginDeclaration(BaseModel):

@@ -31,11 +31,9 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
-    account_initialization_required,
     model_validate,
     setup_required,
 )
-from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType
 from enums.tool import ApiProviderSchemaType, ToolProviderType
@@ -47,6 +45,7 @@ from libs.plugin_oauth_request import serialize_oauth_callback
 from machinery.context import RequestContext
 from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.provider import IdentityMode, MCPAuthentication, MCPConfiguration
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from runtime_contracts.provider_entities import ProviderConfig
 from runtime_contracts.tools.api import ToolApiEntity, ToolProviderTypeApiLiteral
 from runtime_contracts.tools.labels import ToolLabel
@@ -68,17 +67,11 @@ def tool_management_admission[T, **P, R](
     The icon and callback endpoints have separate public access rules.
     """
 
-    def admit(
-        view: Callable[Concatenate[T, RequestContext, P], R],
-    ) -> Callable[Concatenate[T, P], R | Response]:
-        """Pass only the admitted workspace and account to the handler after both checks succeed."""
-        return console_account_admission(
-            require_initialized=False,
-            allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
-            rbac_checks=(RBACCheck(permission, Workspace()),),
-        )(account_initialization_required(view))
-
-    return admit
+    return console_account_admission(
+        initialize_after="rbac",
+        allowed_roles=frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN}),
+        rbac_checks=(RBACCheck(permission, Workspace()),),
+    )
 
 
 def _api_tools() -> ApiToolManageService:

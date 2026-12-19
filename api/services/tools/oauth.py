@@ -3,9 +3,10 @@
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
-from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
+from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from domain.plugins.provider_id import normalize_tool_provider_id
 from enums.credentials import CredentialType, PermissionEnum
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.tools.builtin_credentials import BuiltinToolCredentials
 

@@ -10,7 +10,6 @@ from adapters.tools.runtime_parameters import convert_tool_parameters
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolInvokeMessage
-from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
@@ -24,6 +23,7 @@ from models.tools import MCPToolProvider
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from runtime_contracts.tools.parameters import ToolParameter
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 
@@ -1130,8 +1130,6 @@ def _standard_tools_payload() -> AgentSoulToolsConfig:
 
 
 def test_tool_provider_not_found_maps_to_declaration_not_found():
-    from core.tools.errors import ToolProviderNotFoundError
-
     builder = WorkflowAgentDifyToolsBuilder(
         tool_runtime_provider=FakeRuntimeProvider(ToolProviderNotFoundError("provider gone"))
     )
@@ -1369,8 +1367,6 @@ def test_provider_level_entry_with_no_tools_maps_to_declaration_not_found():
 
 
 def test_provider_level_entry_unknown_provider_maps_to_declaration_not_found():
-    from core.tools.errors import ToolProviderNotFoundError
-
     def lister(*, tenant_id: str, provider_type: ToolProviderType, provider_id: str) -> list[str]:
         raise ToolProviderNotFoundError("provider gone")
 

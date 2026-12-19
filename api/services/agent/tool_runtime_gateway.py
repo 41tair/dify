@@ -22,13 +22,13 @@ from core.tools.errors import (
     ToolNotSupportedError,
     ToolParameterValidationError,
     ToolProviderCredentialValidationError,
-    ToolProviderNotFoundError,
 )
 from core.tools.tool_engine import ToolEngine
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from enums.tool import ToolProviderType
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.tools.errors import ToolProviderNotFoundError
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
 from services.errors.agent_inner import (

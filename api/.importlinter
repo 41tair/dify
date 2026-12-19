@@ -5852,6 +5852,7 @@ allow_indirect_imports = True
 name = Shared plugin declarations and errors do not depend on daemon or application implementations
 type = forbidden
 source_modules =
+    runtime_contracts.plugin.oauth
     runtime_contracts.plugin.parameters
     runtime_contracts.plugin.dependencies
     libs.plugin_errors
@@ -6881,9 +6882,8 @@ source_modules =
     controllers.openapi.api_tool_providers
     controllers.openapi.tool_providers
 forbidden_modules =
-    core.tools.__base.tool
-    core.tools.entities.tool_entities
-    core.tools.entities.values
+    core.plugin
+    core.tools
 allow_indirect_imports = True
 
 [importlinter:contract:mcp-provider-application]

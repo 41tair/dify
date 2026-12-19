@@ -6,7 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity
+from core.plugin.entities.plugin import PluginDeclaration, PluginEntity
+from domain.plugins.catalog import PluginCategory
 from enums.tool import ToolProviderType
 from fields.base import ResponseModel
 from runtime_contracts.i18n import I18nObject

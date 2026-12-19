@@ -15,9 +15,10 @@ from werkzeug import Request
 from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from core.plugin.entities.oauth import OAuthSchema
-from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
-from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
+from core.plugin.entities.plugin import PluginDeclaration, PluginResourceRequirements
+from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.plugin.impl.plugin import PluginInstaller
+from domain.plugins.catalog import PluginCategory
 from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_redis import redis_client
 from libs.uuid_utils import uuidv7
@@ -26,6 +27,7 @@ from models.model import Site
 from models.tools import ToolOAuthTenantClient
 from models.workflow import Workflow
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.end_user_connection_adapters import PublishedConnectionTargetResolver
 from services.end_user_connection_oauth_adapters import (

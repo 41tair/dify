@@ -15,6 +15,7 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.error import PluginOperationError
 from controllers.console.workspace.plugin_permission import plugin_admission
 from controllers.console.wraps import model_validate, setup_required
+from domain.plugins.catalog import PluginCategory
 from domain.plugins.permissions import PluginAction
 from extensions.ext_application_services import application_services
 from fields.plugin_catalog import (
@@ -24,7 +25,6 @@ from fields.plugin_catalog import (
     ParserList,
     ParserPluginIdentifierQuery,
     ParserReadme,
-    PluginCategory,
     PluginCategoryBuiltinToolProviderResponse,
     PluginCategoryBuiltinToolResponse,
     PluginCategoryInstalledPluginResponse,

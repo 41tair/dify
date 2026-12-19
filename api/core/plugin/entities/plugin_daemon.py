@@ -187,10 +187,6 @@ class PluginDaemonError(BaseModel):
     message: str
 
 
-class PluginOAuthAuthorizationUrlResponse(BaseModel):
-    authorization_url: str = Field(description="The URL of the authorization.")
-
-
 class PluginOAuthCredentialsResponse(BaseModel):
     metadata: Mapping[str, Any] = Field(
         default_factory=dict, description="The metadata of the OAuth, like avatar url, name, etc."
