@@ -4289,7 +4289,7 @@ source_modules =
     services.app.enterprise_app_service
     services.entities.enterprise_app
     services.entities.app_invocation_stats
-    services.entities.app_runtime_identity
+    services.app.definition_contracts
     services.agent.inner_app
     services.workspace.resource_cleanup_service
 forbidden_modules =
