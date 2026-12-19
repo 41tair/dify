@@ -10,7 +10,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
-from models.agent import Agent, AgentStatus, AgentWorkspace, AgentWorkspaceBinding, WorkflowAgentNodeBinding
+from models.agent import (
+    Agent,
+    AgentStatus,
+    AgentWorkingResourceStatus,
+    AgentWorkspace,
+    AgentWorkspaceBinding,
+    WorkflowAgentNodeBinding,
+)
 from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from services.workspace.contracts import ArchivedAgents, RetiredAgentWorkspaces
@@ -37,28 +44,24 @@ class WorkspaceResourceCleanupRepository:
 
     def retire_agent_workspaces(self, tenant_id: str) -> RetiredAgentWorkspaces:
         """Retire tenant-owned resources together, returning committed IDs including retries."""
-        workspace_ids = self._list_agent_workspace_ids(tenant_id)
-        binding_ids = self._list_agent_workspace_binding_ids(tenant_id)
         with self._session_factory.begin() as session:
             workspaces = AgentWorkspaceRepository(session=session)
             snapshot_ids = workspaces.retire_home_snapshots_for_tenant(tenant_id=tenant_id)
+            workspace_ids = list(
+                session.scalars(select(AgentWorkspace.id).where(AgentWorkspace.tenant_id == tenant_id))
+            )
             for resource_id in workspace_ids:
                 workspaces.retire_workspace(tenant_id=tenant_id, workspace_id=resource_id)
-            for binding_id in binding_ids:
-                workspaces.retire_binding(tenant_id=tenant_id, binding_id=binding_id)
-        return RetiredAgentWorkspaces(workspace_ids, binding_ids, snapshot_ids)
-
-    def _list_agent_workspace_ids(self, tenant_id: str) -> list[str]:
-        with self._session_factory() as session:
-            return list(session.scalars(select(AgentWorkspace.id).where(AgentWorkspace.tenant_id == tenant_id)).all())
-
-    def _list_agent_workspace_binding_ids(self, tenant_id: str) -> list[str]:
-        with self._session_factory() as session:
-            return list(
-                session.scalars(
-                    select(AgentWorkspaceBinding.id).where(AgentWorkspaceBinding.tenant_id == tenant_id)
-                ).all()
-            )
+            # Read after workspace retirement to include every retired binding as well as orphans.
+            bindings = session.execute(
+                select(AgentWorkspaceBinding.id, AgentWorkspaceBinding.status).where(
+                    AgentWorkspaceBinding.tenant_id == tenant_id
+                )
+            ).all()
+            for binding_id, status in bindings:
+                if status == AgentWorkingResourceStatus.ACTIVE:
+                    workspaces.retire_binding(tenant_id=tenant_id, binding_id=binding_id)
+            return RetiredAgentWorkspaces(workspace_ids, [row.id for row in bindings], snapshot_ids)
 
     def delete_agent_bindings(self, tenant_id: str) -> None:
         with self._session_factory.begin() as session:
