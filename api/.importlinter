@@ -792,13 +792,17 @@ source_modules =
     services.file_service
     services.entities.upload_file
 forbidden_modules =
+    adapters
+    configs
     controllers
     core
-    configs
     extensions
+    flask
     models
     repositories
     sqlalchemy
+    tasks
+    werkzeug
 
 [importlinter:contract:knowledge-retrieval-persistence-boundary]
 name = Knowledge retrieval repositories do not import execution or file presentation adapters
@@ -1800,6 +1804,7 @@ type = forbidden
 source_modules =
     services.file_transfer
 forbidden_modules =
+    adapters
     configs
     controllers
     core
@@ -1808,18 +1813,33 @@ forbidden_modules =
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:file-transfer-transport-boundary]
 name = File transfer transport reaches persistence only through the composition root
 type = forbidden
 source_modules =
+    controllers.openapi._files
+    controllers.openapi._multipart
     controllers.openapi._transfer
+    controllers.openapi._upload
+    controllers.openapi.files
     controllers.openapi.transfers
 forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    core
+    extensions.application_services
+    extensions.ext_database
+    extensions.ext_storage
     models
     repositories
+    services.file_adapters
+    services.file_upload_policy
     sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:account-activation-service-boundary]

@@ -1,6 +1,4 @@
 from io import BytesIO
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
 from flask import Flask
@@ -21,39 +19,18 @@ from libs.exception import BaseHTTPException
 from services.errors.file import BlockedFileExtensionError as ServiceBlockedFileExtensionError
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
+from tests.unit_tests.controllers.openapi.conftest import RecordingFiles
 
-
-def _upload_result() -> SimpleNamespace:
-    return SimpleNamespace(
-        id="00000000-0000-0000-0000-000000000001",
-        name="note.txt",
-        size=5,
-        extension="txt",
-        mime_type="text/plain",
-    )
+_UPLOADER = AppCallerContext(
+    app_id="app-1", caller_id="account-1", caller_role=CreatorUserRole.ACCOUNT, tenant_id="tenant-1"
+)
 
 
 def _body() -> FileUploadPayload:
     return FileUploadPayload.model_validate(body_from_request(file_fields=file_fields(FileUploadPayload)))
 
 
-def _file_service(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    from controllers.openapi import _files as module
-
-    service = Mock()
-    monkeypatch.setattr(module, "application_services", lambda: SimpleNamespace(files=service))
-    return service
-
-
-def _context() -> AppCallerContext:
-    return AppCallerContext(
-        tenant_id="tenant-1", app_id="app-1", caller_id="account-1", caller_role=CreatorUserRole.ACCOUNT
-    )
-
-
-def test_upload_uses_injected_file_service(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _file_service(monkeypatch)
-    service.upload_file.return_value = _upload_result()
+def test_upload_uses_injected_file_service(app: Flask, recording_files: RecordingFiles) -> None:
 
     with app.test_request_context(
         "/openapi/v1/apps/app-1/files",
@@ -63,17 +40,11 @@ def test_upload_uses_injected_file_service(app: Flask, monkeypatch: pytest.Monke
     ):
         api = AppFileUploadApi()
         handler = vars(AppFileUploadApi.post)["__handler__"]
-        result = handler(api, _context(), app_id="app-1", body=_body())
+        result = handler(api, _UPLOADER, app_id="app-1", body=_body())
 
     assert result.id == "00000000-0000-0000-0000-000000000001"
-    service.upload_file.assert_called_once()
-    kwargs = service.upload_file.call_args.kwargs
-    assert kwargs["filename"] == "note.txt"
-    assert kwargs["content"] == b"hello"
-    assert kwargs["mimetype"] == "text/plain"
-    assert kwargs["actor"].id == "account-1"
-    assert kwargs["actor"].creator_role == CreatorUserRole.ACCOUNT
-    assert kwargs["tenant_id"] == "tenant-1"
+    assert recording_files.received == [("note.txt", b"hello", "text/plain")]
+    assert recording_files.uploaders == [(_UPLOADER.caller_id, CreatorUserRole.ACCOUNT, "tenant-1")]
 
 
 @pytest.mark.parametrize(
@@ -98,15 +69,14 @@ def test_upload_uses_injected_file_service(app: Flask, monkeypatch: pytest.Monke
 )
 def test_upload_preserves_specific_file_errors(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    recording_files: RecordingFiles,
     service_error: ValueError,
     controller_error: type[BaseHTTPException],
     status: int,
     error_code: str,
     message: str,
 ) -> None:
-    service = _file_service(monkeypatch)
-    service.upload_file.side_effect = service_error
+    recording_files.error = service_error
 
     with app.test_request_context(
         "/openapi/v1/apps/app-1/files",
@@ -117,7 +87,7 @@ def test_upload_preserves_specific_file_errors(
         api = AppFileUploadApi()
         handler = vars(AppFileUploadApi.post)["__handler__"]
         with pytest.raises(controller_error) as error_info:
-            handler(api, _context(), app_id="app-1", body=_body())
+            handler(api, _UPLOADER, app_id="app-1", body=_body())
 
     assert error_info.value.code == status
     assert error_info.value.error_code == error_code
@@ -125,10 +95,9 @@ def test_upload_preserves_specific_file_errors(
     assert error_info.value.__cause__ is service_error
 
 
-def test_upload_maps_other_value_errors_to_bad_request(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    service = _file_service(monkeypatch)
+def test_upload_maps_other_value_errors_to_bad_request(app: Flask, recording_files: RecordingFiles) -> None:
     service_error = ValueError("Filename contains invalid characters")
-    service.upload_file.side_effect = service_error
+    recording_files.error = service_error
 
     with app.test_request_context(
         "/openapi/v1/apps/app-1/files",
@@ -139,7 +108,7 @@ def test_upload_maps_other_value_errors_to_bad_request(app: Flask, monkeypatch: 
         api = AppFileUploadApi()
         handler = vars(AppFileUploadApi.post)["__handler__"]
         with pytest.raises(BadRequest) as error_info:
-            handler(api, _context(), app_id="app-1", body=_body())
+            handler(api, _UPLOADER, app_id="app-1", body=_body())
 
     assert error_info.value.description == str(service_error)
     assert error_info.value.__cause__ is service_error

@@ -15,6 +15,7 @@ from machinery.context import AppRequestContext, CallerIdentity, RequestContext
 from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import UNRESTRICTED, IdScope
 from services.app.service_api_contracts import ServiceApiAppRecord
+from services.entities.upload_file import FileUploadActor, FileUploadContext
 from services.workspace.contracts import WorkspaceSnapshot
 
 if TYPE_CHECKING:
@@ -40,6 +41,12 @@ class AppCallerContext(AppRequestContext):
 
     caller_id: str
     caller_role: CreatorUserRole
+
+    @property
+    def uploader(self) -> FileUploadContext:
+        return FileUploadContext(
+            actor=FileUploadActor(id=self.caller_id, creator_role=self.caller_role), tenant_id=self.tenant_id
+        )
 
 
 @dataclass

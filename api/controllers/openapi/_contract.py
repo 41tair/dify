@@ -31,7 +31,6 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.schema import query_params_from_model, query_params_from_request
 from controllers.openapi import openapi_ns
 from controllers.openapi._errors import ErrorBody, RequestOverRouteLimits, refuse_invalid_request
-from controllers.openapi._files import end_read_transaction
 from controllers.openapi._hints import next_page_hint, page_after
 from controllers.openapi._models import PaginationEnvelope
 from controllers.openapi._multipart import body_from_request
@@ -39,7 +38,7 @@ from controllers.openapi._stream_result import answers_stream_or_job, check_stre
 from controllers.openapi._transfer import answers_file_as_transfer
 from controllers.openapi._upload import file_fields, folder_fields
 from controllers.openapi.auth.admission import Admission
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.context import Context, end_read_transaction
 from controllers.openapi.auth.requirements import Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Effect, EndpointSpec, Example, Kind
@@ -165,7 +164,7 @@ def accepts(
                     # are never read while it holds a connection.
                     ctx = kwargs.get("ctx")
                     if isinstance(ctx, Context):
-                        end_read_transaction(ctx.session)
+                        end_read_transaction(ctx)
                 if body is not None:
                     kwargs["body"] = body.model_validate(_read_body(body_file_fields, body_folder_fields))
             except ValidationError as exc:

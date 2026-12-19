@@ -20,7 +20,6 @@ from controllers.openapi.auth.requirements import (
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from fields.file_fields import FileResponse
-from services.entities.upload_file import FileUploadActor
 
 
 @openapi_ns.route("/apps/<string:app_id>/files")
@@ -57,10 +56,6 @@ class AppFileUploadApi(Resource):
     )
     def post(self, ctx: AppCallerContext, app_id: str, *, body: FileUploadPayload):
         return FileResponse.model_validate(
-            upload(
-                body.file,
-                actor=FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
-                tenant_id=ctx.tenant_id,
-            ),
+            upload(body.file, uploader=ctx.uploader),
             from_attributes=True,
         )

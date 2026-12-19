@@ -51,7 +51,6 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
 from machinery.context import AppRequestContext
-from services.entities.upload_file import FileUploadActor
 from services.human_input_service import FormNotFoundError, HumanInputService
 from services.human_input_v2.form_contracts import FormDefinitionV1, FormSurfaceMismatchError, WebAppFormActor
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
@@ -234,12 +233,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
             try:
                 v2_form = v2_service.authorize_openapi_form(actor=actor, form_token=form_token)
                 _ensure_form_belongs_to_app(v2_form, ctx)
-                inputs = merge_files(
-                    body.inputs,
-                    body.files,
-                    actor=FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
-                    tenant_id=ctx.tenant_id,
-                )
+                inputs = merge_files(body.inputs, body.files, uploader=ctx.uploader)
                 submitted_form = v2_service.submit_openapi_form(
                     actor=actor, form_token=form_token, action=body.action, inputs=inputs
                 )
@@ -260,12 +254,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
             logger.warning("Recipient type is None for form, form_token=%s", form_token)
             raise BadRequest("Form recipient type is invalid")
 
-        inputs = merge_files(
-            body.inputs,
-            body.files,
-            actor=FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
-            tenant_id=ctx.tenant_id,
-        )
+        inputs = merge_files(body.inputs, body.files, uploader=ctx.uploader)
 
         try:
             service.submit_form_by_token(

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Final, Protocol, runtime_checkable
 
 import pytest
@@ -12,16 +13,19 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import TokenType
+from controllers.openapi import _files
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER, catalog_for
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.spec import EndpointSpec
 from enums import DeploymentEdition
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from models import Account, App, Tenant, TenantAccountJoin
 from models.account import AccountStatus, TenantAccountRole, TenantStatus
 from models.enums import AppStatus
 from models.model import AppMode, IconType
+from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from tests.helpers.unit.controllers.openapi.auth._world import (
     MOUNT,
     admit_for_real,
@@ -172,3 +176,47 @@ def _account_services(monkeypatch: pytest.MonkeyPatch, account_application_servi
         requirements,
     ):
         monkeypatch.setattr(module, "application_services", lambda: account_application_services)
+
+
+@dataclass
+class RecordingFiles:
+    """Record ordered upload calls and return detached metadata without writing to object storage."""
+
+    received: list[tuple[str, bytes, str]] = field(default_factory=list)
+    uploaders: list[tuple[str, CreatorUserRole, str]] = field(default_factory=list)
+    error: ValueError | None = None
+
+    def upload_file(
+        self, *, filename: str, content: bytes, mimetype: str, actor: FileUploadActor, tenant_id: str
+    ) -> UploadFileRecord:
+        self.received.append((filename, content, mimetype))
+        self.uploaders.append((actor.id, actor.creator_role, tenant_id))
+        if self.error is not None:
+            raise self.error
+        return UploadFileRecord(
+            id=str(uuid.UUID(int=len(self.received))),
+            tenant_id=tenant_id,
+            storage_type="local",
+            key=f"upload_files/{tenant_id}/{filename}",
+            name=filename,
+            size=len(content),
+            extension=filename.rpartition(".")[2],
+            mime_type=mimetype,
+            created_by_role=actor.creator_role,
+            created_by=actor.id,
+            created_at=datetime(2026, 11, 20),
+            hash=None,
+            source_url="",
+        )
+
+
+@dataclass(frozen=True)
+class _FilesOnly:
+    files: RecordingFiles
+
+
+@pytest.fixture
+def recording_files(monkeypatch: pytest.MonkeyPatch) -> RecordingFiles:
+    files = RecordingFiles()
+    monkeypatch.setattr(_files, "application_services", lambda: _FilesOnly(files=files))
+    return files

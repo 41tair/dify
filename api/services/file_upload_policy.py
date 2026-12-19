@@ -33,6 +33,15 @@ class FileUploadPolicy:
         limit_mib = self._size_limit_mib(extension=extension, default_file_size_limit=default_file_size_limit)
         return limit_mib * _BYTES_PER_MIB
 
+    def input_file_limits(self, *, max_bytes: int) -> dict[str, int]:
+        """Report per-type byte limits from the policy enforcing uploads, capped by the transfer itself."""
+        return {
+            "image": min(self.image_size_limit_mib * _BYTES_PER_MIB, max_bytes),
+            "audio": min(self.audio_size_limit_mib * _BYTES_PER_MIB, max_bytes),
+            "video": min(self.video_size_limit_mib * _BYTES_PER_MIB, max_bytes),
+            "other": min(self.file_size_limit_mib * _BYTES_PER_MIB, max_bytes),
+        }
+
     def prepare_upload(
         self,
         *,

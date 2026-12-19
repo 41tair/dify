@@ -1,6 +1,8 @@
 """Wire public file capabilities to storage, token adapters and bounded metadata queries."""
 
+import secrets
 import time
+from datetime import timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -11,19 +13,53 @@ from configs import dify_config
 from constants import IMAGE_EXTENSIONS
 from extensions.ext_storage import storage
 from graphon.file import helpers as file_helpers
+from libs.datetime_utils import naive_utc_now
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file.plugin_file_upload_repository import SQLAlchemyPluginFileUploadOwnerRepository
 from repositories.file.upload_file_delivery_repository import UploadFileDeliveryQueryRepository
+from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
 from services.entities.file_grant_entities import FileGrantLimits
 from services.feature_service import FeatureService
 from services.file_grant_gateways import FileGrantFileGateway, FileGrantRemoteFileGateway, FileGrantTokenGateway
 from services.file_grant_service import FileGrantService
 from services.file_service import FileService
+from services.file_transfer import (
+    BUSY_RETRY_AFTER,
+    DOWNLOAD_LINK_LIFE,
+    MAX_UNPACKED_FILES,
+    UPLOAD_LINK_LIFE,
+    FileTransferService,
+    TransferLimits,
+)
+from services.file_upload_policy import configured_file_upload_policy
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
 from services.remote_file_service import RemoteFileService
 from services.tool_file_download_service import ToolFileDownloadService
 from services.upload_file_delivery_service import SignedUploadFileAccess, UploadFileDeliveryService
+
+_TRANSFER_TOKEN_BYTES = 32
+
+
+def build_file_transfer_service(*, database_client: sessionmaker[Session]) -> FileTransferService:
+    """Bind one process-wide slot pool to the existing object store and tenant-independent transfer rows."""
+    return FileTransferService(
+        transfers=SQLAlchemyFileTransferRepository(session_factory=database_client),
+        blobs=storage,
+        limits=TransferLimits(
+            ttl=timedelta(seconds=dify_config.FILE_TRANSFER_TTL_SECONDS),
+            upload_link_life=UPLOAD_LINK_LIFE,
+            download_link_life=DOWNLOAD_LINK_LIFE,
+            max_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
+            max_unpacked_bytes=dify_config.FILE_TRANSFER_MAX_BYTES,
+            max_unpacked_files=MAX_UNPACKED_FILES,
+            max_per_owner=dify_config.FILE_TRANSFER_MAX_PER_OWNER,
+            max_active=dify_config.FILE_TRANSFER_MAX_ACTIVE,
+            busy_retry_after=BUSY_RETRY_AFTER,
+        ),
+        now=naive_utc_now,
+        new_token=lambda: secrets.token_urlsafe(_TRANSFER_TOKEN_BYTES),
+    )
 
 
 def build_file_grant_service(
@@ -90,6 +126,11 @@ def build_remote_file_service(*, files: FileService) -> RemoteFileService:
         source=RemoteFileReader(),
         sign_file=lambda *, upload_file_id: file_helpers.get_signed_file_url(upload_file_id=upload_file_id),
     )
+
+
+def input_file_limits(max_bytes: int) -> dict[str, int]:
+    """Read the current upload policy when preparing a transfer, without consulting a workspace plan."""
+    return configured_file_upload_policy().input_file_limits(max_bytes=max_bytes)
 
 
 def upload_limits(tenant_id: str) -> dict[str, int]:

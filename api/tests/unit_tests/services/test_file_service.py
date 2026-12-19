@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from zipfile import ZipFile
 
@@ -16,12 +16,13 @@ from adapters.files import remote_fetcher
 from enums.creator import CreatorUserRole
 from extensions.application_services.files import build_remote_file_service
 from extensions.ext_storage import storage
+from graphon.file import FileType
 from graphon.file import helpers as file_helpers
 from models.model import UploadFile
 from services.entities.upload_file import CreatedUploadArtifact, FileUploadActor, UploadFileRecord
 from services.errors.file import FileNotExistsError, UnsupportedFileTypeError
 from services.file_adapters import build_file_service
-from services.file_service import FileService, _dedupe_zip_entry_name, _sanitize_zip_entry_name
+from services.file_service import FileService, _dedupe_zip_entry_name, _sanitize_zip_entry_name, local_file_input
 from services.file_upload_policy import FileUploadPolicy
 
 NOW = datetime(2025, 1, 2, 3, 4, tzinfo=UTC)
@@ -186,6 +187,15 @@ def file_service(dependencies: _Dependencies) -> FileService:
         access_timeout=300,
         clock=lambda: NOW,
     )
+
+
+def test_local_file_input_prefers_stored_type_and_falls_back_to_submitted_mime() -> None:
+    document = replace(_record(extension="unknown"), mime_type="image/jpeg")
+    assert local_file_input(document, fallback_mime="audio/mpeg")["type"] == FileType.IMAGE
+    missing = replace(document, mime_type=None)
+    assert local_file_input(missing, fallback_mime="audio/mpeg")["type"] == FileType.AUDIO
+    with pytest.raises(UnsupportedFileTypeError):
+        local_file_input(missing, fallback_mime=None)
 
 
 def test_upload_file_publishes_detached_metadata_after_blob_write(

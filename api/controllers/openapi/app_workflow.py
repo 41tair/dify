@@ -33,7 +33,7 @@ from controllers.openapi._errors import (
     VersionNotRestorable,
     require_uuid,
 )
-from controllers.openapi._files import end_read_transaction, merge_files
+from controllers.openapi._files import merge_files
 from controllers.openapi._hints import cursor_after, next_page_hint, page_after
 from controllers.openapi._models import (
     AdvancedChatNodeRunPayload,
@@ -52,7 +52,7 @@ from controllers.openapi._models import (
     VersionRow,
 )
 from controllers.openapi._upload import UploadParts
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import environment_variable_value_type
@@ -71,7 +71,6 @@ from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError
-from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -441,11 +440,10 @@ def run_draft_node(
     node_type = Workflow.get_node_type_from_node_config(node)
     if node_type in CONTAINER_NODE_TYPES:
         raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
-    actor = FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role)
-    tenant_id = ctx.workspace.id
+    uploader = file_upload_context(ctx)
     if files:
-        end_read_transaction(ctx.session)
-    user_inputs = merge_files(inputs, files, actor=actor, tenant_id=tenant_id)
+        end_read_transaction(ctx)
+    user_inputs = merge_files(inputs, files, uploader=uploader)
     try:
         execution = workflow_service.run_draft_workflow_node(
             knowledge_retrieval=application_services().knowledge.retrieval,

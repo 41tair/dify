@@ -16,12 +16,28 @@ from uuid import UUID, uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from constants import DOCUMENT_EXTENSIONS
+from graphon.file import FileTransferMethod, standardize_file_type
 from services.entities.upload_file import CreatedUploadArtifact, FileUploadActor, UploadFileRecord
 from services.errors.file import FileNotExistsError, UnsupportedFileTypeError
 from services.file_upload_policy import FileUploadPolicy
 
 logger = logging.getLogger(__name__)
 PREVIEW_WORDS_LIMIT = 3000
+
+
+def local_file_input(upload: UploadFileRecord, *, fallback_mime: str | None) -> dict[str, str]:
+    """Construct a local variable input from a stored upload, preferring its persisted content type.
+
+    A missing stored MIME falls back to the submitted one. Neither being available rejects the input.
+    """
+    mime_type = upload.mime_type or fallback_mime
+    if mime_type is None:
+        raise UnsupportedFileTypeError()
+    return {
+        "transfer_method": FileTransferMethod.LOCAL_FILE,
+        "upload_file_id": upload.id,
+        "type": standardize_file_type(extension="." + upload.extension, mime_type=mime_type),
+    }
 
 
 class UploadFileStore(Protocol):
