@@ -5057,7 +5057,10 @@ type = forbidden
 source_modules =
     controllers.openapi.auth
 forbidden_modules =
+    core
+    extensions.ext_database
     repositories
+    services.app_service
 allow_indirect_imports = True
 
 [importlinter:contract:knowledge-fs-application-boundary]

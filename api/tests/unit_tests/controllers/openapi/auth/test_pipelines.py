@@ -8,7 +8,7 @@ import pytest
 from flask import Flask
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from werkzeug.exceptions import Forbidden, HTTPException, Unauthorized
 
 from constants.oauth_bearer import TokenType
@@ -301,7 +301,8 @@ def test_context_injection_and_admission_session_lifetime(
             assert isinstance(ctx, Context)
             assert ctx.app.id == APP_ID
             assert ctx.session is not sqlite_session
-            assert ctx.session.in_transaction()
+            assert not ctx.session.in_transaction()
+            assert object_session(ctx.app) is None
         elif context_kind == "identity":
             assert isinstance(ctx, IdentityContext)
             assert ctx.caller_identity.account_id == ACCOUNT_ID
@@ -320,7 +321,7 @@ def test_context_injection_and_admission_session_lifetime(
         else:
             assert kwargs == {}
         assert checkouts
-        assert bool(connections) is (context_kind == "orm")
+        assert not connections
         assert not sqlite_session.in_transaction()
         assert _published_auth() == subject.auth
         if handler_raises:

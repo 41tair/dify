@@ -38,6 +38,7 @@ def _unexpected_read(_workspace_id: str) -> Never:
         _RECORD._replace(status="archived"),
         _RECORD._replace(enable_api=False),
         _RECORD._replace(tenant_id="foreign"),
+        _RECORD._replace(app_id="foreign"),
     ],
 )
 # spec: openapi-auth/app-outside-the-bindings-or-not-runnable

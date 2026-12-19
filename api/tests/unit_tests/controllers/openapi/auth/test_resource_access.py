@@ -115,10 +115,11 @@ def test_bound_app_uses_machine_end_user_without_account(resource_fixture: Resou
     assert data.subject.caller_role == CreatorUserRole.END_USER
     assert data.subject.account_id is None
     assert data.app.id == app_id
-    assert data.end_user.type == EndUserType.OPENAPI
-    assert data.end_user.external_user_id == f"resource-token:{token_id}"
-    assert data.end_user.tenant_id == tenant_id
-    assert data.end_user.app_id == app_id
+    assert isinstance(data.caller, EndUser)
+    assert data.caller.type == EndUserType.OPENAPI
+    assert data.caller.external_user_id == f"resource-token:{token_id}"
+    assert data.caller.tenant_id == tenant_id
+    assert data.caller.app_id == app_id
 
 
 @pytest.mark.parametrize("change", ["none", "disabled", "another_app", "another_tenant"])
@@ -130,7 +131,7 @@ def test_launch_rechecks_resource_and_openapi_end_user(
     change: str,
 ) -> None:
     flask_app, app_id, _, tenant_id = resource_fixture
-    end_user = call(flask_app, app_id).end_user
+    end_user = call(flask_app, app_id).caller
     owner = JobOwner(
         tenant_id=tenant_id,
         app_id=app_id,
@@ -314,7 +315,7 @@ def test_stop_task_rejects_other_token_owner(
         tenant_id=data.app.tenant_id,
         mode=data.app.mode,
         caller_role=data.subject.caller_role,
-        caller_id=data.end_user.id,
+        caller_id=data.caller.id,
         resource_access=True,
     )
     from services.app_task_service import AppTaskControlService
@@ -326,7 +327,7 @@ def test_stop_task_rejects_other_token_owner(
         with pytest.raises(NotFound):
             inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), caller, app_id, "task")
         assert redis.operations == []
-        redis.values["generate_task_belong:task"] = f"end-user-{data.end_user.id}".encode()
+        redis.values["generate_task_belong:task"] = f"end-user-{data.caller.id}".encode()
         inspect.unwrap(AppTaskStopApi.post)(AppTaskStopApi(), caller, app_id, "task")
         assert redis.values["generate_task_stopped:task"] == b"1"
 

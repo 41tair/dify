@@ -109,7 +109,7 @@ class EndpointSpec:
     usable form needs `openapi:write`, though its published effect stays read. It adds a requirement and
     never replaces one, so it can only raise what the op needs.
 
-    Only ORM handlers receive an attached model and handler session. Identity,
+    Only ORM handlers receive detached models and a separate handler session. Identity,
     workspace and app contexts contain detached values. None omits the context
     argument. Every endpoint runs admission before starting a handler transaction.
     """

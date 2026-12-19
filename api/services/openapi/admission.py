@@ -17,6 +17,27 @@ class AppQuery(Protocol):
         ...
 
 
+def require_selected_app(
+    app: ServiceApiAppRecord | None,
+    *,
+    app_id: str,
+    tenant_id: str | None,
+    require_api: bool,
+) -> ServiceApiAppRecord:
+    """Accept the exact normal App selected by the route, hiding missing or changed ownership.
+
+    A resource binding additionally requires the API to remain enabled. An account can
+    administer a disabled API, so its ownership recheck must not imply a machine grant.
+    """
+    if app is None or app.app_id != app_id or app.status != "normal":
+        raise ConsoleAppNotFoundError()
+    if tenant_id is not None and app.tenant_id != tenant_id:
+        raise ConsoleAppNotFoundError()
+    if require_api and not app.enable_api:
+        raise ConsoleAppNotFoundError()
+    return app
+
+
 @dataclass(frozen=True, slots=True)
 class OpenApiAdmission:
     apps: AppQuery
@@ -36,11 +57,7 @@ class OpenApiAdmission:
             app = self.apps.get_service_api_record(key, tenant_id=tenant_id)
         except AppAbnormalStatusError as error:
             raise ConsoleAppNotFoundError() from error
-        if app is None or app.status != "normal":
-            raise ConsoleAppNotFoundError()
-        if tenant_id is not None and (app.tenant_id != tenant_id or not app.enable_api):
-            raise ConsoleAppNotFoundError()
-        return app
+        return require_selected_app(app, app_id=key, tenant_id=tenant_id, require_api=tenant_id is not None)
 
     def requested_workspace(self, workspace_id: str | None) -> WorkspaceSnapshot:
         """Validate a path or query selector. Preserve its spelling and hide missing or malformed IDs."""

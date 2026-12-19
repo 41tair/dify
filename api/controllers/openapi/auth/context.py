@@ -14,19 +14,21 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import Scope
-from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.session import with_session
 from controllers.openapi.auth.admission import Admission, RouteContractError
 from controllers.openapi.auth.login import Caller
 from controllers.openapi.auth.subjects import ResourceAccessSubject, Subject
+from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from machinery.context import CallerIdentity, RequestContext
 from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import UNRESTRICTED, IdScope
-from models.account import Account, TenantAccountRole
-from models.enums import AppStatus
-from models.model import App, EndUser
-from services.app_service import AppService
+from models.account import Account
+from models.model import App
+from services.app.service_api_contracts import ServiceApiAppNotFoundError, ServiceApiAppRecord
 from services.entities.upload_file import FileUploadActor, FileUploadContext
+from services.errors.app import AppAbnormalStatusError, ConsoleAppNotFoundError
+from services.openapi.admission import require_selected_app
 
 
 class Workspace(Protocol):
@@ -41,8 +43,6 @@ class Context:
     view_args: Mapping[str, str]
     request_id: str = field(default_factory=get_request_id)
     trace_id: str | None = field(default_factory=get_trace_id)
-    # None means the endpoint has not opted into PAT access; PAT admission must deny it.
-    pat_policy: PersonalAccessTokenPolicy | None = field(default=None, kw_only=True)
     # The grant scopes the request needs, from the route's spec.
     grant_scopes: frozenset[Scope] = field(kw_only=True)
     resource_app_ids: frozenset[str] | None = field(default=None, init=False)
@@ -91,11 +91,11 @@ class Context:
 
     @property
     def account(self) -> Account:
-        return _narrowed(self.caller, Account)
-
-    @property
-    def end_user(self) -> EndUser:
-        return _narrowed(self.caller, EndUser)
+        """Only return a mounted account, never an app end user."""
+        caller = self.caller
+        if not isinstance(caller, Account):
+            raise RouteContractError(f"the caller is a {type(caller).__name__}, not the Account this handler reads")
+        return caller
 
 
 def file_upload_context(ctx: Context) -> FileUploadContext:
@@ -114,7 +114,8 @@ def end_read_transaction(ctx: Context) -> None:
 
     Only handlers sharing the router session need this. Its non-expiring rows remain readable after commit.
     """
-    ctx.session.commit()
+    if ctx.session.in_transaction():
+        ctx.session.commit()
 
 
 def _loaded[T](value: T | None, name: str) -> T:
@@ -127,23 +128,29 @@ def _missing(name: str) -> RouteContractError:
     return RouteContractError(f"{name} was not loaded: no requirement on this route asked for it")
 
 
-def _narrowed[C: Caller](caller: Caller, expected: type[C]) -> C:
-    if not isinstance(caller, expected):
-        raise RouteContractError(
-            f"the caller is a {type(caller).__name__}, not the {expected.__name__} this handler reads"
-        )
-    return caller
+def _handler_app(selected: ServiceApiAppRecord, *, machine: bool) -> App:
+    """Recheck the admitted owner with the shared detached App reader before opening a handler transaction.
+
+    Do not disclose unavailable bindings to a resource token, or reveal lifecycle details to an account.
+    """
+    try:
+        app, record = application_services().service_api.load_app_identity(selected.tenant_id, selected.app_id)
+        require_selected_app(record, app_id=selected.app_id, tenant_id=selected.tenant_id, require_api=machine)
+    except (AppAbnormalStatusError, ServiceApiAppNotFoundError, ConsoleAppNotFoundError) as exc:
+        if machine:
+            raise Forbidden("resource_not_authorized") from exc
+        raise NotFound("app not found") from exc
+    return app
 
 
 def orm_context(admitted: Admission, session: Session) -> Context:
-    """Bind only admitted slots to the handler transaction. Recheck app ownership before exposing an attached model."""
+    """Bind admitted slots and a detached App without starting the handler transaction."""
     ctx = Context(
         admitted.subject,
         session,
         admitted.view_args,
         request_id=admitted.request_id,
         trace_id=admitted.trace_id,
-        pat_policy=admitted.pat_policy,
         grant_scopes=admitted.grant_scopes,
     )
     ctx._workspace = admitted._workspace
@@ -153,14 +160,7 @@ def orm_context(admitted: Admission, session: Session) -> Context:
     ctx.personal_app_ids = admitted.personal_app_ids
     ctx.resource_app_ids = admitted.resource_app_ids
     if admitted._app is not None:
-        selected = admitted.app
-        app = AppService.get_app_in_workspace(tenant_id=selected.tenant_id, app_id=selected.app_id, session=session)
-        machine = isinstance(admitted.subject, ResourceAccessSubject)
-        if app is None or app.status != AppStatus.NORMAL or (machine and not app.enable_api):
-            if machine:
-                raise Forbidden("resource_not_authorized")
-            raise NotFound("app not found")
-        ctx._app = app
+        ctx._app = _handler_app(admitted.app, machine=isinstance(admitted.subject, ResourceAccessSubject))
     return ctx
 
 
