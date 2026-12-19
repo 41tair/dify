@@ -5,7 +5,10 @@ from __future__ import annotations
 from enum import StrEnum, auto
 from typing import Any
 
-from core.plugin.entities.parameters import (
+from pydantic import BaseModel, Field, model_validator
+
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.plugin.parameters import (
     MCPServerParameterType,
     PluginParameter,
     PluginParameterOption,
@@ -14,9 +17,6 @@ from core.plugin.entities.parameters import (
     cast_parameter_value,
     init_frontend_parameter,
 )
-from pydantic import BaseModel, Field, model_validator
-
-from runtime_contracts.i18n import I18nObject
 
 
 class ToolParameter(PluginParameter):
