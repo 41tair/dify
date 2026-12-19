@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from adapters.trigger.client import PluginTriggerClient
-from core.plugin.impl.oauth import OAuthHandler
+from clients.plugin.oauth import OAuthHandler
 from enums.credentials import CredentialType
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client

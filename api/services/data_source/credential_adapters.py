@@ -3,6 +3,7 @@
 from collections.abc import Callable, Collection, Mapping
 from typing import Protocol
 
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.helper import encrypter
@@ -11,7 +12,6 @@ from core.helper.provider_encryption import ProviderConfigEncrypter, create_prov
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.plugin_service import PluginService
 from graphon.model_runtime.entities.provider_entities import FormType
 from models.provider_ids import DatasourceProviderID

@@ -10,8 +10,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.tools.tool_label_manager as tool_label_manager_module
+from adapters.tools.api_provider import ApiToolProviderController
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolLabelEnum, ToolProviderEntity, ToolProviderIdentity
 from core.tools.tool_label_manager import ToolLabelManager

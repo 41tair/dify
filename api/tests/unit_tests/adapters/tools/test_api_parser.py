@@ -1,24 +1,16 @@
 from json.decoder import JSONDecodeError
-from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
-from flask import Flask
 from yaml import YAMLError
 
+from adapters.tools.api_parser import ApiBasedToolSchemaParser
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolParameter
 from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
-from core.tools.utils.parser import ApiBasedToolSchemaParser
 
 
-@pytest.fixture
-def app() -> Flask:
-    app = Flask(__name__)
-    return app
-
-
-def test_parse_openapi_to_tool_bundle_operation_id(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_operation_id() -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
@@ -55,8 +47,7 @@ def test_parse_openapi_to_tool_bundle_operation_id(app: Flask) -> None:
             },
         },
     }
-    with app.test_request_context():
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     assert len(tool_bundles) == 3
     assert tool_bundles[0].operation_id == "<root>_get"
@@ -64,7 +55,7 @@ def test_parse_openapi_to_tool_bundle_operation_id(app: Flask) -> None:
     assert tool_bundles[2].operation_id == "createResource"
 
 
-def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_properties_all_of() -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
@@ -110,8 +101,7 @@ def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask) -> None:
             }
         },
     }
-    with app.test_request_context():
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     parameters = tool_bundles[0].parameters
     assert parameters is not None
@@ -121,13 +111,13 @@ def test_parse_openapi_to_tool_bundle_properties_all_of(app: Flask) -> None:
     # assert set(tool_bundles[0].parameters[0].options) == {"option1", "option2", "option3"}
 
 
-def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_default_value_type_casting() -> None:
     """
     Test that default values are properly cast to match parameter types.
     This addresses the issue where array default values like [] cause validation errors
     when parameter type is inferred as string/number/boolean.
     """
-    openapi: dict[str, Any] = {
+    openapi: dict[str, object] = {
         "openapi": "3.0.0",
         "info": {"title": "Test API", "version": "1.0.0"},
         "servers": [{"url": "https://example.com"}],
@@ -170,8 +160,7 @@ def test_parse_openapi_to_tool_bundle_default_value_type_casting(app: Flask) -> 
         },
     }
 
-    with app.test_request_context():
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     assert len(tool_bundles) == 1
     bundle = tool_bundles[0]
@@ -229,7 +218,7 @@ def test_sanitize_default_value_and_type_detection() -> None:
     assert ApiBasedToolSchemaParser._get_tool_parameter_type({"type": "object"}) is None
 
 
-def test_parse_openapi_to_tool_bundle_server_env_and_refs(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_server_env_and_refs() -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "API", "version": "1.0.0", "description": "API description"},
@@ -265,10 +254,11 @@ def test_parse_openapi_to_tool_bundle_server_env_and_refs(app: Flask) -> None:
         },
     }
 
-    extra_info: dict[str, Any] = {}
-    warning: dict[str, Any] = {}
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi, extra_info=extra_info, warning=warning)
+    extra_info: dict[str, object] = {}
+    warning: dict[str, str] = {}
+    bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
+        openapi, extra_info=extra_info, warning=warning, request_env="prod"
+    )
 
     assert len(bundles) == 1
     assert bundles[0].server_url == "https://prod.example.com/items"
@@ -276,17 +266,15 @@ def test_parse_openapi_to_tool_bundle_server_env_and_refs(app: Flask) -> None:
     assert extra_info["description"] == "API description"
 
 
-def test_parse_openapi_to_tool_bundle_no_server_raises(app: Flask) -> None:
-    openapi: dict[str, Any] = {"info": {"title": "x"}, "servers": [], "paths": {}}
-    with app.test_request_context():
-        with pytest.raises(ToolProviderNotFoundError, match="No server found"):
-            ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+def test_parse_openapi_to_tool_bundle_no_server_raises() -> None:
+    openapi: dict[str, object] = {"info": {"title": "x"}, "servers": [], "paths": {}}
+    with pytest.raises(ToolProviderNotFoundError, match="No server found"):
+        ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
 
-def test_parse_openapi_yaml_to_tool_bundle_invalid_yaml(app: Flask) -> None:
-    with app.test_request_context():
-        with pytest.raises(ToolApiSchemaError, match="Invalid openapi yaml"):
-            ApiBasedToolSchemaParser.parse_openapi_yaml_to_tool_bundle("null")
+def test_parse_openapi_yaml_to_tool_bundle_invalid_yaml() -> None:
+    with pytest.raises(ToolApiSchemaError, match="Invalid openapi yaml"):
+        ApiBasedToolSchemaParser.parse_openapi_yaml_to_tool_bundle("null")
 
 
 def test_parse_swagger_to_openapi_branches() -> None:
@@ -304,7 +292,7 @@ def test_parse_swagger_to_openapi_branches() -> None:
             }
         )
 
-    warning: dict[str, Any] = {"seed": True}
+    warning: dict[str, str] = {"seed": "true"}
     converted = ApiBasedToolSchemaParser.parse_swagger_to_openapi(
         {
             "servers": [{"url": "https://x"}],
@@ -347,49 +335,47 @@ def test_parse_swagger_to_openapi_null_summary_does_not_crash() -> None:
     assert converted["paths"]["/a"]["get"]["summary"] == ""
 
 
-def test_parse_openai_plugin_json_branches(app: Flask) -> None:
-    with app.test_request_context():
-        with pytest.raises(ToolProviderNotFoundError, match="Invalid openai plugin json"):
-            ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle("{bad")
+def test_parse_openai_plugin_json_branches() -> None:
+    with pytest.raises(ToolProviderNotFoundError, match="Invalid openai plugin json"):
+        ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle("{bad")
 
-        with pytest.raises(ToolNotSupportedError, match="Only openapi is supported"):
+    with pytest.raises(ToolNotSupportedError, match="Only openapi is supported"):
+        ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle(
+            '{"api": {"url": "https://x", "type": "graphql"}}'
+        )
+
+
+def test_parse_openai_plugin_json_http_branches() -> None:
+    response = httpx.Response(500, stream=httpx.ByteStream(b""))
+    assert not response.is_closed
+    with patch("adapters.tools.api_parser.ssrf_proxy.get", return_value=response):
+        with pytest.raises(ToolProviderNotFoundError, match="cannot get openapi yaml"):
             ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle(
-                '{"api": {"url": "https://x", "type": "graphql"}}'
+                '{"api": {"url": "https://x", "type": "openapi"}}'
             )
+    assert response.is_closed
 
-
-def test_parse_openai_plugin_json_http_branches(app: Flask) -> None:
-    with app.test_request_context():
-        response = httpx.Response(500, stream=httpx.ByteStream(b""))
-        assert not response.is_closed
-        with patch("core.tools.utils.parser.ssrf_proxy.get", return_value=response):
-            with pytest.raises(ToolProviderNotFoundError, match="cannot get openapi yaml"):
-                ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle(
-                    '{"api": {"url": "https://x", "type": "openapi"}}'
-                )
-        assert response.is_closed
-
-        success_response = httpx.Response(200, text="openapi: 3.0.0")
-        with (
-            patch("core.tools.utils.parser.ssrf_proxy.get", return_value=success_response),
-            patch.object(success_response, "close", wraps=success_response.close) as close,
-        ):
-            with patch(
-                "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openapi_yaml_to_tool_bundle",
-                return_value=["bundle"],
-            ) as mock_parse:
-                bundles = ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle(
-                    '{"api": {"url": "https://x", "type": "openapi"}}'
-                )
-        assert bundles == ["bundle"]
-        mock_parse.assert_called_once()
-        close.assert_called_once_with()
-        assert success_response.is_closed
+    success_response = httpx.Response(200, text="openapi: 3.0.0")
+    with (
+        patch("adapters.tools.api_parser.ssrf_proxy.get", return_value=success_response),
+        patch.object(success_response, "close", wraps=success_response.close) as close,
+    ):
+        with patch(
+            "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_openapi_yaml_to_tool_bundle",
+            return_value=["bundle"],
+        ) as mock_parse:
+            bundles = ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle(
+                '{"api": {"url": "https://x", "type": "openapi"}}'
+            )
+    assert bundles == ["bundle"]
+    mock_parse.assert_called_once()
+    close.assert_called_once_with()
+    assert success_response.is_closed
 
 
 def test_auto_parse_json_yaml_failure() -> None:
-    with patch("core.tools.utils.parser.json_loads", side_effect=JSONDecodeError("bad", "x", 0)):
-        with patch("core.tools.utils.parser.safe_load", side_effect=YAMLError("bad yaml")):
+    with patch("adapters.tools.api_parser.json_loads", side_effect=JSONDecodeError("bad", "x", 0)):
+        with patch("adapters.tools.api_parser.safe_load", side_effect=YAMLError("bad yaml")):
             with pytest.raises(ToolApiSchemaError, match="Invalid api schema, schema is neither json nor yaml"):
                 ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(":::")
 
@@ -397,7 +383,7 @@ def test_auto_parse_json_yaml_failure() -> None:
 def test_auto_parse_openapi_success() -> None:
     openapi_content = '{"openapi": "3.0.0", "servers": [{"url": "https://x"}], "info": {"title": "x"}, "paths": {}}'
     with patch(
-        "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
+        "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
         return_value=["openapi-bundle"],
     ):
         bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(openapi_content)
@@ -408,13 +394,13 @@ def test_auto_parse_openapi_success() -> None:
 
 def test_auto_parse_openapi_then_swagger() -> None:
     openapi_content = '{"openapi": "3.0.0", "servers": [{"url": "https://x"}], "info": {"title": "x"}, "paths": {}}'
-    loaded_content: dict[str, Any] = {
+    loaded_content: dict[str, object] = {
         "openapi": "3.0.0",
         "servers": [{"url": "https://x"}],
         "info": {"title": "x"},
         "paths": {},
     }
-    converted_swagger: dict[str, Any] = {
+    converted_swagger: dict[str, object] = {
         "openapi": "3.0.0",
         "servers": [{"url": "https://x"}],
         "info": {"title": "x"},
@@ -422,35 +408,35 @@ def test_auto_parse_openapi_then_swagger() -> None:
     }
 
     with patch(
-        "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
+        "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
         side_effect=[ToolApiSchemaError("openapi error"), ["swagger-bundle"]],
     ) as mock_parse_openapi:
         with patch(
-            "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_swagger_to_openapi",
+            "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_swagger_to_openapi",
             return_value=converted_swagger,
         ) as mock_parse_swagger:
             bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(openapi_content)
 
     assert bundles == ["swagger-bundle"]
     assert schema_type == ApiProviderSchemaType.SWAGGER
-    mock_parse_swagger.assert_called_once_with(loaded_content, extra_info={}, warning={})
+    mock_parse_swagger.assert_called_once_with(loaded_content, extra_info={}, warning={}, request_env=None)
     assert mock_parse_openapi.call_count == 2
-    mock_parse_openapi.assert_any_call(loaded_content, extra_info={}, warning={})
-    mock_parse_openapi.assert_any_call(converted_swagger, extra_info={}, warning={})
+    mock_parse_openapi.assert_any_call(loaded_content, extra_info={}, warning={}, request_env=None)
+    mock_parse_openapi.assert_any_call(converted_swagger, extra_info={}, warning={}, request_env=None)
 
 
 def test_auto_parse_openapi_swagger_then_plugin() -> None:
     openapi_content = '{"openapi": "3.0.0", "servers": [{"url": "https://x"}], "info": {"title": "x"}, "paths": {}}'
     with patch(
-        "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
+        "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle",
         side_effect=ToolApiSchemaError("openapi error"),
     ):
         with patch(
-            "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_swagger_to_openapi",
+            "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_swagger_to_openapi",
             side_effect=ToolApiSchemaError("swagger error"),
         ):
             with patch(
-                "core.tools.utils.parser.ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle",
+                "adapters.tools.api_parser.ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle",
                 return_value=["plugin-bundle"],
             ):
                 bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(openapi_content)
@@ -459,7 +445,7 @@ def test_auto_parse_openapi_swagger_then_plugin() -> None:
     assert schema_type == ApiProviderSchemaType.OPENAI_PLUGIN
 
 
-def _minimal_openapi(servers: list[dict[str, Any]]) -> dict[str, Any]:
+def _minimal_openapi(servers: list[dict[str, object]]) -> dict[str, object]:
     return {
         "openapi": "3.0.0",
         "info": {"title": "Simple API", "version": "1.0.0"},
@@ -475,27 +461,25 @@ def _minimal_openapi(servers: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def test_parse_openapi_to_tool_bundle_request_env_without_env_key(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_request_env_without_env_key() -> None:
     # A standard OpenAPI schema has no "env" key on its servers. When the
     # X-Request-Env header is present, parsing must fall back to the first
     # server URL instead of raising KeyError.
     openapi = _minimal_openapi([{"url": "http://localhost:3000"}])
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi, request_env="prod")
 
     assert len(tool_bundles) == 1
     assert tool_bundles[0].server_url == "http://localhost:3000/"
 
 
-def test_parse_openapi_to_tool_bundle_request_env_matches_env_key(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_request_env_matches_env_key() -> None:
     openapi = _minimal_openapi(
         [
             {"url": "http://localhost:3000", "env": "dev"},
             {"url": "http://prod.example.com", "env": "prod"},
         ]
     )
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    tool_bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi, request_env="prod")
 
     assert len(tool_bundles) == 1
     assert tool_bundles[0].server_url == "http://prod.example.com/"
@@ -517,7 +501,7 @@ def test_openapi_31_union_with_only_null_returns_none() -> None:
     assert ApiBasedToolSchemaParser._get_tool_parameter_type(parameter) is None
 
 
-def test_parse_openapi_to_tool_bundle_avoids_double_slash_in_server_url(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_avoids_double_slash_in_server_url() -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "API", "version": "1.0.0"},
@@ -525,14 +509,13 @@ def test_parse_openapi_to_tool_bundle_avoids_double_slash_in_server_url(app: Fla
         "paths": {"/items": {"get": {"summary": "List items", "responses": {"200": {"description": "OK"}}}}},
     }
 
-    with app.test_request_context():
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     assert len(bundles) == 1
     assert bundles[0].server_url == "https://api.example.com/v1/items"
 
 
-def test_parse_openapi_to_tool_bundle_keeps_server_url_without_trailing_slash(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_keeps_server_url_without_trailing_slash() -> None:
     openapi = {
         "openapi": "3.0.0",
         "info": {"title": "API", "version": "1.0.0"},
@@ -540,14 +523,13 @@ def test_parse_openapi_to_tool_bundle_keeps_server_url_without_trailing_slash(ap
         "paths": {"/items": {"get": {"summary": "List items", "responses": {"200": {"description": "OK"}}}}},
     }
 
-    with app.test_request_context():
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     assert len(bundles) == 1
     assert bundles[0].server_url == "https://api.example.com/v1/items"
 
 
-def test_parse_openapi_to_tool_bundle_fills_server_variables_with_defaults(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_fills_server_variables_with_defaults() -> None:
     openapi = _minimal_openapi(
         [
             {
@@ -560,14 +542,13 @@ def test_parse_openapi_to_tool_bundle_fills_server_variables_with_defaults(app: 
         ]
     )
 
-    with app.test_request_context():
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
 
     assert len(bundles) == 1
     assert bundles[0].server_url == "https://eu.api.example.com/v2/"
 
 
-def test_parse_openapi_to_tool_bundle_fills_variables_of_the_request_env_server(app: Flask) -> None:
+def test_parse_openapi_to_tool_bundle_fills_variables_of_the_request_env_server() -> None:
     openapi = _minimal_openapi(
         [
             {"url": "http://localhost:3000", "env": "dev"},
@@ -579,8 +560,7 @@ def test_parse_openapi_to_tool_bundle_fills_variables_of_the_request_env_server(
         ]
     )
 
-    with app.test_request_context(headers={"X-Request-Env": "prod"}):
-        bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi)
+    bundles = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi, request_env="prod")
 
     assert len(bundles) == 1
     assert bundles[0].server_url == "https://acme.example.com/"

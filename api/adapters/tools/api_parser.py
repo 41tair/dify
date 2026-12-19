@@ -5,14 +5,13 @@ from json import loads as json_loads
 from json.decoder import JSONDecodeError
 from typing import Any, TypedDict
 
-from flask import has_request_context, request
 from yaml import YAMLError, safe_load
 
 from core.helper import ssrf_proxy
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolParameter
 from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
+from services.tools.api_bundle import ApiToolBundle
 
 
 class InterfaceDict(TypedDict):
@@ -32,7 +31,11 @@ class OpenAPISpecDict(TypedDict):
 class ApiBasedToolSchemaParser:
     @staticmethod
     def parse_openapi_to_tool_bundle(
-        openapi: Mapping[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
+        openapi: Mapping[str, Any],
+        extra_info: dict[str, Any] | None = None,
+        warning: dict[str, Any] | None = None,
+        *,
+        request_env: str | None = None,
     ) -> list[ApiToolBundle]:
         warning = warning if warning is not None else {}
         extra_info = extra_info if extra_info is not None else {}
@@ -44,7 +47,6 @@ class ApiBasedToolSchemaParser:
             raise ToolProviderNotFoundError("No server found in the openapi yaml.")
 
         server = openapi["servers"][0]
-        request_env = request.headers.get("X-Request-Env") if has_request_context() else None
         if request_env:
             matched_servers = [server for server in openapi["servers"] if server.get("env") == request_env]
             server = matched_servers[0] if matched_servers else server
@@ -289,7 +291,11 @@ class ApiBasedToolSchemaParser:
 
     @staticmethod
     def parse_openapi_yaml_to_tool_bundle(
-        yaml: str, extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
+        yaml: str,
+        extra_info: dict[str, Any] | None = None,
+        warning: dict[str, Any] | None = None,
+        *,
+        request_env: str | None = None,
     ) -> list[ApiToolBundle]:
         """
         parse openapi yaml to tool bundle
@@ -305,11 +311,17 @@ class ApiBasedToolSchemaParser:
         openapi: dict[str, Any] = safe_load(yaml)
         if openapi is None:
             raise ToolApiSchemaError("Invalid openapi yaml.")
-        return ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(openapi, extra_info=extra_info, warning=warning)
+        return ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
+            openapi, extra_info=extra_info, warning=warning, request_env=request_env
+        )
 
     @staticmethod
     def parse_swagger_to_openapi(
-        swagger: dict[str, Any], extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
+        swagger: dict[str, Any],
+        extra_info: dict[str, Any] | None = None,
+        warning: dict[str, Any] | None = None,
+        *,
+        request_env: str | None = None,
     ) -> OpenAPISpecDict:
         warning = warning or {}
         """
@@ -384,7 +396,11 @@ class ApiBasedToolSchemaParser:
 
     @staticmethod
     def parse_openai_plugin_json_to_tool_bundle(
-        json: str, extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
+        json: str,
+        extra_info: dict[str, Any] | None = None,
+        warning: dict[str, Any] | None = None,
+        *,
+        request_env: str | None = None,
     ) -> list[ApiToolBundle]:
         """
         parse openapi plugin yaml to tool bundle
@@ -418,14 +434,18 @@ class ApiBasedToolSchemaParser:
                 raise ToolProviderNotFoundError("cannot get openapi yaml from url.")
 
             return ApiBasedToolSchemaParser.parse_openapi_yaml_to_tool_bundle(
-                response.text, extra_info=extra_info, warning=warning
+                response.text, extra_info=extra_info, warning=warning, request_env=request_env
             )
         finally:
             response.close()
 
     @staticmethod
     def auto_parse_to_tool_bundle(
-        content: str, extra_info: dict[str, Any] | None = None, warning: dict[str, Any] | None = None
+        content: str,
+        extra_info: dict[str, Any] | None = None,
+        warning: dict[str, Any] | None = None,
+        *,
+        request_env: str | None = None,
     ) -> tuple[list[ApiToolBundle], ApiProviderSchemaType]:
         """
         auto parse to tool bundle
@@ -469,7 +489,7 @@ class ApiBasedToolSchemaParser:
         else:
             try:
                 openapi = ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
-                    loaded_content, extra_info=extra_info, warning=warning
+                    loaded_content, extra_info=extra_info, warning=warning, request_env=request_env
                 )
                 schema_type = ApiProviderSchemaType.OPENAPI
                 return openapi, schema_type
@@ -479,18 +499,18 @@ class ApiBasedToolSchemaParser:
         # openapi parse error, fallback to swagger
         try:
             converted_swagger = ApiBasedToolSchemaParser.parse_swagger_to_openapi(
-                loaded_content, extra_info=extra_info, warning=warning
+                loaded_content, extra_info=extra_info, warning=warning, request_env=request_env
             )
             schema_type = ApiProviderSchemaType.SWAGGER
             return ApiBasedToolSchemaParser.parse_openapi_to_tool_bundle(
-                converted_swagger, extra_info=extra_info, warning=warning
+                converted_swagger, extra_info=extra_info, warning=warning, request_env=request_env
             ), schema_type
         except ToolApiSchemaError as e:
             swagger_error = e
         # swagger parse error, fallback to openai plugin
         try:
             openapi_plugin = ApiBasedToolSchemaParser.parse_openai_plugin_json_to_tool_bundle(
-                json_dumps(loaded_content), extra_info=extra_info, warning=warning
+                json_dumps(loaded_content), extra_info=extra_info, warning=warning, request_env=request_env
             )
             return openapi_plugin, ApiProviderSchemaType.OPENAI_PLUGIN
         except ToolNotSupportedError as e:

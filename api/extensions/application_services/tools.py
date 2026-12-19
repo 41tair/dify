@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -15,13 +16,18 @@ from extensions.ext_redis import RedisClientWrapper, redis_client
 from models.provider_ids import ToolProviderID
 from repositories.credentials.builtin_tools import BuiltinCredentialRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.credentials.tool_oauth import ToolOAuthClientRepository
 from services.credentials.redis_refresh_lock import RedisCredentialRefreshLock
 from services.credentials.tool_runtime import ToolCredentialService
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
+from services.plugin.oauth_service import OAuthProxyService
 from services.tools.builtin_credentials import BuiltinToolCredentials
+from services.tools.oauth import ToolOAuthService
 
 if TYPE_CHECKING:
+    from services.tools.api_tools_manage_service import ApiToolManageService
     from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+    from services.tools.tools_manage_service import ToolCommonService
 
 
 def resolve_tool_credentials(
@@ -36,11 +42,18 @@ def resolve_tool_credentials(
         )
     else:
         providers = (provider_id,)
+    from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+
+    factory = get_session_maker()
+    queries = CredentialQueryRepository(session_factory=factory)
     runtime = ProviderToolCredentialRuntime(
-        controller=controller, provider_id=provider_id, console_api_url=dify_config.CONSOLE_API_URL
+        catalog=BuiltinToolManageService(queries, ToolOAuthClientRepository(factory)),
+        controller=controller,
+        provider_id=provider_id,
+        console_api_url=dify_config.CONSOLE_API_URL,
     )
     service = ToolCredentialService(
-        credentials=CredentialQueryRepository(session_factory=get_session_maker()),
+        credentials=queries,
         runtime=runtime,
         refresh_lock=RedisCredentialRefreshLock(client=redis_client),
         providers=providers,
@@ -52,6 +65,7 @@ def resolve_tool_credentials(
 class BuiltinTools:
     catalog: "BuiltinToolManageService"
     credentials: BuiltinToolCredentials
+    oauth: ToolOAuthService
 
 
 def build_builtin_tools(
@@ -60,10 +74,36 @@ def build_builtin_tools(
     """Bind provider I/O, the shared visibility reader and a workspace-scoped creation lock."""
     from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
-    catalog = BuiltinToolManageService(queries)
+    catalog = BuiltinToolManageService(queries, ToolOAuthClientRepository(database_client))
     credentials = BuiltinToolCredentials(
         queries=queries,
         providers=catalog,
         writer=BuiltinCredentialRepository(database_client, lambda key: redis.lock(key, timeout=20)),
     )
-    return BuiltinTools(catalog=catalog, credentials=credentials)
+    oauth = ToolOAuthService(
+        clients=catalog,
+        credentials=credentials,
+        contexts=OAuthProxyService,
+        transport=OAuthHandler,
+        console_api_url=dify_config.CONSOLE_API_URL,
+        context_max_age=OAuthProxyService.__MAX_AGE__,
+    )
+    return BuiltinTools(catalog=catalog, credentials=credentials, oauth=oauth)
+
+
+def build_api_tools(database_client: sessionmaker[Session], request_env: str | None = None) -> "ApiToolManageService":
+    """Bind schema environment explicitly. Migration callers have no HTTP headers."""
+    from adapters.tools.api_runtime import ApiToolRuntime
+    from repositories.tools.api_tool_providers import ApiToolProviderRepository
+    from services.tools.api_tools_manage_service import ApiToolManageService
+
+    return ApiToolManageService(
+        ApiToolProviderRepository(database_client), ApiToolRuntime(database_client, request_env)
+    )
+
+
+def build_tool_providers(database_client: sessionmaker[Session]) -> "ToolCommonService":
+    """Use the common detached API provider reader for the mixed catalog."""
+    from services.tools.tools_manage_service import ToolCommonService
+
+    return ToolCommonService(build_api_tools(database_client))

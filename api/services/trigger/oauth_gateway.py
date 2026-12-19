@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 from pydantic import TypeAdapter
 
-from core.plugin.impl.oauth import OAuthHandler
+from clients.plugin.oauth import OAuthHandler
 from core.plugin.plugin_service import PluginService
 from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID

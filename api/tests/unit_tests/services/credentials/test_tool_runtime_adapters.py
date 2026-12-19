@@ -67,8 +67,15 @@ def test_oauth_cache_reuses_only_matching_snapshots_and_invalidates_both_entries
         return f"plain:{value}"
 
     monkeypatch.setattr("core.helper.encrypter.decrypt_token", decrypt)
+    from unittest.mock import Mock
+
+    from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+
     runtime = ProviderToolCredentialRuntime(
-        controller=_controller(), provider_id="org/plugin/provider", console_api_url=""
+        catalog=Mock(spec=BuiltinToolManageService),
+        controller=_controller(),
+        provider_id="org/plugin/provider",
+        console_api_url="",
     )
     old_credentials = {"access_token": "access-old", "refresh_token": "refresh-old"}
     old = ToolRuntimeCredential(

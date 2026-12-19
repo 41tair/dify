@@ -10,9 +10,9 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth_entities import CredentialCheckResult
+from clients.plugin.oauth import OAuthHandler
 from controllers.common import session as controller_session
 from controllers.web import bp, wraps
-from core.plugin.impl.oauth import OAuthHandler
 from enums import DeploymentEdition
 from extensions import ext_application_services
 from extensions.application_services.end_user_connections import allow_anonymous_connections

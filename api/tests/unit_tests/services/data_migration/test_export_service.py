@@ -2,8 +2,6 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from core.tools.entities.tool_bundle import ApiToolBundle
-from core.tools.tool_manager import ApiToolProviderDetail
 from models.tools import MCPToolProvider
 from services.data_migration.dependency_discovery_service import DiscoveredDependency
 from services.data_migration.entities import (
@@ -16,6 +14,8 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.export_service import ExportConfigParser, MigrationExportService
+from services.tools.api_bundle import ApiToolBundle
+from services.tools.api_contracts import ApiToolProviderDetail
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
 _OTHER_TENANT_ID = "22222222-2222-2222-2222-222222222222"

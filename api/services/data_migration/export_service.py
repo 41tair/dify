@@ -7,7 +7,7 @@ import sqlalchemy as sa
 import yaml
 from sqlalchemy.orm import Session
 
-from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
+from adapters.tools.api_runtime import read_api_tool_provider
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models import Account, Tenant
 from models.account import TenantAccountJoin
@@ -27,6 +27,7 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.data_migration.package_service import MigrationPackageService
+from services.tools.api_contracts import ApiToolProviderDetail
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
@@ -35,7 +36,7 @@ SUPPORTED_APP_MODES = {"workflow", "advanced-chat"}
 
 class ApiToolProviderReader(Protocol):
     """Read one custom API tool provider of a tenant, shaped like
-    ``ToolManager.user_get_api_provider``: it reads through ``session`` without
+    ``read_api_tool_provider``: it reads through ``session`` without
     committing, masks credentials when ``mask`` is true, and raises ``ValueError``
     when the tenant has no provider named ``provider``."""
 
@@ -131,12 +132,10 @@ class MigrationExportService:
         api_tool_provider_reader: ApiToolProviderReader | None = None,
     ) -> None:
         """``api_tool_provider_reader`` reads the API tool providers to export;
-        ``None`` uses ``ToolManager.user_get_api_provider``."""
+        ``None`` uses ``read_api_tool_provider``."""
         self.package_service = package_service or MigrationPackageService()
         self.dependency_discovery_service = dependency_discovery_service or DependencyDiscoveryService()
-        self.api_tool_provider_reader: ApiToolProviderReader = (
-            api_tool_provider_reader or ToolManager.user_get_api_provider
-        )
+        self.api_tool_provider_reader: ApiToolProviderReader = api_tool_provider_reader or read_api_tool_provider
 
     def export(self, selection: ExportSelection, *, session: Session) -> ExportResult:
         tenant = self._get_tenant(selection, session=session)

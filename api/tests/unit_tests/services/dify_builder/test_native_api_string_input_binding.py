@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from adapters.tools.api_parser import ApiBasedToolSchemaParser
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.tools.utils.parser import ApiBasedToolSchemaParser
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
 from core.workflow.generator.types import GraphDict
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool

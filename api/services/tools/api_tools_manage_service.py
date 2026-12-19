@@ -1,132 +1,111 @@
+"""Workspace API tools. Release persistence resources before parsing or invoking a provider."""
+
 import json
-import logging
-from typing import Any, Literal, TypedDict, cast
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any, Protocol
+from uuid import uuid4
 
-from pydantic import TypeAdapter
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
-
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
-from core.helper import ssrf_proxy
-from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
-from core.tools.entities.tool_entities import (
-    ApiProviderAuthType,
-    ApiProviderSchemaType,
+from core.tools.entities.tool_entities import ApiProviderSchemaType
+from core.tools.entities.values import default_tool_label_name_list
+from services.tools.api_bundle import ApiToolBundle
+from services.tools.api_contracts import (
+    ApiProviderRecord,
+    ApiSchemaParseResult,
+    ApiToolPreviewResult,
+    ApiToolProviderDetail,
+    ApiToolProviderNotFoundError,
+    RemoteSchemaResult,
+    SimpleSuccessResult,
 )
-from core.tools.errors import ApiToolProviderNotFoundError
-from core.tools.tool_label_manager import ToolLabelManager
-from core.tools.tool_manager import ApiToolProviderDetail, ToolManager
-from core.tools.utils.encryption import create_tool_provider_encrypter
-from core.tools.utils.parser import ApiBasedToolSchemaParser
-from extensions.ext_database import db
-from models.tools import ApiToolProvider
-from services.tools.tools_transform_service import ToolTransformService
-
-logger = logging.getLogger(__name__)
 
 
-class ApiSchemaParseResult(TypedDict):
-    schema_type: str
-    parameters_schema: list[dict[str, Any]]
-    credentials_schema: list[dict[str, Any]]
-    warning: dict[str, str]
+class ApiProviderMissingError(ValueError):
+    """A lookup or deletion did not match a workspace provider."""
 
 
-class ApiToolPreviewResult(TypedDict, total=False):
-    result: str
-    error: str
+class ApiProviders(Protocol):
+    def get(self, tenant_id: str, name: str) -> ApiProviderRecord | None: ...
+    def list_providers(self, tenant_id: str) -> list[ApiProviderRecord]: ...
+    def save(self, provider: ApiProviderRecord, *, original: str | None) -> None: ...
+    def delete(self, tenant_id: str, name: str) -> bool: ...
 
 
-class RemoteSchemaResult(TypedDict):
-    schema: str
-
-
-class SimpleSuccessResult(TypedDict):
-    result: Literal["success"]
-
-
-def _dump_api_tool_bundles(tool_bundles: list[ApiToolBundle]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ApiToolBundle]).dump_python(tool_bundles, mode="json"))
-
-
-def _dump_provider_configs(configs: list[ProviderConfig]) -> list[dict[str, Any]]:
-    return cast(list[dict[str, Any]], TypeAdapter(list[ProviderConfig]).dump_python(configs, mode="json"))
+class ApiRuntime(Protocol):
+    def parser_api_schema(self, schema: str) -> ApiSchemaParseResult: ...
+    def convert_schema_to_tool_bundles(
+        self, schema: str, extra_info: dict[str, Any] | None = None
+    ) -> tuple[list[ApiToolBundle], ApiProviderSchemaType]: ...
+    def remote_schema(self, url: str) -> RemoteSchemaResult: ...
+    def encrypt(
+        self, provider: ApiProviderRecord, credentials: dict[str, Any], *, updating: bool
+    ) -> tuple[str, Callable[[], None] | None]: ...
+    def detail(self, provider: ApiProviderRecord, *, mask: bool) -> ApiToolProviderDetail: ...
+    def tools(self, provider: ApiProviderRecord) -> list[ToolApiEntity]: ...
+    def catalog_entry(self, provider: ApiProviderRecord) -> ToolProviderApiEntity | None: ...
+    def summary(self, provider: ApiProviderRecord) -> ToolProviderApiEntity: ...
+    def preview(
+        self,
+        tenant_id: str,
+        provider: ApiProviderRecord,
+        tool_bundles: list[ApiToolBundle],
+        tool_name: str,
+        credentials: dict[str, Any],
+        parameters: dict[str, Any],
+    ) -> ApiToolPreviewResult: ...
 
 
 class ApiToolManageService:
-    @staticmethod
-    def parser_api_schema(schema: str) -> ApiSchemaParseResult:
-        """
-        parse api schema to tool bundle
-        """
-        try:
-            warnings: dict[str, str] = {}
-            try:
-                tool_bundles, schema_type = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(schema, warning=warnings)
-            except Exception as e:
-                raise ValueError(f"invalid schema: {str(e)}") from e
+    def __init__(self, providers: ApiProviders, runtime: ApiRuntime) -> None:
+        """Use the same workspace repository for console, OpenAPI and migration operations."""
+        self._providers = providers
+        self._runtime = runtime
 
-            credentials_schema = [
-                ProviderConfig(
-                    name="auth_type",
-                    type=ProviderConfigType.SELECT,
-                    required=True,
-                    default="none",
-                    options=[
-                        ProviderConfig.Option(value="none", label=I18nObject(en_US="None", zh_Hans="无")),
-                        ProviderConfig.Option(value="api_key", label=I18nObject(en_US="Api Key", zh_Hans="Api Key")),
-                    ],
-                    placeholder=I18nObject(en_US="Select auth type", zh_Hans="选择认证方式"),
-                ),
-                ProviderConfig(
-                    name="api_key_header",
-                    type=ProviderConfigType.TEXT_INPUT,
-                    required=False,
-                    placeholder=I18nObject(en_US="Enter api key header", zh_Hans="输入 api key header，如：X-API-KEY"),
-                    default="api_key",
-                    help=I18nObject(en_US="HTTP header name for api key", zh_Hans="HTTP 头部字段名，用于传递 api key"),
-                ),
-                ProviderConfig(
-                    name="api_key_value",
-                    type=ProviderConfigType.TEXT_INPUT,
-                    required=False,
-                    placeholder=I18nObject(en_US="Enter api key", zh_Hans="输入 api key"),
-                    default="",
-                ),
-            ]
+    def parser_api_schema(self, schema: str) -> ApiSchemaParseResult:
+        """Validate the submitted schema and return its tools, credentials schema and warnings."""
+        return self._runtime.parser_api_schema(schema)
 
-            return cast(
-                ApiSchemaParseResult,
-                {
-                    "schema_type": schema_type.value,
-                    "parameters_schema": _dump_api_tool_bundles(tool_bundles),
-                    "credentials_schema": _dump_provider_configs(credentials_schema),
-                    "warning": warnings,
-                },
-            )
-        except Exception as e:
-            raise ValueError(f"invalid schema: {str(e)}") from e
+    def get_api_tool_provider_remote_schema(self, user_id: str, tenant_id: str, url: str) -> RemoteSchemaResult:
+        """Return only a remote document that passes the tool schema parser."""
+        return self._runtime.remote_schema(url)
 
-    @staticmethod
-    def convert_schema_to_tool_bundles(
-        schema: str, extra_info: dict[str, Any] | None = None
-    ) -> tuple[list[ApiToolBundle], ApiProviderSchemaType]:
-        """
-        convert schema to tool bundles
+    def _require(self, tenant_id: str, name: str) -> ApiProviderRecord:
+        """Return a detached provider or fail without disclosing other tenants' records."""
+        provider = self._providers.get(tenant_id, name)
+        if provider is None:
+            raise ApiProviderMissingError(f"you have not added provider {name}")
+        return provider
 
-        :return: the list of tool bundles, description
-        """
-        try:
-            return ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(schema, extra_info=extra_info)
-        except Exception as e:
-            raise ValueError(f"invalid schema: {str(e)}") from e
+    def get_api_tool_provider(self, user_id: str, tenant_id: str, provider: str) -> ApiToolProviderDetail:
+        """Always mask secret fields for workspace callers."""
+        return self._runtime.detail(self._require(tenant_id, provider), mask=True)
 
-    @staticmethod
+    def list_api_tool_provider_tools(self, user_id: str, tenant_id: str, provider_name: str) -> list[ToolApiEntity]:
+        """List operations and labels from the same workspace provider snapshot."""
+        return self._runtime.tools(self._require(tenant_id, provider_name))
+
+    def catalog_entries(self, tenant_id: str) -> list[ToolProviderApiEntity]:
+        """List workspace metadata for the mixed catalogue without loading tools or decrypting credentials."""
+        entries = []
+        for provider in self._providers.list_providers(tenant_id):
+            entry = self._runtime.catalog_entry(provider)
+            if entry is not None:
+                entries.append(entry)
+        return entries
+
+    def list_api_tools(self, tenant_id: str) -> list[ToolProviderApiEntity]:
+        """Render providers only after the workspace query has finished."""
+        return [self._runtime.summary(provider) for provider in self._providers.list_providers(tenant_id)]
+
+    def delete_api_tool_provider(self, user_id: str, tenant_id: str, provider_name: str) -> SimpleSuccessResult:
+        """Delete the named provider in the admitted workspace or report it missing."""
+        if not self._providers.delete(tenant_id, provider_name):
+            raise ApiProviderMissingError(f"you have not added provider {provider_name}")
+        return {"result": "success"}
+
     def create_api_tool_provider(
+        self,
         user_id: str,
         tenant_id: str,
         provider_name: str,
@@ -137,167 +116,26 @@ class ApiToolManageService:
         privacy_policy: str,
         custom_disclaimer: str,
         labels: list[str],
-        *,
-        session_factory: sessionmaker[Session] | None = None,
     ) -> SimpleSuccessResult:
-        """
-        Create a new API tool provider.
+        """Create one workspace provider using the schema type detected from the document."""
+        name = provider_name.strip()
+        if self._providers.get(tenant_id, name) is not None:
+            raise ValueError(f"provider {name} already exists")
+        return self._save(
+            user_id,
+            tenant_id,
+            name,
+            icon,
+            credentials,
+            schema,
+            privacy_policy,
+            custom_disclaimer,
+            labels,
+            existing=None,
+        )
 
-        Preconditions:
-            ``schema`` is a valid OpenAPI/Swagger schema, ``credentials`` includes
-            ``auth_type``, and when provided ``session_factory`` produces sessions
-            bound to the target database.
-
-        Postconditions:
-            Persists a new :class:`ApiToolProvider` row (and its tool labels) in a
-            committed transaction and returns ``{"result": "success"}``; raises
-            ``ValueError`` if a provider with the same name already exists.
-
-        :param user_id: The ID of the user creating the provider.
-        :param tenant_id: The ID of the workspace/tenant.
-        :param provider_name: The name of the API tool provider.
-        :param icon: The icon configuration for the provider.
-        :param credentials: The credentials for the provider.
-        :param schema_type: The type of schema (e.g., OpenAPI).
-        :param schema: The raw schema string.
-        :param privacy_policy: The privacy policy URL or text.
-        :param custom_disclaimer: Custom disclaimer text.
-        :param labels: A list of labels for the provider.
-        :param session_factory: Optional session factory override for persistence.
-        :return: A dictionary indicating the result status.
-        """
-
-        provider_name = provider_name.strip()
-
-        # check if the provider exists
-        # Create new session with automatic transaction management
-        active_session_factory = session_factory or sessionmaker(db.engine, expire_on_commit=False)
-        with active_session_factory.begin() as _session:
-            provider: ApiToolProvider | None = _session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == provider_name,
-                )
-                .limit(1)
-            )
-
-            if provider is not None:
-                raise ValueError(f"provider {provider_name} already exists")
-
-            # parse openapi to tool bundle
-            extra_info: dict[str, str] = {}
-            # extra info like description will be set here
-            tool_bundles, schema_type = ApiToolManageService.convert_schema_to_tool_bundles(schema, extra_info)
-
-            if len(tool_bundles) > 100:
-                raise ValueError("the number of apis should be less than 100")
-
-            # create API tool provider
-            api_tool_provider = ApiToolProvider(
-                tenant_id=tenant_id,
-                user_id=user_id,
-                name=provider_name,
-                icon=json.dumps(icon),
-                schema=schema,
-                description=extra_info.get("description", ""),
-                schema_type_str=schema_type,
-                tools_str=json.dumps(_dump_api_tool_bundles(tool_bundles)),
-                credentials_str="{}",
-                privacy_policy=privacy_policy,
-                custom_disclaimer=custom_disclaimer,
-            )
-
-            if "auth_type" not in credentials:
-                raise ValueError("auth_type is required")
-
-            # get auth type, none or api key
-            auth_type = ApiProviderAuthType.value_of(credentials["auth_type"])
-
-            # create provider entity
-            provider_controller = ApiToolProviderController.from_db(api_tool_provider, auth_type, session=_session)
-            # load tools into provider entity
-            provider_controller.load_bundled_tools(tool_bundles)
-
-            # encrypt credentials
-            encrypter, _ = create_tool_provider_encrypter(
-                tenant_id=tenant_id,
-                controller=provider_controller,
-            )
-            api_tool_provider.credentials_str = json.dumps(encrypter.encrypt(credentials))
-
-            _session.add(api_tool_provider)
-
-            # update labels
-            ToolLabelManager.update_tool_labels(provider_controller, labels, _session)
-
-        return {"result": "success"}
-
-    @staticmethod
-    def get_api_tool_provider_remote_schema(user_id: str, tenant_id: str, url: str) -> RemoteSchemaResult:
-        """
-        get api tool provider remote schema
-        """
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
-            " Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0",
-            "Accept": "*/*",
-        }
-
-        try:
-            response = ssrf_proxy.get(url, headers=headers, timeout=10)
-            if response.status_code != 200:
-                raise ValueError(f"Got status code {response.status_code}")
-            schema = response.text
-
-            # try to parse schema, avoid SSRF attack
-            ApiToolManageService.parser_api_schema(schema)
-        except Exception as e:
-            logger.exception("parse api schema error")
-            raise ValueError("invalid schema, please check the url you provided") from e
-
-        return {"schema": schema}
-
-    @staticmethod
-    def list_api_tool_provider_tools(user_id: str, tenant_id: str, provider_name: str) -> list[ToolApiEntity]:
-        """
-        List tools provided by a specific API tool provider.
-
-        :param user_id: The ID of the user requesting the list.
-        :param tenant_id: The ID of the workspace/tenant.
-        :param provider_name: The name of the API tool provider.
-        :return: A list of ToolApiEntity objects.
-        """
-
-        # create new session with automatic transaction management
-        provider: ApiToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            provider = _session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == provider_name,
-                )
-                .limit(1)
-            )
-
-        if provider is None:
-            raise ValueError(f"you have not added provider {provider_name}")
-
-        controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
-        labels = ToolLabelManager.get_tool_labels(controller)
-
-        return [
-            ToolTransformService.convert_tool_entity_to_api_entity(
-                tool_bundle,
-                tenant_id=tenant_id,
-                labels=labels,
-            )
-            for tool_bundle in provider.tools
-        ]
-
-    @staticmethod
     def update_api_tool_provider(
+        self,
         user_id: str,
         tenant_id: str,
         provider_name: str,
@@ -309,154 +147,67 @@ class ApiToolManageService:
         privacy_policy: str | None,
         custom_disclaimer: str,
         labels: list[str],
-        *,
-        session_factory: sessionmaker[Session] | None = None,
     ) -> SimpleSuccessResult:
-        """
-        Update an existing API tool provider.
+        """Replace a workspace provider, preserving its identity and echoed masked secrets."""
+        existing = self._providers.get(tenant_id, original_provider)
+        if existing is None:
+            raise ApiToolProviderNotFoundError(original_provider, tenant_id)
+        return self._save(
+            user_id,
+            tenant_id,
+            provider_name.strip(),
+            icon,
+            credentials,
+            schema,
+            privacy_policy,
+            custom_disclaimer,
+            labels,
+            existing=existing,
+        )
 
-        Preconditions:
-            ``original_provider`` exists in ``tenant_id``, ``schema`` is a valid
-            schema, ``credentials`` includes ``auth_type``, and when provided
-            ``session_factory`` produces sessions bound to the target database.
-
-        Postconditions:
-            Updates the persisted :class:`ApiToolProvider` row, refreshes labels,
-            invalidates the credentials cache, and returns ``{"result": "success"}``.
-
-        :param user_id: The ID of the user updating the provider.
-        :param tenant_id: The ID of the workspace/tenant.
-        :param provider_name: The new name of the API tool provider.
-        :param original_provider: The original name of the API tool provider.
-        :param icon: The icon configuration for the provider.
-        :param credentials: The credentials for the provider.
-        :param _schema_type: The type of schema (e.g., OpenAPI).
-        :param schema: The raw schema string.
-        :param privacy_policy: The privacy policy URL or text.
-        :param custom_disclaimer: Custom disclaimer text.
-        :param labels: A list of labels for the provider.
-        :param session_factory: Optional session factory override for persistence.
-        :return: A dictionary indicating the result status.
-        """
-
-        provider_name = provider_name.strip()
-
-        # check if the provider exists
-        # create new session with automatic transaction management
-        active_session_factory = session_factory or sessionmaker(db.engine, expire_on_commit=False)
-        with active_session_factory.begin() as _session:
-            provider: ApiToolProvider | None = _session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == original_provider,
-                )
-                .limit(1)
-            )
-
-            if provider is None:
-                raise ApiToolProviderNotFoundError(provider_name=original_provider, tenant_id=tenant_id)
-
-            # parse openapi to tool bundle
-            extra_info: dict[str, str] = {}
-            # extra info like description will be set here
-            tool_bundles, schema_type = ApiToolManageService.convert_schema_to_tool_bundles(schema, extra_info)
-
-            # update db provider
-            provider.name = provider_name
-            provider.icon = json.dumps(icon)
-            provider.schema = schema
-            provider.description = extra_info.get("description", "")
-            provider.schema_type_str = schema_type
-            provider.tools_str = json.dumps(_dump_api_tool_bundles(tool_bundles))
-            provider.privacy_policy = privacy_policy
-            provider.custom_disclaimer = custom_disclaimer
-
-            if "auth_type" not in credentials:
-                raise ValueError("auth_type is required")
-
-            # get auth type, none or api key
-            auth_type = ApiProviderAuthType.value_of(credentials["auth_type"])
-
-            # create provider entity
-            provider_controller = ApiToolProviderController.from_db(provider, auth_type, session=_session)
-            # load tools into provider entity
-            provider_controller.load_bundled_tools(tool_bundles)
-
-            # get original credentials if exists
-            encrypter, cache = create_tool_provider_encrypter(
-                tenant_id=tenant_id,
-                controller=provider_controller,
-            )
-
-            original_credentials = encrypter.decrypt(provider.credentials)
-            masked_credentials = encrypter.mask_plugin_credentials(original_credentials)
-
-            # check if the credential has changed, save the original credential
-            for name, value in credentials.items():
-                if name in masked_credentials and value == masked_credentials[name]:
-                    credentials[name] = original_credentials[name]
-
-            credentials = dict(encrypter.encrypt(credentials))
-            provider.credentials_str = json.dumps(credentials)
-
-            _session.add(provider)
-
-            # update labels
-            ToolLabelManager.update_tool_labels(provider_controller, labels, _session)
-
-        # delete cache
-        cache.delete()
-
+    def _save(
+        self,
+        user_id: str,
+        tenant_id: str,
+        name: str,
+        icon: dict[str, Any],
+        credentials: dict[str, Any],
+        schema: str,
+        privacy_policy: str | None,
+        custom_disclaimer: str,
+        labels: list[str],
+        *,
+        existing: ApiProviderRecord | None,
+    ) -> SimpleSuccessResult:
+        """Parse and encrypt before the atomic write. Invalidate credentials only after commit."""
+        extra_info: dict[str, Any] = {}
+        bundles, detected = self._runtime.convert_schema_to_tool_bundles(schema, extra_info)
+        if existing is None and len(bundles) > 100:
+            raise ValueError("the number of apis should be less than 100")
+        record = ApiProviderRecord(
+            id=existing.id if existing else str(uuid4()),
+            tenant_id=tenant_id,
+            user_id=existing.user_id if existing else user_id,
+            name=name,
+            icon=json.dumps(icon),
+            schema=schema,
+            description=extra_info.get("description", ""),
+            schema_type=detected,
+            tools_str=json.dumps([tool.model_dump(mode="json") for tool in bundles]),
+            credentials_str=existing.credentials_str if existing else "{}",
+            privacy_policy=privacy_policy,
+            custom_disclaimer=custom_disclaimer,
+            author=existing.author if existing else None,
+            labels=tuple(dict.fromkeys(label for label in labels if label in default_tool_label_name_list)),
+        )
+        encrypted, invalidate = self._runtime.encrypt(record, credentials, updating=existing is not None)
+        self._providers.save(replace(record, credentials_str=encrypted), original=existing.name if existing else None)
+        if invalidate is not None:
+            invalidate()
         return {"result": "success"}
 
-    @staticmethod
-    def delete_api_tool_provider(user_id: str, tenant_id: str, provider_name: str) -> SimpleSuccessResult:
-        """
-        Delete an API tool provider.
-
-        :param user_id: The ID of the user performing the deletion operation.
-        :param tenant_id: The ID of the workspace/tenant where the provider belongs.
-        :param provider_name: The unique name of the API tool provider to be deleted.
-        :raises ValueError: If the specified provider does not exist in the tenant.
-        :return: A dictionary indicating the result status.
-        """
-
-        # create new session with automatic transaction management
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            provider: ApiToolProvider | None = _session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == provider_name,
-                )
-                .limit(1)
-            )
-
-            if provider is None:
-                raise ValueError(f"you have not added provider {provider_name}")
-
-            _session.delete(provider)
-
-        return {"result": "success"}
-
-    @staticmethod
-    def get_api_tool_provider(
-        user_id: str, tenant_id: str, provider: str, *, session: Session
-    ) -> ApiToolProviderDetail:
-        """
-        Get API tool provider details.
-
-        :param user_id: The ID of the user requesting the provider.
-        :param tenant_id: The ID of the workspace/tenant.
-        :param provider: The name of the API tool provider.
-        :param session: An open session owned by the caller; it is only read from.
-        :return: A dictionary containing the provider details.
-        """
-        return ToolManager.user_get_api_provider(provider=provider, tenant_id=tenant_id, session=session)
-
-    @staticmethod
     def test_api_tool_preview(
+        self,
         tenant_id: str,
         provider_name: str,
         tool_name: str,
@@ -465,136 +216,31 @@ class ApiToolManageService:
         schema_type: ApiProviderSchemaType | str,
         schema: str,
     ) -> ApiToolPreviewResult:
-        """
-        Test an API tool before adding the API tool provider.
-
-        :param tenant_id: The ID of the workspace/tenant.
-        :param provider_name: The name of the API tool provider.
-        :param tool_name: The name of the specific tool to test.
-        :param credentials: The credentials for the provider.
-        :param parameters: The parameters to pass to the tool.
-        :param schema_type: The type of schema (e.g., OpenAPI).
-        :param schema: The raw schema string.
-        :return: A dictionary containing the result or error message.
-        """
-
+        """Run a declared operation with supplied parameters without storing a preview provider."""
         if schema_type not in [member.value for member in ApiProviderSchemaType]:
             raise ValueError(f"invalid schema type {schema_type}")
-
         try:
-            tool_bundles, _ = ApiBasedToolSchemaParser.auto_parse_to_tool_bundle(schema)
-        except Exception as e:
-            raise ValueError("invalid schema") from e
-
-        # get tool bundle
-        tool_bundle = next(filter(lambda tb: tb.operation_id == tool_name, tool_bundles), None)
-        if tool_bundle is None:
+            bundles, _ = self._runtime.convert_schema_to_tool_bundles(schema)
+        except ValueError as error:
+            raise ValueError("invalid schema") from error
+        if not any(bundle.operation_id == tool_name for bundle in bundles):
             raise ValueError(f"invalid tool name {tool_name}")
-
-        # create new session with automatic transaction management to get the provider
-        provider: ApiToolProvider | None = None
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            provider = _session.scalar(
-                select(ApiToolProvider)
-                .where(
-                    ApiToolProvider.tenant_id == tenant_id,
-                    ApiToolProvider.name == provider_name,
-                )
-                .limit(1)
-            )
-
+        provider = self._providers.get(tenant_id, provider_name)
         if provider is None:
-            # create a fake db provider
-            provider = ApiToolProvider(
+            provider = ApiProviderRecord(
+                id=str(uuid4()),
                 tenant_id="",
                 user_id="",
                 name="",
                 icon="",
                 schema=schema,
                 description="",
-                schema_type_str=ApiProviderSchemaType.OPENAPI,
-                tools_str=json.dumps(_dump_api_tool_bundles(tool_bundles)),
+                schema_type=ApiProviderSchemaType.OPENAPI,
+                tools_str=json.dumps([tool.model_dump(mode="json") for tool in bundles]),
                 credentials_str=json.dumps(credentials),
+                privacy_policy=None,
+                custom_disclaimer="",
+                author=None,
+                labels=(),
             )
-
-        if "auth_type" not in credentials:
-            raise ValueError("auth_type is required")
-
-        # get auth type, none or api key
-        auth_type = ApiProviderAuthType.value_of(credentials["auth_type"])
-
-        # create provider entity
-        provider_controller = ApiToolProviderController.from_db(provider, auth_type, session=db.session())
-        # load tools into provider entity
-        provider_controller.load_bundled_tools(tool_bundles)
-
-        # decrypt credentials
-        if provider.id:
-            encrypter, _ = create_tool_provider_encrypter(
-                tenant_id=tenant_id,
-                controller=provider_controller,
-            )
-            decrypted_credentials = encrypter.decrypt(credentials)
-            # check if the credential has changed, save the original credential
-            masked_credentials = encrypter.mask_plugin_credentials(decrypted_credentials)
-            for name, value in credentials.items():
-                if name in masked_credentials and value == masked_credentials[name]:
-                    credentials[name] = decrypted_credentials[name]
-
-        try:
-            provider_controller.validate_credentials_format(credentials)
-            # get tool
-            tool = provider_controller.get_tool(tool_name)
-            tool = tool.fork_tool_runtime(
-                runtime=ToolRuntime(
-                    credentials=credentials,
-                    tenant_id=tenant_id,
-                )
-            )
-            result = tool.validate_credentials(credentials, parameters)
-        except Exception as e:
-            return {"error": str(e)}
-
-        return {"result": result or "empty response"}
-
-    @staticmethod
-    def list_api_tools(tenant_id: str) -> list[ToolProviderApiEntity]:
-        """
-        List all API tools for a specific tenant.
-
-        :param tenant_id: The ID of the workspace/tenant.
-        :return: A list of ToolProviderApiEntity objects.
-        """
-        # get all api providers
-        # create new session with automatic transaction management
-        providers: list[ApiToolProvider] = []
-        with sessionmaker(db.engine, expire_on_commit=False).begin() as _session:
-            providers = list(
-                _session.scalars(select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)).all()
-            )
-
-        result: list[ToolProviderApiEntity] = []
-        for provider in providers:
-            # convert provider controller to user provider
-            provider_controller = ToolTransformService.api_provider_to_controller(db_provider=provider)
-            labels = ToolLabelManager.get_tool_labels(provider_controller)
-            user_provider = ToolTransformService.api_provider_to_user_provider(
-                provider_controller, db_provider=provider, decrypt_credentials=True, session=db.session()
-            )
-            user_provider.labels = labels
-
-            # add icon
-            ToolTransformService.repack_provider(tenant_id=tenant_id, provider=user_provider)
-
-            tools = provider_controller.get_tools(tenant_id=tenant_id)
-
-            for tool in tools or []:
-                user_provider.tools.append(
-                    ToolTransformService.convert_tool_entity_to_api_entity(
-                        tenant_id=tenant_id, tool=tool, labels=labels
-                    )
-                )
-
-            result.append(user_provider)
-
-        return result
+        return self._runtime.preview(tenant_id, provider, bundles, tool_name, dict(credentials), parameters)

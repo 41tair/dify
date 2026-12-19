@@ -6,12 +6,12 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from core.datasource.datasource_manager import DatasourceManager
 from core.helper.http_client_pooling import get_pooled_http_client
 from core.helper.ssrf_proxy import ssrf_proxy
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.plugin.impl.oauth import OAuthHandler
 from domain.website_crawl.provider import WebsiteCrawlProvider
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage

@@ -3,7 +3,6 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -12,11 +11,11 @@ from sqlalchemy import event, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.plugin.oauth import OAuthHandler
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl import base as client_module
-from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderEntityWithPlugin, ToolProviderIdentity
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -32,9 +31,7 @@ from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
 @pytest.fixture
-def repository_session(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
-    """Bind service-owned sessions to the shared SQLite session's engine."""
-    monkeypatch.setattr(service_module, "db", SimpleNamespace(engine=sqlite_session.get_bind()))
+def repository_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
@@ -98,7 +95,7 @@ class TestDeleteCustomOauthClientParams:
         _persist_tenant_oauth_client(repository_session, tenant_id="tenant-1")
         _persist_tenant_oauth_client(repository_session, tenant_id="tenant-2")
 
-        result = BuiltinToolManageService.delete_custom_oauth_client_params("tenant-1", "google")
+        result = _tools(repository_session).catalog.delete_custom_oauth_client_params("tenant-1", "google")
 
         assert result == {"result": "success"}
         repository_session.expire_all()
@@ -168,7 +165,15 @@ class TestGetBuiltinToolProviderIcon:
     ) -> None:
         class IconProvider:
             provider_directory = str(tmp_path)
-            entity = ToolProviderEntity.model_construct(identity=ToolProviderIdentity.model_construct(icon="icon.svg"))
+            entity = ToolProviderEntity.model_construct(
+                identity=ToolProviderIdentity(
+                    author="test",
+                    name="google",
+                    label=I18nObject(en_US="Google"),
+                    description=I18nObject(en_US="Google"),
+                    icon="icon.svg",
+                )
+            )
 
         provider = IconProvider()
         monkeypatch.setattr(service_module.ToolManager, "get_hardcoded_provider", lambda _name: provider)
@@ -184,25 +189,25 @@ class TestIsOauthSystemClientExists:
     def test_true_when_exists(self, repository_session: Session) -> None:
         _persist_system_oauth_client(repository_session)
 
-        assert BuiltinToolManageService.is_oauth_system_client_exists("google") is True
+        assert _tools(repository_session).catalog.is_oauth_system_client_exists("google") is True
 
     def test_false_when_missing(self, repository_session: Session) -> None:
         _persist_system_oauth_client(repository_session, plugin_id="langgenius/slack", provider="slack")
 
-        assert BuiltinToolManageService.is_oauth_system_client_exists("google") is False
+        assert _tools(repository_session).catalog.is_oauth_system_client_exists("google") is False
 
 
 class TestIsOauthCustomClientEnabled:
     def test_true_when_enabled(self, repository_session: Session) -> None:
         _persist_tenant_oauth_client(repository_session)
 
-        assert BuiltinToolManageService.is_oauth_custom_client_enabled("tenant-1", "google") is True
+        assert _tools(repository_session).catalog.is_oauth_custom_client_enabled("tenant-1", "google") is True
 
     def test_false_when_disabled_or_other_tenant(self, repository_session: Session) -> None:
         _persist_tenant_oauth_client(repository_session, tenant_id="tenant-1", enabled=False)
         _persist_tenant_oauth_client(repository_session, tenant_id="tenant-2", enabled=True)
 
-        assert BuiltinToolManageService.is_oauth_custom_client_enabled("tenant-1", "google") is False
+        assert _tools(repository_session).catalog.is_oauth_custom_client_enabled("tenant-1", "google") is False
 
 
 def _tools(session: Session) -> BuiltinTools:
@@ -533,7 +538,7 @@ class TestUpdateBuiltinToolProvider:
 
 
 class TestGetOauthClientSchema:
-    def test_returns_schema_dict(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_returns_schema_dict(self, repository_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         controller = MagicMock()
         controller.get_oauth_client_schema.return_value = list[object]()
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=controller))
@@ -544,7 +549,7 @@ class TestGetOauthClientSchema:
 
         apply_config_overrides(monkeypatch, CONSOLE_API_URL="https://api.example.com")
 
-        result = BuiltinToolManageService.get_builtin_tool_provider_oauth_client_schema("t", "google")
+        result = _tools(repository_session).catalog.get_builtin_tool_provider_oauth_client_schema("t", "google")
 
         assert "schema" in result
         assert result["is_oauth_custom_client_enabled"] is True
@@ -582,13 +587,13 @@ class TestGetOauthClient:
         row = _persist_system_oauth_client(repository_session)
         row.encrypted_oauth_params = json.dumps({"client_secret": "first-test-secret"})
         repository_session.commit()
-        first = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
+        first = _tools(repository_session).catalog.get_oauth_client("tenant-1", "google")
         assert first is not None
         assert first.plugin_unique_identifier == identifier
 
         row.encrypted_oauth_params = json.dumps({"client_secret": "rotated-test-secret"})
         repository_session.commit()
-        second = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
+        second = _tools(repository_session).catalog.get_oauth_client("tenant-1", "google")
         assert second is not None
         assert second.credentials == {"client_secret": "rotated-test-secret"}
 
@@ -599,11 +604,11 @@ class TestGetOauthClient:
             return value == identifier
 
         monkeypatch.setattr(service_module.PluginService, "is_plugin_verified", replace_during_verification)
-        third = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
+        third = _tools(repository_session).catalog.get_oauth_client("tenant-1", "google")
         assert third is not None
         assert third.plugin_unique_identifier == identifier
         assert controller.plugin_unique_identifier == replacement_identifier
-        assert BuiltinToolManageService.get_oauth_client("tenant-1", "google") is None
+        assert _tools(repository_session).catalog.get_oauth_client("tenant-1", "google") is None
         requests: list[httpx.Request] = []
 
         def handle(request: httpx.Request) -> httpx.Response:
@@ -652,7 +657,7 @@ class TestGetOauthClient:
             service_module, "create_provider_encrypter", MagicMock(return_value=(encrypter, MagicMock()))
         )
 
-        result = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
+        result = _tools(repository_session).catalog.get_oauth_client("tenant-1", "google")
 
         assert result is not None
         assert result.credentials == {"client_id": "id", "client_secret": "secret"}
@@ -671,11 +676,30 @@ class TestGetOauthClient:
         monkeypatch.setattr(
             service_module, "create_provider_encrypter", MagicMock(return_value=(MagicMock(), MagicMock()))
         )
-        monkeypatch.setattr(service_module.PluginService, "is_plugin_verified", lambda *_args: True)
+        engine = repository_session.get_bind()
+        connections: set[Connection] = set()
+
+        def opened(connection: Connection) -> None:
+            connections.add(connection)
+
+        def closed(connection: Connection) -> None:
+            connections.discard(connection)
+
+        def verify(_tenant: str, _package: str) -> bool:
+            assert not connections
+            return True
+
+        monkeypatch.setattr(service_module.PluginService, "is_plugin_verified", verify)
         decrypt = MagicMock(return_value={"sys_key": "sys_val"})
         monkeypatch.setattr(service_module, "decrypt_system_params", decrypt)
-
-        result = BuiltinToolManageService.get_oauth_client("tenant-1", "google")
+        event.listen(engine, "begin", opened)
+        event.listen(engine, "rollback", closed)
+        try:
+            result = _tools(repository_session).catalog.get_oauth_client("tenant-1", "google")
+            assert not connections
+        finally:
+            event.remove(engine, "begin", opened)
+            event.remove(engine, "rollback", closed)
 
         assert result is not None
         assert result.credentials == {"sys_key": "sys_val"}
@@ -683,22 +707,24 @@ class TestGetOauthClient:
 
 
 class TestSaveCustomOauthClientParams:
-    def test_returns_early_when_no_params(self) -> None:
-        result = BuiltinToolManageService.save_custom_oauth_client_params("t", "p")
+    def test_returns_early_when_no_params(self, repository_session: Session) -> None:
+        result = _tools(repository_session).catalog.save_custom_oauth_client_params("t", "p")
         assert result == {"result": "success"}
 
-    def test_raises_when_provider_not_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_raises_when_provider_not_found(self, repository_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=None))
 
         with pytest.raises((ValueError, Exception), match="not found|Provider"):
-            BuiltinToolManageService.save_custom_oauth_client_params("t", "p", enable_oauth_custom_client=True)
+            _tools(repository_session).catalog.save_custom_oauth_client_params(
+                "t", "p", enable_oauth_custom_client=True
+            )
 
 
 class TestGetCustomOauthClientParams:
     def test_returns_empty_when_none(self, repository_session: Session) -> None:
         _persist_tenant_oauth_client(repository_session, tenant_id="other-tenant")
 
-        result = BuiltinToolManageService.get_custom_oauth_client_params("tenant-1", "google")
+        result = _tools(repository_session).catalog.get_custom_oauth_client_params("tenant-1", "google")
 
         assert result == {}
 

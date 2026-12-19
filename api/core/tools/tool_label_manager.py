@@ -1,13 +1,14 @@
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.tools.api_provider import ApiToolProviderController
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.values import default_tool_label_name_list
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from extensions.ext_database import db
 from models.tools import ToolLabelBinding
+from repositories.tools.tool_labels import replace_tool_labels
 
 
 class ToolLabelManager:
@@ -59,16 +60,7 @@ class ToolLabelManager:
         :return: None
         """
 
-        # delete old labels
-        _ = session.execute(
-            delete(ToolLabelBinding).where(
-                ToolLabelBinding.tool_id == provider_id, ToolLabelBinding.tool_type == controller.provider_type
-            )
-        )
-
-        # insert new labels
-        for label in labels:
-            session.add(ToolLabelBinding(tool_id=provider_id, tool_type=controller.provider_type, label_name=label))
+        replace_tool_labels(session, provider_id, controller.provider_type, labels)
 
     @classmethod
     def get_tool_labels(cls, controller: ToolProviderController) -> list[str]:

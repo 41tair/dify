@@ -12,12 +12,12 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug import Request
 
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.impl.plugin import PluginInstaller
 from core.tools.entities.common_entities import I18nObject
 from extensions.application_services.end_user_connections import allow_anonymous_connections

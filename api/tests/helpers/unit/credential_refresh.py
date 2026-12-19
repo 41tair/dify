@@ -52,8 +52,8 @@ class ThreadCredentialRefreshLock:
 def build_datasource_provider_service(
     *, credentials: SQLAlchemyDatasourceCredentialRepository
 ) -> DatasourceProviderService:
+    from clients.plugin.oauth import OAuthHandler
     from core.plugin.impl.datasource import PluginDatasourceManager
-    from core.plugin.impl.oauth import OAuthHandler
     from services.data_source.credential_adapters import (
         OAuthDatasourceCredentialRefresher,
         PluginDatasourceCredentialCodec,

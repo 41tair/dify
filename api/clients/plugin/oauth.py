@@ -6,6 +6,7 @@ from werkzeug import Request
 
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
 from core.plugin.impl.base import BasePluginClient
+from libs.plugin_oauth_request import serialize_oauth_callback
 from services.plugin.dispatch_identity import plugin_dispatch_headers
 
 
@@ -59,7 +60,7 @@ class OAuthHandler(BasePluginClient):
         """
 
         try:
-            raw_request = self._convert_request_to_raw_data(request)
+            raw_request = serialize_oauth_callback(request)
         except Exception as error:
             raise ValueError(f"Error getting credentials: {error}") from error
 
@@ -143,33 +144,3 @@ class OAuthHandler(BasePluginClient):
             raise ValueError("No response received from plugin daemon for refresh credentials request.")
         except Exception as e:
             raise ValueError(f"Error refreshing credentials: {e}") from e
-
-    def _convert_request_to_raw_data(self, request: Request) -> bytes:
-        """
-        Convert a Request object to raw HTTP data.
-
-        Args:
-            request: The Request object to convert.
-
-        Returns:
-            The raw HTTP data as bytes.
-        """
-        # Start with the request line
-        method = request.method
-        path = request.full_path
-        protocol = request.headers.get("HTTP_VERSION", "HTTP/1.1")
-        raw_data = f"{method} {path} {protocol}\r\n".encode()
-
-        # Add headers
-        for header_name, header_value in request.headers.items():
-            raw_data += f"{header_name}: {header_value}\r\n".encode()
-
-        # Add empty line to separate headers from body
-        raw_data += b"\r\n"
-
-        # Add body if exists
-        body = request.get_data(as_text=False)
-        if body:
-            raw_data += body
-
-        return raw_data

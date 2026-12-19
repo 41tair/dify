@@ -5,13 +5,13 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 import sqlalchemy as sa
-from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from typing_extensions import TypedDict
 from yarl import URL
 
 import contexts
+from adapters.tools.api_provider import ApiToolProviderController
+from adapters.tools.api_tool import ApiTool
 from adapters.tools.parameters import ToolParameterConfigurationManager
 from adapters.tools.runtime_parameters import convert_tool_parameters
 from configs import dify_config
@@ -27,14 +27,10 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.custom_tool.provider import ApiToolProviderController
-from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
-    ApiProviderSchemaType,
     EmojiIconDict,
     ToolInvokeFrom,
     emoji_icon_adapter,
@@ -63,33 +59,6 @@ if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
-
-
-class ApiProviderControllerItem(TypedDict):
-    provider: ApiToolProvider
-    controller: ApiToolProviderController
-
-
-class ApiToolProviderDetail(TypedDict):
-    """A custom API tool provider as ``ToolManager.user_get_api_provider`` returns it.
-
-    ``credentials`` are decrypted, and masked unless the caller asked otherwise.
-    ``privacy_policy`` is ``None`` when the provider has none. ``tools`` holds the
-    provider's parsed tool bundles.
-    """
-
-    schema_type: str
-    schema: str
-    tools: list[ApiToolBundle]
-    icon: EmojiIconDict
-    description: str
-    credentials: Mapping[str, Any]
-    privacy_policy: str | None
-    custom_disclaimer: str
-    labels: list[str]
-
-
-_credentials_adapter: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 
 
 class WorkflowToolRuntimeSpec(Protocol):
@@ -588,7 +557,7 @@ class ToolManager:
 
     @classmethod
     def list_providers_from_api(
-        cls, user_id: str, tenant_id: str, typ: ToolProviderTypeApiLiteral
+        cls, tenant_id: str, typ: ToolProviderTypeApiLiteral, *, api_providers: list[ToolProviderApiEntity]
     ) -> list[ToolProviderApiEntity]:
         result_providers: dict[str, ToolProviderApiEntity] = {}
 
@@ -630,41 +599,8 @@ class ToolManager:
                     else:
                         result_providers[f"builtin_provider.{user_provider.name}"] = user_provider
 
-            # get db api providers
-            if "api" in filters:
-                db_api_providers = session.scalars(
-                    select(ApiToolProvider).where(ApiToolProvider.tenant_id == tenant_id)
-                ).all()
-
-                # Batch create controllers
-                api_provider_controllers: list[ApiProviderControllerItem] = []
-                for api_provider in db_api_providers:
-                    try:
-                        controller = ToolTransformService.api_provider_to_controller(api_provider)
-                        api_provider_controllers.append({"provider": api_provider, "controller": controller})
-                    except Exception:
-                        # Skip invalid providers but continue processing others
-                        logger.warning("Failed to create controller for API provider %s", api_provider.id)
-
-                # Batch get labels for all API providers
-                if api_provider_controllers:
-                    controllers = cast(
-                        list[ToolProviderController], [item["controller"] for item in api_provider_controllers]
-                    )
-                    labels = ToolLabelManager.get_tools_labels(controllers)
-
-                    for item in api_provider_controllers:
-                        provider_controller = item["controller"]
-                        db_provider = item["provider"]
-                        provider_labels = labels.get(provider_controller.provider_id, [])
-                        user_provider = ToolTransformService.api_provider_to_user_provider(
-                            provider_controller=provider_controller,
-                            db_provider=db_provider,
-                            decrypt_credentials=False,
-                            labels=provider_labels,
-                            session=session,
-                        )
-                        result_providers[f"api_provider.{user_provider.name}"] = user_provider
+            for provider_record in api_providers:
+                result_providers[f"api_provider.{provider_record.name}"] = provider_record
 
             if "workflow" in filters:
                 # get workflow providers
@@ -778,83 +714,6 @@ class ToolManager:
         controller = MCPToolProviderController.from_db(provider)
 
         return controller
-
-    @classmethod
-    def user_get_api_provider(
-        cls, provider: str, tenant_id: str, mask: bool = True, *, session: Session
-    ) -> ApiToolProviderDetail:
-        """
-        get api provider
-
-        Preconditions: ``session`` is open and bound to the application database. The
-        caller owns it and its transaction.
-        Postconditions: the provider row and its author are read through ``session``;
-        nothing is written, committed or closed. Raises ``ValueError`` when
-        ``tenant_id`` has no provider named ``provider``.
-        """
-        provider_name = provider
-        provider_obj: ApiToolProvider | None = session.scalar(
-            select(ApiToolProvider)
-            .where(
-                ApiToolProvider.tenant_id == tenant_id,
-                ApiToolProvider.name == provider,
-            )
-            .limit(1)
-        )
-
-        if provider_obj is None:
-            raise ValueError(f"you have not added provider {provider_name}")
-
-        try:
-            credentials = _credentials_adapter.validate_json(provider_obj.credentials_str) or {}
-        except Exception:
-            credentials = {}
-
-        # package tool provider controller
-        auth_type = ApiProviderAuthType.NONE
-        credentials_auth_type = credentials.get("auth_type")
-        if credentials_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-            auth_type = ApiProviderAuthType.API_KEY_HEADER
-        elif credentials_auth_type == "api_key_query":
-            auth_type = ApiProviderAuthType.API_KEY_QUERY
-
-        controller = ApiToolProviderController.from_db(
-            provider_obj,
-            auth_type,
-            session=session,
-        )
-        # init tool configuration
-        encrypter, _ = create_tool_provider_encrypter(
-            tenant_id=tenant_id,
-            controller=controller,
-        )
-        if mask:
-            masked_credentials = encrypter.mask_plugin_credentials(encrypter.decrypt(credentials))
-        else:
-            masked_credentials = encrypter.decrypt(credentials)
-
-        icon: EmojiIconDict
-        try:
-            icon = emoji_icon_adapter.validate_json(provider_obj.icon)
-        except Exception:
-            icon = {"background": "#252525", "content": "\ud83d\ude01"}
-
-        # add tool labels
-        labels = ToolLabelManager.get_tool_labels(controller)
-        schema_type = provider_obj.schema_type
-        schema_type_value = schema_type.value if isinstance(schema_type, ApiProviderSchemaType) else schema_type
-
-        return ApiToolProviderDetail(
-            schema_type=schema_type_value,
-            schema=provider_obj.schema,
-            tools=provider_obj.tools,
-            icon=icon,
-            description=provider_obj.description,
-            credentials=masked_credentials,
-            privacy_policy=provider_obj.privacy_policy,
-            custom_disclaimer=provider_obj.custom_disclaimer,
-            labels=labels,
-        )
 
     @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:

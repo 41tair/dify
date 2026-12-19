@@ -408,8 +408,8 @@ def record_sql(engine: Engine) -> list[str]:
 
 def forbid_secret_and_business_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Record (and fail) any call into a secret, OAuth, invoke, validate or install owner."""
+    from clients.plugin.oauth import OAuthHandler
     from core.helper import provider_encryption
-    from core.plugin.impl.oauth import OAuthHandler
     from core.plugin.impl.plugin import PluginInstaller
     from core.plugin.impl.tool import PluginToolManager
     from core.tools.tool_manager import ToolManager

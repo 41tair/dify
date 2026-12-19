@@ -11,8 +11,8 @@ from typing_extensions import TypedDict
 from werkzeug import Request
 from werkzeug.test import EnvironBuilder
 
+from clients.plugin.oauth import OAuthHandler
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.impl.tool import PluginToolManager
 
 ARTIFACT = "org/plugin:1.0.0@" + "a" * 64

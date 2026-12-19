@@ -1,4 +1,3 @@
-import inspect
 import json
 import re
 from collections.abc import Iterator
@@ -9,12 +8,13 @@ from faker import Faker
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from adapters.tools.api_runtime import ApiToolRuntime
+from core.db.session_factory import sessionmaker_for
 from core.tools.entities.tool_entities import ApiProviderSchemaType
-from core.tools.errors import ApiToolProviderNotFoundError
-from core.tools.tool_label_manager import ToolLabelManager
+from extensions.application_services.tools import build_api_tools
 from models import Account, AccountStatus, Tenant, TenantStatus
 from models.tools import ApiToolProvider
-from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.api_contracts import ApiToolProviderNotFoundError
 
 MockDependencies = dict[str, MagicMock]
 
@@ -22,23 +22,26 @@ MockDependencies = dict[str, MagicMock]
 class TestApiToolManageService:
     """Integration tests for ApiToolManageService using testcontainers."""
 
+    @pytest.fixture(autouse=True)
+    def _bind_services(self, db_session_with_containers: Session) -> None:
+        factory = sessionmaker_for(db_session_with_containers)
+        self.api_tools = build_api_tools(factory)
+        self.runtime = ApiToolRuntime(factory, None)
+
     @pytest.fixture
     def mock_external_service_dependencies(self) -> Iterator[MockDependencies]:
         """Mock setup for external service dependencies."""
         with (
-            patch("services.tools.api_tools_manage_service.ToolLabelManager") as mock_tool_label_manager,
-            patch("services.tools.api_tools_manage_service.create_tool_provider_encrypter") as mock_encrypter,
-            patch("services.tools.api_tools_manage_service.ApiToolProviderController") as mock_provider_controller,
+            patch("adapters.tools.api_runtime.create_tool_provider_encrypter") as mock_encrypter,
+            patch("adapters.tools.api_runtime.ApiToolProviderController") as mock_provider_controller,
         ):
             # Setup default mock returns
-            mock_tool_label_manager.update_tool_labels.return_value = None
             mock_encrypter.return_value = (mock_encrypter, None)
             mock_encrypter.encrypt.return_value = {"encrypted": "credentials"}
-            mock_provider_controller.from_db.return_value = mock_provider_controller
+            mock_provider_controller.from_settings.return_value = mock_provider_controller
             mock_provider_controller.load_bundled_tools.return_value = None
 
             yield {
-                "tool_label_manager": mock_tool_label_manager,
                 "encrypter": mock_encrypter,
                 "provider_controller": mock_provider_controller,
             }
@@ -145,7 +148,7 @@ class TestApiToolManageService:
         schema = self._create_test_openapi_schema()
 
         # Act: Parse the schema
-        result = ApiToolManageService.parser_api_schema(schema)
+        result = self.api_tools.parser_api_schema(schema)
 
         # Assert: Verify the result structure
         assert result is not None
@@ -195,7 +198,7 @@ class TestApiToolManageService:
 
         # Act & Assert: Verify proper error handling
         with pytest.raises(ValueError, match="invalid schema") as exc_info:
-            ApiToolManageService.parser_api_schema(invalid_schema)
+            self.api_tools.parser_api_schema(invalid_schema)
 
         assert "invalid schema" in str(exc_info.value)
 
@@ -218,7 +221,7 @@ class TestApiToolManageService:
 
         # Act & Assert: Verify proper error handling
         with pytest.raises(ValueError, match="invalid schema") as exc_info:
-            ApiToolManageService.parser_api_schema(malformed_schema)
+            self.api_tools.parser_api_schema(malformed_schema)
 
         assert "invalid schema" in str(exc_info.value)
 
@@ -241,7 +244,7 @@ class TestApiToolManageService:
         schema = self._create_test_openapi_schema()
 
         # Act: Convert schema to tool bundles
-        tool_bundles, schema_type = ApiToolManageService.convert_schema_to_tool_bundles(schema)
+        tool_bundles, schema_type = self.runtime.convert_schema_to_tool_bundles(schema)
 
         # Assert: Verify the result structure
         assert tool_bundles is not None
@@ -275,7 +278,7 @@ class TestApiToolManageService:
         extra_info = {"description": "Custom description", "version": "2.0.0"}
 
         # Act: Convert schema to tool bundles with extra info
-        tool_bundles, schema_type = ApiToolManageService.convert_schema_to_tool_bundles(schema, extra_info)
+        tool_bundles, schema_type = self.runtime.convert_schema_to_tool_bundles(schema, extra_info)
 
         # Assert: Verify the result structure
         assert tool_bundles is not None
@@ -303,7 +306,7 @@ class TestApiToolManageService:
 
         # Act & Assert: Verify proper error handling
         with pytest.raises(ValueError, match="invalid schema") as exc_info:
-            ApiToolManageService.convert_schema_to_tool_bundles(invalid_schema)
+            self.runtime.convert_schema_to_tool_bundles(invalid_schema)
 
         assert "invalid schema" in str(exc_info.value)
 
@@ -339,7 +342,7 @@ class TestApiToolManageService:
         labels = ["test", "api"]
 
         # Act: Create API tool provider
-        result = ApiToolManageService.create_api_tool_provider(
+        result = self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=provider_name,
@@ -373,9 +376,8 @@ class TestApiToolManageService:
         assert json.loads(provider.icon) == icon
 
         # Verify mock interactions
-        mock_external_service_dependencies["tool_label_manager"].update_tool_labels.assert_called_once()
         mock_external_service_dependencies["encrypter"].assert_called_once()
-        mock_external_service_dependencies["provider_controller"].from_db.assert_called_once()
+        mock_external_service_dependencies["provider_controller"].from_settings.assert_called_once()
         mock_external_service_dependencies["provider_controller"].load_bundled_tools.assert_called_once()
 
     def test_create_api_tool_provider_duplicate_name(
@@ -408,7 +410,7 @@ class TestApiToolManageService:
         labels = ["test"]
 
         # Create first provider
-        ApiToolManageService.create_api_tool_provider(
+        self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=provider_name,
@@ -423,7 +425,7 @@ class TestApiToolManageService:
 
         # Act & Assert: Try to create duplicate provider
         with pytest.raises(ValueError, match=re.escape(f"provider {provider_name} already exists")) as exc_info:
-            ApiToolManageService.create_api_tool_provider(
+            self.api_tools.create_api_tool_provider(
                 user_id=account.id,
                 tenant_id=tenant.id,
                 provider_name=provider_name,
@@ -499,7 +501,7 @@ class TestApiToolManageService:
 
         # Act & Assert: Try to create provider with missing auth type
         with pytest.raises(ValueError, match="auth_type is required") as exc_info:
-            ApiToolManageService.create_api_tool_provider(
+            self.api_tools.create_api_tool_provider(
                 user_id=account.id,
                 tenant_id=tenant.id,
                 provider_name=provider_name,
@@ -544,7 +546,7 @@ class TestApiToolManageService:
         labels = ["api_key", "secure"]
 
         # Act: Create API tool provider
-        result = ApiToolManageService.create_api_tool_provider(
+        result = self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=provider_name,
@@ -576,7 +578,7 @@ class TestApiToolManageService:
 
         # Verify mock interactions
         mock_external_service_dependencies["encrypter"].assert_called_once()
-        mock_external_service_dependencies["provider_controller"].from_db.assert_called_once()
+        mock_external_service_dependencies["provider_controller"].from_settings.assert_called_once()
 
     def test_delete_api_tool_provider_success(
         self,
@@ -592,7 +594,7 @@ class TestApiToolManageService:
         schema = self._create_test_openapi_schema()
         provider_name = fake.unique.word()
 
-        ApiToolManageService.create_api_tool_provider(
+        self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=provider_name,
@@ -612,7 +614,7 @@ class TestApiToolManageService:
         )
         assert provider is not None
 
-        result = ApiToolManageService.delete_api_tool_provider(account.id, tenant.id, provider_name)
+        result = self.api_tools.delete_api_tool_provider(account.id, tenant.id, provider_name)
 
         assert result == {"result": "success"}
         deleted = (
@@ -632,7 +634,7 @@ class TestApiToolManageService:
         )
 
         with pytest.raises(ValueError, match="you have not added provider"):
-            ApiToolManageService.delete_api_tool_provider(account.id, tenant.id, "nonexistent")
+            self.api_tools.delete_api_tool_provider(account.id, tenant.id, "nonexistent")
 
     def test_update_api_tool_provider_success(
         self,
@@ -655,7 +657,7 @@ class TestApiToolManageService:
         original_name = "original-provider"
 
         # Create original provider
-        _ = ApiToolManageService.create_api_tool_provider(
+        _ = self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=original_name,
@@ -674,11 +676,10 @@ class TestApiToolManageService:
 
         # Reset mock history so assertions focus on update path only
         mock_external_service_dependencies["encrypter"].reset_mock()
-        mock_external_service_dependencies["provider_controller"].from_db.reset_mock()
-        mock_external_service_dependencies["tool_label_manager"].update_tool_labels.reset_mock()
+        mock_external_service_dependencies["provider_controller"].from_settings.reset_mock()
 
         # Act: Update the provider with new values
-        result = ApiToolManageService.update_api_tool_provider(
+        result = self.api_tools.update_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             # new provider name     - changed 1
@@ -731,22 +732,9 @@ class TestApiToolManageService:
         assert original_provider is None
 
         # Verify update flow calls critical collaborators
-        mock_external_service_dependencies["provider_controller"].from_db.assert_called_once()
+        mock_external_service_dependencies["provider_controller"].from_settings.assert_called_once()
         mock_external_service_dependencies["encrypter"].assert_called_once()
         mock_cache.delete.assert_called_once()
-
-        # Deeply verify on session propagation of labels update logics:
-        # Since in refactoring, we pass session down to label manager to keep atomicity.
-        # The assertion here is to verify this.
-        sig = inspect.signature(ToolLabelManager.update_tool_labels)
-        args, kwargs = mock_external_service_dependencies["tool_label_manager"].update_tool_labels.call_args
-        bound_args = sig.bind(*args, **kwargs)
-        passed_session = bound_args.arguments.get("session")
-        # Ensure the type: Session
-        assert isinstance(passed_session, Session), f"Expected Session object, got {type(passed_session)}"
-        assert passed_session is not None, (
-            "Atomicity Failure: Session cannot be passed to Label Manager in update_api_tool_provider"
-        )
 
     def test_update_api_tool_provider_not_found(
         self,
@@ -769,7 +757,7 @@ class TestApiToolManageService:
 
         # Keep an existing provider in DB to ensure unrelated data remains unchanged
         existing_provider_name = "existing-provider"
-        _ = ApiToolManageService.create_api_tool_provider(
+        _ = self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=existing_provider_name,
@@ -783,15 +771,14 @@ class TestApiToolManageService:
         )
 
         # Reset mock history so assertions focus on update failure path only
-        mock_external_service_dependencies["tool_label_manager"].update_tool_labels.reset_mock()
         mock_external_service_dependencies["encrypter"].reset_mock()
-        mock_external_service_dependencies["provider_controller"].from_db.reset_mock()
+        mock_external_service_dependencies["provider_controller"].from_settings.reset_mock()
 
         # Act & Assert: Verify update fails with clear error message
         target_new_name = "new-provider-name"
         missing_original_name = "missing-original-provider"
         with pytest.raises(ApiToolProviderNotFoundError) as exc_info:
-            _ = ApiToolManageService.update_api_tool_provider(
+            _ = self.api_tools.update_api_tool_provider(
                 user_id=account.id,
                 tenant_id=tenant.id,
                 provider_name=target_new_name,
@@ -828,9 +815,8 @@ class TestApiToolManageService:
         assert unexpected_new_provider is None
 
         # Assert: Early failure should skip all downstream external interactions
-        mock_external_service_dependencies["tool_label_manager"].update_tool_labels.assert_not_called()
         mock_external_service_dependencies["encrypter"].assert_not_called()
-        mock_external_service_dependencies["provider_controller"].from_db.assert_not_called()
+        mock_external_service_dependencies["provider_controller"].from_settings.assert_not_called()
 
     def test_update_api_tool_provider_missing_auth_type(
         self,
@@ -846,7 +832,7 @@ class TestApiToolManageService:
         schema = self._create_test_openapi_schema()
         provider_name = fake.unique.word()
 
-        ApiToolManageService.create_api_tool_provider(
+        self.api_tools.create_api_tool_provider(
             user_id=account.id,
             tenant_id=tenant.id,
             provider_name=provider_name,
@@ -860,7 +846,7 @@ class TestApiToolManageService:
         )
 
         with pytest.raises(ValueError, match="auth_type is required"):
-            ApiToolManageService.update_api_tool_provider(
+            self.api_tools.update_api_tool_provider(
                 user_id=account.id,
                 tenant_id=tenant.id,
                 provider_name=provider_name,
@@ -884,7 +870,7 @@ class TestApiToolManageService:
         )
 
         with pytest.raises(ValueError, match="you have not added provider"):
-            ApiToolManageService.list_api_tool_provider_tools(account.id, tenant.id, "nonexistent")
+            self.api_tools.list_api_tool_provider_tools(account.id, tenant.id, "nonexistent")
 
     def test_test_api_tool_preview_invalid_schema_type(
         self, db_session_with_containers: Session, mock_external_service_dependencies: MockDependencies
@@ -896,7 +882,7 @@ class TestApiToolManageService:
         )
 
         with pytest.raises(ValueError, match="invalid schema type"):
-            ApiToolManageService.test_api_tool_preview(
+            self.api_tools.test_api_tool_preview(
                 tenant_id=tenant.id,
                 provider_name="provider-a",
                 tool_name="tool-a",

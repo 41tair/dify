@@ -5698,3 +5698,58 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:api-tools-application]
+name = API tool management and OAuth authorization use detached data and injected adapters
+type = forbidden
+source_modules =
+    services.tools.api_bundle
+    services.tools.api_contracts
+    services.tools.api_tools_manage_service
+    services.tools.oauth
+    services.tools.oauth_clients
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core.db
+    core.helper
+    core.plugin.impl
+    core.tools.tool_manager
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:api-tools-openapi]
+name = OpenAPI custom tool providers do not acquire database sessions
+type = forbidden
+source_modules =
+    controllers.openapi.api_tool_providers
+forbidden_modules =
+    adapters
+    core.db
+    extensions.ext_database
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:tool-provider-oauth]
+name = Tool provider controllers delegate OAuth exchange and custom client resolution
+type = forbidden
+source_modules =
+    controllers.console.workspace.tool_providers
+    controllers.openapi.api_tool_providers
+    controllers.openapi.tool_providers
+forbidden_modules =
+    adapters.tools
+    clients
+    services.plugin.oauth_service
+    services.tools.builtin_tools_manage_service
+    repositories
+allow_indirect_imports = True
