@@ -178,7 +178,11 @@ class MCPRemote:
             raise AuthorizationFailedError(f"Failed to connect to MCP server: {error}") from error
 
     @staticmethod
-    def callback(state: str, code: str) -> tuple[ProviderKey, OAuthTokens]:
-        """Consume server-side OAuth state and exchange the code before returning its target and tokens."""
+    def callback(state: str, code: str) -> tuple[ProviderKey, str, OAuthTokens]:
+        """Exchange trusted state for the provider key, original URL digest and tokens."""
         target, tokens = handle_callback(state, code)
-        return ProviderKey(target.tenant_id, target.provider_id), tokens
+        return (
+            ProviderKey(target.tenant_id, target.provider_id),
+            hashlib.sha256(target.server_url.encode()).hexdigest(),
+            tokens,
+        )

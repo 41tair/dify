@@ -16,6 +16,7 @@ from clients.mcp.mcp_client import MCPClient
 from clients.mcp.provider import MCPProviderEntity
 from extensions.ext_database import db
 from runtime_contracts.mcp.types import CallToolResult, Tool
+from services.tools.mcp_providers import ProviderKey
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ class MCPClientWithAuthRetry(MCPClient):
         Handle authentication error by refreshing tokens.
 
         This method creates a short-lived database session only when authentication
-        retry is needed, minimizing database connection hold time.
+        retry is needed. Reject a changed connection and reload tokens by stable provider ID.
 
         Args:
             error: The authentication error
@@ -96,10 +97,12 @@ class MCPClientWithAuthRetry(MCPClient):
             )
             with Session(db.engine) as session, session.begin():
                 mcp_service = MCPProviderStore(session=session)
+                key = ProviderKey(self.provider_entity.tenant_id, self.provider_entity.id)
+                mcp_service.lock_connection(key, self.provider_entity)
                 mcp_service.execute_auth_actions(result)
                 # Retrieve new tokens
-                self.provider_entity = mcp_service.get_provider_entity_by_server_identifier(
-                    server_identifier=self.provider_entity.server_identifier, tenant_id=self.provider_entity.tenant_id
+                self.provider_entity = mcp_service.get_provider_entity_by_id(
+                    provider_id=key.provider_id, tenant_id=key.tenant_id
                 )
 
             # Session is closed here, before we update headers

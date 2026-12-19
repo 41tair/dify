@@ -665,7 +665,7 @@ class TestMCPClientWithAuthRetry:
                 "refresh_token": "new-refresh-token",
             }
         )
-        mock_service.get_provider_entity_by_server_identifier.return_value = new_provider
+        mock_service.get_provider_entity_by_id.return_value = new_provider
 
         # MCPAuthError parses resource_metadata and scope from www_authenticate_header
         www_auth = 'Bearer resource_metadata="http://meta", scope="read"'
@@ -685,8 +685,8 @@ class TestMCPClientWithAuthRetry:
             resource_metadata_url="http://meta",
             scope_hint="read",
         )
-        mock_service.get_provider_entity_by_server_identifier.assert_called_once_with(
-            server_identifier=provider.server_identifier, tenant_id=provider.tenant_id
+        mock_service.get_provider_entity_by_id.assert_called_once_with(
+            provider_id=provider.id, tenant_id=provider.tenant_id
         )
 
         # Verify client updates
@@ -730,7 +730,7 @@ class TestMCPClientWithAuthRetry:
         mock_service = mock_service_class.return_value
 
         new_provider = make_provider(credentials={})
-        mock_service.get_provider_entity_by_server_identifier.return_value = new_provider
+        mock_service.get_provider_entity_by_id.return_value = new_provider
 
         error = MCPAuthError("Auth failed")
 
