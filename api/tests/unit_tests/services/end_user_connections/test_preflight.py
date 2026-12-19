@@ -12,6 +12,7 @@ from clients.plugin.auth_entities import CredentialCheckResult
 from constants.end_user_connections import NodeConnectionStatus, OAuthClientSource
 from core.plugin.plugin_service import PluginService
 from core.tools.utils.system_encryption import encrypt_system_params
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from models.enums import ConversationFromSource, InvokeFrom
 from models.model import App, AppMode, Conversation, EndUser
@@ -39,6 +40,7 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 @pytest.fixture
 def service(harness: OAuthHarness) -> ConnectionPreflightService:
     return ConnectionPreflightService(
+        allow_anonymous=allow_anonymous_connections,
         connections=harness.base.repository,
         checks=harness.base.service,
         requirements=PublishedPreflightRequirements(

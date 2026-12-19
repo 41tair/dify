@@ -11,16 +11,24 @@ workspace credential overrides through the Console entry point (SNP-970), outsid
 this Web Passport and published-workflow contract.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
+from hashlib import sha256
 from typing import Any, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, computed_field, field_validator, model_validator
 
 from clients.plugin.auth_entities import CredentialCheckResult
-from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType
-from services.end_user_connections.entities import ToolConnectionTarget, WebConnectionContext
-from services.end_user_connections.revision import ConnectionRevision
+from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType, OAuthClientSource
+from services.end_user_connections.entities import (
+    ConnectionAccessRecord,
+    ConnectionMutationGuard,
+    ConnectionOAuthClient,
+    ToolConnectionTarget,
+    WebConnectionContext,
+)
+from services.end_user_connections.revision import ConnectionRevision, ConnectionRevisionAcceptance
 
 
 class ConnectionInput(BaseModel):
@@ -175,6 +183,15 @@ class ConnectionOAuthStart(BaseModel):
     authorization_url: str = Field(repr=False)
     # Server-generated Redis context reference, excluded from the response body.
     context_id: str = Field(repr=False, exclude=True)
+    context_max_age: int = Field(gt=0, exclude=True)
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionOAuthCompletion:
+    """Only a committed grant can supply the saved Connection and the configured Web destination."""
+
+    connection: ConnectionSummary
+    app_web_url: str
 
 
 class ConnectionTargetResolver(Protocol):
@@ -187,3 +204,79 @@ class ConnectionTargetResolver(Protocol):
         Provider capabilities, OAuth client parameters, or a draft graph here.
         """
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class StoredConnection:
+    access: ConnectionAccessRecord
+    summary: ConnectionSummary
+    encrypted_credentials: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class ConnectionChanges:
+    # None preserves each stored field; an API key cannot be replaced with null.
+    name: str | None
+    encrypted_credentials: str | None = field(repr=False)
+    credential_status: ConnectionCredentialStatus | None
+    touch_activity: bool
+    revision_acceptance: ConnectionRevisionAcceptance | None = None
+
+
+@dataclass(frozen=True)
+class StoredOAuthClientConfiguration:
+    source: OAuthClientSource
+    configuration_id: str
+    encrypted_parameters: str = field(repr=False)
+
+    @property
+    def fingerprint(self) -> str:
+        return sha256(self.encrypted_parameters.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ResolvedOAuthClient:
+    snapshot: ConnectionOAuthClient
+    parameters: Mapping[str, Any] = field(repr=False)
+    plugin_is_trusted: bool = False
+
+
+@dataclass(frozen=True)
+class ConnectionOAuthAttempt:
+    """Continue the authenticated owner context without binding to a Site code."""
+
+    context: WebConnectionContext
+    callback_url: str
+    provider: str
+    client: ConnectionOAuthClient
+    state_digest: str = field(repr=False)
+    # Creation captures a published target; reauthorization captures a CAS guard.
+    target: ConnectionTargetInput | None
+    target_workflow_id: str | None
+    # None generates a name on creation and preserves the name on reauthorization.
+    name: str | None
+    guard: ConnectionMutationGuard | None
+    connection_revision: str
+
+
+@dataclass(frozen=True)
+class ConnectionOAuthGrant:
+    credentials: Mapping[str, Any] = field(repr=False)
+    expires_at: datetime | None
+    # Original allowlisted identity; arbitrary provider metadata is never persisted.
+    account_label: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class GuestExpiryCandidate:
+    connection_id: str
+    context: WebConnectionContext
+    last_active_at: datetime
+
+
+@dataclass(frozen=True)
+class SavedConnectionSelection:
+    workflow_id: str
+    node_id: str
+    provider: str
+    connection_id: str

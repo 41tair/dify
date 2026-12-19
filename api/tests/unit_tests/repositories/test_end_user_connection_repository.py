@@ -10,9 +10,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.end_user_connections import ConnectionCredentialType, OAuthClientSource
+from extensions.application_services.connection_store import build_connection_store
 from models.end_user_connection import AppConnection, EndUserConnection, EndUserConnectionRevision, SessionConnection
 from models.model import EndUser
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.end_user_connections.errors import ConnectionRevisionChangedError
 from services.end_user_connections.revision import (
     ConnectionContractSnapshot,
@@ -43,7 +43,7 @@ def test_deleted_app_selection_cleanup_is_scoped_and_bounded(sqlite_session_fact
         session.add_all([connection, foreign_connection])
         session.flush()
         session.add_all([*removed, *kept])
-    repository = EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    repository = build_connection_store(session_factory=sqlite_session_factory)
 
     assert repository.delete_app_selections_batch(tenant_id=connection.tenant_id, app_id=app_id, batch_size=2) == 4
     with sqlite_session_factory() as session:
@@ -73,7 +73,7 @@ def test_deleted_app_selection_cleanup_rolls_back_both_tables_on_failure(
                 "BEGIN SELECT RAISE(ABORT, 'selection cleanup failed'); END"
             )
         )
-    repository = EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    repository = build_connection_store(session_factory=sqlite_session_factory)
 
     with pytest.raises(IntegrityError, match="selection cleanup failed"):
         repository.delete_app_selections_batch(
@@ -95,7 +95,7 @@ def test_deleted_app_selection_cleanup_rolls_back_both_tables_on_failure(
 def test_deleted_app_selection_cleanup_rejects_nonpositive_batches(
     sqlite_session_factory: sessionmaker[Session], batch_size: int
 ) -> None:
-    repository = EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    repository = build_connection_store(session_factory=sqlite_session_factory)
     with pytest.raises(ValueError, match="batch size must be positive"):
         repository.delete_app_selections_batch(tenant_id=str(uuid4()), app_id=str(uuid4()), batch_size=batch_size)
 
@@ -114,11 +114,7 @@ def test_connection_names_increment_within_tenant_owner_provider_and_type(
         else None
     )
     harness = oauth.base if oauth is not None else make_harness(sqlite_session_factory)
-    attempt = (
-        oauth.service.consume_attempt(oauth.start().context_id, provider="vendor/calendar/calendar")
-        if oauth is not None
-        else None
-    )
+    attempt = oauth.attempts.consume(oauth.start().context_id) if oauth is not None else None
     prefix = "AUTH" if oauth is not None else "API KEY"
     context = harness.context
     if anonymous:
@@ -201,10 +197,10 @@ def snapshot() -> ConnectionContractSnapshot:
 def test_revision_ids_are_stable_uuidv7_references(
     sqlite_session_factory: sessionmaker[Session], snapshot: ConnectionContractSnapshot
 ) -> None:
-    repository = EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    repository = build_connection_store(session_factory=sqlite_session_factory)
     revision = repository.save_revision(snapshot)
     assert UUID(revision).version == 7
-    restarted = EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    restarted = build_connection_store(session_factory=sqlite_session_factory)
     assert restarted.get_revision(snapshot.tenant_id, snapshot.app_id, revision) == snapshot
     assert (
         repository.save_revision(snapshot.model_copy(update={"providers": tuple(reversed(snapshot.providers))}))
@@ -217,7 +213,7 @@ def test_revision_ids_are_stable_uuidv7_references(
 def test_revision_reads_require_tenant_app_and_a_persisted_snapshot(
     sqlite_session_factory: sessionmaker[Session], snapshot: ConnectionContractSnapshot
 ) -> None:
-    repository = EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    repository = build_connection_store(session_factory=sqlite_session_factory)
     revision = repository.save_revision(snapshot)
     assert repository.get_revision(str(uuid4()), snapshot.app_id, revision) is None
     assert repository.get_revision(snapshot.tenant_id, str(uuid4()), revision) is None
@@ -228,7 +224,7 @@ def test_concurrent_snapshot_discovery_persists_one_revision(
     sqlite_session_factory: sessionmaker[Session], snapshot: ConnectionContractSnapshot
 ) -> None:
     def discover() -> str:
-        return EndUserConnectionRepository(session_factory=sqlite_session_factory).save_revision(snapshot)
+        return build_connection_store(session_factory=sqlite_session_factory).save_revision(snapshot)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         revisions = list(pool.map(lambda _: discover(), range(8)))

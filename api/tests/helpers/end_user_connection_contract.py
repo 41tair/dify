@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.connection_store import build_connection_store
 from libs.uuid_utils import uuidv7
 from models.end_user_connection import (
     AppConnection,
@@ -18,7 +19,6 @@ from models.end_user_connection import (
     OAuthClientSource,
     SessionConnection,
 )
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.consumer_service import ConsumerIdentity
 from services.end_user_connections.errors import ConnectionNotFoundError
 
@@ -78,7 +78,7 @@ class ConnectionPersistenceTests:
         foreign = replace(oauth, account_id=str(UUID(int=11)))
         connection_session.add_all([api_key, oauth, duplicate, foreign])
         connection_session.commit()
-        repository = EndUserConnectionRepository(
+        repository = build_connection_store(
             session_factory=sessionmaker(bind=connection_session.get_bind(), expire_on_commit=False)
         )
         identity = ConsumerIdentity(api_key.account_id)

@@ -21,6 +21,7 @@ from core.tools.tool_manager import ToolManager
 from core.tools.utils.system_encryption import encrypt_system_params
 from core.workflow.node_runtime import DifyToolNodeRuntime
 from extensions import ext_application_services
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_application_services import ApplicationServices
 from graphon.nodes.tool.entities import ToolNodeData
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
@@ -49,7 +50,10 @@ def harness(
 ) -> OAuthHarness:
     harness = make_oauth_harness(sqlite_session_factory, monkeypatch)
     service = ConnectionRuntimeService(
-        store=harness.base.repository, checks=harness.base.service, cipher=harness.base.cipher
+        allow_anonymous=allow_anonymous_connections,
+        store=harness.base.repository,
+        checks=harness.base.service,
+        cipher=harness.base.cipher,
     )
     monkeypatch.setattr(adapters.session_factory, "get_session_maker", lambda: harness.base.sessions)
     monkeypatch.setattr(ToolManager, "get_builtin_provider", lambda *_args: harness.providers.controller)

@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.connection_store import build_connection_store
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.end_user_connection_revision_adapters import PluginConnectionProviderRevisions
 from services.end_user_connections.entities import WebConnectionContext
@@ -15,7 +16,7 @@ from tests.helpers.end_user_api_key import PROVIDER, ScriptedAuth, TestProviders
 
 @pytest.fixture
 def snapshots(sqlite_session_factory: sessionmaker[Session]) -> EndUserConnectionRepository:
-    return EndUserConnectionRepository(session_factory=sqlite_session_factory)
+    return build_connection_store(session_factory=sqlite_session_factory)
 
 
 def test_provider_revision_detects_unverified_replacement_and_returns_current_id(

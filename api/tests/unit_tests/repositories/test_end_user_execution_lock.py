@@ -12,7 +12,7 @@ from sqlalchemy.orm import ORMExecuteState, Session
 from models.enums import EndUserType
 from models.model import EndUser
 from repositories.end_user_execution_lock import lock_end_user, translate_end_user_lock_errors
-from repositories.entities.web_execution import EndUserBusyError
+from runtime_contracts.web_execution import EndUserBusyError
 
 
 @pytest.mark.parametrize("backend", ["postgresql", "mysql8"])

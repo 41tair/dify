@@ -3,8 +3,8 @@
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
+from extensions.application_services.connection_store import build_connection_store
 from repositories.app.console_repository import ConsoleAppRepository
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.consumer_adapters import PluginConsumerConnectionProviders, SharedConsumerAppDiscovery
 from services.consumer_service import ConsumerAppAccess, ConsumerService
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
@@ -24,7 +24,7 @@ def build_consumer_service(
 ) -> ConsumerService:
     return ConsumerService(
         apps=ConsoleAppRepository(session_factory=database_client),
-        connections=EndUserConnectionRepository(session_factory=database_client),
+        connections=build_connection_store(session_factory=database_client),
         providers=PluginConsumerConnectionProviders(
             providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
         ),

@@ -304,8 +304,9 @@ def test_workspace_only_run_preserves_saved_configuration_without_preflight(harn
 
 
 @pytest.mark.parametrize("field", ["app_id", "from_end_user_id"])
+@pytest.mark.parametrize("migration_enabled", [False, True])
 def test_initial_choices_cannot_be_bound_to_another_conversation_owner(
-    harness: ConversationHarness, field: str
+    harness: ConversationHarness, field: str, migration_enabled: bool
 ) -> None:
     base = harness.oauth.base
     selected = base.service.create_api_key(base.context, base.command())
@@ -316,7 +317,9 @@ def test_initial_choices_cannot_be_bound_to_another_conversation_owner(
         assert conversation is not None
         setattr(conversation, field, str(uuid4()))
         with pytest.raises(ConnectionIdentityError):
-            base.repository.initialize_conversation_selections(session, accepted, conversation)
+            base.repository.initialize_conversation_selections(
+                session, accepted, conversation, migration_enabled=migration_enabled
+            )
     assert harness.saved(conversation_id) == {}
 
 

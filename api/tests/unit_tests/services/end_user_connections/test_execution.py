@@ -19,6 +19,7 @@ from core.app.entities.app_invoke_entities import (
     build_dify_run_context,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import AppConnection, EndUserConnection, SessionConnection
 from models.enums import ConversationFromSource, EndUserType
@@ -64,6 +65,7 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 @pytest.fixture
 def preflight(harness: OAuthHarness) -> ConnectionPreflightService:
     return ConnectionPreflightService(
+        allow_anonymous=allow_anonymous_connections,
         connections=harness.base.repository,
         checks=harness.base.service,
         requirements=PublishedPreflightRequirements(

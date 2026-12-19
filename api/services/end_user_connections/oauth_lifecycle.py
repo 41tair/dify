@@ -8,7 +8,13 @@ from typing import Any, Protocol
 
 from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult, OAuthRevokeResult
 from constants.end_user_connections import ConnectionCredentialStatus, CredentialCheckStatus, OAuthClientSource
-from services.end_user_connections.contracts import ConnectionCheckOutcome, ConnectionCheckView
+from services.end_user_connections.contracts import (
+    ConnectionCheckOutcome,
+    ConnectionCheckView,
+    ConnectionOAuthGrant,
+    ResolvedOAuthClient,
+    StoredConnection,
+)
 from services.end_user_connections.entities import (
     ConnectionManagementContext,
     ConnectionMutationGuard,
@@ -21,8 +27,7 @@ from services.end_user_connections.errors import (
     ConnectionReauthorizationRequiredError,
     ConnectionRevisionChangedError,
 )
-from services.end_user_connections.management import ConnectionCipher, StoredConnection
-from services.end_user_connections.oauth import ConnectionOAuthGrant, ResolvedOAuthClient
+from services.end_user_connections.management import ConnectionCipher
 from services.end_user_connections.policy import connection_mutation_guard
 
 logger = logging.getLogger(__name__)

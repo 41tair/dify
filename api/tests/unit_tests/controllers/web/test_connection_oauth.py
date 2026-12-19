@@ -16,6 +16,7 @@ from controllers.common import end_user_connection_oauth
 from controllers.console import bp as console_bp
 from controllers.web import bp, connection_oauth, connection_preflight, connections, wraps
 from enums import DeploymentEdition
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import EndUserConnection
 from models.model import App, EndUser
@@ -51,6 +52,7 @@ def client(
         end_user_connection_oauth=harness.service,
         end_user_connections=harness.base.service,
         end_user_connection_preflight=ConnectionPreflightService(
+            allow_anonymous=allow_anonymous_connections,
             connections=harness.base.repository,
             checks=harness.base.service,
             requirements=PublishedPreflightRequirements(
@@ -115,12 +117,16 @@ def test_cross_host_oauth_callback_returns_to_cookie_owner(
         f"/console/api/oauth/plugin/{PROVIDER}/tool/callback?{query}", base_url="https://console-api.example"
     )
     assert routed.status_code == 302
+    assert routed.headers["Cache-Control"] == "no-store"
+    assert routed.headers["Referrer-Policy"] == "no-referrer"
     assert routed.location == f"https://web-api.example/api/connections/oauth/{PROVIDER}/callback?{query}"
     assert harness.handler.exchanges == 0
     completed = client.get(
         routed.location, headers={"Authorization": "private-passport", "X-App-Passport": "private-app-token"}
     )
     assert completed.status_code == 302
+    assert completed.headers["Cache-Control"] == "no-store"
+    assert completed.headers["Referrer-Policy"] == "no-referrer"
     assert completed.location.startswith("https://web.example/oauth-callback?connection_id=")
     assert "Max-Age=0" in completed.headers["Set-Cookie"]
     assert "Authorization" not in harness.handler.callback_headers

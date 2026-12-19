@@ -165,7 +165,9 @@ def test_management_summary_cannot_serialize_internal_credential_state() -> None
 
 
 def test_oauth_context_is_not_exposed_in_response_body_or_repr() -> None:
-    result = ConnectionOAuthStart(authorization_url="https://provider.example/authorize", context_id="context-secret")
+    result = ConnectionOAuthStart(
+        authorization_url="https://provider.example/authorize", context_id="context-secret", context_max_age=300
+    )
     assert result.model_dump() == {"authorization_url": "https://provider.example/authorize"}
     assert "context-secret" not in repr(result)
 

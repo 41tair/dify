@@ -688,9 +688,9 @@ def test_save_rechecks_database_state_after_metadata_resolution(
 
     from models.end_user_connection import AppConnection, EndUserConnectionRevisionAcceptance
     from models.tools import ToolOAuthTenantClient
+    from services.end_user_connections.contracts import SavedConnectionSelection
     from services.end_user_connections.entities import ConnectionAccessRecord, WebConnectionContext
     from services.end_user_connections.revision import ConnectionRevisionAcceptance
-    from services.end_user_connections.selections import SavedConnectionSelection
 
     base = harness.oauth.base
     selected = base.service.create_api_key(base.context, base.command())

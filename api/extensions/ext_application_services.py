@@ -46,6 +46,7 @@ from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
     build_authorization_server_services,
 )
+from extensions.application_services.connection_store import build_connection_store
 from extensions.application_services.consumer import build_consumer_service
 from extensions.application_services.credentials import build_runtime_credentials
 from extensions.application_services.data_sources import (
@@ -95,7 +96,7 @@ from extensions.application_services.system import (
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
-from extensions.application_services.web_admission import build_web_admission, build_webapp_access
+from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
 from extensions.application_services.workspace import (
     WorkspaceServices,
@@ -131,7 +132,6 @@ from repositories.conversation.message_file_preview_repository import MessageFil
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
@@ -150,7 +150,6 @@ from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourSt
 from repositories.tag_repository import TagRepository
 from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
-from repositories.web_migration_repository import WebMigrationRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
@@ -603,7 +602,7 @@ def build_application_services(
         plugin_asset=PluginService.extract_asset,
         connection_revisions=PluginConnectionRevisions(
             providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
-            snapshots=EndUserConnectionRepository(session_factory=database_client),
+            snapshots=build_connection_store(session_factory=database_client),
         ),
         builtin_icon_url_prefix=(
             dify_config.CONSOLE_API_URL + "/console/api/workspaces/current/tool-provider/builtin/"
@@ -1247,13 +1246,7 @@ def build_application_services(
         end_user_connection_runtime=build_end_user_connection_runtime(
             database_client=database_client, connections=end_user_connections
         ),
-        web_migration=WebMigrationService(
-            store=WebMigrationRepository(session_factory=database_client),
-            passports=admission.passports,
-            tokens=admission.tokens,
-            identities=admission.identities,
-            tasks=AppTaskControlService(redis_client=redis),
-        ),
+        web_migration=build_web_migration(database_client=database_client, admission=admission, tasks=app_tasks),
         end_user_connections=end_user_connections,
         end_user_connection_preflight=end_user_connection_preflight,
         end_user_connection_oauth=end_user_connection_oauth,

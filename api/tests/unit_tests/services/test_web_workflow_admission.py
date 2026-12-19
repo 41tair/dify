@@ -24,12 +24,12 @@ from models.end_user_connection import EndUserConnection
 from models.enums import CreatorUserRole, CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, EndUser, Site, UploadFile
 from models.workflow import Workflow, WorkflowRun, WorkflowType
-from repositories.entities.web_execution import WebExecutionResourcesChangedError
 from repositories.web_migration_repository import WebMigrationRepository
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.web_execution import WebExecutionResourcesChangedError
 from services.app.file_input_defaults import grant_file_default_access
-from services.web_migration_service import GuestMigrationNotReadyError
+from services.entities.web_migration import GuestMigrationNotReadyError
 from services.web_workflow_admission import WebWorkflowEntity, web_workflow_launch, web_workflow_worker
 from tests.helpers.unit.model_factories import make_upload_file
 

@@ -3,7 +3,6 @@
 from flask import redirect, request
 from werkzeug import Response
 
-from configs import dify_config
 from controllers.common.end_user_connections import raise_connection_error
 from extensions.ext_application_services import application_services
 from services.end_user_connections.errors import ConnectionError
@@ -28,13 +27,14 @@ def redirect_end_user_connection_oauth(provider: str) -> Response | None:
 
 
 def complete_end_user_connection_oauth(provider: str, context_id: str) -> Response:
+    """Forward only the browser continuation and callback query. Clear the cookie after successful completion."""
     try:
-        service = application_services().end_user_connection_oauth
-        attempt = service.consume_attempt(context_id, provider=provider)
-        connection = service.complete_oauth(attempt, query_string=request.query_string)
+        result = application_services().end_user_connection_oauth.complete_oauth(
+            context_id, provider=provider, query_string=request.query_string
+        )
     except ConnectionError as error:
         raise_connection_error(error)
-    response = redirect(f"{dify_config.APP_WEB_URL}/oauth-callback?connection_id={connection.id}")
+    response = redirect(f"{result.app_web_url}/oauth-callback?connection_id={result.connection.id}")
     response.delete_cookie("context_id", httponly=True, samesite="Lax", secure=request.is_secure)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"

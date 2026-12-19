@@ -67,8 +67,8 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from libs.datetime_utils import naive_utc_now
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
-from repositories.entities.web_execution import EndUserBusyError
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from runtime_contracts.web_execution import EndUserBusyError
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)

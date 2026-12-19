@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from context.connection_execution import ConnectionExecutionContext
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from models.enums import ConversationFromSource, InvokeFrom
 from models.model import App, AppMode, Conversation, EndUser
 from models.workflow import Workflow
@@ -99,7 +100,10 @@ def make_conversation_harness(oauth: OAuthHarness) -> ConversationHarness:
         service=make_selection_service(oauth),
         execution=ConnectionExecutionService(
             preflight=ConnectionPreflightService(
-                connections=oauth.base.repository, checks=oauth.base.service, requirements=requirements
+                allow_anonymous=allow_anonymous_connections,
+                connections=oauth.base.repository,
+                checks=oauth.base.service,
+                requirements=requirements,
             )
         ),
         sessions=oauth.base.sessions,
@@ -109,6 +113,7 @@ def make_conversation_harness(oauth: OAuthHarness) -> ConversationHarness:
 def make_selection_service(oauth: OAuthHarness) -> ConnectionSelectionService:
     repository = oauth.base.repository
     return ConnectionSelectionService(
+        allow_anonymous=allow_anonymous_connections,
         store=repository,
         requirements=PublishedPreflightRequirements(
             workflows=repository, snapshots=repository, providers=oauth.providers, oauth=oauth.gateway

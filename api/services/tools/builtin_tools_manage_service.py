@@ -10,10 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from constants.end_user_connections import OAuthClientSource
-from core.helper.name_generator import generate_incremental_name
 from core.helper.position_helper import is_filtered
 from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.plugin_service import PluginService
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
@@ -29,8 +27,10 @@ from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.encryption import ProviderConfigCache, create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
+from enums.credentials import CredentialType
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
+from libs.name_generator import generate_incremental_name
 from models.account import Account
 from models.enums import PermissionEnum
 from models.provider_ids import ToolProviderID

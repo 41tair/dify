@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from models.end_user_connection import EndUserConnectionRevisionAcceptance
+from services.end_user_connections.contracts import ConnectionChanges
 from services.end_user_connections.errors import ConnectionConflictError
-from services.end_user_connections.management import ConnectionChanges
 from services.end_user_connections.policy import connection_mutation_guard
 from services.end_user_connections.revision import ConnectionRevisionAcceptance
 from tests.helpers.end_user_api_key import make_harness

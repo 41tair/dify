@@ -36,8 +36,8 @@ from extensions.ext_redis import redis_client
 from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
-from repositories.entities.web_execution import EndUserBusyError
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.web_execution import EndUserBusyError
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)

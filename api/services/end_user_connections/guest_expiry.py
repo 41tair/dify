@@ -2,22 +2,14 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
 from constants.end_user_connections import ConnectionCredentialType
-from services.end_user_connections.entities import ConnectionManagementContext, WebConnectionContext
-from services.end_user_connections.management import StoredConnection
+from services.end_user_connections.contracts import GuestExpiryCandidate, StoredConnection
+from services.end_user_connections.entities import ConnectionManagementContext
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class GuestExpiryCandidate:
-    connection_id: str
-    context: WebConnectionContext
-    last_active_at: datetime
 
 
 class GuestConnectionExpiryStore(Protocol):

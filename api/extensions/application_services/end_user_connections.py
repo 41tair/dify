@@ -8,6 +8,7 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
 from core.plugin.impl.oauth import OAuthHandler
+from extensions.application_services.connection_store import build_connection_store, guest_migration_enabled
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.model import Conversation
@@ -47,15 +48,21 @@ __all__ = [
 ]
 
 
+def allow_anonymous_connections() -> bool:
+    """Read the live Guest policy so later callbacks honor changes after authorization started."""
+    return dify_config.END_USER_AUTH_ALLOW_ANONYMOUS
+
+
 def build_end_user_connection_cleanup(*, database_client: sessionmaker[Session]) -> ConnectionCleanupService:
     """Build deletion cleanup with the configured database factory and no external gateways."""
-    return ConnectionCleanupService(store=EndUserConnectionRepository(session_factory=database_client))
+    return ConnectionCleanupService(store=build_connection_store(session_factory=database_client))
 
 
 def build_end_user_connection_selections(*, database_client: sessionmaker[Session]) -> ConnectionSelectionService:
-    repository = EndUserConnectionRepository(session_factory=database_client)
+    repository = build_connection_store(session_factory=database_client)
     providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
     return ConnectionSelectionService(
+        allow_anonymous=allow_anonymous_connections,
         store=repository,
         revisions=PluginConnectionRevisions(providers=providers, snapshots=repository),
         requirements=PublishedPreflightRequirements(
@@ -88,7 +95,7 @@ def _build_oauth_lifecycle(
 
 def build_guest_connection_expiry(*, database_client: sessionmaker[Session]) -> GuestConnectionExpiryService:
     """Wire scheduled expiry to retention policy and the same revoker as personal disconnect."""
-    repository = EndUserConnectionRepository(session_factory=database_client)
+    repository = build_connection_store(session_factory=database_client)
     providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
     return GuestConnectionExpiryService(
         store=repository,
@@ -100,10 +107,11 @@ def build_guest_connection_expiry(*, database_client: sessionmaker[Session]) -> 
 
 
 def build_end_user_connections(*, database_client: sessionmaker[Session]) -> ConnectionService:
-    repository = EndUserConnectionRepository(session_factory=database_client)
+    repository = build_connection_store(session_factory=database_client)
     providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
     cipher = TenantConnectionCipher()
     return ConnectionService(
+        allow_anonymous=allow_anonymous_connections,
         revisions=PluginConnectionProviderRevisions(providers=providers, snapshots=repository),
         store=repository,
         targets=PublishedConnectionTargetResolver(workflows=repository, snapshots=repository, providers=providers),
@@ -114,9 +122,10 @@ def build_end_user_connections(*, database_client: sessionmaker[Session]) -> Con
 
 
 def build_end_user_connection_oauth(*, database_client: sessionmaker[Session]) -> OAuthConnectionService:
-    repository = EndUserConnectionRepository(session_factory=database_client)
+    repository = build_connection_store(session_factory=database_client)
     providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
     return OAuthConnectionService(
+        allow_anonymous=allow_anonymous_connections,
         revisions=PluginConnectionProviderRevisions(providers=providers, snapshots=repository),
         store=repository,
         targets=PublishedConnectionTargetResolver(workflows=repository, snapshots=repository, providers=providers),
@@ -127,6 +136,7 @@ def build_end_user_connection_oauth(*, database_client: sessionmaker[Session]) -
             auth=PluginCredentialAuthClient(),
         ),
         attempts=RedisConnectionOAuthAttempts(),
+        app_web_url=lambda: dify_config.APP_WEB_URL,
         cipher=TenantConnectionCipher(),
     )
 
@@ -134,9 +144,10 @@ def build_end_user_connection_oauth(*, database_client: sessionmaker[Session]) -
 def build_end_user_connection_preflight(
     *, database_client: sessionmaker[Session], connections: ConnectionService
 ) -> ConnectionPreflightService:
-    repository = EndUserConnectionRepository(session_factory=database_client)
+    repository = build_connection_store(session_factory=database_client)
     providers = PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient())
     return ConnectionPreflightService(
+        allow_anonymous=allow_anonymous_connections,
         connections=repository,
         checks=connections,
         requirements=PublishedPreflightRequirements(
@@ -157,7 +168,8 @@ def build_end_user_connection_runtime(
     *, database_client: sessionmaker[Session], connections: ConnectionService
 ) -> ConnectionRuntimeService:
     return ConnectionRuntimeService(
-        store=EndUserConnectionRepository(session_factory=database_client),
+        allow_anonymous=allow_anonymous_connections,
+        store=build_connection_store(session_factory=database_client),
         checks=connections,
         cipher=TenantConnectionCipher(),
     )
@@ -171,4 +183,6 @@ def initialize_conversation_connections(
 
         SQLAlchemyInstalledConnectionRepository.initialize_conversation(session, context, conversation)
         return
-    EndUserConnectionRepository.initialize_conversation_selections(session, context, conversation)
+    EndUserConnectionRepository.initialize_conversation_selections(
+        session, context, conversation, migration_enabled=guest_migration_enabled()
+    )

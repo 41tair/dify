@@ -15,6 +15,7 @@ from controllers.web import bp, wraps
 from core.plugin.impl.oauth import OAuthHandler
 from enums import DeploymentEdition
 from extensions import ext_application_services
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import AppConnection, SessionConnection
 from models.enums import ConversationFromSource
@@ -177,7 +178,10 @@ def real_execution_gate(
         ),
     )
     preflight = ConnectionPreflightService(
-        connections=harness.repository, checks=harness.service, requirements=requirements
+        allow_anonymous=allow_anonymous_connections,
+        connections=harness.repository,
+        checks=harness.service,
+        requirements=requirements,
     )
     monkeypatch.setattr(
         ext_application_services,
@@ -186,6 +190,7 @@ def real_execution_gate(
             application_service_graph,
             end_user_connection_execution=ConnectionExecutionService(preflight=preflight),
             connection_selections=ConnectionSelectionService(
+                allow_anonymous=allow_anonymous_connections,
                 store=harness.repository,
                 requirements=requirements,
                 revisions=PluginConnectionRevisions(providers=providers, snapshots=harness.repository),

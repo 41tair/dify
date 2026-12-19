@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
-from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.common_entities import I18nObject
@@ -21,6 +20,9 @@ from core.tools.entities.tool_entities import (
     ToolProviderIdentity,
 )
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from enums.credentials import CredentialType
+from extensions.application_services.connection_store import build_connection_store
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_redis import redis_client
 from libs.uuid_utils import uuidv7
 from models.account import Account, AccountStatus
@@ -259,11 +261,12 @@ def make_harness(sessions: sessionmaker[Session]) -> ConnectionHarness:
         app.workflow_id = workflow.id
         context = WebConnectionContext(tenant_id=tenant_id, app_id=app.id, end_user_id=user.id, account_id=account.id)
         workflow_id = workflow.id
-    repository = EndUserConnectionRepository(session_factory=sessions)
+    repository = build_connection_store(session_factory=sessions)
     auth = ScriptedAuth()
     cipher = TestCipher()
     gateway = TestProviders(auth, plugin_provider(tenant_id))
     service = ConnectionService(
+        allow_anonymous=allow_anonymous_connections,
         revisions=PluginConnectionProviderRevisions(providers=gateway, snapshots=repository),
         store=repository,
         targets=PublishedConnectionTargetResolver(workflows=repository, snapshots=repository, providers=gateway),

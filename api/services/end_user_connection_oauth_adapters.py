@@ -23,7 +23,7 @@ from clients.plugin.identifiers import plugin_id_from_unique_identifier
 from configs import dify_config
 from constants.end_user_connections import END_USER_OAUTH_CONTEXT_PREFIX, CredentialCheckStatus, OAuthClientSource
 from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthCredentialsResponse
+from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from core.plugin.impl.base import use_plugin_daemon_request_timeout
 from core.plugin.impl.exc import PluginDaemonError
 from core.plugin.impl.oauth import OAuthHandler
@@ -33,9 +33,16 @@ from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
+from enums.credentials import CredentialType
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from models.provider_ids import ToolProviderID
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
+from services.end_user_connections.contracts import (
+    ConnectionOAuthAttempt,
+    ConnectionOAuthGrant,
+    ResolvedOAuthClient,
+    StoredOAuthClientConfiguration,
+)
 from services.end_user_connections.entities import (
     ConnectionManagementContext,
     ConnectionMutationGuard,
@@ -51,12 +58,6 @@ from services.end_user_connections.errors import (
     ConnectionOAuthError,
     ConnectionReauthorizationRequiredError,
     ConnectionSecretUnavailableError,
-)
-from services.end_user_connections.oauth import (
-    ConnectionOAuthAttempt,
-    ConnectionOAuthGrant,
-    ResolvedOAuthClient,
-    StoredOAuthClientConfiguration,
 )
 from services.end_user_connections.oauth_lifecycle import OAuthRefreshLease, OAuthRefreshResult
 from services.plugin.oauth_service import OAuthProxyService
@@ -76,6 +77,7 @@ class RedisConnectionOAuthAttempts:
     # The shared callback uses one cookie, so a Console and a Web attempt cannot
     # accidentally consume each other's context. Provider state binds the attempt.
     COOKIE_PREFIX = END_USER_OAUTH_CONTEXT_PREFIX
+    max_age = OAuthProxyService.__MAX_AGE__
     _adapter = TypeAdapter(ConnectionOAuthAttempt)
     _ROUTE_PREFIX = "end_user_connection_oauth_route:"
 
@@ -90,7 +92,7 @@ class RedisConnectionOAuthAttempts:
         )
         redis_client.setex(
             self._ROUTE_PREFIX + attempt.state_digest,
-            OAuthProxyService.__MAX_AGE__,
+            self.max_age,
             json.dumps({"provider": attempt.provider, "callback_url": attempt.callback_url}),
         )
         return self.COOKIE_PREFIX + context_id
