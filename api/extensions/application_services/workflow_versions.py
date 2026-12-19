@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.workflow.version_operations import VersionOperations
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.workflow.app_versions import AppVersionRepository
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.workflow.graph_diff import diff_workflows, same_graph
@@ -12,7 +12,7 @@ from services.workflow.versions import WorkflowVersions
 
 def build_workflow_versions(
     sessions: sessionmaker[Session],
-    runs: DifyAPISQLAlchemyWorkflowRunRepository,
+    runs: APIWorkflowRunRepository,
     retirement: WorkflowAgentRetirementService,
 ) -> WorkflowVersions:
     """Bind the version operations to the supplied infrastructure without opening a session."""

@@ -9,7 +9,7 @@ from events.app_event import app_draft_workflow_was_synced
 from libs.datetime_utils import naive_utc_now
 from machinery.context import AppRequestContext
 from models import WorkflowRunTriggeredFrom
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.workflow.app_versions import require_version_app
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import active_version, find_draft_workflow
@@ -27,7 +27,7 @@ from services.workflow_service import WorkflowService
 @dataclass(frozen=True, slots=True)
 class VersionOperations:
     sessions: sessionmaker[Session]
-    runs: DifyAPISQLAlchemyWorkflowRunRepository
+    runs: APIWorkflowRunRepository
     retirement: WorkflowAgentRetirementService
 
     def latest_test(self, app: AppRequestContext) -> DraftTest | None:
