@@ -61,7 +61,12 @@ from services.errors.workspace import (
     WorkspaceNotFoundError,
     WorkspaceNotLinkedError,
 )
-from services.workspace.contracts import WorkspaceMemberRecord, WorkspaceMemberRole, WorkspaceMemberSummary
+from services.workspace.contracts import (
+    WorkspaceMemberRecord,
+    WorkspaceMemberRole,
+    WorkspaceMemberRoster,
+    WorkspaceMemberSummary,
+)
 from services.workspace.member_service import WorkspaceMemberQueryService, WorkspaceMemberService
 from tests.helpers.unit.controllers.error_body import raised_error
 
@@ -74,11 +79,17 @@ class _RecordingWorkspaceMemberQueryService(WorkspaceMemberQueryService):
 
     @override
     def list_current(
-        self, context: RequestContext, *, language: str | None = None
-    ) -> tuple[WorkspaceMemberSummary, ...]:
+        self,
+        context: RequestContext,
+        *,
+        page: int | None = None,
+        limit: int | None = None,
+        keyword: str | None = None,
+        language: str | None = None,
+    ) -> WorkspaceMemberRoster:
         self.contexts.append(context)
         self.languages.append(language)
-        return self._result
+        return WorkspaceMemberRoster(accounts=self._result)
 
 
 class _WorkspaceServicesStub(NamedTuple):
@@ -180,15 +191,14 @@ def services(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 def test_member_page_delegates_bounded_query(app: Flask, services: Mock) -> None:
     context = RequestContext("request", None, "actor", "workspace")
-    services.workspaces.member_queries.list_current_page.return_value = ((), 51, 2)
+    services.workspaces.member_queries.list_current.return_value = WorkspaceMemberRoster((), 51, 2)
     with app.test_request_context("/?page=3&limit=30&keyword=%20alex%20&language=zh"):
         api = MemberListApi()
         result, status = unwrap(api.get)(api, context)
     assert (status, result) == (HTTPStatus.OK, {"accounts": [], "total": 51, "pending_total": 2})
-    services.workspaces.member_queries.list_current_page.assert_called_once_with(
-        context, page=3, limit=30, keyword="alex", language="zh"
+    services.workspaces.member_queries.list_current.assert_called_once_with(
+        context, page=3, limit=30, keyword=" alex ", language="zh"
     )
-    services.workspaces.member_queries.list_current.assert_not_called()
 
 
 def test_pending_invitation_endpoint_scopes_to_active_workspace_and_omits_tokens(app: Flask, services: Mock) -> None:

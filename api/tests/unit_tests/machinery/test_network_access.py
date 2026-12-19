@@ -1,6 +1,6 @@
 import pytest
 
-from core.network_access.client_ip import NetworkAccessClientIPUnavailableError, resolve_network_access_client_ip
+from machinery.network_access import NetworkAccessClientIPUnavailableError, resolve_network_access_client_ip
 
 TRUSTED = "172.18.0.0/16,10.0.0.0/8,2400:cb00::/32"
 

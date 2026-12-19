@@ -355,11 +355,11 @@ class TestWorkspaceMembersCases:
         transport = RBACTransport()
         monkeypatch.setattr(EnterpriseRequest, "send_inner_rbac_request", transport.send)
         service = WorkspaceMemberQueryService(members=repo, roles=DeploymentWorkspaceMemberRoleResolver())
-        members, total, pending_total = service.list_current_page(
-            RequestContext("request", None, "actor", "workspace"), page=2, limit=1, keyword="sAME_100%", language="zh"
+        roster = service.list_current(
+            RequestContext("request", None, "actor", "workspace"), page=2, limit=1, keyword=" sAME_100% ", language="zh"
         )
-        assert (total, pending_total) == (2, 1)
-        assert [member.id for member in members] == ["b"]
+        assert (roster.total, roster.pending_total) == (2, 1)
+        assert [member.id for member in roster.accounts] == ["b"]
         request = transport.only_request
         assert (request.tenant_id, request.account_id) == ("workspace", "actor")
         assert request.json == {"member_ids": ["b"]}
@@ -409,7 +409,7 @@ class TestWorkspaceMembersCases:
                 workspace_id="workspace", account_id="member", role=TenantAccountRole.EDITOR, actor_account_id="owner"
             )
             service = WorkspaceMemberQueryService(members=repository, roles=RoleResolver())
-            result = service.list_current(RequestContext("request", None, "actor", "workspace"))
+            result = service.list_current(RequestContext("request", None, "actor", "workspace")).accounts
             assert result[0].role == "editor"
             assert result[0].roles == (WorkspaceMemberRole("editor", "Editor"),)
             assert not checked_out

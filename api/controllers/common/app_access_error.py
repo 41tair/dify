@@ -12,8 +12,8 @@ from typing import Literal
 
 from flask import Blueprint, Response, current_app, request
 
-from configs import dify_config
-from core.network_access.client_ip import NetworkAccessClientIPUnavailableError, resolve_network_access_client_ip
+from controllers.common.network_access import current_network_access_client_ip
+from machinery.network_access import NetworkAccessClientIPUnavailableError
 
 _APP_IDENTITY_ROUTES = {
     "web": frozenset({"/site", "/parameters", "/meta", "/passport", "/login/status", "/webapp/access-mode"}),
@@ -125,13 +125,9 @@ def register_app_access_error_metadata(blueprint: Blueprint, *, surface: Literal
         # This hook owns the metadata: never preserve an unverified address
         # supplied by an existing payload when trusted resolution is unavailable.
         payload.pop("client_ip", None)
-        trusted_proxy_cidrs = dify_config.NETWORK_ACCESS_TRUSTED_PROXY_CIDRS
-        # Never mislabel an internal Docker/ALB peer as the user's address when
-        # deployment trust configuration is missing.
-        if trusted_proxy_cidrs.strip():
-            # Optional display metadata must not turn a genuine 404 into 503.
-            with suppress(NetworkAccessClientIPUnavailableError):
-                payload["client_ip"] = resolve_network_access_client_ip(request.environ, trusted_proxy_cidrs)
+        # Optional display metadata must not turn a genuine 404 into 503.
+        with suppress(NetworkAccessClientIPUnavailableError):
+            payload["client_ip"] = current_network_access_client_ip()
 
         if surface == "web":
             return _canonical_json(response, payload)

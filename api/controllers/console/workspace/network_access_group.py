@@ -2,13 +2,13 @@ from datetime import datetime
 from typing import Any, Self
 from uuid import UUID
 
-from flask import Response, after_this_request, request
+from flask import Response, after_this_request
 from flask_restx import Resource
 from pydantic import AliasChoices, BaseModel, Field, ValidationError, model_validator
 from werkzeug.exceptions import BadGateway, ServiceUnavailable
 
-from configs import dify_config
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.network_access import current_network_access_client_ip
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import AppNotFoundError
@@ -16,13 +16,13 @@ from controllers.console.billing.error import BillingOperationFailedError, Billi
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import error as console_errors
-from controllers.console.wraps import RBACPermission, cloud_edition_billing_paid_plan_required, model_validate
-from core.network_access.client_ip import NetworkAccessClientIPUnavailableError, resolve_network_access_client_ip
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from machinery.network_access import NetworkAccessClientIPUnavailableError
 from services.network_access_group_service import (
     NetworkAccessGroupAccessDeniedError,
     NetworkAccessGroupAppNotFoundError,
@@ -264,15 +264,6 @@ def _serialize_response(response_model: type[ResponseModel], payload: object) ->
         raise BadGateway("Invalid response from the network access group service.") from exc
 
 
-def _resolve_current_network_access_client_ip() -> str:
-    trusted_proxy_cidrs = dify_config.NETWORK_ACCESS_TRUSTED_PROXY_CIDRS
-    if not trusted_proxy_cidrs.strip():
-        # This Cloud-only UI must never label an internal Docker/ALB socket peer
-        # as the user's address when deployment trust configuration is missing.
-        raise NetworkAccessClientIPUnavailableError("network access trusted proxies are not configured")
-    return resolve_network_access_client_ip(request.environ, trusted_proxy_cidrs)
-
-
 @console_ns.route("/workspaces/current/network-access-groups")
 class CurrentWorkspaceNetworkAccessGroupsApi(Resource):
     @error_responses(*_CONTROL_PLANE_ERRORS)
@@ -307,8 +298,8 @@ class CurrentWorkspaceNetworkAccessGroupsApi(Resource):
     @console_account_admission(
         capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
+        require_paid_plan=True,
     )
-    @cloud_edition_billing_paid_plan_required
     @model_validate(NetworkAccessGroupCreatePayload)
     def post(
         self,
@@ -366,8 +357,8 @@ class CurrentWorkspaceNetworkAccessGroupApi(Resource):
     @console_account_admission(
         capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
+        require_paid_plan=True,
     )
-    @cloud_edition_billing_paid_plan_required
     @model_validate(NetworkAccessGroupUpdatePayload)
     def put(
         self,
@@ -404,8 +395,8 @@ class CurrentWorkspaceNetworkAccessGroupApi(Resource):
     @console_account_admission(
         capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
+        require_paid_plan=True,
     )
-    @cloud_edition_billing_paid_plan_required
     @model_validate(NetworkAccessGroupDeleteQuery)
     def delete(
         self,
@@ -447,7 +438,7 @@ class CurrentWorkspaceNetworkAccessGroupCurrentIPApi(Resource):
         try:
             payload = application_services().network_access_groups.get_current_ip(
                 request_context,
-                client_ip_supplier=_resolve_current_network_access_client_ip,
+                client_ip_supplier=current_network_access_client_ip,
             )
         except NetworkAccessClientIPUnavailableError as exc:
             raise ServiceUnavailable("Current client IP is unavailable.") from exc
@@ -478,7 +469,7 @@ class CurrentWorkspaceNetworkAccessGroupCurrentIPCheckApi(Resource):
             payload = application_services().network_access_groups.check_current_ip(
                 request_context,
                 group_id=str(group_id),
-                client_ip_supplier=_resolve_current_network_access_client_ip,
+                client_ip_supplier=current_network_access_client_ip,
             )
         except NetworkAccessClientIPUnavailableError as exc:
             raise ServiceUnavailable("Current client IP is unavailable.") from exc
@@ -528,8 +519,8 @@ class AppNetworkAccessGroupApi(Resource):
     @console_account_admission(
         capability=SystemFeatureService.supports_network_access_groups,
         rbac_checks=[RBACCheck(RBACPermission.IP_POLICY_MANAGE, Workspace())],
+        require_paid_plan=True,
     )
-    @cloud_edition_billing_paid_plan_required
     @model_validate(AppNetworkAccessGroupUpdatePayload)
     def put(
         self,

@@ -37,6 +37,7 @@ from services.workspace.contracts import (
     WorkspaceMemberRemoval,
     WorkspaceMemberRole,
     WorkspaceMemberRoleSubject,
+    WorkspaceMemberRoster,
     WorkspaceMembership,
     WorkspaceMemberSummary,
     WorkspaceMemberWrite,
@@ -85,17 +86,31 @@ class WorkspaceMemberQueryService:
         return WorkspaceMemberPage(members=records[start : start + limit], total=len(records))
 
     def list_current(
-        self, context: RequestContext, *, language: str | None = None
-    ) -> tuple[WorkspaceMemberSummary, ...]:
-        """Read the full roster for existing callers and attach each member's roles."""
-        return self._with_roles(context, self._members.list_for_workspace(context.active_workspace_id), language)
+        self,
+        context: RequestContext,
+        *,
+        page: int | None = None,
+        limit: int | None = None,
+        keyword: str | None = None,
+        language: str | None = None,
+    ) -> WorkspaceMemberRoster:
+        """Given validated options, localize only the active workspace's selected members.
 
-    def list_current_page(
-        self, context: RequestContext, *, page: int, limit: int, keyword: str, language: str | None
-    ) -> tuple[tuple[WorkspaceMemberSummary, ...], int, int]:
-        """For a positive page and limit, resolve only matching page members' roles and return the full match count."""
-        result = self._members.member_page(context.active_workspace_id, page=page, limit=limit, keyword=keyword)
-        return self._with_roles(context, result.members, language), result.total, result.pending_total
+        Omitted search and pagination preserve the full roster. An explicit
+        keyword, even if blank, requests a bounded page with both counts.
+        """
+        if page is None and limit is None and keyword is None:
+            records = self._members.list_for_workspace(context.active_workspace_id)
+            return WorkspaceMemberRoster(accounts=self._with_roles(context, records, language))
+
+        result = self._members.member_page(
+            context.active_workspace_id, page=page or 1, limit=limit or 50, keyword=(keyword or "").strip()
+        )
+        return WorkspaceMemberRoster(
+            accounts=self._with_roles(context, result.members, language),
+            total=result.total,
+            pending_total=result.pending_total,
+        )
 
     def _with_roles(
         self, context: RequestContext, records: Sequence[WorkspaceMemberRecord], language: str | None

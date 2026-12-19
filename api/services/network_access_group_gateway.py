@@ -293,7 +293,6 @@ class BillingNetworkAccessGroupEntitlementGateway(NetworkAccessGroupEntitlement)
     @override
     def is_paid_plan(self, workspace_id: str) -> bool:
         try:
-            plan = FeatureService.get_workspace_plan(workspace_id)
+            return FeatureService.is_paid_cloud_workspace(workspace_id)
         except BillingError as exc:
             raise NetworkAccessGroupEntitlementUnavailableError from exc
-        return plan is not None and plan.is_paid

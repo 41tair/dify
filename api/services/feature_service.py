@@ -132,7 +132,7 @@ class FeatureService:
         """Keep Cloud-only Web app customization out of free workspace imports."""
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
             return True
-        return cls._is_paid_cloud_workspace(tenant_id)
+        return cls.is_paid_cloud_workspace(tenant_id)
 
     @classmethod
     def get_workspace_plan(cls, tenant_id: str) -> CloudPlan | None:
@@ -171,7 +171,7 @@ class FeatureService:
         return ProviderQuotaType.TRIAL if workspace_plan == CloudPlan.SANDBOX else ProviderQuotaType.PAID
 
     @classmethod
-    def _is_paid_cloud_workspace(cls, tenant_id: str, plan: CloudPlan | None = None) -> bool:
+    def is_paid_cloud_workspace(cls, tenant_id: str, plan: CloudPlan | None = None) -> bool:
         """Return whether a Cloud workspace has a paid plan, using ``plan`` when the caller already loaded it."""
         workspace_plan = plan if plan is not None else cls.get_workspace_plan(tenant_id)
         return workspace_plan is not None and workspace_plan.is_paid
@@ -185,7 +185,7 @@ class FeatureService:
             return True
         if not tenant_id:
             return False
-        return cls._is_paid_cloud_workspace(tenant_id, plan)
+        return cls.is_paid_cloud_workspace(tenant_id, plan)
 
     @staticmethod
     def is_evaluation_supported() -> bool:
@@ -204,7 +204,7 @@ class FeatureService:
             return True
         if not tenant_id:
             return False
-        return cls._is_paid_cloud_workspace(tenant_id, plan)
+        return cls.is_paid_cloud_workspace(tenant_id, plan)
 
     @classmethod
     def _can_use_paid_cloud_workspace_feature(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
@@ -213,7 +213,7 @@ class FeatureService:
             return True
         if not tenant_id:
             return False
-        return cls._is_paid_cloud_workspace(tenant_id, plan)
+        return cls.is_paid_cloud_workspace(tenant_id, plan)
 
     @classmethod
     def can_install_local_plugin_package(cls, tenant_id: str) -> bool:
@@ -333,7 +333,7 @@ class FeatureService:
         if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD or not tenant_id:
             return default_limit
 
-        if cls._is_paid_cloud_workspace(tenant_id):
+        if cls.is_paid_cloud_workspace(tenant_id):
             return max(default_limit, dify_config.KNOWLEDGE_UPLOAD_FILE_SIZE_LIMIT_FOR_PAID_PLAN)
 
         return default_limit

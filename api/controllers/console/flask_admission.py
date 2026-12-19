@@ -7,6 +7,7 @@ from typing import Concatenate
 from flask import Response, abort, request
 from werkzeug.exceptions import Forbidden, Unauthorized
 
+from controllers.common.errors import ForbiddenError
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.common.wraps import bearer_feature_required
 from controllers.console.admin import admin_required
@@ -16,9 +17,11 @@ from controllers.console.wraps import (
     cloud_edition_billing_rate_limit_check,
     cloud_edition_billing_resource_check,
     console_capability_required,
+    email_password_login_enabled,
     enable_change_email,
     enterprise_license_required,
     is_allow_transfer_owner,
+    require_cloud_paid_plan,
     setup_required,
 )
 from enums.account import AccountStatus, TenantAccountRole
@@ -101,10 +104,18 @@ def console_email_registration_admission[T, **P, R](
     return setup_required(check_registration_features)
 
 
+def require_workspace_path(context: RequestContext, workspace_id: str) -> None:
+    """Reject a validated workspace path outside the admitted workspace before parsing the payload."""
+    if workspace_id != context.active_workspace_id:
+        raise ForbiddenError()
+
+
 def console_account_admission[T, **P, R](
     *,
     capability: Callable[[], bool] | None = None,
     require_change_email_enabled: bool = False,
+    require_email_password_login: bool = False,
+    require_paid_plan: bool = False,
     require_initialized: bool = True,
     require_valid_enterprise_license: bool = False,
     require_owner_transfer_enabled: bool = False,
@@ -122,18 +133,21 @@ def console_account_admission[T, **P, R](
 
     Setup and login/CSRF precede workspace account initialization, deployment
     capability, license, feature and billing/rate-limit checks. Role and RBAC
-    checks run before context construction. For workspace-optional requests,
+    checks precede the paid plan check and context construction. For workspace-optional requests,
     initialization is checked when resolving the signed-in account.
 
     With ``require_active_workspace=False`` an account without a current workspace is admitted
-    with an empty ``active_workspace_id``; role and RBAC checks cannot be combined with it.
+    with an empty ``active_workspace_id``; role, RBAC and paid plan checks require a workspace.
     """
-    if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None):
-        raise ValueError("Workspace role checks require an active workspace.")
+    if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None or require_paid_plan):
+        raise ValueError("Workspace role and paid plan checks require an active workspace.")
 
     def decorator(
         view: Callable[Concatenate[T, RequestContext, P], R],
     ) -> Callable[Concatenate[T, P], R | Response]:
+        if require_email_password_login:
+            view = email_password_login_enabled(view)
+
         @wraps(view)
         def inject_request_context(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
             """After earlier gates, authorize the caller and pass only a snapshot to the view."""
@@ -158,6 +172,8 @@ def console_account_admission[T, **P, R](
                     checks=rbac_checks,
                     path_args=kwargs,
                 )
+            if require_paid_plan:
+                require_cloud_paid_plan(tenant_id)
             request_context = RequestContext(
                 account_id=account.id,
                 active_workspace_id=tenant_id,

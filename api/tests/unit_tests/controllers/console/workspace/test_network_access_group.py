@@ -12,11 +12,12 @@ from flask import Flask, Response
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import sessionmaker
-from werkzeug.exceptions import BadGateway, HTTPException, NotFound, ServiceUnavailable
+from werkzeug.exceptions import BadGateway, Forbidden, HTTPException, NotFound, ServiceUnavailable
 from werkzeug.test import TestResponse
 
-from controllers.common.rbac import Workspace
+from controllers.common.rbac import RBACPermission, Workspace
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace import error as console_errors
 from controllers.console.workspace.network_access_group import (
     AppNetworkAccessGroupApi,
@@ -32,14 +33,14 @@ from controllers.console.workspace.network_access_group import (
     NetworkAccessGroupUpdatePayload,
     _translate_service_error,
 )
-from controllers.console.wraps import RBACPermission, validate_request
-from core.network_access.client_ip import NetworkAccessClientIPUnavailableError
+from controllers.console.wraps import validate_request
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager
 from libs.exception import BaseHTTPException
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
+from machinery.network_access import NetworkAccessClientIPUnavailableError
 from models.account import Account, AccountStatus
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -571,6 +572,11 @@ def test_application_error_mapping(
     assert expected_message in error.description.lower()
 
 
+def test_paid_plan_admission_requires_an_active_workspace() -> None:
+    with pytest.raises(ValueError, match="active workspace"):
+        console_account_admission(require_active_workspace=False, require_paid_plan=True)
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
@@ -580,10 +586,11 @@ def test_application_error_mapping(
         AppNetworkAccessGroupApi.put,
     ],
 )
-@pytest.mark.parametrize("paid", [False, True], ids=["unpaid", "paid"])
-def test_mutation_paid_plan_admission_precedes_payload_validation(
+@pytest.mark.parametrize(("denied", "paid"), [(True, True), (False, False), (False, True)])
+def test_mutation_checks_rbac_then_paid_plan_before_payload_validation(
     account_application_services: ApplicationServices,
     mutation: Callable[..., object],
+    denied: bool,
     paid: bool,
     config_overrides: Callable[..., None],
 ) -> None:
@@ -609,6 +616,9 @@ def test_mutation_paid_plan_admission_precedes_payload_validation(
         patch("libs.login.check_csrf_token") as csrf_check,
         patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
         patch("controllers.console.flask_admission.current_account_with_tenant", return_value=identity),
+        patch(
+            "controllers.console.flask_admission.enforce_rbac_checks", side_effect=Forbidden if denied else None
+        ) as authorize,
         patch("controllers.console.wraps.validate_request", wraps=validate_request) as validate_payload,
         patch(
             "controllers.console.wraps.is_cloud_edition_billing_paid_plan",
@@ -619,10 +629,16 @@ def test_mutation_paid_plan_admission_precedes_payload_validation(
             "/mutation", method=method, json={"name": "", "description": "", "allowed_cidrs": []}
         )
 
+    csrf_check.assert_called_once()
+    authorize.assert_called_once()
+    service_provider.assert_not_called()
+    if denied:
+        assert response.status_code == 403
+        is_paid_plan.assert_not_called()
+        validate_payload.assert_not_called()
+        return
     assert response.status_code == (422 if paid else 403)
     is_paid_plan.assert_called_once_with(TENANT_ID)
-    csrf_check.assert_called_once()
-    service_provider.assert_not_called()
     if paid:
         validate_payload.assert_called_once()
     else:
@@ -743,7 +759,7 @@ def test_current_ip_check_uses_trusted_resolver_after_service_admission_and_disa
         ),
         _application_services(account_application_services),
         patch(
-            "controllers.console.workspace.network_access_group.resolve_network_access_client_ip",
+            "controllers.common.network_access.resolve_network_access_client_ip",
             return_value="203.0.113.7",
         ) as resolve_client_ip,
     ):
@@ -774,7 +790,7 @@ def test_current_ip_check_maps_unavailable_client_ip_to_503(
         app.test_request_context(environ_base={"REMOTE_ADDR": "172.18.0.3"}),
         _application_services(account_application_services),
         patch(
-            "controllers.console.workspace.network_access_group.resolve_network_access_client_ip",
+            "controllers.common.network_access.resolve_network_access_client_ip",
             side_effect=NetworkAccessClientIPUnavailableError,
         ),
         pytest.raises(ServiceUnavailable, match="Current client IP is unavailable"),
@@ -802,9 +818,7 @@ def test_current_ip_check_fails_closed_when_trusted_proxy_config_is_empty(
     with (
         app.test_request_context(environ_base={"REMOTE_ADDR": "172.18.0.3"}),
         _application_services(account_application_services),
-        patch(
-            "controllers.console.workspace.network_access_group.resolve_network_access_client_ip"
-        ) as resolve_client_ip,
+        patch("controllers.common.network_access.resolve_network_access_client_ip") as resolve_client_ip,
         pytest.raises(ServiceUnavailable, match="Current client IP is unavailable"),
     ):
         unwrap(api.get)(api, request_context=_request_context(), group_id=UUID(GROUP_ID))
@@ -932,9 +946,7 @@ def test_current_ip_read_maps_role_denial_without_resolving_ip(
     with (
         app.test_request_context(),
         _application_services(account_application_services),
-        patch(
-            "controllers.console.workspace.network_access_group.resolve_network_access_client_ip"
-        ) as resolve_client_ip,
+        patch("controllers.common.network_access.resolve_network_access_client_ip") as resolve_client_ip,
     ):
         with pytest.raises(console_errors.NetworkAccessRoleDeniedError, match="workspace role") as exc_info:
             unwrap(api.get)(api, request_context=_request_context())
