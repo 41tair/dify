@@ -5,15 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final, override
 
 from flask import request
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
 from constants.oauth_bearer import Scope
 from controllers.common.authorization_server import ChallengeError, challenge
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
-from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
 from services.openapi_resource.grant_policy import (
     GrantScopeInsufficientError,
@@ -61,8 +59,8 @@ class CheckGrantWorkspace(Requirement):
     rank = Rank.EARLY
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        grant = subject.auth.grant
+    def run(self, ctx: Admission) -> None:
+        grant = ctx.subject.auth.grant
         if grant is None:
             return
         try:
@@ -82,8 +80,8 @@ class CheckGrantScope(Requirement):
     """
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        grant = subject.auth.grant
+    def run(self, ctx: Admission) -> None:
+        grant = ctx.subject.auth.grant
         if grant is None:
             return
         try:
@@ -92,7 +90,7 @@ class CheckGrantScope(Requirement):
             raise InsufficientGrantScope() from None
 
 
-def _addressed_workspace_id(ctx: Context) -> str | None:
+def _addressed_workspace_id(ctx: Admission) -> str | None:
     if route_has_app(ctx):
         return str(load_app(ctx).tenant_id)
     if route_has_workspace(ctx):

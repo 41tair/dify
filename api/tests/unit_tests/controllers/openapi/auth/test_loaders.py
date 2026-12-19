@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import pytest
 from flask import Flask
 from sqlalchemy import select
@@ -9,17 +7,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, NotFound, Unauthorized
 
 from controllers.openapi.auth import loaders
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.loaders import (
     load_app,
-    load_end_user,
     load_workspace,
     load_workspace_role,
 )
-from models import Account, App, EndUser, TenantAccountJoin
+from models import Account, EndUser, TenantAccountJoin
 from models.account import TenantAccountRole, TenantStatus
 from models.enums import EndUserType
-from services.app_service import AppService
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,
@@ -28,8 +24,8 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     TENANT_ID,
     account_subject,
     make_account,
+    make_admission,
     make_app,
-    make_ctx,
     make_membership,
     make_tenant,
     never_reached,
@@ -38,32 +34,10 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
 )
 
 
-def _archived_app() -> App:
-    app = make_app()
-    app.status = "archived"  # type: ignore[assignment]
-    return app
-
-
 class TestLoadApp:
-    @pytest.mark.parametrize(
-        ("app_id", "fetched"),
-        [
-            ("not-a-uuid", never_reached),
-            (APP_ID, lambda: None),
-            (APP_ID, _archived_app),
-        ],
-        ids=["malformed uuid", "missing", "not normal"],
-    )
-    def test_404s_when_the_app_cannot_be_served(
-        self,
-        sqlite_session: Session,
-        monkeypatch: pytest.MonkeyPatch,
-        app_id: str,
-        fetched: Callable[[], App | None],
-    ) -> None:
-        monkeypatch.setattr(AppService, "get_app_by_id", lambda *_a, **_k: fetched())
-        ctx = Context(account_subject(), sqlite_session, {"app_id": app_id}, grant_scopes=frozenset())
-
+    @pytest.mark.parametrize("app_id", ["not-a-uuid", APP_ID])
+    def test_404s_when_the_app_cannot_be_served(self, app_id: str) -> None:
+        ctx = make_admission(account_subject(), app_id=app_id)
         with pytest.raises(NotFound, match="app not found"):
             load_app(ctx)
 
@@ -73,9 +47,9 @@ class TestLoadApp:
         reach the app another spelling stored.
         """
         persist(sqlite_session, make_app())
-        ctx = Context(account_subject(), sqlite_session, {"app_id": APP_ID.replace("-", "")}, grant_scopes=frozenset())
+        ctx = Admission(account_subject(), {"app_id": APP_ID.replace("-", "")}, grant_scopes=frozenset())
 
-        assert load_app(ctx).id == APP_ID
+        assert load_app(ctx).app_id == APP_ID
 
     @pytest.mark.parametrize("persist_archived", [True, False])
     def test_forbidden_when_the_apps_tenant_is_missing_or_archived(
@@ -85,7 +59,7 @@ class TestLoadApp:
         if persist_archived:
             models.append(make_tenant(status=TenantStatus.ARCHIVE))
         persist(sqlite_session, *models)
-        ctx = Context(account_subject(), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
+        ctx = Admission(account_subject(), {"app_id": APP_ID}, grant_scopes=frozenset())
 
         with pytest.raises(Forbidden, match="workspace unavailable"):
             load_workspace(ctx)
@@ -111,7 +85,7 @@ class TestWorkspaceFromRequest:
     ) -> None:
         if persisted_status is not None:
             persist(sqlite_session, make_tenant(status=persisted_status))
-        ctx = Context(account_subject(), sqlite_session, view_args, grant_scopes=frozenset())
+        ctx = Admission(account_subject(), view_args, grant_scopes=frozenset())
 
         with app.test_request_context("/test"), pytest.raises(NotFound, match="workspace not found"):
             load_workspace(ctx)
@@ -127,9 +101,8 @@ class TestWorkspaceRuleSelection:
         rule.
         """
         persist(sqlite_session, make_app(), make_tenant(tenant_id=OTHER_TENANT_ID))
-        ctx = Context(
+        ctx = Admission(
             account_subject(),
-            sqlite_session,
             {"app_id": APP_ID, "workspace_id": OTHER_TENANT_ID},
             grant_scopes=frozenset(),
         )
@@ -144,27 +117,15 @@ class TestLoadWorkspaceRole:
         for one SELECT, not one each.
         """
         persist(sqlite_session, make_app(), make_tenant(), make_account(), make_membership(TenantAccountRole.ADMIN))
-        calls: list[int] = []
-
-        def _counted(*_args: object, **_kwargs: object) -> TenantAccountRole:
-            calls.append(1)
-            return TenantAccountRole.ADMIN
-
-        monkeypatch.setattr(loaders.application_services().workspaces.members, "get_role", _counted)
-        ctx = Context(account_subject(), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
-
+        ctx = make_admission(account_subject(), app_id=APP_ID)
         assert load_workspace_role(ctx) is TenantAccountRole.ADMIN
+        monkeypatch.setattr(loaders, "load_caller", never_reached)
         assert load_workspace_role(ctx) is TenantAccountRole.ADMIN
-        assert len(calls) == 1
 
-    def test_404s_a_caller_that_is_not_an_account(
-        self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        persist(sqlite_session, make_app(), make_tenant(), make_membership(TenantAccountRole.ADMIN))
-        monkeypatch.setattr(loaders.application_services().workspaces.members, "get_role", never_reached)
-        ctx = Context(account_subject(), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
-
-        ctx._caller = EndUser(id="machine-user")
+    def test_404s_a_caller_that_is_not_an_account(self, sqlite_session: Session) -> None:
+        persist(sqlite_session, make_app(), make_tenant())
+        ctx = make_admission(sso_subject(), app_id=APP_ID)
+        ctx._caller = loaders.Login(EndUser(id="machine-user"))
         with pytest.raises(NotFound, match="workspace not found"):
             load_workspace_role(ctx)
 
@@ -174,20 +135,13 @@ class TestLoadWorkspaceRole:
         leave the account mounted with no current tenant, silently.
         """
         persist(sqlite_session, make_app(), make_tenant(), make_account(), make_membership())
-        ctx = Context(account_subject(), sqlite_session, {"app_id": APP_ID}, grant_scopes=frozenset())
+        ctx = Admission(account_subject(), {"app_id": APP_ID}, grant_scopes=frozenset())
 
         load_workspace_role(ctx)
 
-        assert ctx.account.current_tenant_id == TENANT_ID
-
-
-class TestNarrowingLoaders:
-    def test_load_end_user_refuses_an_account(self, sqlite_session: Session) -> None:
-        persist(sqlite_session, make_account())
-        ctx = Context(account_subject(), sqlite_session, {}, grant_scopes=frozenset())
-
-        with pytest.raises(Forbidden, match="unsupported_token_type"):
-            load_end_user(ctx)
+        caller = loaders.load_caller(ctx).user
+        assert isinstance(caller, Account)
+        assert caller.current_tenant_id == TENANT_ID
 
 
 class TestAccountResolveCaller:
@@ -202,6 +156,7 @@ class TestAccountResolveCaller:
             sqlite_session,
             account,
             tenant,
+            make_app(),
             TenantAccountJoin(
                 tenant_id=tenant.id,
                 account_id=account.id,
@@ -210,10 +165,10 @@ class TestAccountResolveCaller:
             ),
         )
         subject = account_subject()
-        ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
-        ctx._workspace = tenant
+        ctx = make_admission(subject, app_id=APP_ID)
+        load_workspace(ctx)
 
-        caller = loaders.load_caller(ctx)
+        caller = loaders.load_caller(ctx).user
 
         assert isinstance(caller, Account)
         assert caller.current_tenant_id == TENANT_ID
@@ -223,7 +178,7 @@ class TestAccountResolveCaller:
         persist(sqlite_session, make_account())
         subject = account_subject()
 
-        caller = loaders.load_caller(make_ctx(sqlite_session, subject, app_id=APP_ID))
+        caller = loaders.load_caller(make_admission(subject, app_id=APP_ID)).user
 
         assert isinstance(caller, Account)
         assert caller.current_tenant_id is None
@@ -242,8 +197,8 @@ class TestExternalSsoResolveCaller:
         """
         persist(sqlite_session, make_app(), make_tenant())
         subject = sso_subject()
-        ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
-        caller = loaders.load_caller(ctx)
+        ctx = make_admission(subject, app_id=APP_ID)
+        caller = loaders.load_caller(ctx).user
 
         assert isinstance(caller, EndUser)
         with sqlite_session_factory() as observer:
@@ -255,9 +210,9 @@ class TestExternalSsoResolveCaller:
         assert persisted.type == EndUserType.OPENAPI
         assert persisted.external_user_id == SSO_EMAIL
 
-    def test_rejects_a_token_without_an_external_identity(self, sqlite_session: Session) -> None:
+    def test_rejects_a_token_without_an_external_identity(self) -> None:
         subject = sso_subject(subject_email=None)
-        ctx = make_ctx(sqlite_session, subject, app_id=APP_ID)
+        ctx = make_admission(subject, app_id=APP_ID)
 
         with pytest.raises(Unauthorized, match="missing context for external user resolution"):
             loaders.load_caller(ctx)

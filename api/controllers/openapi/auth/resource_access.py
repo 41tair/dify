@@ -3,42 +3,38 @@
 from typing import override
 
 from flask import request
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
 from controllers.common.resource_access_token_errors import resource_access_token_errors
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.requirements import Rank, Requirement
-from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from models.account import TenantStatus
-from models.enums import AppStatus
-from services.app_service import AppService
+from services.errors.app import ConsoleAppNotFoundError
+from services.errors.workspace import WorkspaceNotFoundError
 
 
 class CheckResourceAccess(Requirement):
-    """Load ORM context only after the service has authorized live bindings."""
+    """Load detached scope only after the service has authorized live bindings."""
 
     rank = Rank.FIRST
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         app_id = ctx.view_args.get("app_id")
         with resource_access_token_errors():
             grant = application_services().resource_access_tokens.authorize_openapi(
-                token_id=str(subject.token_id),
+                token_id=str(ctx.subject.token_id),
                 workspace_id=ctx.view_args.get("workspace_id") or request.args.get("workspace_id"),
                 app_id=app_id,
             )
-        # The current OpenAPI pipeline still needs ORM context. Reconstruct it
-        # within admission's session using the authorized owner chain.
-        tenant = application_services().workspaces.identity.get_workspace(grant.tenant_id)
-        if tenant is None or tenant.status != TenantStatus.NORMAL:
-            raise Forbidden("workspace unavailable")
-        ctx._workspace = tenant
+        admission = application_services().openapi_admission
+        try:
+            ctx._workspace = admission.workspace(grant.tenant_id)
+        except WorkspaceNotFoundError as error:
+            raise Forbidden("workspace unavailable") from error
         ctx.resource_app_ids = grant.app_ids
         if app_id:
-            app = AppService.get_app_in_workspace(tenant_id=grant.tenant_id, app_id=app_id, session=session)
-            if app is None or app.status != AppStatus.NORMAL or not app.enable_api:
-                raise Forbidden("resource_not_authorized")
-            ctx._app = app
+            try:
+                ctx._app = admission.app(app_id, tenant_id=grant.tenant_id)
+            except ConsoleAppNotFoundError as error:
+                raise Forbidden("resource_not_authorized") from error

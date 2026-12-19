@@ -23,7 +23,6 @@ from typing import Any, Final, Protocol, get_args, get_origin, override
 
 from flask import request
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from constants import BYTES_PER_MIB
@@ -39,11 +38,11 @@ from controllers.openapi._multipart import body_from_request
 from controllers.openapi._stream_result import answers_stream_or_job, check_stream_op
 from controllers.openapi._transfer import answers_file_as_transfer
 from controllers.openapi._upload import file_fields, folder_fields
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Effect, EndpointSpec, Example, Kind
-from controllers.openapi.auth.subjects import Subject
 
 __all__ = [
     "MULTIPART_HEADER_BYTES_PER_PART",
@@ -104,7 +103,7 @@ class CapRequestBody(Requirement):
         self.max_parts = max_parts
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         request.max_content_length = self.max_bytes()
         request.max_form_parts = self.max_parts()
 
@@ -260,16 +259,14 @@ def endpoint(
     ``visible_when`` declares a deployment capability for both catalog inclusion and routing.
     A hidden operation answers 404 before admission.
 
-    ``context`` selects the handler's ``ctx`` argument and admission Session lifetime:
+    Admission finishes its reads before dispatch. Only ORM handlers open a handler session.
 
-    - ``"orm"`` (default): the authentication Context with ORM objects and an open Session.
-    - ``"workspace"``: a RequestContext with account and workspace identity.
-    - ``"app"``: an AppRequestContext with tenant and app identity.
-    - ``None``: no ``ctx`` argument; admission requirements still run.
-
-    For ``"workspace"``, ``"app"`` and ``None``, the pipeline commits and closes
-    the admission Session after preparing the arguments and before calling the
-    handler. Services called by these handlers own their persistence Sessions.
+    - "orm" (default) passes a Context with attached app and handler transaction.
+    - "identity" passes the verified subject, allowed scopes and optional workspace.
+    - "workspace" passes a RequestContext with account and workspace identity.
+    - "app" passes an AppRequestContext with tenant and app identity.
+    - "app_caller" also passes the admitted user ID and creator role.
+    - None omits the context argument. Admission requirements still run.
 
     ``returns`` takes one ``(code, model, description)`` or several; a route
     that stacked N ``@returns`` today declares them here in the same top-to-bottom

@@ -1,39 +1,37 @@
-"""Resolved request data and declared PAT policy: no fetching, no checking, no
-opinion about the shape of the request. `loaders.py` fills a slot once; the
-properties hand handlers the non-optional value, and raise when no requirement
-on the route loaded it, so a handler can never fetch its way past a missing
-declaration.
+"""Compatibility context for handlers that still need ORM objects.
 
-The subject is a detached view of the verified credential. Only the loaders
-materialize its caller when a requirement needs one.
+Only the handler adapter may create this context after admission has completed.
+Unloaded fields fail without querying or expanding the authorized resource scope.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
+from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.openapi.auth.subjects import Subject
+from controllers.common.session import with_session
+from controllers.openapi.auth.admission import Admission, RouteContractError
+from controllers.openapi.auth.login import Caller
+from controllers.openapi.auth.subjects import ResourceAccessSubject, Subject
 from machinery.context import CallerIdentity, RequestContext
 from machinery.logging_context import get_request_id, get_trace_id
 from machinery.scope import UNRESTRICTED, IdScope
-from models.account import Account, Tenant, TenantAccountRole
+from models.account import Account, TenantAccountRole
+from models.enums import AppStatus
 from models.model import App, EndUser
+from services.app_service import AppService
 from services.run_job import RunPlan
 
-type Caller = Account | EndUser
 
-
-class RouteContractError(LookupError):
-    """A route's declarations and its code disagree: a handler read a slot no
-    requirement loaded, read the caller as a type the route does not admit, or
-    a requirement asked for a path parameter the route does not carry. Never
-    caught on purpose - it only ever means an endpoint was wired wrong.
-    """
+class Workspace(Protocol):
+    @property
+    def id(self) -> str: ...
 
 
 @dataclass
@@ -53,7 +51,7 @@ class Context:
     # Set by the job layer when it starts a graph run as a job; None in stream mode.
     run_plan: RunPlan | None = field(default=None, init=False)
     _app: App | None = field(default=None, init=False)
-    _workspace: Tenant | None = field(default=None, init=False)
+    _workspace: Workspace | None = field(default=None, init=False)
     _workspace_role: TenantAccountRole | None = field(default=None, init=False)
     _caller: Caller | None = field(default=None, init=False)
 
@@ -79,7 +77,7 @@ class Context:
         return _loaded(self._app, "app")
 
     @property
-    def workspace(self) -> Tenant:
+    def workspace(self) -> Workspace:
         return _loaded(self._workspace, "workspace")
 
     @property
@@ -118,3 +116,38 @@ def _narrowed[C: Caller](caller: Caller, expected: type[C]) -> C:
             f"the caller is a {type(caller).__name__}, not the {expected.__name__} this handler reads"
         )
     return caller
+
+
+def orm_context(admitted: Admission, session: Session) -> Context:
+    """Bind only admitted slots to the handler transaction. Recheck app ownership before exposing an attached model."""
+    ctx = Context(
+        admitted.subject,
+        session,
+        admitted.view_args,
+        request_id=admitted.request_id,
+        trace_id=admitted.trace_id,
+        pat_policy=admitted.pat_policy,
+        grant_scopes=admitted.grant_scopes,
+    )
+    ctx._workspace = admitted._workspace
+    ctx._workspace_role = admitted._workspace_role
+    ctx._caller = admitted._caller.user if admitted._caller is not None else None
+    ctx.personal_workspace_ids = admitted.personal_workspace_ids
+    ctx.personal_app_ids = admitted.personal_app_ids
+    ctx.resource_app_ids = admitted.resource_app_ids
+    if admitted._app is not None:
+        selected = admitted.app
+        app = AppService.get_app_in_workspace(tenant_id=selected.tenant_id, app_id=selected.app_id, session=session)
+        machine = isinstance(admitted.subject, ResourceAccessSubject)
+        if app is None or app.status != AppStatus.NORMAL or (machine and not app.enable_api):
+            if machine:
+                raise Forbidden("resource_not_authorized")
+            raise NotFound("app not found")
+        ctx._app = app
+    return ctx
+
+
+@with_session
+def call_orm_handler(admitted: Admission, session: Session, call: Callable[..., Any]) -> Any:
+    """Run an admitted ORM handler in one session, committing on success and rolling back exceptions."""
+    return call(ctx=orm_context(admitted, session))

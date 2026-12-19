@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
-from controllers.openapi.auth.context import Context, RouteContractError
+from controllers.openapi.auth.admission import RouteContractError
+from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import CheckWorkspaceMember
 from machinery.context import RequestContext
 from machinery.logging_context import clear_request_context, init_request_context

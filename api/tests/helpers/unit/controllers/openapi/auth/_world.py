@@ -21,6 +21,7 @@ from werkzeug.test import TestResponse
 from constants.oauth_bearer import ACCOUNT_ISSUER_SENTINEL, SubjectType, TokenType
 from controllers.common import bearer_rate_limit
 from controllers.openapi.auth import bearer, grant_access
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.router import subject_router
@@ -137,6 +138,10 @@ def make_membership(role: TenantAccountRole = TenantAccountRole.NORMAL) -> Tenan
 def persist(session: Session, *models: object) -> None:
     session.add_all(models)
     session.commit()
+
+
+def make_admission(subject: Subject, **view_args: str) -> Admission:
+    return Admission(subject, view_args, grant_scopes=frozenset())
 
 
 def make_ctx(session: Session, subject: Subject | None = None, **view_args: str) -> Context:

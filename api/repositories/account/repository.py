@@ -75,10 +75,17 @@ class SQLAlchemyAccountRepository(
         account = self.get_model(account_id)
         return self._to_snapshot(account) if account is not None else None
 
-    def get_model(self, account_id: str) -> Account | None:
-        """Load a detached identity for framework adapters that require Account."""
+    def get_model(self, account_id: str, *, workspace_id: str | None = None) -> Account | None:
+        """Return a detached login identity or None when the account is missing.
+
+        Only bind an explicitly requested membership. A missing membership leaves the
+        account unbound and never changes the persisted current workspace.
+        """
         with self._session_factory() as session:
-            return session.get(Account, account_id)
+            account = session.get(Account, account_id)
+            if account is not None and workspace_id is not None:
+                account.set_tenant_id_with_session(workspace_id, session=session)
+            return account
 
     def get_workspace_identity(self, account_id: str, workspace_id: str) -> Account | None:
         """Materialize an active workspace owner's identity without changing active membership."""

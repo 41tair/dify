@@ -2,15 +2,13 @@
 
 from typing import override
 
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, Unauthorized
 
 from constants.oauth_bearer import TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.loaders import load_app, load_workspace, route_has_app, route_has_workspace
 from controllers.openapi.auth.requirements import Rank, Requirement
-from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
 from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenAccessDeniedError,
@@ -23,14 +21,14 @@ class CheckPersonalAccess(Requirement):
     rank = Rank.EARLY
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         """Skip non-PAT callers; authorize PATs only under an explicit route policy.
 
         The router supplies the endpoint policy on the admission context. A missing
         policy denies PAT access before this check loads resources. Successful authorization
         binds the live resource grants; rejected requests never reach the handler.
         """
-        if subject.auth.token_type is not TokenType.PERSONAL_ACCESS:
+        if ctx.subject.auth.token_type is not TokenType.PERSONAL_ACCESS:
             return
         policy = ctx.pat_policy
         if policy is None:
@@ -43,14 +41,14 @@ class CheckPersonalAccess(Requirement):
         }:
             if route_has_app(ctx):
                 app = load_app(ctx)
-                app_id = app.id
+                app_id = app.app_id
                 workspace_id = app.tenant_id
             elif route_has_workspace(ctx):
                 workspace_id = load_workspace(ctx).id
         try:
             grant = application_services().personal_access_tokens.authorize(
-                account_id=str(subject.account_id),
-                token_id=str(subject.token_id),
+                account_id=str(ctx.subject.account_id),
+                token_id=str(ctx.subject.token_id),
                 policy=policy,
                 workspace_id=workspace_id,
                 app_id=app_id,

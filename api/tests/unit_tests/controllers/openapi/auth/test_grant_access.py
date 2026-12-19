@@ -17,12 +17,12 @@ from werkzeug.exceptions import Forbidden
 from app_factory import create_flask_app_with_configs
 from constants.oauth_bearer import Scope, TokenType
 from controllers.openapi import bp as openapi_bp
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.requirements import CheckKnowledgeRateLimit, Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import CatalogMeta, EndpointSpec, Kind
-from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AccountRequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
@@ -240,7 +240,7 @@ class _RouteRefuses(Requirement):
     """Stands for a route's own refusal, such as a role or RBAC check."""
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         raise Forbidden(_ROUTE_REFUSAL)
 
 

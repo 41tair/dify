@@ -39,7 +39,7 @@ from controllers.openapi._models import (
     WorkspaceListResponse,
     WorkspaceSummaryResponse,
 )
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import IdentityContext, RouteContractError
 from controllers.openapi.auth.requirements import (
     CheckRBACPermission,
     CheckScope,
@@ -51,6 +51,7 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
 from machinery.scope import scope_admits
 from services.account_errors import AccountNotFoundError, AccountRegisterError, SeatsLimitExceededError
 from services.errors.base import NoPermissionError
@@ -81,6 +82,7 @@ def _member_response(account: WorkspaceMemberRecord) -> MemberResponse:
 @openapi_ns.route("/workspaces")
 class WorkspacesApi(Resource):
     @endpoint(
+        context="identity",
         op="get.workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_DISCOVERY,
         kind=Kind.LIST,
@@ -90,20 +92,28 @@ class WorkspacesApi(Resource):
         query=WorkspaceListQuery,
         returns=(200, WorkspaceListResponse, "Workspace list"),
     )
-    def get(self, ctx: Context, *, query: WorkspaceListQuery):
+    def get(self, ctx: IdentityContext, *, query: WorkspaceListQuery):
         if isinstance(ctx.subject, ResourceAccessSubject):
             tenant = ctx.workspace
+            if tenant is None:
+                raise RouteContractError("resource token requires an admitted workspace")
             item = WorkspaceSummaryResponse(id=str(tenant.id), name=tenant.name, role="", status=tenant.status)
             return WorkspaceListResponse.page_of([item], query=query)
         rows = application_services().workspaces.management.list_memberships(str(ctx.subject.account_id))
         return WorkspaceListResponse.page_of(
-            [_workspace_summary(row) for row in rows if scope_admits(ctx.personal_workspace_ids, row.id)], query=query
+            [
+                _workspace_summary(row)
+                for row in rows
+                if scope_admits(ctx.caller_identity.personal_workspace_ids, row.id)
+            ],
+            query=query,
         )
 
 
 @openapi_ns.route("/workspaces/<string:workspace_id>")
 class WorkspaceByIdApi(Resource):
     @endpoint(
+        context="identity",
         op="describe.workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -115,7 +125,7 @@ class WorkspaceByIdApi(Resource):
         requirements=(CheckSubject(allowed=(AccountSubject,)), CheckScope(Scope.WORKSPACE_READ)),
         returns=(200, WorkspaceDetailResponse, "Workspace detail"),
     )
-    def get(self, ctx: Context, workspace_id: str):
+    def get(self, ctx: IdentityContext, workspace_id: str):
         row = application_services().workspaces.management.find_membership(str(ctx.subject.account_id), workspace_id)
         if row is None:
             raise NotFound("workspace not found")
@@ -133,6 +143,7 @@ class WorkspaceSwitchApi(Resource):
     """
 
     @endpoint(
+        context="workspace",
         op="switch.workspace",
         kind=Kind.OBJECT,
         summary="Server-side current workspace switch (shared with the web console)",
@@ -145,11 +156,9 @@ class WorkspaceSwitchApi(Resource):
         ),
         returns=(200, WorkspaceDetailResponse, "Workspace detail"),
     )
-    def post(self, ctx: Context, workspace_id: str):
+    def post(self, ctx: RequestContext, workspace_id: str):
         try:
-            workspace = application_services().workspaces.management.switch_membership(
-                str(ctx.subject.account_id), workspace_id
-            )
+            workspace = application_services().workspaces.management.switch_membership(ctx.account_id, workspace_id)
         except WorkspaceNotLinkedError:
             raise NotFound("workspace not found") from None
         return _workspace_detail(workspace)
@@ -164,6 +173,7 @@ class WorkspaceMembersApi(Resource):
     """
 
     @endpoint(
+        context="workspace",
         op="get.workspace.member",
         kind=Kind.LIST,
         summary="List workspace members",
@@ -176,10 +186,8 @@ class WorkspaceMembersApi(Resource):
         query=MemberListQuery,
         returns=(200, MemberListResponse, "Member list"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: MemberListQuery):
-        result = application_services().workspaces.member_queries.list_page(
-            ctx.request_context, page=query.page, limit=query.limit
-        )
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: MemberListQuery):
+        result = application_services().workspaces.member_queries.list_page(ctx, page=query.page, limit=query.limit)
         return MemberListResponse.build(
             page=query.page,
             limit=query.limit,
@@ -188,6 +196,7 @@ class WorkspaceMembersApi(Resource):
         )
 
     @endpoint(
+        context="workspace",
         op="invite.workspace.member",
         kind=Kind.OBJECT,
         summary="Invite a member by email",
@@ -206,10 +215,10 @@ class WorkspaceMembersApi(Resource):
         body=MemberInvitePayload,
         returns=(201, MemberInviteResponse, "Member invited"),
     )
-    def post(self, ctx: Context, workspace_id: str, *, body: MemberInvitePayload):
+    def post(self, ctx: RequestContext, workspace_id: str, *, body: MemberInvitePayload):
         try:
             invitation = application_services().workspaces.invitations.invite(
-                ctx.request_context,
+                ctx,
                 email=body.email,
                 language=None,
                 role=body.role,
@@ -245,6 +254,7 @@ class WorkspaceMemberApi(Resource):
     """
 
     @endpoint(
+        context="workspace",
         op="delete.workspace.member",
         kind=Kind.OBJECT,
         summary="Remove a member",
@@ -258,10 +268,10 @@ class WorkspaceMemberApi(Resource):
         ),
         returns=(200, MemberActionResponse, "Member removed"),
     )
-    def delete(self, ctx: Context, workspace_id: str, member_id: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, member_id: str):
         member_id = _parse_member_id(member_id)
         try:
-            application_services().workspaces.members.remove(workspace_id, member_id, str(ctx.subject.account_id))
+            application_services().workspaces.members.remove(workspace_id, member_id, ctx.account_id)
         except AccountNotFoundError:
             raise NotFound("member not found") from None
         except CannotOperateSelfError as exc:
@@ -274,6 +284,7 @@ class WorkspaceMemberApi(Resource):
         return MemberActionResponse()
 
     @endpoint(
+        context="workspace",
         op="set.workspace.member_role",
         kind=Kind.OBJECT,
         summary="Change a member's role",
@@ -291,12 +302,10 @@ class WorkspaceMemberApi(Resource):
         body=MemberRoleUpdatePayload,
         returns=(200, MemberActionResponse, "Role updated"),
     )
-    def patch(self, ctx: Context, workspace_id: str, member_id: str, *, body: MemberRoleUpdatePayload):
+    def patch(self, ctx: RequestContext, workspace_id: str, member_id: str, *, body: MemberRoleUpdatePayload):
         member_id = _parse_member_id(member_id)
         try:
-            application_services().workspaces.members.update_role(
-                workspace_id, member_id, body.role, str(ctx.subject.account_id)
-            )
+            application_services().workspaces.members.update_role(workspace_id, member_id, body.role, ctx.account_id)
         except AccountNotFoundError:
             raise NotFound("member not found") from None
         except CannotOperateSelfError as exc:

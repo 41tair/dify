@@ -3,7 +3,7 @@
 Requirements are process-lifetime singletons: built once at import, shared by
 every request and every thread. Config belongs in `__init__`, and `run` must
 neither cache nor mutate — a cache here would outlive the fact it recorded.
-Per-request caching belongs in `loaders.py`, which stores into `Context`.
+Per-request caching belongs in `loaders.py`, which stores into `Admission`.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from enum import IntEnum
 from typing import ClassVar, Final, override
 
 from flask import request
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound, ServiceUnavailable
 
 from configs import dify_config
@@ -40,7 +39,7 @@ from controllers.openapi._errors import (
 )
 from controllers.openapi._models import Hint
 from controllers.openapi._transfer import require_file_transfers
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
 from controllers.openapi.auth.loaders import (
     load_app,
     load_caller,
@@ -53,11 +52,10 @@ from controllers.openapi.auth.loaders import (
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from domain.plugins.permissions import PluginAction, TenantPluginInstallPermission
 from enums import CloudPlan
+from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from extensions.application_services.rbac import rbac_admission
 from extensions.ext_application_services import application_services
-from models import AppMode
-from models.account import TenantAccountRole
 from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
@@ -81,7 +79,7 @@ class Requirement(ABC):
     rank: ClassVar[Rank] = Rank.NORMAL
 
     @abstractmethod
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None: ...
+    def run(self, ctx: Admission) -> None: ...
 
     def admits(self, token_type: TokenType) -> bool:
         """Whether a token of this kind can ever pass, before any request: true unless the requirement refuses the
@@ -100,14 +98,14 @@ class CheckSubject(Requirement):
         return any(subject.subject_type == token_type.subject for subject in self.allowed)
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if isinstance(subject, self.allowed):
+    def run(self, ctx: Admission) -> None:
+        if isinstance(ctx.subject, self.allowed):
             return
         emit_wrong_surface(
-            subject_type=subject.subject_type.value,
+            subject_type=ctx.subject.subject_type.value,
             attempted_path=request.path,
-            client_id=subject.client_id,
-            token_id=str(subject.token_id) if subject.token_id else None,
+            client_id=ctx.subject.client_id,
+            token_id=str(ctx.subject.token_id) if ctx.subject.token_id else None,
         )
         raise Forbidden("unsupported_token_type")
 
@@ -128,11 +126,11 @@ class CheckAppApiEnabled(Requirement):
     rank = Rank.EARLY
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         app = load_app(ctx)
         if not app.enable_api:
-            op = SET_AGENT_SERVICE_API_OP if app.mode == AppMode.AGENT else SET_SERVICE_API_OP
-            hint = Hint(summary="Turn the Service API on", op=op, input={"app_id": app.id, "enabled": True})
+            op = SET_AGENT_SERVICE_API_OP if app.mode == "agent" else SET_SERVICE_API_OP
+            hint = Hint(summary="Turn the Service API on", op=op, input={"app_id": app.app_id, "enabled": True})
             raise ServiceApiDisabled(hints=[hint])
 
 
@@ -149,13 +147,13 @@ class CheckWorkspaceMember(Requirement):
     rank = Rank.EARLY
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if not route_has_workspace(ctx):
             return
-        if isinstance(subject, ExternalSsoSubject):
+        if isinstance(ctx.subject, ExternalSsoSubject):
             if not route_has_app(ctx):
                 raise NotFound("workspace not found")
-        if subject.caller_role is not CreatorUserRole.ACCOUNT:
+        if ctx.subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
         load_workspace_role(ctx)
 
@@ -170,11 +168,11 @@ class CheckScope(Requirement):
         return Scope.FULL in scopes or self.scope in scopes
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if subject.auth.token_type is TokenType.PERSONAL_ACCESS:
+    def run(self, ctx: Admission) -> None:
+        if ctx.subject.auth.token_type is TokenType.PERSONAL_ACCESS:
             # PAT domains are checked separately; OAuth scopes grant nothing to PATs.
             return
-        if Scope.FULL in subject.scopes or self.scope in subject.scopes:
+        if Scope.FULL in ctx.subject.scopes or self.scope in ctx.subject.scopes:
             return
         raise Forbidden("insufficient_scope")
 
@@ -183,7 +181,7 @@ class CheckWorkspaceInvitationQuota(Requirement):
     """Run after workspace membership and permission checks, before the handler."""
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         try:
             application_services().workspaces.invitations.check_invitation_quota(ctx.request_context)
         except WorkspaceMemberLicenseQuotaError as error:
@@ -204,14 +202,14 @@ class CheckRBACPermission(Requirement):
         self.checks = checks
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if subject.caller_role is not CreatorUserRole.ACCOUNT:
+    def run(self, ctx: Admission) -> None:
+        if ctx.subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
         if not rbac_admission.enabled:
             return
         enforce_rbac_checks(
             tenant_id=load_workspace(ctx).id,
-            account_id=str(subject.account_id),
+            account_id=str(ctx.subject.account_id),
             checks=self.checks,
             path_args=dict(ctx.view_args),
         )
@@ -226,11 +224,11 @@ class CheckAppMode(Requirement):
 
     rank = Rank.EARLY
 
-    def __init__(self, *modes: AppMode) -> None:
+    def __init__(self, *modes: str) -> None:
         self.modes = frozenset(modes)
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if load_app(ctx).mode not in self.modes:
             raise AppModeMismatch()
 
@@ -245,7 +243,7 @@ class CheckWebAppAuthEnterprise(Requirement):
         )
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if not self.available():
             raise WebAppAccessRequiresEE()
 
@@ -254,7 +252,7 @@ class CheckAppQuota(Requirement):
     """The console's `billing_resource="apps"` gate."""
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         """For metered deployments, refuse creation when the admitted workspace has reached its app limit."""
         if not FeatureService.has_app_subscription_limits():
             return
@@ -271,7 +269,7 @@ class CheckKnowledgeRateLimit(Requirement):
     rank = Rank.LAST
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if not FeatureService.has_knowledge_subscription_limits():
             return
         try:
@@ -285,7 +283,7 @@ class CheckVectorSpaceQuota(Requirement):
     creating or replacing a document."""
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if not FeatureService.has_knowledge_subscription_limits():
             return
         workspace_id = load_workspace(ctx).id
@@ -301,7 +299,7 @@ class CheckDocumentsUploadQuota(Requirement):
     """The cloud documents-upload quota the service API applies before creating a document."""
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if not FeatureService.has_knowledge_subscription_limits():
             return
         documents = FeatureService.get_features(
@@ -320,8 +318,8 @@ class CheckWorkspaceRole(Requirement):
         self.allowed_roles = allowed_roles
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if subject.caller_role is not CreatorUserRole.ACCOUNT:
+    def run(self, ctx: Admission) -> None:
+        if ctx.subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
         if rbac_admission.enabled:
             return
@@ -333,9 +331,9 @@ class CheckPluginInstallSetting(Requirement):
     """OpenAPI only enforces explicitly stored workspace settings when RBAC is off."""
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         """For workspace accounts, check the stored policy and load the role only for admins-only installs."""
-        if subject.caller_role is not CreatorUserRole.ACCOUNT or rbac_admission.enabled:
+        if ctx.subject.caller_role is not CreatorUserRole.ACCOUNT or rbac_admission.enabled:
             return
         load_workspace(ctx)
         setting = application_services().workspaces.plugin_permissions.get_stored_permission(ctx.request_context)
@@ -361,7 +359,7 @@ class CheckSkillEnabled(Requirement):
     rank = Rank.EARLY
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         if not dify_config.ENABLE_SKILL:
             raise SkillsDisabled()
 
@@ -372,7 +370,7 @@ class CheckFileTransfersEnabled(Requirement):
     rank = Rank.EARLY
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         require_file_transfers()
 
 
@@ -384,17 +382,17 @@ class CheckAppAccess(Requirement):
     """
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         """Check the resolved app for account and external callers when WebApp authentication applies."""
-        if isinstance(subject, ResourceAccessSubject):
+        if isinstance(ctx.subject, ResourceAccessSubject):
             return
         if not SystemFeatureService.is_webapp_auth_enabled():
             return
-        access_mode = self._access_mode(load_app(ctx).id)
+        access_mode = self._access_mode(load_app(ctx).app_id)
         if SystemFeatureService.get_public_system_features().webapp_auth.enabled:
-            self._assert_mode_allowed(subject, access_mode)
+            self._assert_mode_allowed(ctx.subject, access_mode)
         if access_mode == WebAppAccessMode.PRIVATE:
-            self._assert_private_app_permission(subject, ctx)
+            self._assert_private_app_permission(ctx.subject, ctx)
 
     def _access_mode(self, app_id: str) -> WebAppAccessMode | None:
         try:
@@ -411,21 +409,21 @@ class CheckAppAccess(Requirement):
         if access_mode not in subject.webapp_modes:
             raise Forbidden("subject_not_allowed_for_access_mode")
 
-    def _assert_private_app_permission(self, subject: Subject, ctx: Context) -> None:
+    def _assert_private_app_permission(self, subject: Subject, ctx: Admission) -> None:
         """Require an identifiable account with private access before provisioning an app user."""
         user_id = webapp_user_id(subject)
         if user_id is None:
             raise Forbidden("cannot resolve user for private app check")
-        app_id = load_app(ctx).id
+        app_id = load_app(ctx).app_id
         if not EnterpriseService.WebAppAuth.is_user_allowed_to_access_webapp(user_id=user_id, app_id=app_id):
             raise PrivateAppAccessDenied(hint=PRIVATE_APP_ACCESS_HINT)
 
 
 class ResolveCaller(Requirement):
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         """Resolve callers only for applicable routes, after earlier admission requirements have passed."""
-        if not subject.mounts_caller(app_scoped=route_has_app(ctx)):
+        if not ctx.subject.mounts_caller(app_scoped=route_has_app(ctx)):
             return
         load_caller(ctx)
 
@@ -463,7 +461,7 @@ def workspace_write_guards(
 
 
 def _app_guards(
-    head: tuple[Requirement, ...], check: RBACCheck, *, scope: Scope, modes: Collection[AppMode], roles: Roles
+    head: tuple[Requirement, ...], check: RBACCheck, *, scope: Scope, modes: Collection[str], roles: Roles
 ) -> tuple[Requirement, ...]:
     return (
         *head,
@@ -475,7 +473,7 @@ def _app_guards(
 
 
 def account_app_guards(
-    permission: RBACPermission, *, scope: Scope, roles: Roles, modes: Collection[AppMode] = ()
+    permission: RBACPermission, *, scope: Scope, roles: Roles, modes: Collection[str] = ()
 ) -> tuple[Requirement, ...]:
     """Guards for an account-only op on one app; `modes` limits it to apps of those modes."""
     head = (CheckSubject(allowed=(AccountSubject,)), CheckAppApiEnabled(), CheckWorkspaceMember())
@@ -483,7 +481,7 @@ def account_app_guards(
 
 
 def account_settings_guards(
-    check: RBACCheck, *, scope: Scope, modes: Collection[AppMode], roles: Roles
+    check: RBACCheck, *, scope: Scope, modes: Collection[str], roles: Roles
 ) -> tuple[Requirement, ...]:
     """App-settings guards. No `CheckAppApiEnabled`, so an admin can always switch the Service API back on."""
     head = (CheckSubject(allowed=(AccountSubject,)), CheckWorkspaceMember())

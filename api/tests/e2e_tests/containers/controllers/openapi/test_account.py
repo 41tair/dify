@@ -8,20 +8,18 @@ from sqlalchemy.orm import Session
 from controllers.openapi.account import AccountApi
 from models import Account
 from models.account import TenantAccountRole
-from tests.e2e_tests.containers.controllers.openapi.conftest import add_tenant_for_account, context_for
+from tests.e2e_tests.containers.controllers.openapi.conftest import add_tenant_for_account, admission_for
 
 
 class TestAccountInfo:
-    def test_returns_account_and_owner_workspace(
-        self, app: Flask, db_session_with_containers: Session, make_account: Callable[..., Account]
-    ) -> None:
+    def test_returns_account_and_owner_workspace(self, app: Flask, make_account: Callable[..., Account]) -> None:
         account = make_account()
         owner_tenant = account.current_tenant
         assert owner_tenant is not None
 
         api = AccountApi()
         with app.test_request_context("/openapi/v1/account"):
-            result = api.get.__handler__(api, context_for(account, session=db_session_with_containers))  # pyrefly: ignore[missing-attribute]
+            result = vars(api.get)["__handler__"](api, admission_for(account).identity)
 
         assert result.subject_type == "account"
         assert result.subject_email == account.email
@@ -46,7 +44,7 @@ class TestAccountInfo:
 
         api = AccountApi()
         with app.test_request_context("/openapi/v1/account"):
-            result = api.get.__handler__(api, context_for(account, session=db_session_with_containers))  # pyrefly: ignore[missing-attribute]
+            result = vars(api.get)["__handler__"](api, admission_for(account).identity)
 
         assert {w.id for w in result.workspaces} == {owner_tenant.id, second.id}
         roles = {w.id: w.role for w in result.workspaces}

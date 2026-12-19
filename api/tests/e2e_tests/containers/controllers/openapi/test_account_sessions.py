@@ -19,7 +19,7 @@ from controllers.openapi.account import (
 )
 from models import Account
 from models.oauth import OAuthAccessToken
-from tests.e2e_tests.containers.controllers.openapi.conftest import context_for
+from tests.e2e_tests.containers.controllers.openapi.conftest import admission_for
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,9 +59,9 @@ class TestSessionList:
 
         api = AccountSessionsApi()
         with app.test_request_context("/openapi/v1/account/sessions"):
-            result = api.get.__handler__(
+            result = vars(api.get)["__handler__"](
                 api,
-                context_for(account, session=db_session_with_containers, token_id=mint.token_id),
+                admission_for(account, token_id=mint.token_id).identity,
                 query=SessionListQuery(),
             )
 
@@ -82,9 +82,9 @@ class TestSessionList:
 
         api = AccountSessionsApi()
         with app.test_request_context("/openapi/v1/account/sessions"):
-            result = api.get.__handler__(
+            result = vars(api.get)["__handler__"](
                 api,
-                context_for(account, session=db_session_with_containers, token_id=mine.token_id),
+                admission_for(account, token_id=mine.token_id).identity,
                 query=SessionListQuery(),
             )
 
@@ -100,8 +100,8 @@ class TestSessionRevoke:
 
         revoke_api = AccountSessionsSelfApi()
         with app.test_request_context("/openapi/v1/account/sessions/self", method="DELETE"):
-            result = revoke_api.delete.__handler__(
-                revoke_api, context_for(account, session=db_session_with_containers, token_id=mint.token_id)
+            result = vars(revoke_api.delete)["__handler__"](
+                revoke_api, admission_for(account, token_id=mint.token_id).identity
             )
 
         assert result.status == "revoked"
@@ -109,9 +109,9 @@ class TestSessionRevoke:
         # Revocation persisted: the real list path no longer returns it.
         list_api = AccountSessionsApi()
         with app.test_request_context("/openapi/v1/account/sessions"):
-            listing = list_api.get.__handler__(
+            listing = vars(list_api.get)["__handler__"](
                 list_api,
-                context_for(account, session=db_session_with_containers, token_id=mint.token_id),
+                admission_for(account, token_id=mint.token_id).identity,
                 query=SessionListQuery(),
             )
         assert listing.total == 0
@@ -124,14 +124,13 @@ class TestSessionRevoke:
         session_id = str(mint.token_id)
 
         api = AccountSessionByIdApi()
-        ctx = context_for(
+        ctx = admission_for(
             account,
-            session=db_session_with_containers,
             view_args={"session_id": session_id},
             token_id=mint.token_id,
-        )
+        ).identity
         with app.test_request_context(f"/openapi/v1/account/sessions/{session_id}", method="DELETE"):
-            result = api.delete.__handler__(api, ctx, session_id)
+            result = vars(api.delete)["__handler__"](api, ctx, session_id)
 
         assert result.status == "revoked"
 
@@ -146,8 +145,8 @@ class TestSessionRevoke:
         foreign = _mint_account_token(db_session_with_containers, owner)
 
         session_id = str(foreign.token_id)
-        ctx = context_for(outsider, session=db_session_with_containers, view_args={"session_id": session_id})
+        ctx = admission_for(outsider, view_args={"session_id": session_id}).identity
         with app.test_request_context(f"/openapi/v1/account/sessions/{session_id}", method="DELETE"):
             api = AccountSessionByIdApi()
             with pytest.raises(NotFound):
-                api.delete.__handler__(api, ctx, session_id)
+                vars(api.delete)["__handler__"](api, ctx, session_id)

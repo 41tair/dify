@@ -10,7 +10,6 @@ from flask import Flask, Response
 from flask.ctx import RequestContext as FlaskRequestContext
 from flask_restx import Resource
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import UnprocessableEntity
 
@@ -72,7 +71,12 @@ from services.skill_management_service import (
 )
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
-from tests.helpers.unit.controllers.openapi.auth._world import TENANT_ID, account_subject, make_ctx, never_reached
+from tests.helpers.unit.controllers.openapi.auth._world import (
+    TENANT_ID,
+    account_subject,
+    make_admission,
+    never_reached,
+)
 
 WORKSPACE_ID = "ws-id"
 SKILL_ID = "11111111-1111-4111-8111-111111111111"
@@ -429,9 +433,7 @@ def test_import_folder_over_a_limit_is_413_naming_the_limit(
     assert (exc.value.code, exc.value.description) == (413, message)
 
 
-def test_import_part_cap_counts_files_and_fields(
-    app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_import_part_cap_counts_files_and_fields(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     assert _skill_upload_parts() == dify_config.SKILL_PACKAGE_MAX_ENTRIES + 2
     monkeypatch.setattr(dify_config, "SKILL_PACKAGE_MAX_ENTRIES", 2)
     assert _skill_upload_parts() == 4
@@ -450,10 +452,10 @@ def test_import_part_cap_counts_files_and_fields(
         return app.test_request_context("/x", method="POST", data=data, content_type="multipart/form-data")
 
     with post("SKILL.md", "a.txt"):
-        _UPLOAD_CAP.run(account_subject(), make_ctx(sqlite_session), sqlite_session)
+        _UPLOAD_CAP.run(make_admission(account_subject()))
         assert handler() == 2
     with post("SKILL.md", "a.txt", "b.txt"):
-        _UPLOAD_CAP.run(account_subject(), make_ctx(sqlite_session), sqlite_session)
+        _UPLOAD_CAP.run(make_admission(account_subject()))
         with pytest.raises(RequestOverRouteLimits, match="at most 4 parts"):
             handler()
 
@@ -509,7 +511,7 @@ def test_import_body_is_rejected_before_parsing(
     ],
 )
 def test_skills_off_is_503_before_membership_and_permission_checks(
-    sqlite_session: Session, config_overrides: Callable[..., None], view: object
+    config_overrides: Callable[..., None], view: object
 ) -> None:
     """The caller is not a member of the workspace, so any earlier check would refuse it first."""
     config_overrides(ENABLE_SKILL=False, RBAC_ENABLED=True)
@@ -517,6 +519,6 @@ def test_skills_off_is_503_before_membership_and_permission_checks(
     with pytest.raises(SkillsDisabled):
         Pipeline().run(
             spec=cast(Endpoint[object], view).__spec__,
-            ctx=make_ctx(sqlite_session, subject=subject, workspace_id=TENANT_ID),
+            ctx=make_admission(subject, workspace_id=TENANT_ID),
             call=never_reached,
         )

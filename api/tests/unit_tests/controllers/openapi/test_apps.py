@@ -3,12 +3,12 @@ from __future__ import annotations
 import inspect
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from typing import Protocol, cast
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound, ServiceUnavailable
 
 from constants.oauth_bearer import SubjectType, TokenType
@@ -26,7 +26,7 @@ from controllers.openapi._models import (
 from controllers.openapi.apps import AppDescribeApi, AppListApi, AppListQuery
 from controllers.openapi.apps import AppDescribeQuery as _app_describe_query_AppDescribeQuery
 from controllers.openapi.apps_permitted_external import PermittedExternalAppDescribeApi, PermittedExternalAppsListApi
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission, IdentityContext
 from controllers.openapi.auth.subjects import AccountSubject, ResourceAccessSubject
 from libs.pagination import PaginatedResult
 from machinery.context import AppRequestContext, RequestContext
@@ -36,13 +36,13 @@ from services.app.console_service import ConsoleAppNotFoundError
 from services.app.query_service import AppDescription, AppDiscoveryEntry, AppDiscoveryQuery, AppListLogin
 from services.entities.app_entities import AppListParams, AppSummary
 from services.errors.app import AppDiscoveryNotFoundError, PermittedAppsUnavailableError
+from services.workspace.contracts import WorkspaceSnapshot
 from tests.helpers.unit.controllers.openapi._mode_constants import LISTABLE_MODES, NON_LISTABLE_MODES
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     TENANT_ID,
     TOKEN_ID,
     make_auth,
-    make_tenant,
     sso_subject,
 )
 from tests.unit_tests.controllers.conftest import ControllerTestServices
@@ -292,7 +292,12 @@ def test_max_page_limit_is_accepted_by_the_app_service() -> None:
 
 
 def _list_with(
-    app: Flask, services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, ctx: Context, *, named: bool = False
+    app: Flask,
+    services: ControllerTestServices,
+    monkeypatch: pytest.MonkeyPatch,
+    ctx: IdentityContext,
+    *,
+    named: bool = False,
 ) -> tuple[list[AppListLogin], AppListResponse]:
     logins: list[AppListLogin] = []
 
@@ -318,17 +323,18 @@ def test_an_account_login_is_passed_with_the_workspace_it_named(
     app: Flask,
     app_query_services: ControllerTestServices,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     token_type: TokenType,
     named: bool,
 ) -> None:
-    ctx = Context(AccountSubject(make_auth(token_type)), sqlite_session, {}, grant_scopes=frozenset())
+    ctx = Admission(AccountSubject(make_auth(token_type)), {}, grant_scopes=frozenset())
     ctx.personal_app_ids = frozenset({"app-id"}) if token_type is TokenType.PERSONAL_ACCESS else UNRESTRICTED
     if named:
-        ctx._workspace = make_tenant()
-    logins, response = _list_with(app, app_query_services, monkeypatch, ctx, named=named)
+        ctx._workspace = WorkspaceSnapshot(TENANT_ID, "Workspace", "normal", datetime(2026, 1, 1))
+    logins, response = _list_with(app, app_query_services, monkeypatch, ctx.identity, named=named)
     assert logins == [
-        AppListLogin(kind=SubjectType.ACCOUNT, caller=ctx.caller_identity, workspace_id=TENANT_ID if named else None)
+        AppListLogin(
+            kind=SubjectType.ACCOUNT, caller=ctx.identity.caller_identity, workspace_id=TENANT_ID if named else None
+        )
     ]
     assert (logins[0].caller.account_id, logins[0].caller.personal_app_ids) == (ACCOUNT_ID, ctx.personal_app_ids)
     assert (response.page, response.limit, response.total) == (2, 3, 7)
@@ -336,27 +342,26 @@ def test_an_account_login_is_passed_with_the_workspace_it_named(
 
 
 def test_a_workspace_token_is_passed_with_its_workspace(
-    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ctx = Context(
+    ctx = Admission(
         ResourceAccessSubject(make_auth(TokenType.RESOURCE_ACCESS, account_id=None)),
-        sqlite_session,
         {},
         grant_scopes=frozenset(),
     )
-    ctx._workspace = make_tenant()
+    ctx._workspace = WorkspaceSnapshot(TENANT_ID, "Workspace", "normal", datetime(2026, 1, 1))
     ctx.resource_app_ids = frozenset({"app-id"})
-    logins, _ = _list_with(app, app_query_services, monkeypatch, ctx)
+    logins, _ = _list_with(app, app_query_services, monkeypatch, ctx.identity)
     assert [
         (login.kind, login.caller.account_id, login.workspace_id, login.caller.resource_app_ids) for login in logins
     ] == [(SubjectType.RESOURCE_ACCESS, TOKEN_ID, TENANT_ID, frozenset({"app-id"}))]
 
 
 def test_an_external_sso_login_is_passed_without_a_workspace(
-    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, app_query_services: ControllerTestServices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ctx = Context(sso_subject(), sqlite_session, {}, grant_scopes=frozenset())
-    logins, _ = _list_with(app, app_query_services, monkeypatch, ctx)
+    ctx = Admission(sso_subject(), {}, grant_scopes=frozenset())
+    logins, _ = _list_with(app, app_query_services, monkeypatch, ctx.identity)
     assert [(login.kind, login.caller.account_id, login.workspace_id) for login in logins] == [
         (SubjectType.EXTERNAL_SSO, TOKEN_ID, None)
     ]
@@ -366,7 +371,6 @@ def test_an_unavailable_permitted_list_is_a_503(
     app: Flask,
     app_query_services: ControllerTestServices,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
 ) -> None:
     def failing(_login: AppListLogin, _query: AppDiscoveryQuery) -> PaginatedResult[AppDiscoveryEntry]:
         raise PermittedAppsUnavailableError("permitted_apps_unavailable")
@@ -375,5 +379,5 @@ def test_an_unavailable_permitted_list_is_a_503(
     api = AppListApi()
     with app.test_request_context("/openapi/v1/apps"), pytest.raises(ServiceUnavailable, match="permitted_apps"):
         inspect.unwrap(AppListApi.get)(
-            api, Context(sso_subject(), sqlite_session, {}, grant_scopes=frozenset()), query=AppListQuery()
+            api, Admission(sso_subject(), {}, grant_scopes=frozenset()).identity, query=AppListQuery()
         )

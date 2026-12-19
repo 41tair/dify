@@ -2,20 +2,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from functools import partial
 from typing import Any, ClassVar, assert_never, override
 
 from flask import current_app, request
 from flask_login import user_logged_in
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
 from controllers.openapi._catalog import CATALOG_HEADER, current_catalog
 from controllers.openapi._errors import CatalogStale
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission
+from controllers.openapi.auth.context import call_orm_handler
 from controllers.openapi.auth.data import reset_auth_ctx, set_auth_ctx
 from controllers.openapi.auth.grant_access import CheckGrantScope, CheckGrantWorkspace
 from controllers.openapi.auth.loaders import load_caller, route_has_app
+from controllers.openapi.auth.login import Caller
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.requirements import (
     Rank,
@@ -26,8 +26,6 @@ from controllers.openapi.auth.resource_access import CheckResourceAccess
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
 from machinery.context import AppRequestContext
-from models.account import Account
-from models.model import EndUser
 from services.system_feature_service import SystemFeatureService
 
 _PIPELINES: dict[type[Subject], Pipeline] = {}
@@ -45,37 +43,32 @@ class Pipeline:
         self,
         *,
         spec: EndpointSpec,
-        ctx: Context,
+        ctx: Admission,
         call: Callable[..., Any],
     ) -> Any:
         """Endpoint-declared requirements are merged ahead of the fixed ones,
         so a stable sort leaves them first at equal rank — which is what keeps
         `CheckSubject` ahead of `_RequiresEnterprise`.
         """
-        session = ctx.session
         requirements = spec.requirements + self.fixed
         for requirement in sorted(requirements, key=lambda item: item.rank):
-            requirement.run(ctx.subject, ctx, session)
+            requirement.run(ctx)
         with mounted(ctx):
-            # Bind handler arguments while the admission Session is still open.
-            handler_call: Callable[[], Any]
             match spec.context:
                 case None:
-                    handler_call = call
+                    return call()
+                case "identity":
+                    return call(ctx=ctx.identity)
                 case "orm":
-                    handler_call = partial(call, ctx=ctx)
+                    return call_orm_handler(ctx, call)
                 case "workspace":
-                    handler_call = partial(call, ctx=ctx.request_context)
+                    return call(ctx=ctx.request_context)
+                case "app_caller":
+                    return call(ctx=ctx.app_caller)
                 case "app":
-                    app_context = AppRequestContext(tenant_id=ctx.app.tenant_id, app_id=ctx.app.id)
-                    handler_call = partial(call, ctx=app_context)
+                    return call(ctx=AppRequestContext(tenant_id=ctx.app.tenant_id, app_id=ctx.app.app_id))
                 case unexpected:
                     assert_never(unexpected)
-
-            if spec.context != "orm":
-                session.commit()
-                session.close()
-            return handler_call()
 
 
 def pipeline_for_subject(subject: Subject) -> Pipeline:
@@ -95,7 +88,7 @@ class _RequiresCurrentCatalog(Requirement):
     rank = Rank.FIRST
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         sent = request.headers.get(CATALOG_HEADER)
         if sent is None:
             return
@@ -128,7 +121,7 @@ class _RequiresEnterprise(Requirement):
     rank = Rank.FIRST
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         """Reject authenticated external subjects with 403 when the deployment lacks external SSO."""
         if not SystemFeatureService.supports_openapi_external_sso():
             raise Forbidden("external_sso_requires_ee")
@@ -143,10 +136,10 @@ class ExternalSsoPipeline(Pipeline, serves=ExternalSsoSubject):
 
 
 @contextmanager
-def mounted(ctx: Context) -> Generator[None]:
+def mounted(ctx: Admission) -> Generator[None]:
     """Publish the admitted subject’s identity after resolving any required caller and restore it on exit."""
     subject = ctx.subject
-    user = load_caller(ctx) if subject.mounts_caller(app_scoped=route_has_app(ctx)) else None
+    user = load_caller(ctx).user if subject.mounts_caller(app_scoped=route_has_app(ctx)) else None
     reset_token = set_auth_ctx(subject.auth)
     try:
         if user is not None:
@@ -156,6 +149,7 @@ def mounted(ctx: Context) -> Generator[None]:
         reset_auth_ctx(reset_token)
 
 
-def _mount_flask_login(user: Account | EndUser) -> None:
+def _mount_flask_login(user: Caller) -> None:
+    """Install the detached framework user and emit the existing login signal exactly once."""
     current_app.login_manager._update_request_context_with_user(user)  # type: ignore[attr-defined]
     user_logged_in.send(current_app._get_current_object(), user=user)  # type: ignore[attr-defined]

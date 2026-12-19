@@ -7,7 +7,6 @@ from typing import Any, override
 
 from flask import Response, request
 from flask_restx import Resource
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
 from constants.oauth_bearer import Scope
@@ -23,7 +22,7 @@ from controllers.common.human_input_v2_errors import (
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint, op_of
 from controllers.openapi._errors import HumanInputFormNotFound, RecipientSurfaceMismatch
-from controllers.openapi._files import end_read_transaction, merge_files
+from controllers.openapi._files import merge_files
 from controllers.openapi._hints import attach_stream_hints
 from controllers.openapi._models import (
     FormSubmitResponse,
@@ -31,7 +30,7 @@ from controllers.openapi._models import (
     HumanInputFormDefinitionResponse,
     OpenApiFormSubmitPayload,
 )
-from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.admission import Admission, AppCallerContext
 from controllers.openapi.auth.loaders import PathParam, load_app
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
@@ -41,7 +40,7 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceMember,
     Requirement,
 )
-from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, Subject
+from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
 from core.db.session_factory import session_factory
 from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
@@ -51,7 +50,6 @@ from factories.human_input_v2_form_presentation import build_form_presentation
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
-from models.model import App
 from services.entities.upload_file import FileUploadActor
 from services.human_input_service import FormNotFoundError, HumanInputService
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
@@ -73,13 +71,13 @@ class CheckFormSurface(Requirement):
     """
 
     @override
-    def run(self, subject: Subject, ctx: Context, session: Session) -> None:
+    def run(self, ctx: Admission) -> None:
         form_token = ctx.view_args[PathParam.FORM_TOKEN]
         app = load_app(ctx)
         # `HumanInputService` takes an engine or a maker, never a `Session`, so this
         # read is a separate transaction from the handler's — as it was before the move.
         form = HumanInputService(session_factory.get_session_maker()).get_form_by_token(form_token)
-        if form is None or form.app_id != app.id or form.tenant_id != app.tenant_id:
+        if form is None or form.app_id != app.app_id or form.tenant_id != app.tenant_id:
             return
         if not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.OPENAPI):
             raise RecipientSurfaceMismatch()
@@ -97,16 +95,16 @@ def _jsonify_form_definition(form) -> Response:
     return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
 
 
-def _ensure_form_belongs_to_app(form, app_model: App) -> None:
-    if form.app_id != app_model.id or form.tenant_id != app_model.tenant_id:
+def _ensure_form_belongs_to_app(form, ctx: AppCallerContext) -> None:
+    if form.app_id != ctx.app_id or form.tenant_id != ctx.tenant_id:
         raise HumanInputFormNotFound()
 
 
-def _v2_actor(ctx: Context) -> AccountId | WebAppFormActor:
+def _v2_actor(ctx: AppCallerContext) -> AccountId | WebAppFormActor:
     """Project the admitted caller and app into an exact v2 approval identity."""
-    if ctx.subject.caller_role is CreatorUserRole.ACCOUNT:
-        return AccountId(ctx.account.id)
-    return WebAppFormActor(tenant_id=TenantId(ctx.app.tenant_id), app_id=ctx.app.id, end_user_id=ctx.end_user.id)
+    if ctx.caller_role is CreatorUserRole.ACCOUNT:
+        return AccountId(ctx.caller_id)
+    return WebAppFormActor(tenant_id=TenantId(ctx.tenant_id), app_id=ctx.app_id, end_user_id=ctx.caller_id)
 
 
 def _v2_form_error(error: HumanInputFormError) -> BaseHTTPException | HumanInputFormNotFound:
@@ -142,6 +140,7 @@ def _form_submit_response(*, app_id: str, workflow_run_id: str | None) -> FormSu
 @openapi_ns.route("/apps/<string:app_id>/human-input-forms/<string:form_token>")
 class OpenApiWorkflowHumanInputFormApi(Resource):
     @endpoint(
+        context="app_caller",
         op="describe.run.form",
         grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
@@ -164,7 +163,7 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
         returns=(200, HumanInputFormDefinitionResponse, "Form definition"),
     )
     @error_responses(HumanInputV2AlreadySubmittedError, HumanInputV2ExpiredError)
-    def get(self, ctx: Context, app_id: str, form_token: str):
+    def get(self, ctx: AppCallerContext, app_id: str, form_token: str):
         service = HumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
@@ -175,7 +174,7 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
                 )
             except HumanInputFormError as error:
                 raise _v2_form_error(error) from error
-            _ensure_form_belongs_to_app(v2_form, ctx.app)
+            _ensure_form_belongs_to_app(v2_form, ctx)
             presentation = build_form_presentation(v2_form.resolved_form)
             return HumanInputFormDefinitionResponse(
                 form_content=presentation.form_content,
@@ -185,7 +184,7 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
                 expiration_time=to_timestamp(min(v2_form.expiration_time, v2_form.global_timeout_deadline)),
             )
 
-        _ensure_form_belongs_to_app(form, ctx.app)
+        _ensure_form_belongs_to_app(form, ctx)
         service.ensure_form_active(form)
         return _jsonify_form_definition(form)
 
@@ -193,6 +192,7 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
 @openapi_ns.route("/apps/<string:app_id>/human-input-forms/<string:form_token>:submit")
 class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
     @endpoint(
+        context="app_caller",
         op="submit.run.form",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
@@ -235,7 +235,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
         HumanInputV2InvalidInputError,
         HumanInputV2WorkflowNotActiveError,
     )
-    def post(self, ctx: Context, app_id: str, form_token: str, *, body: OpenApiFormSubmitPayload):
+    def post(self, ctx: AppCallerContext, app_id: str, form_token: str, *, body: OpenApiFormSubmitPayload):
         service = HumanInputService(session_factory.get_session_maker())
         form = service.get_form_by_token(form_token)
         if form is None:
@@ -243,42 +243,38 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
             actor = _v2_actor(ctx)
             try:
                 v2_form = v2_service.authorize_openapi_form(actor=actor, form_token=form_token)
-                _ensure_form_belongs_to_app(v2_form, ctx.app)
-                if body.files:
-                    end_read_transaction(ctx.session)
+                _ensure_form_belongs_to_app(v2_form, ctx)
                 inputs = merge_files(
                     body.inputs,
                     body.files,
-                    actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-                    tenant_id=ctx.workspace.id,
+                    actor=FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
+                    tenant_id=ctx.tenant_id,
                 )
                 submitted_form = v2_service.submit_openapi_form(
                     actor=actor, form_token=form_token, action=body.action, inputs=inputs
                 )
             except HumanInputFormError as error:
                 raise _v2_form_error(error) from error
-            return _form_submit_response(app_id=ctx.app.id, workflow_run_id=submitted_form.workflow_run_id)
+            return _form_submit_response(app_id=ctx.app_id, workflow_run_id=submitted_form.workflow_run_id)
 
-        _ensure_form_belongs_to_app(form, ctx.app)
+        _ensure_form_belongs_to_app(form, ctx)
 
         submission_user_id: str | None = None
         submission_end_user_id: str | None = None
-        if ctx.subject.caller_role is CreatorUserRole.ACCOUNT:
-            submission_user_id = ctx.account.id
+        if ctx.caller_role is CreatorUserRole.ACCOUNT:
+            submission_user_id = ctx.caller_id
         else:
-            submission_end_user_id = ctx.end_user.id
+            submission_end_user_id = ctx.caller_id
 
         if form.recipient_type is None:
             logger.warning("Recipient type is None for form, form_token=%s", form_token)
             raise BadRequest("Form recipient type is invalid")
 
-        if body.files:
-            end_read_transaction(ctx.session)
         inputs = merge_files(
             body.inputs,
             body.files,
-            actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-            tenant_id=ctx.workspace.id,
+            actor=FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
+            tenant_id=ctx.tenant_id,
         )
 
         try:
@@ -293,7 +289,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
         except FormNotFoundError as caught_error:
             raise HumanInputFormNotFound() from caught_error
 
-        return _form_submit_response(app_id=ctx.app.id, workflow_run_id=form.workflow_run_id)
+        return _form_submit_response(app_id=ctx.app_id, workflow_run_id=form.workflow_run_id)
 
 
 def is_answerable_over_openapi(response: HumanInputRequiredResponse) -> bool:

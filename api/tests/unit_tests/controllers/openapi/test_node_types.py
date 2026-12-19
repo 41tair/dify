@@ -1,4 +1,3 @@
-import uuid
 from collections.abc import Callable, Mapping
 from typing import Protocol, cast
 
@@ -6,12 +5,8 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants.oauth_bearer import TokenType
 from controllers.openapi import node_types
 from controllers.openapi._models import NodeTypeDetailResponse
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.code import CodeNode
 from graphon.nodes.http_request import HttpRequestNode
@@ -26,26 +21,15 @@ class _EndpointView(Protocol):
 def describe(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Callable[[str], NodeTypeDetailResponse]:
     # `WorkflowService()` builds its sessions from db.engine, which the bare Flask app does not have
     monkeypatch.setattr(node_types, "WorkflowService", lambda: WorkflowService(sqlite_session_factory))
-    auth = AuthContext(
-        token_type=TokenType.OAUTH_ACCOUNT,
-        subject_email="caller@example.com",
-        subject_issuer="dify:account",
-        account_id=uuid.uuid4(),
-        client_id="difyctl",
-        token_id=uuid.uuid4(),
-        expires_at=None,
-    )
 
     def run(node_type: str) -> NodeTypeDetailResponse:
-        ctx = Context(AccountSubject(auth), sqlite_session, {"node_type": node_type}, grant_scopes=frozenset())
         api = node_types.NodeTypeDetailApi()
         with app.test_request_context(f"/openapi/v1/node-types/{node_type}"):
-            return cast(NodeTypeDetailResponse, cast(_EndpointView, api.get).__handler__(api, ctx, node_type))
+            return cast(NodeTypeDetailResponse, cast(_EndpointView, api.get).__handler__(api, node_type))
 
     return run
 
