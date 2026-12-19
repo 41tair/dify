@@ -1,13 +1,9 @@
 """Published Agent App references use the canonical roster query."""
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from extensions.application_services.agent import (
-    build_agent_app_repository,
-    build_agent_app_services,
-    build_workspace_skill_reader,
-)
+from extensions.application_services.agent import AgentAppServices
 from machinery.context import RequestContext
 from models.agent import (
     Agent,
@@ -20,15 +16,12 @@ from models.agent import (
 )
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import AppMode
-from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
-from repositories.file.file_grant_repository import FileGrantRepository
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from tests.helpers.unit.model_factories import make_app
-from tests.helpers.unit.rbac_fakes import RBACDomain
 
 
 def test_access_only_lists_current_published_workflow_references(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain
+    sqlite_session: Session, agent_app_services: AgentAppServices
 ) -> None:
     sqlite_session.add_all(
         [
@@ -69,14 +62,7 @@ def test_access_only_lists_current_published_workflow_references(
             )
         )
     sqlite_session.commit()
-    service = build_agent_app_services(
-        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
-        database_client=sqlite_session_factory,
-        rbac_members=rbac_domain.rbac.members,
-        roster=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
-        apps=build_agent_app_repository(database_client=sqlite_session_factory),
-        config_files=FileGrantRepository(session_factory=sqlite_session_factory),
-    ).access
+    service = agent_app_services.access
     context = RequestContext("request", None, "account", "tenant-1")
     [reference] = service.list_referencing_workflows(context, "agent")
     assert reference["app_id"] == "workflow-app"
@@ -88,7 +74,7 @@ def test_access_only_lists_current_published_workflow_references(
 
 @pytest.mark.parametrize("invalid", ["archived", "standalone", "workflow-only", "missing-app"])
 def test_access_requires_public_agent_app(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], rbac_domain: RBACDomain, invalid: str
+    sqlite_session: Session, agent_app_services: AgentAppServices, invalid: str
 ) -> None:
     agent = Agent(
         id="agent",
@@ -111,13 +97,6 @@ def test_access_requires_public_agent_app(
         agent.app_id = "missing"
     sqlite_session.add_all([make_app(app_id="agent-app", mode=AppMode.AGENT), agent])
     sqlite_session.commit()
-    service = build_agent_app_services(
-        workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
-        database_client=sqlite_session_factory,
-        rbac_members=rbac_domain.rbac.members,
-        roster=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
-        apps=build_agent_app_repository(database_client=sqlite_session_factory),
-        config_files=FileGrantRepository(session_factory=sqlite_session_factory),
-    ).access
+    service = agent_app_services.access
     with pytest.raises(AgentAppNotFoundError):
         service.list_referencing_workflows(RequestContext("request", None, "account", "tenant-1"), "agent")

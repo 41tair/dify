@@ -324,7 +324,6 @@ from services.oauth_device_flow import DeviceFlowRedis
 from services.oauth_server_service import OAUTH_ACCESS_TOKEN_EXPIRES_IN, OAuthServerService
 from services.openapi.admission import OpenApiAdmission
 from services.openapi.authentication import OpenApiAuthentication
-from services.openapi_execution_service import OpenApiExecutionService
 from services.personal_access_token_service import PersonalAccessTokenService
 from services.plugin.app_invocation import PluginAppInvocationService
 from services.plugin.catalog_service import PluginCatalogService
@@ -469,7 +468,6 @@ class ApplicationServices:
     personal_access_tokens: PersonalAccessTokenService
     openapi_admission: OpenApiAdmission
     openapi_authentication: OpenApiAuthentication
-    openapi_executions: OpenApiExecutionService
     evaluations: EvaluationServices
     apps: AppServices
     service_api: ServiceApiServices
@@ -915,6 +913,7 @@ def build_application_services(
         apps=agent_app_repository,
         roster=agent_roster_repository,
         config_files=file_grant_repository,
+        file_requests=inner_api.files,
         workspace_skills=workspace_skills,
     )
     uploads_v1, uploads_v2 = build_form_uploads(
@@ -1098,9 +1097,6 @@ def build_application_services(
             personal=personal_access_tokens.authenticate,
             resource=resource_access_tokens.authenticate,
             oauth=authorization_server.verifier,
-        ),
-        openapi_executions=OpenApiExecutionService(
-            runs=lambda: WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client),
         ),
         app_statistics=build_app_statistics(
             database_client=database_client,

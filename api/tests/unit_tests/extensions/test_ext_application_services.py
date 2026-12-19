@@ -110,6 +110,7 @@ from services.account.oauth_adapters import (
     WorkspaceProvisioningOAuthGateway,
 )
 from services.agent.difyctl_pat_service import AgentDifyctlPatService
+from services.agent.sandbox_file_gateway import AgentSandboxFileGateway
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
 from services.api_based_extension_application_service import APIBasedExtensionApplicationService
 from services.app.api_key_service import AppApiKeyService
@@ -648,6 +649,12 @@ def test_build_application_services_reuses_file_service(
     assert isinstance(services.files._files, UploadFileRepository)
     assert services.files._files._session_factory is sqlite_session_factory
     assert services.web_app_runtime._file_service is services.files
+
+    assert services.plugin_bridge.files._downloads is services.file_requests
+    assert services.agent_file_requests._download_files == services.file_requests.request_download
+    sandbox_files = services.agent_apps.sandbox._files
+    assert isinstance(sandbox_files, AgentSandboxFileGateway)
+    assert sandbox_files._file_requests is services.file_requests
 
 
 def test_build_application_services_wires_message_file_previews(

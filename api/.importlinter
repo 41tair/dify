@@ -5238,10 +5238,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:knowledge-fs-admission-application]
-name = KnowledgeFS space admission and image handling use detached records and injected ports
+name = KnowledgeFS space admission, retrieval payloads and image handling are independent of ORM and HTTP adapters
 type = forbidden
 source_modules =
     services.knowledge_fs.image_validation
+    services.knowledge_fs.retrieval_contracts
     services.knowledge_fs.service_api
     services.knowledge_fs.service_api_authorization
     services.knowledge_fs.service_api_contracts

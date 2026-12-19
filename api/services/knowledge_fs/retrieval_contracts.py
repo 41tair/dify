@@ -19,10 +19,8 @@ from pydantic import (
     model_validator,
 )
 
+from enums.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from fields.base import ResponseModel
-from models.knowledge_fs import (
-    KnowledgeFSAppSpaceJoinType,
-)
 from services.knowledge_fs.errors import KnowledgeFSFailure
 
 

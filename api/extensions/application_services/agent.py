@@ -242,6 +242,7 @@ def build_agent_app_services(
     roster: AgentInviteOptionsStore,
     apps: AgentAppRepository,
     config_files: AgentConfigFileReader,
+    file_requests: FileRequestService,
     workspace_skills: WorkspaceSkillReader,
 ) -> AgentAppServices:
     """Wire Agent App use cases to the shared repositories and their post-commit effects."""
@@ -314,7 +315,7 @@ def build_agent_app_services(
             bindings=AgentSandboxRepository(session_factory=database_client, apps=apps),
             files=AgentSandboxFileGateway(
                 client_factory=create_sandbox_client,
-                file_requests=FileRequestService(),
+                file_requests=file_requests,
                 files_url=dify_config.FILES_URL,
             ),
         ),
