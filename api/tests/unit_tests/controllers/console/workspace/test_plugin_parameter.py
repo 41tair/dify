@@ -12,9 +12,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from models import TenantAccountJoin
 from models.account import TenantAccountRole
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client, test_trigger_subscription_builder
 from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _Harness
 from tests.unit_tests.controllers.console.workspace.test_trigger_provider_query import _provider

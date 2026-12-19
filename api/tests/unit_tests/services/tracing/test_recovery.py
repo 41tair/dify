@@ -49,7 +49,6 @@ from core.app.entities.queue_entities import (
 )
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from domain.tracing.trace_run_agg import TraceInvocation, TraceRunState
 from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created as receiver
@@ -68,6 +67,7 @@ from repositories.application_trace_repository import ApplicationTraceRepository
 from repositories.trace_record_repository import TraceRecordRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from services.tracing.adapters import StoredPolicyTraceScopes
 from services.tracing.canonical import CanonicalTraceBuilder
 from services.tracing.collection import AgentTraceSettings, TraceRun

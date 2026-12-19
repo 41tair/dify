@@ -3,12 +3,6 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import (
-    CustomConfiguration,
-    QuotaConfiguration,
-    QuotaUnit,
-    SystemConfiguration,
-)
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
@@ -18,6 +12,12 @@ from graphon.model_runtime.entities.provider_entities import (
 )
 from models.provider import (
     ProviderType,
+)
+from runtime_contracts.provider_entities import (
+    CustomConfiguration,
+    QuotaConfiguration,
+    QuotaUnit,
+    SystemConfiguration,
 )
 
 

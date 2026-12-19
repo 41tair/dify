@@ -30,11 +30,11 @@ from controllers.common.end_user_connections import (
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.web import web_ns
 from controllers.web.wraps import WebApiResource
-from core.entities.provider_entities import ProviderConfig
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
+from runtime_contracts.provider_entities import ProviderConfig
 from services.end_user_connection_identity import connection_context_from_web_passport
 from services.end_user_connections.contracts import (
     ConnectionInput,

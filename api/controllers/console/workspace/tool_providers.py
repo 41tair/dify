@@ -46,7 +46,6 @@ from controllers.console.wraps import (
 )
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
-from core.entities.provider_entities import ProviderConfig
 from core.mcp.auth.auth_flow import auth, handle_callback
 from core.mcp.entities import AuthResult, OAuthCallbackState
 from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
@@ -76,6 +75,7 @@ from libs.login import login_required
 from models import Account
 from models.enums import PermissionEnum
 from models.provider_ids import ToolProviderID
+from runtime_contracts.provider_entities import ProviderConfig
 
 # from models.provider_ids import ToolProviderID
 from services.plugin.oauth_service import OAuthProxyService

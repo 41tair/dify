@@ -29,10 +29,6 @@ from core.credit_usage import (
 from core.entities import PluginCredentialType
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle, bind_model_route
-from core.entities.provider_entities import (
-    ModelLoadBalancingConfiguration,
-    current_quota_configuration,
-)
 from core.errors.error import InsufficientHostedCreditsError, ModelCurrentlyNotSupportError, ProviderTokenNotInitError
 from core.model_context import get_credit_usage_metadata
 from core.plugin.impl.model_runtime_factory import bind_model_moderation_policy, create_plugin_provider_manager
@@ -54,6 +50,10 @@ from graphon.model_runtime.model_providers.base.text_embedding_model import Text
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import (
+    ModelLoadBalancingConfiguration,
+    current_quota_configuration,
+)
 
 if TYPE_CHECKING:
     from core.app.llm.quota import ModelQuotaReservation

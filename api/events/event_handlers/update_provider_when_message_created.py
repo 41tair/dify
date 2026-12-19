@@ -17,7 +17,6 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_app_type,
     get_credit_usage_created_by,
 )
-from core.entities.provider_entities import QuotaUnit, SystemConfiguration
 from enums.provider import ProviderQuotaType
 from events.message_event import message_was_created
 from extensions.ext_database import db
@@ -27,6 +26,7 @@ from libs import datetime_utils
 from models.model import Message
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import QuotaUnit, SystemConfiguration
 
 logger = logging.getLogger(__name__)
 

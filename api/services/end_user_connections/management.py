@@ -7,7 +7,7 @@ from uuid import UUID
 
 from clients.plugin.auth_entities import CredentialCheckResult
 from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType
-from core.entities.provider_entities import ProviderConfig
+from runtime_contracts.provider_entities import ProviderConfig
 from services.end_user_connections.contracts import (
     ConnectionCheckOutcome,
     ConnectionCheckView,

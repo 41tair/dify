@@ -2,13 +2,13 @@ from typing import NoReturn
 
 import pytest
 
-from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import ModelInstance
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
 from core.prompt.prompt_transform import PromptTransform
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey, ParameterRule, ParameterType
+from runtime_contracts.provider_entities import CustomProviderConfiguration
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_token_buffer_memory
 
 

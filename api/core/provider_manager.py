@@ -15,20 +15,8 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from adapters.model_catalog.models import ProviderConfigurations
 from configs import dify_config
-from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity, DefaultModelSetting
+from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import (
-    CredentialConfiguration,
-    CustomConfiguration,
-    CustomModelConfiguration,
-    CustomProviderConfiguration,
-    ModelLoadBalancingConfiguration,
-    ModelSettings,
-    QuotaConfiguration,
-    QuotaUnit,
-    SystemConfiguration,
-    UnaddedModelConfiguration,
-)
 from core.helper import encrypter
 from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
 from core.helper.position_helper import is_filtered
@@ -58,6 +46,18 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import (
+    CredentialConfiguration,
+    CustomConfiguration,
+    CustomModelConfiguration,
+    CustomProviderConfiguration,
+    ModelLoadBalancingConfiguration,
+    ModelSettings,
+    QuotaConfiguration,
+    QuotaUnit,
+    SystemConfiguration,
+    UnaddedModelConfiguration,
+)
 from services.feature_service import ProviderCatalogBilling
 
 if TYPE_CHECKING:
@@ -1020,88 +1020,6 @@ class ProviderManager:
 
         return all_models[0].provider.provider, all_models[0].model
 
-    def update_default_model_record(
-        self, tenant_id: str, model_type: ModelType, provider: str, model: str
-    ) -> TenantDefaultModel:
-        """
-        Update default model record.
-
-        :param tenant_id: workspace id
-        :param model_type: model type
-        :param provider: provider name
-        :param model: model name
-        :return:
-        """
-        provider_configurations = self.get_configurations(tenant_id)
-        self._validate_default_model(provider_configurations, model_type, provider, model)
-        stmt = select(TenantDefaultModel).where(
-            TenantDefaultModel.tenant_id == tenant_id,
-            TenantDefaultModel.model_type == model_type,
-        )
-        with self._session_maker.begin() as session:
-            default_model = session.scalar(stmt)
-
-            # create or update TenantDefaultModel record
-            if default_model:
-                # update default model
-                default_model.provider_name = provider
-                default_model.model_name = model
-            else:
-                # create default model
-                default_model = TenantDefaultModel(
-                    tenant_id=tenant_id,
-                    model_type=model_type,
-                    provider_name=provider,
-                    model_name=model,
-                )
-                session.add(default_model)
-
-        return default_model
-
-    def replace_default_model_records(self, tenant_id: str, model_settings: Sequence[DefaultModelSetting]) -> None:
-        """Replace a tenant's defaults atomically, deleting model types omitted from the settings."""
-        if model_settings:
-            provider_configurations = self.get_configurations(tenant_id)
-            # Provider resolution can perform external I/O, so validate before opening the write transaction.
-            for setting in model_settings:
-                self._validate_default_model(
-                    provider_configurations, setting.model_type, setting.provider, setting.model
-                )
-
-        settings_by_type = {setting.model_type: setting for setting in model_settings}
-        with self._session_maker.begin() as session:
-            default_models = session.scalars(
-                select(TenantDefaultModel).where(TenantDefaultModel.tenant_id == tenant_id)
-            )
-            for default_model in default_models:
-                replacement = settings_by_type.pop(default_model.model_type, None)
-                if replacement is None:
-                    session.delete(default_model)
-                else:
-                    default_model.provider_name = replacement.provider
-                    default_model.model_name = replacement.model
-
-            session.add_all(
-                TenantDefaultModel(
-                    tenant_id=tenant_id,
-                    model_type=setting.model_type,
-                    provider_name=setting.provider,
-                    model_name=setting.model,
-                )
-                for setting in settings_by_type.values()
-            )
-
-    @staticmethod
-    def _validate_default_model(
-        provider_configurations: ProviderConfigurations, model_type: ModelType, provider: str, model: str
-    ) -> None:
-        if provider not in provider_configurations:
-            raise ValueError(f"Provider {provider} does not exist.")
-
-        available_models = provider_configurations.get_models(model_type=model_type, only_active=True)
-        if model not in [available_model.model for available_model in available_models]:
-            raise ValueError(f"Model {model} does not exist.")
-
     def _get_all_providers(self, tenant_id: str) -> dict[str, list[Provider]]:
         provider_name_to_provider_records_dict = defaultdict(list)
         with self._session_maker() as session:
@@ -1260,37 +1178,6 @@ class ProviderManager:
             else:
                 provider_names.append(str(model_provider_id))
         return provider_names
-
-    def get_provider_model_available_credentials(
-        self, tenant_id: str, provider_name: str, model_name: str, model_type: str
-    ) -> list[CredentialConfiguration]:
-        """
-        Get provider custom model all credentials.
-
-        :param tenant_id: workspace id
-        :param provider_name: provider name
-        :param model_name: model name
-        :param model_type: model type
-        :return:
-        """
-        with self._session_maker() as session:
-            stmt = (
-                select(ProviderModelCredential)
-                .where(
-                    ProviderModelCredential.tenant_id == tenant_id,
-                    ProviderModelCredential.provider_name.in_(ProviderManager._get_provider_names(provider_name)),
-                    ProviderModelCredential.model_name == model_name,
-                    ProviderModelCredential.model_type == model_type,
-                )
-                .order_by(ProviderModelCredential.created_at.desc())
-            )
-
-            available_credentials = session.scalars(stmt).all()
-
-        return [
-            CredentialConfiguration(credential_id=credential.id, credential_name=credential.credential_name)
-            for credential in available_credentials
-        ]
 
     def _to_custom_configuration(
         self,

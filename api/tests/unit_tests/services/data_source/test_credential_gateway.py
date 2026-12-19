@@ -15,7 +15,6 @@ from core.datasource.entities.datasource_entities import (
     DatasourceProviderIdentity,
     DatasourceProviderType,
 )
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity, PluginOAuthCredentialsResponse
 from core.plugin.impl.datasource import PluginDatasourceManager
@@ -23,6 +22,7 @@ from core.plugin.impl.oauth import OAuthHandler
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig
 from models.provider_ids import DatasourceProviderID
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.data_source.credential_adapters import (
     OAuthDatasourceCredentialRefresher,

@@ -2972,16 +2972,14 @@ class TestWorkflowServiceCases:
             self, service: WorkflowService
         ) -> None:
             # Arrange
-            with patch("core.provider_manager.ProviderManager.get_configurations") as mock_get_configs:
-                mock_provider_config = MagicMock()
-                mock_provider_model_setting = MagicMock()
-                mock_provider_model_setting.load_balancing_enabled = True
-                mock_provider_config.get_provider_model_setting.return_value = mock_provider_model_setting
-
-                mock_configs = MagicMock()
-                mock_configs.get.return_value = mock_provider_config
-                mock_get_configs.return_value = mock_configs
-
+            with (
+                patch("core.provider_manager.ProviderManager.get_configurations") as mock_get_configs,
+                patch(
+                    "repositories.model_provider.configuration.ProviderSettingsRepository.get_provider_model_setting"
+                ) as read_setting,
+            ):
+                mock_get_configs.return_value = {"openai": MagicMock()}
+                read_setting.return_value.load_balancing_enabled = True
                 # Act
                 result = service._is_load_balancing_enabled("tenant-1", "openai", "gpt-4")
 
@@ -3006,7 +3004,7 @@ class TestWorkflowServiceCases:
             """Any exception during LB config retrieval should return an empty list."""
             # Arrange
             with patch(
-                "services.model_load_balancing_service.ModelLoadBalancingService.get_load_balancing_configs",
+                "repositories.model_provider.load_balancing.ModelLoadBalancingRepository.get_load_balancing_configs",
                 side_effect=RuntimeError("fail"),
             ):
                 # Act
@@ -3022,7 +3020,7 @@ class TestWorkflowServiceCases:
             predefined = [{"credential_id": "cred-a"}, {"credential_id": None}]
             custom = [{"credential_id": "cred-b"}]
             with patch(
-                "services.model_load_balancing_service.ModelLoadBalancingService.get_load_balancing_configs",
+                "repositories.model_provider.load_balancing.ModelLoadBalancingRepository.get_load_balancing_configs",
                 side_effect=[
                     (None, predefined),  # first call: predefined-model
                     (None, custom),  # second call: custom-model

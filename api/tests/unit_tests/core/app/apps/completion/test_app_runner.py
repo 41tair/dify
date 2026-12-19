@@ -24,7 +24,6 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.provider_configuration import ProviderModelBundle
-from core.entities.provider_entities import CustomProviderConfiguration
 from core.moderation.base import ModerationError
 from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration
 from core.plugin.impl.model import PluginModelClient
@@ -47,6 +46,7 @@ from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, IconType, Message
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.provider_entities import CustomProviderConfiguration
 from services.knowledge.entities.retrieval import KnowledgeRetrievalResult
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever

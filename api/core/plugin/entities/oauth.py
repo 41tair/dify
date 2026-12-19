@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-from core.entities.provider_entities import ProviderConfig
+from runtime_contracts.provider_entities import ProviderConfig
 
 
 class OAuthSchema(BaseModel):

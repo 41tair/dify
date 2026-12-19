@@ -37,7 +37,6 @@ from controllers.console.workspace.tool_providers import (
     ToolMCPDetailApi,
     ToolOAuthCustomClient,
 )
-from core.entities.provider_entities import CredentialConfiguration
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -48,6 +47,7 @@ from libs.external_api import ExternalApi
 from models import Account
 from models.account import TenantAccountRole
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import CredentialConfiguration
 from services.billing_client import billing
 from services.entities.model_provider_entities import (
     CustomConfigurationResponse,
@@ -402,7 +402,7 @@ class TestModelProviderCredentialApi:
         with (
             app.test_request_context(f"/?credential_id={VALID_UUID}"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.get_provider_credential",
                 return_value={
                     "api_key": "sk-test",
                     "endpoint": "https://api.example.com",
@@ -430,7 +430,7 @@ class TestModelProviderCredentialApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.get_provider_credential",
                 return_value=None,
             ) as get_provider_credential,
         ):
@@ -456,7 +456,7 @@ class TestModelProviderCredentialApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.create_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.create_provider_credential",
                 return_value=None,
             ) as create_provider_credential,
         ):
@@ -482,7 +482,7 @@ class TestModelProviderCredentialApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.create_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.create_provider_credential",
                 side_effect=CredentialsValidateFailedError("bad"),
             ),
         ):
@@ -498,7 +498,7 @@ class TestModelProviderCredentialApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.update_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.update_provider_credential",
                 return_value=None,
             ) as update_provider_credential,
         ):
@@ -532,7 +532,7 @@ class TestModelProviderCredentialApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.remove_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.remove_provider_credential",
                 return_value=None,
             ) as remove_provider_credential,
         ):
@@ -557,7 +557,7 @@ class TestModelProviderCredentialSwitchApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.switch_active_provider_credential",
+                "adapters.model_catalog.settings.ProviderCommands.switch_active_provider_credential",
                 return_value=None,
             ) as switch_active_provider_credential,
         ):
@@ -591,7 +591,7 @@ class TestModelProviderValidateApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.validate_provider_credentials",
+                "adapters.model_catalog.settings.ProviderCommands.validate_provider_credentials",
                 return_value=None,
             ) as validate_provider_credentials,
         ):
@@ -611,7 +611,7 @@ class TestModelProviderValidateApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.validate_provider_credentials",
+                "adapters.model_catalog.settings.ProviderCommands.validate_provider_credentials",
                 side_effect=CredentialsValidateFailedError("bad"),
             ),
         ):
@@ -697,7 +697,7 @@ class TestPreferredProviderTypeUpdateApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.switch_preferred_provider",
+                "adapters.model_catalog.settings.ProviderCommands.switch_preferred_provider",
                 return_value=None,
             ) as switch_preferred_provider,
         ):
@@ -728,7 +728,7 @@ class TestModelProviderPaymentCheckoutUrlApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.model_providers.BillingService.get_model_provider_payment_link",
+                "services.billing_client.billing.model_provider_get_model_provider_payment_link",
                 return_value=billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider"),
             ) as get_model_provider_payment_link,
         ):
@@ -762,7 +762,7 @@ class TestModelProviderPaymentCheckoutUrlApi:
                 RBAC_ENABLED=False,
             ),
             patch(
-                "controllers.console.workspace.model_providers.BillingService.get_model_provider_payment_link",
+                "services.billing_client.billing.model_provider_get_model_provider_payment_link",
             ) as get_model_provider_payment_link,
         ):
             g._login_user = account
@@ -816,7 +816,7 @@ class TestModelValidateDecorator:
                 return_value=(account, "tenant1"),
             ),
             patch("libs.login.current_user", SimpleNamespace(_get_current_object=lambda: account)),
-            patch("controllers.console.workspace.model_providers.ModelProviderService") as service,
+            patch("controllers.console.workspace.model_providers.application_services") as service,
         ):
             g._login_user = account
             with pytest.raises(UnprocessableEntity) as exc_info:

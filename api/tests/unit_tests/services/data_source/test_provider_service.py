@@ -5,7 +5,6 @@ import pytest
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.plugin_daemon import (
     PluginDatasourceProviderEntity,
     PluginOAuthCredentialsResponse,
@@ -13,6 +12,7 @@ from core.plugin.entities.plugin_daemon import (
 from models.base import TypeBase
 from models.oauth import DatasourceOauthParamConfig, DatasourceOauthTenantParamConfig, DatasourceProvider
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository
+from runtime_contracts.provider_entities import ProviderConfig
 from services.credentials.query import DatasourceCredentialListItem
 from services.data_source.credential_gateway import NotionCredentialUnavailableError, RefreshedDatasourceCredential
 from services.data_source.provider_service import DatasourceProviderService

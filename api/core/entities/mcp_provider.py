@@ -9,7 +9,6 @@ from urllib.parse import urlparse
 from pydantic import BaseModel
 
 from configs import dify_config
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.mcp.types import OAuthClientInformation, OAuthClientMetadata, OAuthTokens
@@ -17,6 +16,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import to_utc_timestamp
+from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 
 if TYPE_CHECKING:
     from models.tools import MCPToolProvider

@@ -15,7 +15,6 @@ from core.app.llm.model_access import (
     fetch_model_config,
 )
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from core.prompt.entities.advanced_prompt_entities import MemoryConfig
@@ -89,6 +88,7 @@ from graphon.template_rendering import TemplateRenderError
 from graphon.variables import ArrayAnySegment, ArrayFileSegment, NoneSegment
 from models.provider import ProviderType
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

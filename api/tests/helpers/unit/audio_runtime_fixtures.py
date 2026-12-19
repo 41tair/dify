@@ -11,7 +11,6 @@ from sqlalchemy.pool import QueuePool
 
 from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.model_manager import ModelManager
 from core.plugin.entities.plugin_daemon import (
     PluginStringResultResponse,
@@ -31,6 +30,7 @@ from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from libs.stream import close_stream
 from models.provider import ProviderType
 from runtime_contracts.audio_mime import TTSAudioChunk
+from runtime_contracts.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 
 PROVIDER = "langgenius/openai/openai"
 

@@ -1389,7 +1389,12 @@ class WorkflowService:
                 return False
 
             # Get provider model setting
-            provider_model_setting = provider_configuration.get_provider_model_setting(
+            from core.db.session_factory import get_session_maker
+            from repositories.model_provider.configuration import ProviderSettingsRepository
+
+            provider_model_setting = ProviderSettingsRepository(
+                provider_configuration, get_session_maker()
+            ).get_provider_model_setting(
                 model_type=ModelType.LLM,
                 model=model_name,
             )
@@ -1411,9 +1416,9 @@ class WorkflowService:
         :return: List of load balancing configuration dictionaries
         """
         try:
-            from services.model_load_balancing_service import ModelLoadBalancingService
+            from repositories.model_provider.load_balancing import ModelLoadBalancingRepository
 
-            model_load_balancing_service = ModelLoadBalancingService()
+            model_load_balancing_service = ModelLoadBalancingRepository()
             _, configs = model_load_balancing_service.get_load_balancing_configs(
                 tenant_id=tenant_id,
                 provider=provider,

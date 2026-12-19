@@ -12,7 +12,6 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult
 from clients.plugin.errors import PluginNotImplementedError
 from constants.end_user_connections import ConnectionCredentialType, CredentialCheckStatus
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper.encrypter import decrypt_token, encrypt_token
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonError, PluginDaemonNotFoundError, PluginNotFoundError
@@ -22,6 +21,7 @@ from core.tools.errors import ToolProviderCredentialValidationError, ToolProvide
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from models.provider_ids import ToolProviderID
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.contracts import ConnectionTargetInput
 from services.end_user_connections.entities import ToolConnectionTarget, WebConnectionContext

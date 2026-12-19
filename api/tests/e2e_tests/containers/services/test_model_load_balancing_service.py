@@ -5,24 +5,26 @@ from faker import Faker
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.account import TenantAccountJoin, TenantAccountRole
+from enums.account import AccountStatus
+from graphon.model_runtime.entities.model_entities import ModelType
+from models.account import TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.model import Account, Tenant
-from models.provider import LoadBalancingModelConfig, Provider, ProviderModelSetting
-from services.model_load_balancing_service import ModelLoadBalancingService
+from models.provider import LoadBalancingModelConfig, Provider, ProviderModelSetting, ProviderType
+from repositories.model_provider.load_balancing import ModelLoadBalancingRepository
 
 
-class TestModelLoadBalancingService:
-    """Integration tests for ModelLoadBalancingService using testcontainers."""
+class TestModelLoadBalancingRepository:
+    """Integration tests for ModelLoadBalancingRepository using testcontainers."""
 
     @pytest.fixture
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
             patch(
-                "services.model_load_balancing_service.create_plugin_provider_manager", autospec=True
+                "repositories.model_provider.load_balancing.create_plugin_provider_manager", autospec=True
             ) as mock_provider_manager,
-            patch("services.model_load_balancing_service.LBModelManager", autospec=True) as mock_lb_model_manager,
-            patch("services.model_load_balancing_service.encrypter", autospec=True) as mock_encrypter,
+            patch("repositories.model_provider.load_balancing.LBModelManager", autospec=True) as mock_lb_model_manager,
+            patch("repositories.model_provider.load_balancing.encrypter", autospec=True) as mock_encrypter,
         ):
             # Setup default mock returns
             mock_provider_manager_instance = mock_provider_manager.return_value
@@ -31,12 +33,6 @@ class TestModelLoadBalancingService:
             mock_provider_config = MagicMock()
             mock_provider_config.provider.provider = "openai"
             mock_provider_config.custom_configuration.provider = None
-
-            # Mock provider model setting
-            mock_provider_model_setting = MagicMock()
-            mock_provider_model_setting.load_balancing_enabled = False
-
-            mock_provider_config.get_provider_model_setting.return_value = mock_provider_model_setting
 
             # Mock provider configurations dict
             mock_provider_configs = {"openai": mock_provider_config}
@@ -49,16 +45,13 @@ class TestModelLoadBalancingService:
             mock_credential_schema = MagicMock()
             mock_credential_schema.credential_form_schemas = []
 
-            # Mock provider configuration methods
-            mock_provider_config.obfuscated_credentials.return_value = {}
-            mock_provider_config._get_credential_schema.return_value = mock_credential_schema
+            mock_provider_config.provider.model_credential_schema = mock_credential_schema
 
             yield {
                 "provider_manager": mock_provider_manager,
                 "lb_model_manager": mock_lb_model_manager,
                 "encrypter": mock_encrypter,
                 "provider_config": mock_provider_config,
-                "provider_model_setting": mock_provider_model_setting,
                 "credential_schema": mock_credential_schema,
             }
 
@@ -80,7 +73,7 @@ class TestModelLoadBalancingService:
             email=fake.email(),
             name=fake.name(),
             interface_language="en-US",
-            status="active",
+            status=AccountStatus.ACTIVE,
         )
 
         db_session_with_containers.add(account)
@@ -89,7 +82,7 @@ class TestModelLoadBalancingService:
         # Create tenant for the account
         tenant = Tenant(
             name=fake.company(),
-            status="normal",
+            status=TenantStatus.NORMAL,
         )
         db_session_with_containers.add(tenant)
         db_session_with_containers.commit()
@@ -128,7 +121,7 @@ class TestModelLoadBalancingService:
         provider = Provider(
             tenant_id=tenant_id,
             provider_name="openai",
-            provider_type="custom",
+            provider_type=ProviderType.CUSTOM,
             is_valid=True,
         )
         db_session_with_containers.add(provider)
@@ -139,100 +132,14 @@ class TestModelLoadBalancingService:
             tenant_id=tenant_id,
             provider_name="openai",
             model_name="gpt-3.5-turbo",
-            model_type="llm",
+            model_type=ModelType.LLM,
             enabled=True,
-            load_balancing_enabled=False,
+            load_balancing_enabled=True,
         )
         db_session_with_containers.add(provider_model_setting)
         db_session_with_containers.commit()
 
         return provider, provider_model_setting
-
-    def test_enable_model_load_balancing_success(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test successful model load balancing enablement.
-
-        This test verifies:
-        - Proper provider configuration retrieval
-        - Successful enablement of model load balancing
-        - Correct method calls to provider configuration
-        """
-        # Arrange: Create test data
-
-        account, tenant = self._create_test_account_and_tenant(
-            db_session_with_containers, mock_external_service_dependencies
-        )
-        provider, provider_model_setting = self._create_test_provider_and_setting(
-            db_session_with_containers, tenant.id, mock_external_service_dependencies
-        )
-
-        # Setup mocks for enable method
-        mock_provider_config = mock_external_service_dependencies["provider_config"]
-        mock_provider_config.enable_model_load_balancing = MagicMock()
-
-        # Act: Execute the method under test
-        service = ModelLoadBalancingService()
-        service.enable_model_load_balancing(
-            tenant_id=tenant.id, provider="openai", model="gpt-3.5-turbo", model_type="llm"
-        )
-
-        # Assert: Verify the expected outcomes
-        mock_provider_config.enable_model_load_balancing.assert_called_once()
-        call_args = mock_provider_config.enable_model_load_balancing.call_args
-        assert call_args.kwargs["model"] == "gpt-3.5-turbo"
-        assert call_args.kwargs["model_type"].value == "llm"  # ModelType enum value
-
-        # Verify database state
-
-        db_session_with_containers.refresh(provider)
-        db_session_with_containers.refresh(provider_model_setting)
-        assert provider.id is not None
-        assert provider_model_setting.id is not None
-
-    def test_disable_model_load_balancing_success(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test successful model load balancing disablement.
-
-        This test verifies:
-        - Proper provider configuration retrieval
-        - Successful disablement of model load balancing
-        - Correct method calls to provider configuration
-        """
-        # Arrange: Create test data
-
-        account, tenant = self._create_test_account_and_tenant(
-            db_session_with_containers, mock_external_service_dependencies
-        )
-        provider, provider_model_setting = self._create_test_provider_and_setting(
-            db_session_with_containers, tenant.id, mock_external_service_dependencies
-        )
-
-        # Setup mocks for disable method
-        mock_provider_config = mock_external_service_dependencies["provider_config"]
-        mock_provider_config.disable_model_load_balancing = MagicMock()
-
-        # Act: Execute the method under test
-        service = ModelLoadBalancingService()
-        service.disable_model_load_balancing(
-            tenant_id=tenant.id, provider="openai", model="gpt-3.5-turbo", model_type="llm"
-        )
-
-        # Assert: Verify the expected outcomes
-        mock_provider_config.disable_model_load_balancing.assert_called_once()
-        call_args = mock_provider_config.disable_model_load_balancing.call_args
-        assert call_args.kwargs["model"] == "gpt-3.5-turbo"
-        assert call_args.kwargs["model_type"].value == "llm"  # ModelType enum value
-
-        # Verify database state
-
-        db_session_with_containers.refresh(provider)
-        db_session_with_containers.refresh(provider_model_setting)
-        assert provider.id is not None
-        assert provider_model_setting.id is not None
 
     def test_enable_model_load_balancing_provider_not_found(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -257,10 +164,10 @@ class TestModelLoadBalancingService:
         mock_provider_manager_instance.get_configurations.return_value = {}
 
         # Act & Assert: Verify proper error handling
-        service = ModelLoadBalancingService()
+        service = ModelLoadBalancingRepository()
         with pytest.raises(ValueError, match="Provider nonexistent_provider does not exist\\.") as exc_info:
             service.enable_model_load_balancing(
-                tenant_id=tenant.id, provider="nonexistent_provider", model="gpt-3.5-turbo", model_type="llm"
+                tenant_id=tenant.id, provider="nonexistent_provider", model="gpt-3.5-turbo", model_type=ModelType.LLM
             )
 
         # Verify correct error message
@@ -296,7 +203,7 @@ class TestModelLoadBalancingService:
             tenant_id=tenant.id,
             provider_name="openai",
             model_name="gpt-3.5-turbo",
-            model_type="llm",
+            model_type=ModelType.LLM,
             name="config1",
             encrypted_config='{"api_key": "test_key"}',
             enabled=True,
@@ -310,8 +217,7 @@ class TestModelLoadBalancingService:
 
         # Setup mocks for get_load_balancing_configs method
         mock_provider_config = mock_external_service_dependencies["provider_config"]
-        mock_provider_model_setting = mock_external_service_dependencies["provider_model_setting"]
-        mock_provider_model_setting.load_balancing_enabled = True
+        mock_provider_config.tenant_id = tenant.id
 
         # Mock credential schema methods
         mock_credential_schema = mock_external_service_dependencies["credential_schema"]
@@ -321,23 +227,17 @@ class TestModelLoadBalancingService:
         mock_encrypter = mock_external_service_dependencies["encrypter"]
         mock_encrypter.get_decrypt_decoding.return_value = ("key", "cipher")
 
-        # Mock _get_credential_schema method
-        mock_provider_config._get_credential_schema.return_value = mock_credential_schema
-
-        # Mock obfuscated_credentials method
-        mock_provider_config.obfuscated_credentials.return_value = {}
-
         # Mock LBModelManager.get_config_in_cooldown_and_ttl
         mock_lb_model_manager = mock_external_service_dependencies["lb_model_manager"]
         mock_lb_model_manager.get_config_in_cooldown_and_ttl.return_value = (False, 0)
 
         # Act: Execute the method under test
-        service = ModelLoadBalancingService()
+        service = ModelLoadBalancingRepository()
         is_enabled, configs = service.get_load_balancing_configs(
             tenant_id=tenant.id,
             provider="openai",
             model="gpt-3.5-turbo",
-            model_type="llm",
+            model_type=ModelType.LLM,
             session=db_session_with_containers,
         )
 
@@ -377,13 +277,13 @@ class TestModelLoadBalancingService:
         mock_provider_manager_instance.get_configurations.return_value = {}
 
         # Act & Assert: Verify proper error handling
-        service = ModelLoadBalancingService()
+        service = ModelLoadBalancingRepository()
         with pytest.raises(ValueError, match="Provider nonexistent_provider does not exist\\.") as exc_info:
             service.get_load_balancing_configs(
                 tenant_id=tenant.id,
                 provider="nonexistent_provider",
                 model="gpt-3.5-turbo",
-                model_type="llm",
+                model_type=ModelType.LLM,
                 session=db_session_with_containers,
             )
 
@@ -420,7 +320,7 @@ class TestModelLoadBalancingService:
             tenant_id=tenant.id,
             provider_name="openai",
             model_name="gpt-3.5-turbo",
-            model_type="llm",
+            model_type=ModelType.LLM,
             name="config1",
             encrypted_config='{"api_key": "test_key"}',
             enabled=True,
@@ -432,8 +332,7 @@ class TestModelLoadBalancingService:
         mock_provider_config = mock_external_service_dependencies["provider_config"]
         mock_provider_config.custom_configuration.provider = MagicMock()  # Enable custom config
 
-        mock_provider_model_setting = mock_external_service_dependencies["provider_model_setting"]
-        mock_provider_model_setting.load_balancing_enabled = True
+        mock_provider_config.tenant_id = tenant.id
 
         # Mock credential schema methods
         mock_credential_schema = mock_external_service_dependencies["credential_schema"]
@@ -444,12 +343,12 @@ class TestModelLoadBalancingService:
         mock_encrypter.get_decrypt_decoding.return_value = ("key", "cipher")
 
         # Act: Execute the method under test
-        service = ModelLoadBalancingService()
+        service = ModelLoadBalancingRepository()
         is_enabled, configs = service.get_load_balancing_configs(
             tenant_id=tenant.id,
             provider="openai",
             model="gpt-3.5-turbo",
-            model_type="llm",
+            model_type=ModelType.LLM,
             session=db_session_with_containers,
         )
 

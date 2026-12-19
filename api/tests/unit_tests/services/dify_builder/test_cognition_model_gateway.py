@@ -4,9 +4,9 @@ from typing import override
 
 import pytest
 
-from core.entities.provider_entities import CustomProviderConfiguration, ModelLoadBalancingConfiguration
 from core.model_manager import LBModelManager
 from domain.dify_builder.models import Actor
+from runtime_contracts.provider_entities import CustomProviderConfiguration, ModelLoadBalancingConfiguration
 from services.dify_builder.application.cognition_policy import CognitionPolicySource
 from services.dify_builder.cognition_model_gateway import NativeCognitionModels
 from tests.helpers.unit.core.model_fixtures import make_model_instance
@@ -56,9 +56,9 @@ def test_configured_custom_model_schema_failure_stays_unknown_without_fallback(
     failure: type[Exception] | None,
 ) -> None:
     from core.entities.provider_configuration import ProviderConfiguration
-    from core.entities.provider_entities import CustomModelConfiguration
     from core.model_manager import ModelInstance, ModelManager
     from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
+    from runtime_contracts.provider_entities import CustomModelConfiguration
     from services.dify_builder.application.cognition_policy import (
         CognitionModel,
         CognitionPolicy,
@@ -128,18 +128,18 @@ def test_hosted_customizable_schema_uncertainty_never_chooses_available_fallback
     failure: type[Exception] | None,
 ) -> None:
     from core.entities.provider_configuration import ProviderConfiguration
-    from core.entities.provider_entities import (
+    from core.model_manager import ModelInstance, ModelManager
+    from enums.provider import ProviderQuotaType
+    from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
+    from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
+    from models.provider import ProviderType
+    from runtime_contracts.provider_entities import (
         ModelSettings,
         QuotaConfiguration,
         QuotaUnit,
         RestrictModel,
         SystemConfiguration,
     )
-    from core.model_manager import ModelInstance, ModelManager
-    from enums.provider import ProviderQuotaType
-    from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
-    from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
-    from models.provider import ProviderType
     from services.dify_builder.application.cognition_policy import (
         CognitionModel,
         CognitionPolicy,

@@ -530,8 +530,8 @@ class MCPToolManageService:
         Returns:
             JSON string of encrypted data
         """
-        from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
         from core.tools.utils.encryption import create_provider_encrypter
+        from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 
         # Create config for secret fields
         config = [BasicProviderConfig(type=ProviderConfigType.SECRET_INPUT, name=field) for field in secret_fields]

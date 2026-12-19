@@ -189,7 +189,7 @@ class AzureKeyVaultKeyProvider(BaseKeyProvider):
             # created -- disabled, deleted, or (if a rotation policy with an expiry was
             # misconfigured despite generate_key_pair()'s warning against it) expired. Every
             # caller of decrypt_token_with_decoding (core/provider_manager.py,
-            # services/model_load_balancing_service.py) already only expects/suppresses
+            # repositories/model_provider/load_balancing.py) already only expects/suppresses
             # ValueError for "this particular credential can't be decrypted right now", so Azure
             # SDK errors must be translated here rather than left to escape as a different type
             # and crash the whole call chain (e.g. building a tenant's full provider

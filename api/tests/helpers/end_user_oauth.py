@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug import Request
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
@@ -25,6 +24,7 @@ from models.enums import CustomizeTokenStrategy
 from models.model import Site
 from models.tools import ToolOAuthTenantClient
 from models.workflow import Workflow
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.end_user_connection_adapters import PublishedConnectionTargetResolver
 from services.end_user_connection_oauth_adapters import (
     PluginConnectionOAuthGateway,

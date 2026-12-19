@@ -7,7 +7,6 @@ import pytest
 from pydantic import BaseModel
 
 from core.credit_usage import CreditUsageAppType
-from core.entities.provider_entities import CustomProviderConfiguration
 from core.evaluation.agent import agent_judge_evaluator
 from core.evaluation.agent.agent_judge_evaluator import (
     AgentLLMJudgeEvaluator,
@@ -41,6 +40,7 @@ from core.evaluation.entities.evaluation_entity import (
 )
 from core.model_context import use_credit_usage_metadata
 from core.model_manager import ModelManager
+from runtime_contracts.provider_entities import CustomProviderConfiguration
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import RecordingProviderManager
 

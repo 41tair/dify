@@ -10,7 +10,6 @@ from flask import Flask
 from sqlalchemy import Connection, Engine, event
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.utils.system_encryption import encrypt_system_params
 from extensions.ext_key_provider import key_provider_manager
 from extensions.ext_storage import storage
@@ -19,6 +18,7 @@ from models.engine import db
 from models.provider_ids import TriggerProviderID
 from models.trigger import TriggerOAuthSystemClient, TriggerOAuthTenantClient
 from repositories.trigger.oauth_client_repository import TriggerOAuthClientRepository
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.trigger.oauth_client_service import (
     TriggerOAuthClientConfigError,

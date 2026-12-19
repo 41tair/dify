@@ -41,7 +41,6 @@ from controllers.openapi.trigger_providers import (
     TriggerProviderSubscriptionsApi,
     _subscription_errors,
 )
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.parameters import PluginParameterOption
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
 from core.tools.entities.common_entities import I18nObject
@@ -53,6 +52,7 @@ from core.trigger.entities.entities import (
 )
 from models.account import TenantAccountRole
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.trigger.api_entities import (
     EventApiEntity,
     SubscriptionBuilderApiEntity,

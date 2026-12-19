@@ -37,14 +37,6 @@ from core.entities.provider_configuration import (
     ProviderModelBundle,
     original_provider_configurate_methods,
 )
-from core.entities.provider_entities import (
-    CustomConfiguration,
-    CustomProviderConfiguration,
-    QuotaConfiguration,
-    QuotaUnit,
-    RestrictModel,
-    SystemConfiguration,
-)
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.plugin.entities.plugin_daemon import PluginDaemonBasicResponse, PluginModelSchemaEntity
 from core.plugin.impl.model import PluginModelClient
@@ -58,6 +50,14 @@ from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, 
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import AppMode
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import (
+    CustomConfiguration,
+    CustomProviderConfiguration,
+    QuotaConfiguration,
+    QuotaUnit,
+    RestrictModel,
+    SystemConfiguration,
+)
 
 TENANT_ID = "tenant_1"
 APP_ID = "app_1"

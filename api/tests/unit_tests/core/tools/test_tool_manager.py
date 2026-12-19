@@ -16,7 +16,6 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -42,6 +41,7 @@ from graphon.runtime import VariablePool
 from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 

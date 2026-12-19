@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from core.entities.provider_entities import ProviderConfig
 from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.provider_entities import ProviderConfig
 from services.trigger.credential_encryption import (
     TriggerProviderCredentialsCache,
     TriggerProviderPropertiesCache,

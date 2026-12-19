@@ -25,14 +25,6 @@ from core.app.llm.quota import (
 from core.credit_usage import CreditUsageAppType
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import (
-    CustomModelConfiguration,
-    ModelSettings,
-    QuotaConfiguration,
-    QuotaUnit,
-    RestrictModel,
-    SystemConfiguration,
-)
 from core.errors.error import ModelCurrentlyNotSupportError, QuotaExceededError
 from core.hosting_configuration import HostingConfiguration
 from core.model_manager import ModelInstance
@@ -45,6 +37,14 @@ from graphon.model_runtime.model_providers.base.text_embedding_model import Text
 from models.enums import ProviderQuotaType as ModelProviderQuotaType
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import (
+    CustomModelConfiguration,
+    ModelSettings,
+    QuotaConfiguration,
+    QuotaUnit,
+    RestrictModel,
+    SystemConfiguration,
+)
 from services.credit_pool_service import FEATURE_KEY_CREDIT_POOL, CreditPoolReservation, CreditPoolReservationState
 from tests.helpers.unit.core.model_fixtures import make_model_config
 

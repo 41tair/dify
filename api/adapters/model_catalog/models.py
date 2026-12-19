@@ -7,19 +7,20 @@ from typing import override
 
 from pydantic import BaseModel, Field
 
+from configs import dify_config
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, _exhausted_hosted_credit_fallback
-from core.entities.provider_entities import (
-    ModelSettings,
-    QuotaConfiguration,
-    RestrictModel,
-    current_quota_configuration,
-)
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from models.enums import CredentialSourceType
 from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import (
+    ModelSettings,
+    QuotaConfiguration,
+    RestrictModel,
+    current_quota_configuration,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,9 @@ def get_provider_models(
         )
         if model is None and (quota := _exhausted_hosted_credit_fallback(configuration)) is not None:
             candidates = quota.allowed_model_names or {schema.model for schema in provider_schema.models}
-            hosted_names = {name for name in candidates if quota.hosted_credit_cost(name) == 0}
+            hosted_names = {
+                name for name in candidates if quota.hosted_credit_cost(name, dify_config.get_model_credits) == 0
+            }
             if hosted_names:
                 hosted = {
                     (entry.model_type, entry.model): entry
@@ -121,7 +124,7 @@ def _get_system_provider_models(
         if allowed_names is not None:
             if schema.model not in allowed_names:
                 status = ModelStatus.NO_PERMISSION
-            elif not quota.is_valid and quota.hosted_credit_cost(schema.model) != 0:
+            elif not quota.is_valid and quota.hosted_credit_cost(schema.model, dify_config.get_model_credits) != 0:
                 status = ModelStatus.QUOTA_EXCEEDED
         entries.append(
             ModelWithProviderEntity(

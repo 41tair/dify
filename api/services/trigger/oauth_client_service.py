@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
-from core.entities.provider_entities import ProviderConfig
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import EncryptionError, decrypt_system_params
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 
 

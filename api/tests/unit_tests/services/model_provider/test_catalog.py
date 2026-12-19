@@ -18,10 +18,6 @@ from core.entities.model_entities import (
     ModelStatus,
     ModelWithProviderEntity,
 )
-from core.entities.provider_entities import (
-    CredentialConfiguration,
-    CustomModelConfiguration,
-)
 from core.hosting_configuration import FreeHostingQuota, HostingConfiguration, HostingProvider, TrialHostingQuota
 from core.plugin.entities.plugin import PluginInstallationSource
 from enums import CloudPlan, DeploymentEdition
@@ -47,6 +43,10 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from repositories.credentials.query_repository import CredentialQueryRepository
+from runtime_contracts.provider_entities import (
+    CredentialConfiguration,
+    CustomModelConfiguration,
+)
 from services.billing_client import billing
 from services.billing_service import BillingService
 from services.entities.model_provider_entities import PluginModelProviderBinding, ProviderSummaryState

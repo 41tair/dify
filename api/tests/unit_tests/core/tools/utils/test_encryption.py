@@ -3,13 +3,13 @@ from unittest.mock import patch
 
 import pytest
 
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfig, ProviderConfigType
 from core.helper.provider_cache import NoOpProviderCredentialCache, SingletonProviderCredentialsCache
 from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin, ToolProviderIdentity
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_tool_provider_encrypter
+from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfig, ProviderConfigType
 
 
 @pytest.fixture

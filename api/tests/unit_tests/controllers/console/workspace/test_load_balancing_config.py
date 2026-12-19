@@ -6,9 +6,9 @@ import builtins
 import importlib
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import ModuleType
-from unittest.mock import ANY, MagicMock, create_autospec
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from flask import Flask, g
@@ -26,9 +26,9 @@ from controllers.console.workspace.load_balancing_config import (
 )
 from controllers.console.wraps import _is_setup_completed
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.entities.provider_entities import (
@@ -42,6 +42,7 @@ from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
 from graphon.model_runtime.protocols.provider_runtime import ModelProviderRuntime
 from graphon.model_runtime.protocols.runtime import ModelRuntime
+from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
 
 if not hasattr(builtins, "MethodView"):
     builtins.MethodView = MethodView  # type: ignore[attr-defined]
@@ -50,9 +51,9 @@ from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import DifySetup
 from models.provider import LoadBalancingModelConfig, ProviderType
 from models.provider_ids import ModelProviderID
-from services.model_load_balancing_service import (
+from repositories.model_provider.load_balancing import (
     LoadBalancingCredentials,
-    ModelLoadBalancingService,
+    ModelLoadBalancingRepository,
     encrypter_token_cipher,
 )
 from tests.helpers.unit.config_override import config_overrides_context
@@ -106,7 +107,9 @@ def _prepare_context(
 
     monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: (user, "tenant-123"))
     mock_service = MagicMock()
-    monkeypatch.setattr(module, "ModelLoadBalancingService", lambda: mock_service)
+    graph = MagicMock()
+    graph.model_settings.balancing = mock_service
+    monkeypatch.setattr(module, "application_services", lambda: graph)
     return mock_service
 
 
@@ -133,11 +136,10 @@ def test_validate_credentials_success(
         model="gpt-4o",
         model_type=ModelType.LLM,
         credentials={"api_key": "sk-***"},
-        session=ANY,
     )
     call_args = service.validate_load_balancing_credentials.call_args
     assert call_args is not None
-    assert isinstance(call_args.kwargs["session"], Session)
+    assert "session" not in call_args.kwargs
 
 
 def test_validate_credentials_returns_error_message(
@@ -192,12 +194,11 @@ def test_validate_credentials_with_config_id(
         model="gpt-4o",
         model_type=ModelType.LLM,
         credentials={"api_key": "sk-***"},
-        session=ANY,
         config_id="cfg-1",
     )
     call_args = service.validate_load_balancing_credentials.call_args
     assert call_args is not None
-    assert isinstance(call_args.kwargs["session"], Session)
+    assert "session" not in call_args.kwargs
 
 
 class _CredentialValidationRuntime:
@@ -245,11 +246,14 @@ class _CredentialValidationRuntime:
 class _ConfigSessionContext:
     tenant_id: str
     owner_account: Account
-    service: ModelLoadBalancingService
+    service: ModelLoadBalancingRepository
 
 
 @pytest.fixture
 def config_session_context(
+    app: Flask,
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[_ConfigSessionContext]:
     with config_overrides_context(LOGIN_DISABLED=True):
@@ -315,12 +319,20 @@ def config_session_context(
             encrypt_token=lambda _tenant_id, token: f"enc-{token}",
             decrypt_token=lambda _tenant_id, token: token.removeprefix("enc-"),
         )
-        service = ModelLoadBalancingService(
+        service = ModelLoadBalancingRepository(
             provider_manager=manager,
             model_assembly=assembly,
             token_cipher=token_cipher,
         )
 
+        monkeypatch.setitem(
+            app.extensions,
+            "application_services",
+            replace(
+                application_service_graph,
+                model_settings=replace(application_service_graph.model_settings, balancing=service),
+            ),
+        )
         try:
             yield _ConfigSessionContext(
                 tenant_id=tenant.id,
@@ -364,9 +376,7 @@ class TestLoadBalancingConfigSessionBoundary:
             json=payload.model_dump(mode="json"),
         ):
             g._login_user = config_session_context.owner_account
-            response = LoadBalancingConfigCredentialsValidateApi(
-                model_load_balancing_service=config_session_context.service,
-            ).post(provider="openai", config_id=config_id)
+            response = LoadBalancingConfigCredentialsValidateApi().post(provider="openai", config_id=config_id)
 
         parsed = LoadBalancingCredentialValidateResponse.model_validate(response)
         assert parsed.result == "success"
@@ -396,8 +406,6 @@ class TestLoadBalancingConfigSessionBoundary:
             json=payload.model_dump(mode="json"),
         ):
             g._login_user = config_session_context.owner_account
-            api = LoadBalancingConfigCredentialsValidateApi(
-                model_load_balancing_service=config_session_context.service,
-            )
+            api = LoadBalancingConfigCredentialsValidateApi()
             with pytest.raises(ValueError, match="Load balancing config missing-cfg does not exist"):
                 api.post(provider="openai", config_id="missing-cfg")

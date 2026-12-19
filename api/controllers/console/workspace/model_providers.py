@@ -1,5 +1,5 @@
 import io
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
 
 from flask import send_file
@@ -26,14 +26,18 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.helper import dump_response, uuid_value
 from libs.login import login_required
-from models import Account
-from services.billing_service import BillingService
 from services.entities.model_provider_entities import (
     ModelProviderPluginSummaryResponse,
     ModelProviderSummaryResponse,
     ProviderResponse,
 )
-from services.model_provider.service import ModelProviderService
+
+
+class CheckoutActor(Protocol):
+    @property
+    def id(self) -> str: ...
+    @property
+    def email(self) -> str: ...
 
 
 class ParserModelList(BaseModel):
@@ -217,7 +221,7 @@ class ModelProviderCredentialApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserCredentialId)
     def get(self, args: ParserCredentialId, tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
+        model_provider_service = application_services().model_settings.providers
         # if credential_id is not provided, return current used credential
         credentials = model_provider_service.get_provider_credential(
             tenant_id=tenant_id, provider=provider, credential_id=args.credential_id
@@ -235,7 +239,7 @@ class ModelProviderCredentialApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserCredentialCreate)
     def post(self, args: ParserCredentialCreate, current_tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
+        model_provider_service = application_services().model_settings.providers
 
         try:
             model_provider_service.create_provider_credential(
@@ -259,7 +263,7 @@ class ModelProviderCredentialApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserCredentialUpdate)
     def put(self, args: ParserCredentialUpdate, current_tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
+        model_provider_service = application_services().model_settings.providers
 
         try:
             model_provider_service.update_provider_credential(
@@ -284,7 +288,7 @@ class ModelProviderCredentialApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserCredentialDelete)
     def delete(self, args: ParserCredentialDelete, current_tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
+        model_provider_service = application_services().model_settings.providers
         model_provider_service.remove_provider_credential(
             tenant_id=current_tenant_id, provider=provider, credential_id=args.credential_id
         )
@@ -304,7 +308,7 @@ class ModelProviderCredentialSwitchApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserCredentialSwitch)
     def post(self, args: ParserCredentialSwitch, current_tenant_id: str, provider: str):
-        service = ModelProviderService()
+        service = application_services().model_settings.providers
         service.switch_active_provider_credential(
             tenant_id=current_tenant_id,
             provider=provider,
@@ -329,7 +333,7 @@ class ModelProviderValidateApi(Resource):
     def post(self, args: ParserCredentialValidate, current_tenant_id: str, provider: str):
         tenant_id = current_tenant_id
 
-        model_provider_service = ModelProviderService()
+        model_provider_service = application_services().model_settings.providers
 
         result = True
         error = ""
@@ -385,7 +389,7 @@ class PreferredProviderTypeUpdateApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserPreferredProviderType)
     def post(self, args: ParserPreferredProviderType, tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
+        model_provider_service = application_services().model_settings.providers
         model_provider_service.switch_preferred_provider(
             tenant_id=tenant_id, provider=provider, preferred_provider_type=args.preferred_provider_type
         )
@@ -407,14 +411,8 @@ class ModelProviderPaymentCheckoutUrlApi(Resource):
     @account_initialization_required
     @with_current_user
     @with_current_tenant_id
-    def get(self, current_tenant_id: str, current_user: Account, provider: str):
-        if provider != "anthropic":
-            raise ValueError(f"provider name {provider} is invalid")
-        # pyrefly: ignore [deprecated]
-        link = BillingService.get_model_provider_payment_link(
-            provider_name=provider,
-            tenant_id=current_tenant_id,
-            account_id=current_user.id,
-            prefilled_email=current_user.email,
+    def get(self, current_tenant_id: str, current_user: CheckoutActor, provider: str):
+        link = application_services().model_settings.checkout(
+            current_tenant_id, current_user.id, current_user.email, provider
         )
-        return dump_response(ModelProviderPaymentCheckoutUrlResponse, {"payment_link": link.url})
+        return dump_response(ModelProviderPaymentCheckoutUrlResponse, {"payment_link": link})

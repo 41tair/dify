@@ -5,7 +5,6 @@ from collections import defaultdict
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.provider_entities import CredentialConfiguration
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider import (
@@ -18,6 +17,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import CredentialConfiguration
 from services.entities.model_provider_entities import ProviderSummaryState
 
 

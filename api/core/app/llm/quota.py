@@ -24,7 +24,6 @@ from core.credit_usage import (
 )
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
-from core.entities.provider_entities import QuotaUnit
 from core.errors.error import QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
@@ -35,6 +34,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import QuotaUnit
 from services.credit_pool_service import (
     CREDIT_USAGE_APP_TYPE_META_KEY,
     CREDIT_USAGE_CREATED_BY_META_KEY,
@@ -185,7 +185,7 @@ def reserve_model_quota_for_configuration(
 
     quota_configuration = provider_configuration.require_current_system_quota()
 
-    credit_cost = quota_configuration.hosted_credit_cost(model)
+    credit_cost = quota_configuration.hosted_credit_cost(model, dify_config.get_model_credits)
     if credit_cost == 0:
         provider_configuration.require_enabled_system_model(model_type, model)
         reservation.quota_unit = QuotaUnit.CREDITS
@@ -265,7 +265,7 @@ def ensure_llm_quota_available_for_model(*, tenant_id: str, provider: str, model
         return
 
     quota = provider_configuration.require_current_system_quota()
-    if quota.hosted_credit_cost(model) == 0:
+    if quota.hosted_credit_cost(model, dify_config.get_model_credits) == 0:
         return
 
     provider_model = provider_configuration.get_provider_model(

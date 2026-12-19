@@ -18,7 +18,6 @@ from pydantic import (
 )
 from typing_extensions import TypedDict
 
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities import OAuthSchema
 from core.plugin.entities.parameters import (
     MCPServerParameterType,
@@ -31,6 +30,7 @@ from core.plugin.entities.parameters import (
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.constants import TOOL_SELECTOR_MODEL_IDENTITY
+from runtime_contracts.provider_entities import ProviderConfig
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 

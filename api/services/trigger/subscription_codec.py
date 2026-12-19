@@ -1,8 +1,8 @@
 """Adapt existing provider encryption to the subscription service's codec port."""
 
-from core.entities.provider_entities import BasicProviderConfig
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import create_provider_encrypter
+from runtime_contracts.provider_entities import BasicProviderConfig
 from services.trigger.subscription_service import TriggerSubscriptionCipher
 
 

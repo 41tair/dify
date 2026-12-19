@@ -256,7 +256,7 @@ def test_decrypt_translates_disabled_key_version_into_value_error() -> None:
     """
     A specific key_version can become unusable after a credential was encrypted (disabled,
     deleted, or expired in Key Vault). Callers of decrypt_token_with_decoding
-    (core/provider_manager.py, services/model_load_balancing_service.py) only catch ValueError
+    (core/provider_manager.py, repositories/model_provider/load_balancing.py) only catch ValueError
     for "this credential can't be decrypted right now" -- if the underlying Azure SDK error
     leaked through untranslated, it would crash the whole call chain (e.g. building a tenant's
     full provider configuration just to create an unrelated new credential).

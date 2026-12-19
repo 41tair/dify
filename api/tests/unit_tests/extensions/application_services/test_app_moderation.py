@@ -47,7 +47,6 @@ from core.app.entities.task_entities import (
 )
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.entities.provider_entities import QuotaConfiguration, QuotaUnit
 from core.helper import ssrf_proxy as ssrf_module
 from core.model_manager import ModelInstance
 from core.moderation.base import ModerationAction, ModerationInputsResult, ModerationOutputsResult
@@ -76,6 +75,7 @@ from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
 from models.provider import ProviderType
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.provider_entities import QuotaConfiguration, QuotaUnit
 from services.moderation_adapters import LLMModerationGuard
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,

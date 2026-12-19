@@ -29,10 +29,10 @@ from controllers.console.workspace.endpoint import (
     LegacyEndpointUpdatePayload,
 )
 from controllers.console.wraps import RBACPermission
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.endpoint import EndpointEntityWithInstance, EndpointProviderDeclaration
 from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginPermissionDeniedError
 from libs.external_api import ExternalApi
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 

@@ -4,8 +4,8 @@ from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
 from configs import dify_config
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.base import BasePluginEntity
+from runtime_contracts.provider_entities import ProviderConfig
 
 
 class EndpointDeclaration(BaseModel):

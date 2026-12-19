@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field, ValidationInfo, field_serializer, field_v
 from yarl import URL
 
 from configs import dify_config
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities import OAuthSchema
 from core.plugin.entities.parameters import (
     PluginParameter,
@@ -24,6 +23,7 @@ from core.plugin.entities.parameters import (
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
+from runtime_contracts.provider_entities import ProviderConfig
 
 
 class DatasourceProviderType(enum.StrEnum):

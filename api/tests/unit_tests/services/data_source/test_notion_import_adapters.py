@@ -11,7 +11,6 @@ from core.datasource.entities.datasource_entities import (
     OnlineDocumentPagesMessage,
 )
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import encrypter
 from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
@@ -20,6 +19,7 @@ from core.rag.models.document import Document
 from extensions.application_services.data_sources import build_data_source_credentials
 from models.enums import PermissionEnum
 from models.oauth import DatasourceProvider
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.data_source.credential_gateway import (
     ActorAwareDatasourceCredentialGateway,
     DatasourceCredentialNotFoundError,

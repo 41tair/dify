@@ -50,11 +50,11 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceRole,
     workspace_write_guards,
 )
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
 from core.trigger.entities.entities import EventParameter
 from extensions.ext_application_services import application_services
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig
 from services.trigger.api_entities import TriggerProviderApiEntity, TriggerProviderSubscriptionApiEntity
 from services.trigger.builder_entities import SubscriptionBuilderUpdater, TriggerCreationMethod
 from services.trigger.subscription_service import (

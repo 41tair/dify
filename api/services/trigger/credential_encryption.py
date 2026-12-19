@@ -1,10 +1,10 @@
 from collections.abc import Mapping
 from typing import override
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper.provider_cache import ProviderCredentialsCache
 from core.helper.provider_encryption import ProviderConfigCache, ProviderConfigEncrypter, create_provider_encrypter
 from core.plugin.entities.plugin_daemon import CredentialType
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.trigger.plugin_provider import PluginTriggerProvider
 
 

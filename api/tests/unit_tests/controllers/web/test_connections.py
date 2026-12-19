@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth_entities import CredentialCheckResult
 from controllers.web import bp, connections, wraps
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.entities.common_entities import I18nObject
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import EndUserConnection
 from models.model import App, EndUser
 from repositories.web_passport_repository import web_passport_identity
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.entities.passport_entities import WebPassportIdentity
 from tests.helpers.end_user_api_key import ConnectionHarness, TestProviders, make_harness
 
