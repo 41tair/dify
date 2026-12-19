@@ -324,7 +324,7 @@ from services.retention.workflow_run.archive_download_task_cache import Workflow
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
 from services.run_job import RunJobService
-from services.saved_message_service import SavedMessageService
+from services.saved_message_service import SavedMessageStore
 from services.schema_definition_service import SchemaDefinitionService
 from services.setup_service import SetupService
 from services.snippet_generate_service import SnippetGenerateService
@@ -483,7 +483,7 @@ class ApplicationServices:
     recommended_app_queries: RecommendedAppQueryService
     recommended_app_packages: RecommendedAppPackageService
     remote_files: RemoteFileService
-    saved_messages: SavedMessageService
+    saved_messages: SavedMessageStore
     app_tasks: AppTaskControlService
     run_jobs: RunJobService
     file_transfers: FileTransferService
@@ -1184,9 +1184,7 @@ def build_application_services(
         recommended_app_queries=recommended_app_queries,
         recommended_app_packages=recommended_app_packages,
         remote_files=remote_file_service,
-        saved_messages=SavedMessageService(
-            saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
-        ),
+        saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         app_tasks=app_tasks,
         run_jobs=RunJobService(
             store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),

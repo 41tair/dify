@@ -348,3 +348,30 @@ def test_delete_preserves_saved_messages_outside_actor_scope(
     assert [(row.app_id, row.created_by_role, row.created_by) for row in rows] == [
         (saved_app_id, CreatorUserRole(saved_actor.role), saved_actor.id)
     ]
+
+
+def test_stale_bookmark_cannot_bypass_current_ownership(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """An existing bookmark cannot authorize saving a message that now belongs to somebody else."""
+    actor = SavedMessageActor.end_user(_END_USER_ID)
+    with sqlite_session_factory.begin() as session:
+        _persist_app(session)
+        message = _persist_message(
+            session, actor=SavedMessageActor.end_user(str(uuid4())), created_at=datetime(2026, 1, 1)
+        )
+        _save_message(session, app_id=_APP_ID, actor=actor, message_id=message.id)
+    with pytest.raises(MessageNotExistsError):
+        _repository(sqlite_session_factory).save(app_id=_APP_ID, actor=actor, message_id=message.id)
+
+
+def test_delete_clears_duplicate_bookmarks(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """Concurrent saves can leave duplicate rows, but a single removal must clear the visible bookmark."""
+    actor = SavedMessageActor.end_user(_END_USER_ID)
+    with sqlite_session_factory.begin() as session:
+        _persist_app(session)
+        message = _persist_message(session, actor=actor, created_at=datetime(2026, 1, 1))
+        for _ in range(2):
+            _save_message(session, app_id=_APP_ID, actor=actor, message_id=message.id)
+    repository = _repository(sqlite_session_factory)
+    assert len(repository.pagination_by_last_id(app_id=_APP_ID, actor=actor, last_id=None, limit=1).data) == 1
+    repository.delete(app_id=_APP_ID, actor=actor, message_id=message.id)
+    assert repository.pagination_by_last_id(app_id=_APP_ID, actor=actor, last_id=None, limit=1).data == ()
