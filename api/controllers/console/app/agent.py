@@ -2,25 +2,19 @@ from typing import Any
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session
 
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models
-from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.app.wraps import get_app_model
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-)
+from controllers.console.app.admission import console_app_admission
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.wraps import model_validate
+from domain.rbac.permissions import RBACPermission
+from enums.app import AppMode
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import uuid_value
-from libs.login import login_required
-from models.model import App, AppMode
-from services.agent_service import AgentService
+from machinery.context import AppRequestContext, RequestContext
 
 
 class AgentLogQuery(BaseModel):
@@ -81,14 +75,11 @@ class AgentLogApi(Resource):
     @console_ns.doc(params=query_params_from_model(AgentLogQuery))
     @console_ns.response(200, "Agent logs retrieved successfully", console_ns.models[AgentLogResponse.__name__])
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_session(write=False)
-    @get_app_model(mode=[AppMode.AGENT_CHAT])
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())])
+    @console_app_admission(modes=(AppMode.AGENT_CHAT,))
     @model_validate(AgentLogQuery)
-    def get(self, req_data: AgentLogQuery, session: Session, app_model: App):
-        """Get agent logs."""
-
-        return AgentService.get_agent_logs(app_model, req_data.conversation_id, req_data.message_id, session)
+    def get(self, req_data: AgentLogQuery, context: RequestContext, app: AppRequestContext):
+        """Read the validated message log after route permission, visibility and Classic Agent mode checks."""
+        return application_services().apps.classic_logs.get(
+            context, app, conversation_id=req_data.conversation_id, message_id=req_data.message_id
+        )

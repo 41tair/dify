@@ -12,7 +12,6 @@ from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.trigger.client import PluginTriggerClient
-from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.schemas.schema_manager import SchemaManager
@@ -44,6 +43,7 @@ from extensions.application_services.app import (
     build_app_scoped_end_users,
     build_app_services,
     build_service_api_services,
+    build_workflow_test_credentials,
 )
 from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.application_services.authorization_server import (
@@ -234,7 +234,6 @@ from services.end_user_connections.preflight import ConnectionPreflightService
 from services.end_user_connections.runtime import ConnectionRuntimeService
 from services.end_user_connections.selections import ConnectionSelectionService
 from services.enterprise.enterprise_service import EnterpriseService
-from services.enterprise.rbac_service import RBACService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
@@ -366,11 +365,6 @@ from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
 from services.workflow_service import WorkflowService
 from services.workflow_statistic_query_service import WorkflowStatisticQueryService
-from services.workflow_test_credential_adapters import (
-    BuilderTestAccessGateway,
-    DraftTestCredentialPlanner,
-    WorkspaceTestCredentialGateway,
-)
 from services.workflow_test_credentials import WorkflowTestCredentialService
 from services.workspace.gateways import WorkspaceInvitationGateway
 from tasks.annotation.add_annotation_to_index_task import add_annotation_to_index_task
@@ -986,24 +980,8 @@ def build_application_services(
         workflow_composer=workflow_composer,
         runtime_credentials=build_runtime_credentials(credential_queries),
         model_catalog=build_model_catalog(database_client, credential_queries),
-        workflow_test_credentials=WorkflowTestCredentialService(
-            drafts=AppDefinitionQueryRepository(session_factory=database_client),
-            access=BuilderTestAccessGateway(
-                memberships=AppDefinitionQueryRepository(session_factory=database_client),
-                rbac_enabled=dify_config.RBAC_ENABLED,
-                can_run=lambda scope: RBACService.CheckAccess.check(
-                    scope.tenant_id,
-                    scope.account_id,
-                    scene="app_test_and_run",
-                    resource_type="app",
-                    resource_id=scope.app_id,
-                ),
-            ),
-            planner=DraftTestCredentialPlanner(),
-            credentials=WorkspaceTestCredentialGateway(
-                queries=credential_queries,
-                auth=PluginCredentialAuthClient(),
-            ),
+        workflow_test_credentials=build_workflow_test_credentials(
+            definitions=app_definition_repository, queries=credential_queries
         ),
         agent_apps=build_agent_app_services(
             database_client=database_client,

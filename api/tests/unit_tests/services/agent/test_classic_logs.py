@@ -6,21 +6,33 @@ import json
 from datetime import datetime
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session, sessionmaker
 
+from machinery.context import AppRequestContext, RequestContext
 from models import App
 from models.enums import CreatorUserRole
 from models.model import AppMode, AppModelConfig, Conversation, ConversationFromSource, Message, MessageAgentThought
+from repositories.app.console_repository import ConsoleAppRepository
 from services import agent_service
+from services.agent.classic_log_contracts import ClassicLogResult
+from services.agent.classic_logs import ClassicAgentLogs
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_end_user, make_message
 
 _NOW = datetime(2026, 1, 1)
 
 
-def _persist_log(
-    session: Session, monkeypatch: pytest.MonkeyPatch, *, tool_still_configured: bool = False, end_user: bool = False
-) -> App:
+def _read_log(app: App, conversation_id: str, message_id: str, session: Session) -> ClassicLogResult:
+    """Read the persisted log through the production query and tool adapters after App admission."""
+    context = RequestContext("request", None, "account-1", app.tenant_id)
+    scope = AppRequestContext(tenant_id=app.tenant_id, app_id=app.id)
+    logs = ClassicAgentLogs(
+        reader=ConsoleAppRepository(session_factory=sessionmaker(session.get_bind())), tools=agent_service.AgentService
+    )
+    return logs.get(context, scope, conversation_id=conversation_id, message_id=message_id)
+
+
+def _persist_log(session: Session, *, tool_still_configured: bool = False, end_user: bool = False) -> App:
     account = make_account(name="Executor", timezone="UTC")
     config = AppModelConfig(
         app_id="app-1",
@@ -75,7 +87,6 @@ def _persist_log(
         session.add(make_end_user(app_id=app.id, name="Visitor"))
     session.commit()
     session.expire_all()
-    monkeypatch.setattr(agent_service, "current_user", account)
     return app
 
 
@@ -84,7 +95,7 @@ def _persist_log(
 def test_legacy_tool_log_without_provider_metadata_uses_configured_tool_or_blank_icon(
     monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, tool_still_configured: bool, end_user: bool
 ) -> None:
-    app = _persist_log(sqlite_session, monkeypatch, tool_still_configured=tool_still_configured, end_user=end_user)
+    app = _persist_log(sqlite_session, tool_still_configured=tool_still_configured, end_user=end_user)
     calls: list[dict[str, str]] = []
 
     def get_tool_icon(*, tenant_id: str, provider_type: str, provider_id: str) -> str:
@@ -93,7 +104,7 @@ def test_legacy_tool_log_without_provider_metadata_uses_configured_tool_or_blank
 
     monkeypatch.setattr(agent_service.ToolManager, "get_tool_icon", get_tool_icon)
 
-    result = agent_service.AgentService.get_agent_logs(app, "conversation-1", "message-1", sqlite_session)
+    result = _read_log(app, "conversation-1", "message-1", sqlite_session)
 
     assert result["iterations"][0]["tool_calls"][0]["tool_icon"] == ("icon-url" if tool_still_configured else "")
     assert result["meta"]["executor"] == ("Visitor" if end_user else "Executor")
@@ -109,9 +120,9 @@ def test_legacy_tool_log_without_provider_metadata_uses_configured_tool_or_blank
 
 @pytest.mark.parametrize("legacy", [False, True])
 def test_agent_logs_keep_each_call_result_and_fall_back_to_legacy_name_lookup(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, legacy: bool
+    sqlite_session: Session, legacy: bool
 ) -> None:
-    app = _persist_log(sqlite_session, monkeypatch)
+    app = _persist_log(sqlite_session)
     thought = sqlite_session.scalars(select(MessageAgentThought)).one()
     thought.tool = "search;translate;search"
     first = {
@@ -143,7 +154,7 @@ def test_agent_logs_keep_each_call_result_and_fall_back_to_legacy_name_lookup(
     sqlite_session.commit()
     sqlite_session.expire_all()
 
-    result = agent_service.AgentService.get_agent_logs(app, "conversation-1", "message-1", sqlite_session)
+    result = _read_log(app, "conversation-1", "message-1", sqlite_session)
 
     (iteration,) = result["iterations"]
     assert iteration["tool_raw"] == {"inputs": thought.tool_input, "outputs": thought.observation}
@@ -159,24 +170,20 @@ def test_agent_logs_keep_each_call_result_and_fall_back_to_legacy_name_lookup(
 
 
 @pytest.mark.parametrize("missing", ["conversation", "message"])
-def test_agent_logs_reject_missing_records(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, missing: str
-) -> None:
-    app = _persist_log(sqlite_session, monkeypatch)
+def test_agent_logs_reject_missing_records(sqlite_session: Session, missing: str) -> None:
+    app = _persist_log(sqlite_session)
     conversation_id = "missing" if missing == "conversation" else "conversation-1"
     message_id = "missing" if missing == "message" else "message-1"
 
     with pytest.raises(
         ValueError, match="Conversation not found" if missing == "conversation" else "Message not found"
     ):
-        agent_service.AgentService.get_agent_logs(app, conversation_id, message_id, sqlite_session)
+        _read_log(app, conversation_id, message_id, sqlite_session)
 
 
 @pytest.mark.parametrize("foreign", ["conversation", "message"])
-def test_agent_logs_reject_records_outside_the_requested_owner_chain(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, foreign: str
-) -> None:
-    app = _persist_log(sqlite_session, monkeypatch)
+def test_agent_logs_reject_records_outside_the_requested_owner_chain(sqlite_session: Session, foreign: str) -> None:
+    app = _persist_log(sqlite_session)
     other_app = make_app(app_id="other-app")
     other_conversation = make_conversation(
         conversation_id="other-conversation", app_id=other_app.id, from_source=ConversationFromSource.CONSOLE
@@ -197,13 +204,11 @@ def test_agent_logs_reject_records_outside_the_requested_owner_chain(
     with pytest.raises(
         ValueError, match="Conversation not found" if foreign == "conversation" else "Message not found"
     ):
-        agent_service.AgentService.get_agent_logs(app, "conversation-1", "message-1", sqlite_session)
+        _read_log(app, "conversation-1", "message-1", sqlite_session)
 
 
-def test_agent_logs_read_only_the_messages_thoughts_in_position_order(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    app = _persist_log(sqlite_session, monkeypatch)
+def test_agent_logs_read_only_the_messages_thoughts_in_position_order(sqlite_session: Session) -> None:
+    app = _persist_log(sqlite_session)
     other_message = make_message(
         message_id="other-message",
         query="Other",
@@ -229,7 +234,37 @@ def test_agent_logs_read_only_the_messages_thoughts_in_position_order(
     sqlite_session.commit()
     sqlite_session.expire_all()
 
-    result = agent_service.AgentService.get_agent_logs(app, "conversation-1", "message-1", sqlite_session)
+    result = _read_log(app, "conversation-1", "message-1", sqlite_session)
 
     assert [iteration["thought"] for iteration in result["iterations"]] == ["historical thought", "middle", "last"]
     assert result["meta"]["iterations"] == 3
+
+
+def test_icons_resolve_after_log_read_and_use_the_admitted_timezone(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider must see a completed read. The requesting account determines the timezone, not the executor."""
+    app = _persist_log(sqlite_session, tool_still_configured=True)
+    sqlite_session.add(make_account(account_id="viewer", email="viewer@example.com", timezone="Asia/Shanghai"))
+    sqlite_session.commit()
+    factory = sessionmaker(sqlite_session.get_bind())
+    reads: set[Session] = set()
+
+    @event.listens_for(factory, "after_begin")
+    def remember_session(session: Session, *_args: object) -> None:
+        reads.add(session)
+
+    def icon(*, tenant_id: str, provider_type: str, provider_id: str) -> str:
+        assert (tenant_id, provider_type, provider_id) == ("tenant-1", "api", "provider-id")
+        assert len(reads) == 1
+        assert not any(session.in_transaction() for session in reads)
+        return "checked"
+
+    monkeypatch.setattr(agent_service.ToolManager, "get_tool_icon", icon)
+    logs = ClassicAgentLogs(reader=ConsoleAppRepository(session_factory=factory), tools=agent_service.AgentService)
+    context = RequestContext("request", None, "viewer", app.tenant_id)
+    scope = AppRequestContext(tenant_id=app.tenant_id, app_id=app.id)
+    result = logs.get(context, scope, conversation_id="conversation-1", message_id="message-1")
+    assert result["iterations"][0]["tool_calls"][0]["tool_icon"] == "checked"
+    assert result["meta"]["start_time"].endswith("+08:00")
+    assert result["meta"]["executor"] == "Executor"

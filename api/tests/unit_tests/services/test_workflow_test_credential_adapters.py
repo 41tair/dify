@@ -1,12 +1,11 @@
 from collections.abc import Sequence
-from dataclasses import replace
 
 import pytest
 
 from core.tools.__base.tool import Tool
-from services.workflow_test_credential_adapters import BuilderTestAccessGateway, DraftTestCredentialPlanner
+from services.workflow_test_credential_adapters import DraftTestCredentialPlanner
 from services.workflow_test_credentials import TestCredentialError as CredentialError
-from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node
+from tests.helpers.workflow_test_credentials import SCOPE, tool_node
 
 
 def test_container_scope_includes_nested_tools_and_external_authentication_root() -> None:
@@ -45,29 +44,6 @@ def test_production_client_choice_does_not_change_test_credential() -> None:
     node["data"]["end_user_auth"]["oauth_client_type"] = "custom"
     (requirement,) = DraftTestCredentialPlanner().requirements({"nodes": [node]}, "a")
     assert requirement.credential_id == "credential"
-
-
-@pytest.mark.parametrize(
-    ("rbac", "role", "owner", "allowed", "expected"),
-    [
-        (False, "editor", "other", False, True),
-        (False, "normal", "builder", True, False),
-        (True, "normal", "other", False, False),
-        (True, "normal", "other", True, True),
-        (True, "normal", "builder", False, True),
-    ],
-)
-def test_worker_rechecks_current_builder_access(
-    rbac: bool, role: str, owner: str, allowed: bool, expected: bool
-) -> None:
-    harness = BuilderCredentialHarness({"nodes": []})
-    harness.membership = replace(harness.membership, member_role=role, owner_id=owner)
-    query = BuilderTestAccessGateway(memberships=harness, rbac_enabled=rbac, can_run=lambda _scope: allowed)
-    if expected:
-        assert query.require_access(SCOPE) is None
-    else:
-        with pytest.raises(CredentialError):
-            query.require_access(SCOPE)
 
 
 @pytest.mark.parametrize("changed", ["removed", "permission", "type", "credentials"])
