@@ -6,14 +6,9 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from flask import Request
-
 from core.entities.provider_entities import BasicProviderConfig
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.entities.request import (
-    TriggerDispatchResponse,
-    TriggerSubscriptionResponse,
-)
+from core.plugin.entities.request import TriggerSubscriptionResponse
 from core.plugin.impl.trigger import PluginTriggerClient
 from core.plugin.plugin_service import PluginService
 from core.trigger.entities.entities import (
@@ -263,35 +258,6 @@ class PluginTriggerProvider:
         if not event:
             return {}
         return {parameter.name: parameter for parameter in event.parameters}
-
-    def dispatch(
-        self,
-        request: Request,
-        subscription: Subscription,
-        credentials: Mapping[str, object],
-        credential_type: CredentialType,
-    ) -> TriggerDispatchResponse:
-        """
-        Dispatch a trigger through plugin runtime
-
-        :param request: Flask request object
-        :param subscription: Subscription
-        :param credentials: Provider credentials
-        :param credential_type: Credential type
-        :return: Dispatch response with triggers and raw HTTP response
-        """
-        manager = PluginTriggerClient(plugin_unique_identifier=self.plugin_unique_identifier)
-        provider_id: TriggerProviderID = self.get_provider_id()
-
-        response: TriggerDispatchResponse = manager.dispatch_event(
-            tenant_id=self.tenant_id,
-            provider=str(provider_id),
-            subscription=subscription.model_dump(),
-            request=request,
-            credentials=credentials,
-            credential_type=credential_type,
-        )
-        return response
 
     def subscribe_trigger(
         self,

@@ -130,3 +130,45 @@ def test_invalid_persisted_provider_is_load_failure_not_missing_plugin(
     assert response.data == b"Failed to get subscription by endpoint"
     assert response.content_type == "text/html; charset=utf-8"
     assert daemon.requests == []
+
+
+def test_persisted_dispatch_preserves_raw_request_and_binary_response(
+    endpoint_harness: _Harness, daemon: _Daemon
+) -> None:
+    """A valid subscription must dispatch the original bytes and keep repeated plugin headers."""
+    subscription = _add_subscription(endpoint_harness)
+    raw_response = b"HTTP/1.1 202 Accepted\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2\r\n\r\n\xffok"
+    daemon.response_data = {"user_id": "plugin", "events": [], "response": raw_response.hex()}
+    path = f"/triggers/plugin/{subscription.endpoint_id}?challenge=abc?"
+
+    response = Context().run(endpoint_harness.client.post, path, data=b"\x00\xff")
+
+    assert response.status_code == HTTPStatus.ACCEPTED
+    assert response.headers.getlist("Set-Cookie") == ["a=1", "b=2"]
+    assert "Content-Type" not in response.headers
+    assert response.data == b"\xffok"
+    assert [sent.method for sent in daemon.requests] == ["GET", "POST"]
+    assert all(not sent.open_transactions for sent in daemon.requests)
+    sent = daemon.requests[-1]
+    assert sent.path == f"/plugin/{endpoint_harness.tenant_id}/dispatch/trigger/dispatch_event"
+    assert sent.headers["X-Plugin-Unique-Identifier"] == daemon.provider["plugin_unique_identifier"]
+    data = sent.payload["data"]
+    assert isinstance(data, dict)
+    raw_request = data["raw_http_request"]
+    assert isinstance(raw_request, str)
+    assert bytes.fromhex(raw_request).startswith(f"POST {path} HTTP/1.1\r\n".encode())
+    assert bytes.fromhex(raw_request).endswith(b"\r\n\r\n\x00\xff")
+
+
+@pytest.mark.parametrize("encoded", ["invalid-hex", b"invalid-http".hex()])
+def test_malformed_dispatch_response_preserves_daemon_error(
+    endpoint_harness: _Harness, daemon: _Daemon, encoded: str
+) -> None:
+    """A malformed daemon response fails before event publication and exposes no diagnostics."""
+    subscription = _add_subscription(endpoint_harness)
+    daemon.response_data = {"user_id": "plugin", "events": ["push"], "response": encoded}
+
+    response = Context().run(endpoint_harness.client.post, f"/triggers/plugin/{subscription.endpoint_id}")
+
+    assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+    assert response.get_json() == {"error": "Internal server error"}

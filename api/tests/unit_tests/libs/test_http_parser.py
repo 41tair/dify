@@ -1,12 +1,7 @@
 import pytest
-from flask import Request, Response
+from flask import Request
 
-from core.plugin.utils.http_parser import (
-    deserialize_request,
-    deserialize_response,
-    serialize_request,
-    serialize_response,
-)
+from libs.http_parser import deserialize_request, deserialize_response, serialize_request
 
 
 class TestSerializeRequest:
@@ -193,78 +188,15 @@ class TestDeserializeRequest:
         assert restored_request.headers.get("X-Request-Id") == "req-123"
 
 
-class TestSerializeResponse:
-    def test_serialize_simple_response(self) -> None:
-        response = Response("Hello, World!", status=200)
-
-        raw_data = serialize_response(response)
-
-        assert raw_data.startswith(b"HTTP/1.1 200 OK\r\n")
-        assert b"\r\n\r\n" in raw_data
-        assert raw_data.endswith(b"Hello, World!")
-
-    def test_serialize_response_with_headers(self) -> None:
-        response = Response(
-            '{"status": "success"}',
-            status=201,
-            headers={
-                "Content-Type": "application/json",
-                "X-Request-Id": "req-456",
-            },
-        )
-
-        raw_data = serialize_response(response)
-
-        assert b"HTTP/1.1 201 CREATED\r\n" in raw_data
-        assert b"Content-Type: application/json" in raw_data
-        assert b"X-Request-Id: req-456" in raw_data
-        assert raw_data.endswith(b'{"status": "success"}')
-
-    def test_serialize_error_response(self) -> None:
-        response = Response(
-            "Not Found",
-            status=404,
-            headers={"Content-Type": "text/plain"},
-        )
-
-        raw_data = serialize_response(response)
-
-        assert b"HTTP/1.1 404 NOT FOUND\r\n" in raw_data
-        assert b"Content-Type: text/plain" in raw_data
-        assert raw_data.endswith(b"Not Found")
-
-    def test_serialize_response_without_body(self) -> None:
-        response = Response(status=204)  # No Content
-
-        raw_data = serialize_response(response)
-
-        assert b"HTTP/1.1 204 NO CONTENT\r\n" in raw_data
-        assert raw_data.endswith(b"\r\n\r\n")  # Should end with empty line
-
-    def test_serialize_response_with_binary_body(self) -> None:
-        binary_data = b"\x00\x01\x02\x03\x04\x05"
-        response = Response(
-            binary_data,
-            status=200,
-            headers={"Content-Type": "application/octet-stream"},
-        )
-
-        raw_data = serialize_response(response)
-
-        assert b"HTTP/1.1 200 OK\r\n" in raw_data
-        assert b"Content-Type: application/octet-stream" in raw_data
-        assert raw_data.endswith(binary_data)
-
-
 class TestDeserializeResponse:
     def test_deserialize_simple_response(self) -> None:
         raw_data = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 200
-        assert response.get_data() == b"Hello, World!"
-        assert response.headers.get("Content-Type") == "text/plain"
+        assert status == 200
+        assert body_bytes == b"Hello, World!"
+        assert dict(headers).get("Content-Type") == "text/plain"
 
     def test_deserialize_response_with_json(self) -> None:
         body = b'{"result": "success", "data": [1, 2, 3]}'
@@ -276,46 +208,46 @@ class TestDeserializeResponse:
             b"\r\n" + body
         )
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 201
-        assert response.get_data() == body
-        assert response.headers.get("Content-Type") == "application/json"
-        assert response.headers.get("X-Custom-Header") == "test-value"
+        assert status == 201
+        assert body_bytes == body
+        assert dict(headers).get("Content-Type") == "application/json"
+        assert dict(headers).get("X-Custom-Header") == "test-value"
 
     def test_deserialize_error_response(self) -> None:
         raw_data = b"HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n<html><body>Page not found</body></html>"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 404
-        assert response.get_data() == b"<html><body>Page not found</body></html>"
+        assert status == 404
+        assert body_bytes == b"<html><body>Page not found</body></html>"
 
     def test_deserialize_response_without_body(self) -> None:
         raw_data = b"HTTP/1.1 204 No Content\r\n\r\n"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 204
-        assert response.get_data() == b""
+        assert status == 204
+        assert body_bytes == b""
 
     def test_deserialize_response_with_multiline_body(self) -> None:
         body = b"Line 1\r\nLine 2\r\nLine 3"
         raw_data = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n" + body
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 200
-        assert response.get_data() == body
+        assert status == 200
+        assert body_bytes == body
 
     def test_deserialize_response_minimal_status_line(self) -> None:
         # Test with minimal status line (no status text)
         raw_data = b"HTTP/1.1 200\r\n\r\nOK"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 200
-        assert response.get_data() == b"OK"
+        assert status == 200
+        assert body_bytes == b"OK"
 
     def test_deserialize_invalid_status_line(self) -> None:
         raw_data = b"INVALID\r\n\r\n"
@@ -336,24 +268,24 @@ class TestDeserializeResponse:
             b"ok"
         )
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        cookies = response.headers.getlist("Set-Cookie")
+        cookies = [value for name, value in headers if name == "Set-Cookie"]
         assert cookies == [
             "session=abc; Path=/; HttpOnly",
             "tracking=xyz; Path=/; Secure",
         ]
         # Single-valued headers should still be readable normally.
-        assert response.headers.get("Content-Type") == "text/plain"
+        assert dict(headers).get("Content-Type") == "text/plain"
 
     def test_deserialize_response_preserves_duplicate_generic_headers(self) -> None:
         # Any header name (not just Set-Cookie) may legitimately repeat; verify the
         # parser preserves all values rather than overwriting earlier ones.
         raw_data = b"HTTP/1.1 200 OK\r\nX-Custom: first\r\nX-Custom: second\r\n\r\n"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.headers.getlist("X-Custom") == ["first", "second"]
+        assert [value for name, value in headers if name == "X-Custom"] == ["first", "second"]
 
     def test_deserialize_response_does_not_inject_default_content_type(self) -> None:
         # Flask's Response constructor adds a default Content-Type header. When the
@@ -361,34 +293,11 @@ class TestDeserializeResponse:
         # gain one from the framework default.
         raw_data = b"HTTP/1.1 204 No Content\r\nX-Trace-Id: abc\r\n\r\n"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        header_names = [name for name, _ in response.headers.items()]
+        header_names = [name for name, _ in headers]
         assert "Content-Type" not in header_names
-        assert response.headers.get("X-Trace-Id") == "abc"
-
-    def test_roundtrip_response(self) -> None:
-        # Test that serialize -> deserialize produces equivalent response
-        original_response = Response(
-            '{"message": "test"}',
-            status=200,
-            headers={
-                "Content-Type": "application/json",
-                "X-Request-Id": "abc-123",
-                "Cache-Control": "no-cache",
-            },
-        )
-
-        # Serialize and deserialize
-        raw_data = serialize_response(original_response)
-        restored_response = deserialize_response(raw_data)
-
-        # Verify key properties are preserved
-        assert restored_response.status_code == original_response.status_code
-        assert restored_response.get_data() == original_response.get_data()
-        assert restored_response.headers.get("Content-Type") == "application/json"
-        assert restored_response.headers.get("X-Request-Id") == "abc-123"
-        assert restored_response.headers.get("Cache-Control") == "no-cache"
+        assert dict(headers).get("X-Trace-Id") == "abc"
 
 
 class TestEdgeCases:
@@ -403,10 +312,10 @@ class TestEdgeCases:
     def test_response_with_empty_headers(self) -> None:
         raw_data = b"HTTP/1.1 200 OK\r\n\r\nSuccess"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 200
-        assert response.get_data() == b"Success"
+        assert status == 200
+        assert body_bytes == b"Success"
 
     def test_request_with_special_characters_in_path(self) -> None:
         raw_data = b"GET /api/test%20path?key=%26value HTTP/1.1\r\n\r\n"
@@ -420,10 +329,10 @@ class TestEdgeCases:
         binary_body = bytes(range(256))  # All possible byte values
         raw_data = b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n" + binary_body
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 200
-        assert response.get_data() == binary_body
+        assert status == 200
+        assert body_bytes == binary_body
 
     def test_deserialize_request_with_lf_only_newlines(self) -> None:
         raw_data = b"POST /lf-only?x=1 HTTP/1.1\nHost: localhost\nX-Test: yes\n\npayload"
@@ -453,21 +362,21 @@ class TestEdgeCases:
     def test_deserialize_response_with_lf_only_newlines(self) -> None:
         raw_data = b"HTTP/1.1 202 Accepted\nX-Test: yes\n\nbody"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 202
-        assert response.headers.get("X-Test") == "yes"
-        assert response.get_data() == b"body"
+        assert status == 202
+        assert dict(headers).get("X-Test") == "yes"
+        assert body_bytes == b"body"
 
     def test_deserialize_response_without_header_separator_uses_full_input_as_headers(self) -> None:
         raw_data = b"HTTP/1.1 204 No Content\nX-Test: yes\nInvalidHeader\n"
 
-        response = deserialize_response(raw_data)
+        status, headers, body_bytes = deserialize_response(raw_data)
 
-        assert response.status_code == 204
-        assert response.headers.get("X-Test") == "yes"
-        assert response.headers.get("InvalidHeader") is None
-        assert response.get_data() == b""
+        assert status == 204
+        assert dict(headers).get("X-Test") == "yes"
+        assert dict(headers).get("InvalidHeader") is None
+        assert body_bytes == b""
 
     def test_deserialize_response_empty_payload_raises(self) -> None:
         with pytest.raises(ValueError, match="Empty HTTP response"):

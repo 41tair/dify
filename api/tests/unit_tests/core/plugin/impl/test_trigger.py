@@ -177,37 +177,6 @@ class TestPluginTriggerClient:
         ):
             client.validate_provider_credentials("tenant-1", "user-1", "org/plugin/provider", {"k": "v"})
 
-    def test_dispatch_event(self, mocker: MockerFixture) -> None:
-        client = PluginTriggerClient()
-        stream_mock = mocker.patch.object(
-            client,
-            "_request_with_plugin_daemon_response_stream",
-            return_value=iter([SimpleNamespace(user_id="u", events=["e"])]),
-        )
-
-        result = client.dispatch_event(
-            tenant_id="tenant-1",
-            provider="org/plugin/provider",
-            subscription={"id": "sub"},
-            request=_request(),
-            credentials={"token": "x"},
-            credential_type=CredentialType.API_KEY,
-        )
-
-        assert result.user_id == "u"
-        assert stream_mock.call_count == 1
-
-        stream_mock.return_value = iter([])
-        with pytest.raises(ValueError, match="No response received from plugin daemon for dispatch event"):
-            client.dispatch_event(
-                tenant_id="tenant-1",
-                provider="org/plugin/provider",
-                subscription={"id": "sub"},
-                request=_request(),
-                credentials={"token": "x"},
-                credential_type=CredentialType.API_KEY,
-            )
-
     @pytest.mark.parametrize("method_name", ["subscribe", "unsubscribe", "refresh"])
     def test_subscription_operations_success(self, mocker: MockerFixture, method_name: str) -> None:
         client = PluginTriggerClient()

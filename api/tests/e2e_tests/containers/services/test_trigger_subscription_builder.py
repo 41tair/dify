@@ -6,12 +6,11 @@ from threading import Thread
 from uuid import uuid4
 
 import pytest
-from flask import Response, request
 from sqlalchemy import select
 from werkzeug.test import TestResponse
 
+from controllers.trigger.trigger import trigger_endpoint
 from core.plugin.entities.plugin_daemon import CredentialType
-from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
 from models.trigger import TriggerSubscription
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
@@ -192,13 +191,17 @@ def test_missing_builder_does_not_recreate_a_draft(harness: _Harness, daemon: _D
     assert daemon.requests == []
 
 
+# spec: trigger-subscriptions/temporary-endpoint-records-validation-challenges-before-build
 def test_logs_are_owned_and_keep_only_last_ten_requests(harness: _Harness, daemon: _Daemon) -> None:
+    """Send challenges to a real draft and verify its owner sees only the ten newest responses."""
+    harness.app.add_url_rule("/triggers/plugin/<string:endpoint_id>", view_func=trigger_endpoint, methods=["POST"])
     builder = _create(harness, daemon, CredentialType.UNAUTHORIZED)
-    with harness.app.app_context():
-        service = application_services().triggers.builders
-        for index in range(12):
-            with harness.app.test_request_context(f"/triggers/plugin/{builder.id}", method="POST", data=str(index)):
-                service.append_log(builder.id, request, Response(f"response-{index}", status=202))
+    for index in range(12):
+        raw = f"HTTP/1.1 202 Accepted\r\n\r\nresponse-{index}".encode()
+        daemon.response_data = {"user_id": "plugin", "events": [], "response": raw.hex()}
+        challenge = harness.client.post(f"/triggers/plugin/{builder.id}", data=str(index))
+        assert challenge.status_code == HTTPStatus.ACCEPTED
+        assert challenge.data == f"response-{index}".encode()
 
     response = Context().run(harness.call, "GET", url=f"{_BASE}/logs/{builder.id}")
 

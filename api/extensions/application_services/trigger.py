@@ -130,8 +130,9 @@ def build_trigger_services(
         codec=subscription_codec,
         invalidate_cache=delete_cache_for_subscription,
     )
+    builder_store = RedisTriggerSubscriptionBuilderRepository(redis=redis)
     trigger_builders = TriggerSubscriptionBuilderService(
-        builders=RedisTriggerSubscriptionBuilderRepository(redis=redis),
+        builders=builder_store,
         get_provider=provider_loader.get_trigger_provider,
         subscribe=provider_loader.subscribe_trigger,
         create_subscription=trigger_subscription_management.create,
@@ -243,6 +244,7 @@ def build_trigger_services(
         ),
         builders=trigger_builders,
         endpoints=TriggerEndpointService(
+            builders=builder_store,
             subscriptions=subscriptions,
             provider=PluginTriggerEndpointGateway(providers=provider_loader),
             requests=trigger_requests,
