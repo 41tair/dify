@@ -429,6 +429,7 @@ type = forbidden
 source_modules =
     controllers.console.app.completion
     controllers.console.app.workflow
+    controllers.console.app.workflow_debug
     controllers.console.explore.completion
     controllers.console.explore.trial
     controllers.console.snippets.snippet_workflow
