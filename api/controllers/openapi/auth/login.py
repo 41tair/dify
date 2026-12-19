@@ -31,9 +31,13 @@ class Login:
 
     @classmethod
     def account(cls, account_id: str, *, workspace_id: str | None) -> "Login":
-        """Load an existing account, binding only a previously resolved workspace. Reject missing accounts."""
+        """Require a live account even for discovery. Hide scoped membership when an account becomes inactive."""
         account = application_services().accounts.identity.get_account_by_id(account_id, workspace_id=workspace_id)
         if account is None:
+            raise Unauthorized("account not found")
+        if account.status != AccountStatus.ACTIVE:
+            if workspace_id is not None:
+                raise NotFound("workspace not found")
             raise Unauthorized("account not found")
         return cls(account)
 
@@ -49,7 +53,7 @@ class Login:
     def workspace_role(self, workspace_id: str) -> TenantAccountRole:
         """Return an active account's bound role. Hide missing, inactive or unrelated memberships with 404."""
         user = self.user
-        if not isinstance(user, Account) or user.status != AccountStatus.ACTIVE:
+        if not isinstance(user, Account):
             raise NotFound("workspace not found")
         if user.current_tenant_id != workspace_id or user.role is None:
             raise NotFound("workspace not found")

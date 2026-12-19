@@ -545,6 +545,39 @@ def test_pat_authenticates_workspace_business_requests_and_revocation_rejects_ne
     assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 401
 
 
+# spec: openapi-auth/workspace-membership-lost-after-mint
+def test_workspace_detail_hides_lost_membership_before_pat_scope(
+    client: FlaskClient, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """An existing token receives no workspace information after the owner's membership is removed."""
+    account = client.application.config["TEST_BROWSER_ACCOUNT"]
+    workspace = make_tenant(tenant_id=str(uuid4()), name="Owned")
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                workspace,
+                TenantAccountJoin(
+                    tenant_id=workspace.id, account_id=account.id, role=TenantAccountRole.ADMIN, current=True
+                ),
+            ]
+        )
+    token = client.post(BASE, json={"name": "detail", "resource_scope": {"mode": "none"}}).get_json()
+    headers = {"Authorization": f"Bearer {token['secret']}"}
+    path = f"/openapi/v1/workspaces/{workspace.id}"
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200
+    assert response.get_json()["role"] == "admin"
+    with sqlite_session_factory.begin() as session:
+        session.execute(
+            delete(TenantAccountJoin).where(
+                TenantAccountJoin.tenant_id == workspace.id, TenantAccountJoin.account_id == account.id
+            )
+        )
+    refusal = client.get(path, headers=headers)
+    assert refusal.status_code == 404
+    assert refusal.get_json()["message"] == "workspace not found"
+
+
 def test_app_scope_filters_discovery_and_workspace_scope_cannot_bypass_it(
     client: FlaskClient,
     sqlite_session_factory: sessionmaker[Session],

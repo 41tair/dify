@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from constants.oauth_bearer import Scope
@@ -80,7 +80,10 @@ class Admission:
             personal_app_ids=self.personal_app_ids,
             personal_workspace_ids=self.personal_workspace_ids,
         )
-        return IdentityContext(self.subject, caller, self._workspace)
+        workspace = self._workspace
+        if workspace is not None and self._workspace_role is not None:
+            workspace = replace(workspace, role=self._workspace_role.value)
+        return IdentityContext(self.subject, caller, workspace)
 
     @property
     def app_caller(self) -> AppCallerContext:

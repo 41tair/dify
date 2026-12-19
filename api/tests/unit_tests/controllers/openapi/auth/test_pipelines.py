@@ -220,6 +220,26 @@ def test_nested_mount_restores_outer_login_and_logging_identity(app: Flask, hand
         set_identity_context(**original._asdict())
 
 
+def test_nested_discovery_cannot_borrow_an_outer_account(app: Flask) -> None:
+    """An operation without a local caller cannot execute or log as its parent."""
+    login_manager.init_app(app)
+    outer = make_admission(account_subject())
+    account = make_account()
+    outer._caller = Login(account)
+    inner = make_admission(sso_subject())
+    original = get_identity_context()
+    try:
+        with app.test_request_context(), mounted(outer):
+            with mounted(inner):
+                assert get_auth_ctx() is inner.subject.auth
+                assert g._login_user is None
+                assert get_identity_context() == ("", "", "")
+            assert g._login_user is account
+            assert get_identity_context() == ("", account.id, "account")
+    finally:
+        set_identity_context(**original._asdict())
+
+
 @pytest.mark.parametrize("cached_anonymous", [False, True])
 def test_nested_mount_preserves_absent_and_anonymous_flask_logins(app: Flask, cached_anonymous: bool) -> None:
     """A discovery operation without a mounted caller must retain its original Flask cache state."""

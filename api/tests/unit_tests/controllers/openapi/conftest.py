@@ -92,6 +92,7 @@ class AdmittedWorld:
 @pytest.fixture
 def admitted_bearer(
     openapi_app: Flask,
+    account_application_services: ApplicationServices,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
@@ -153,6 +154,7 @@ def admitted_bearer(
     token = admit_for_real(monkeypatch, sqlite_session_factory, auth, token=ADMITTED_TOKEN)
     monkeypatch.setattr(MOUNT, lambda _user: None)
 
+    openapi_app.extensions["application_services"] = account_application_services
     return AdmittedWorld(
         client=openapi_app.test_client(),
         workspace_id=workspace_id,

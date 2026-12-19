@@ -1,74 +1,48 @@
 """User-scoped identity + session endpoints under /openapi/v1/account."""
 
-import builtins
-import sys
-import uuid
-from types import SimpleNamespace
-
 import pytest
 from flask import Flask
-from flask.views import MethodView
 from pydantic import ValidationError
-from werkzeug.exceptions import NotFound
+from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.openapi._models import SessionListQuery
-from controllers.openapi.account import AccountSessionByIdApi, AccountSessionsApi
-from controllers.openapi.auth.admission import IdentityContext
-from machinery.context import AccountRequestContext
-from services.account_errors import AccountSessionNotFoundError
-from services.entities.account_access_entities import AccountSessionPage
-from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission
-
-if not hasattr(builtins, "MethodView"):
-    builtins.MethodView = MethodView  # type: ignore[attr-defined]
+from constants.oauth_bearer import TokenType
+from controllers.openapi._models import SessionListQuery, SessionListResponse
+from controllers.openapi.account import AccountSessionsApi
+from extensions.ext_application_services import ApplicationServices
+from models.oauth import OAuthAccessToken
+from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission, make_auth, seed_token
+from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, openapi_handler
 
 
-@pytest.mark.parametrize("session_id", [str(uuid.uuid4()), "not-a-uuid"], ids=["foreign", "malformed"])
+@pytest.mark.parametrize("foreign", [True, False], ids=["foreign", "malformed"])
 def test_revoke_by_id_hides_a_session_the_caller_does_not_own(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, session_id: str
+    admitted_bearer: AdmittedWorld, sqlite_session_factory: sessionmaker[Session], foreign: bool
 ) -> None:
-    """The access service refuses a token id owned by another account, and a
-    malformed id never reaches it; the route answers 404 either way, not 403,
-    so session ids cannot be probed across accounts.
-    """
-    api = AccountSessionByIdApi()
-    _stub_account_service(monkeypatch)
-    with app.test_request_context(f"/openapi/v1/account/sessions/{session_id}", method="DELETE"):
-        with pytest.raises(NotFound, match="session not found"):
-            api.delete.__handler__(api, _ctx(), session_id=session_id)  # type: ignore[attr-defined]
+    """A foreign device session and a malformed ID return the same 404. The token stays live."""
+    auth = make_auth(TokenType.OAUTH_ACCOUNT)
+    seed_token(sqlite_session_factory, auth)
+    session_id = str(auth.token_id) if foreign else "not-a-uuid"
+    response = admitted_bearer.client.delete(
+        f"/openapi/v1/account/sessions/{session_id}", headers=admitted_bearer.headers
+    )
+    assert response.status_code == 404
+    assert response.get_json()["message"] == "session not found"
+    with sqlite_session_factory() as session:
+        token = session.get(OAuthAccessToken, str(auth.token_id))
+        assert token is not None
+        assert token.revoked_at is None
 
 
-# --- GET /account/sessions query validation. The application service is replaced
-# with a small fake so these exercise only the handler's projection; `__handler__`
-# receives an already-validated query, so the bounds are pinned at the model. ---
-
-_ACCOUNT_MOD = "controllers.openapi.account"
-
-
-def _ctx() -> IdentityContext:
-    return make_admission(account_subject()).identity
-
-
-class _SessionListService:
-    def list_sessions(self, _context: AccountRequestContext, *, page: int, limit: int) -> AccountSessionPage:
-        return AccountSessionPage(page=page, limit=limit, total=0, items=())
-
-    def revoke_session(self, _context: AccountRequestContext, *, token_id: str) -> None:
-        raise AccountSessionNotFoundError(token_id)
-
-
-def _stub_account_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    mod = sys.modules[_ACCOUNT_MOD]
-    services = SimpleNamespace(accounts=SimpleNamespace(access=_SessionListService()))
-    monkeypatch.setattr(mod, "application_services", lambda: services)
-
-
-def test_sessions_list_valid_query_parses_page_and_limit(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A valid page/limit round-trips through SessionListQuery into the response envelope."""
-    api = AccountSessionsApi()
-    _stub_account_service(monkeypatch)
+def test_sessions_list_valid_query_parses_page_and_limit(
+    app: Flask, account_application_services: ApplicationServices
+) -> None:
+    """An account without sessions receives an empty page with the requested bounds."""
+    app.extensions["application_services"] = account_application_services
     with app.test_request_context("/openapi/v1/account/sessions?page=2&limit=5"):
-        result = api.get.__handler__(api, _ctx(), query=SessionListQuery(page=2, limit=5))  # type: ignore[attr-defined]
+        result = openapi_handler(AccountSessionsApi.get)(
+            AccountSessionsApi(), make_admission(account_subject()).identity, query=SessionListQuery(page=2, limit=5)
+        )
+    assert isinstance(result, SessionListResponse)
     assert result.page == 2
     assert result.limit == 5
     assert result.total == 0

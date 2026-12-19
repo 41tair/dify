@@ -6,6 +6,7 @@ from contextvars import Token
 from typing import Any, ClassVar, assert_never, override
 
 from flask import current_app, g, has_app_context, request
+from flask.globals import app_ctx
 from flask_login import user_logged_in
 from werkzeug.exceptions import Forbidden
 
@@ -151,6 +152,10 @@ def mounted(ctx: Admission) -> Generator[None]:
         with _preserve_outer_login() if nested and has_app_context() else nullcontext():
             if user is not None:
                 _mount_flask_login(user)
+            elif nested and has_app_context():
+                # Discovery has no local actor. Prevent lazy loading of an outer operation's login.
+                g._login_user = None
+                set_identity_context()
             yield
     finally:
         reset_auth_ctx(reset_token)
@@ -176,4 +181,4 @@ def _preserve_outer_login() -> Generator[None]:
 def _mount_flask_login(user: Caller) -> None:
     """Install the detached framework user and emit the existing login signal exactly once."""
     current_app.login_manager._update_request_context_with_user(user)  # type: ignore[attr-defined]
-    user_logged_in.send(current_app._get_current_object(), user=user)  # type: ignore[attr-defined]
+    user_logged_in.send(app_ctx.app, user=user)

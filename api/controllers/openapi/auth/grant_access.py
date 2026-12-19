@@ -56,7 +56,7 @@ class CheckGrantWorkspace(Requirement):
     prompt to sign in again, which could not lift it.
     """
 
-    rank = Rank.EARLY
+    rank = Rank.GRANT
 
     @override
     def run(self, ctx: Admission) -> None:

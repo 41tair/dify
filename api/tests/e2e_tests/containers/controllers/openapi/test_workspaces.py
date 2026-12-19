@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 
 from controllers.openapi._models import WorkspaceListQuery
+from controllers.openapi.auth.requirements import WORKSPACE_READ_GUARDS
 from controllers.openapi.workspaces import WorkspaceByIdApi, WorkspacesApi
 from models import Account
 from models.account import TenantAccountRole
@@ -55,7 +56,9 @@ class TestWorkspaceDetail:
         with app.test_request_context(f"/openapi/v1/workspaces/{tenant.id}"):
             detail = vars(api.get)["__handler__"](
                 api,
-                admission_for(account, view_args={"workspace_id": tenant.id}).identity,
+                admission_for(
+                    account, view_args={"workspace_id": tenant.id}, requirements=WORKSPACE_READ_GUARDS
+                ).identity,
                 tenant.id,
             )
 
@@ -79,6 +82,7 @@ class TestWorkspaceDetail:
                     admission_for(
                         outsider,
                         view_args={"workspace_id": someone_elses_ws.id},
+                        requirements=WORKSPACE_READ_GUARDS,
                     ).identity,
                     someone_elses_ws.id,
                 )
