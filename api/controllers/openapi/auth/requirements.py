@@ -64,12 +64,13 @@ from services.system_feature_service import SystemFeatureService
 
 
 class Rank(IntEnum):
-    """Four bands, coarsest first. Ties fall back to declaration order —
+    """Coarsest first. Ties fall back to declaration order —
     endpoint-declared ahead of pipeline-fixed — so `Pipeline.run`'s sort stays
     stable rather than needing every requirement in its own band.
     """
 
     FIRST = 0  # reject the caller before anything touches data
+    GRANT = 5  # constrain a workspace-bound sign-in before checking membership or permissions
     EARLY = 10  # must precede permission checks
     NORMAL = 20  # default - declared order decides
     LAST = 30  # spends a budget, so it runs after every check that refuses without spending

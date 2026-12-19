@@ -2,13 +2,11 @@
 
 Bearer-authed counterparts to the cookie-authed /console/api/workspaces
 endpoints. Account bearers (dfoa_) see every tenant they're a member of.
-External SSO bearers (dfoe_) have no account_id and so see an empty list —
-that matches /openapi/v1/account. Resource access bearers may list only their
-own tenant, without inheriting any account membership or role.
+External SSO bearers cannot list workspaces. Resource access bearers may list
+only their own tenant, without inheriting any account membership or role.
 
-Member management declares both authorization arms; ``RBAC_ENABLED`` picks one.
-``GET /workspaces/<workspace_id>`` deliberately declares neither: it admits any
-account bearer and lets the view's own membership-scoped lookup answer 404.
+Workspace detail requires membership before checking the PAT policy. Member
+management additionally declares both permission checks, selected by RBAC_ENABLED.
 """
 
 from __future__ import annotations
@@ -41,6 +39,7 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.admission import IdentityContext, RouteContractError
 from controllers.openapi.auth.requirements import (
+    WORKSPACE_READ_GUARDS,
     CheckRBACPermission,
     CheckScope,
     CheckSubject,
@@ -122,14 +121,14 @@ class WorkspaceByIdApi(Resource):
             Example(title="Show the pinned workspace", input={}),
             Example(title="Show another workspace by id", input={"workspace_id": "<workspace_id>"}),
         ),
-        requirements=(CheckSubject(allowed=(AccountSubject,)), CheckScope(Scope.WORKSPACE_READ)),
+        requirements=WORKSPACE_READ_GUARDS,
         returns=(200, WorkspaceDetailResponse, "Workspace detail"),
     )
     def get(self, ctx: IdentityContext, workspace_id: str):
-        row = application_services().workspaces.management.find_membership(str(ctx.subject.account_id), workspace_id)
-        if row is None:
+        # Use the membership snapshot admitted for this path. An unresolved role must not expose details.
+        row = ctx.workspace
+        if row is None or row.role is None or UUID(row.id) != UUID(workspace_id):
             raise NotFound("workspace not found")
-
         return _workspace_detail(row)
 
 

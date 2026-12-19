@@ -9,32 +9,25 @@ Coverage:
 - Response shape matches the Pydantic models
 - Invitations persist through the application service and its repositories
 
-Auth is not exercised here: `@endpoint` resolves the `Context` before the
-handler runs, and the allow/deny answers live in `test_auth_matrix.py`. Body
-tests call `__handler__` — the one seam — with a real `Context` over the test
-database. The 422 tests cannot use it, because `@accepts` sits inside the guard
-and `__handler__` is below it; they go over the wire through `admitted_bearer`
-instead, and assert the canonical `ErrorBody` a client actually receives.
+Use the shared application factory for HTTP validation and account lifecycle
+checks so 404 bodies follow deployment settings. Member handlers also run with
+detached request contexts over SQLite. The admission matrix lives in test_requirements.py.
 """
 
 from __future__ import annotations
 
-import builtins
 import uuid
 from datetime import datetime
 from http import HTTPMethod
 from unittest.mock import Mock
 
 import pytest
-from flask import Flask
-from flask.views import MethodView
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 from werkzeug.test import TestResponse
 
-from controllers.openapi import bp as openapi_bp
 from controllers.openapi import workspaces as workspaces_module
 from controllers.openapi._errors import (
     ErrorBody,
@@ -49,11 +42,12 @@ from controllers.openapi._models import (
     MemberListQuery,
     MemberListResponse,
     MemberRoleUpdatePayload,
+    WorkspaceDetailResponse,
 )
-from controllers.openapi.workspaces import WorkspaceMemberApi, WorkspaceMembersApi
+from controllers.openapi.workspaces import WorkspaceByIdApi, WorkspaceMemberApi, WorkspaceMembersApi
 from machinery.context import RequestContext
 from models import Account, Tenant, TenantAccountJoin
-from models.account import TenantAccountRole
+from models.account import AccountStatus, TenantAccountRole
 from services.account_errors import AccountNotFoundError, AccountRegisterError
 from services.errors.base import NoPermissionError
 from services.errors.workspace import (
@@ -65,25 +59,15 @@ from services.errors.workspace import (
     WorkspaceInvitationQuotaError,
     WorkspaceMemberLicenseQuotaError,
 )
+from services.workspace.contracts import WorkspaceSnapshot
 from tests.helpers.unit.account_domain import AccountDomain
+from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission
 from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, openapi_handler
-
-if not hasattr(builtins, "MethodView"):
-    builtins.MethodView = MethodView  # type: ignore[attr-defined]
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def openapi_app() -> Flask:
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(openapi_bp)
-    return app
 
 
 @pytest.fixture
@@ -206,6 +190,44 @@ def test_invalid_request_is_422_on_the_wire(
     )
 
     _assert_validation_422(resp)
+
+
+def test_workspace_detail_requires_the_admitted_workspace_even_with_a_uuid_alias() -> None:
+    """A database may canonicalize the UUID spelling supplied in the request path."""
+    key = uuid.uuid4()
+    admission = make_admission(account_subject(), workspace_id=key.hex)
+    admission._workspace = WorkspaceSnapshot(str(key), "Example", "normal", datetime(2026, 1, 1))
+    admission._workspace_role = TenantAccountRole.ADMIN
+    detail = openapi_handler(WorkspaceByIdApi.get)
+    response = detail(WorkspaceByIdApi(), admission.identity, workspace_id=key.hex)
+    assert isinstance(response, WorkspaceDetailResponse)
+    assert response.id == str(key)
+    assert response.role == "admin"
+    with pytest.raises(NotFound, match="workspace not found"):
+        detail(WorkspaceByIdApi(), admission.identity, workspace_id=str(uuid.uuid4()))
+
+
+@pytest.mark.parametrize("status", [AccountStatus.BANNED, AccountStatus.CLOSED])
+def test_workspace_discovery_rechecks_device_token_owner(
+    admitted_bearer: AdmittedWorld, sqlite_session: Session, status: AccountStatus
+) -> None:
+    """A live device token must not expose memberships after its owner loses account access."""
+    client, headers = admitted_bearer.client, admitted_bearer.headers
+    assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 200
+    owner = sqlite_session.scalars(
+        select(Account)
+        .join(TenantAccountJoin, TenantAccountJoin.account_id == Account.id)
+        .where(TenantAccountJoin.tenant_id == admitted_bearer.workspace_id)
+    ).one()
+    owner.status = status
+    sqlite_session.commit()
+
+    refusal = client.get("/openapi/v1/workspaces", headers=headers)
+    assert refusal.status_code == 401
+    assert refusal.get_json()["message"] == "account not found"
+    detail = client.get(f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}", headers=headers)
+    assert detail.status_code == 404
+    assert detail.get_json()["message"] == "workspace not found"
 
 
 # ---------------------------------------------------------------------------

@@ -418,9 +418,8 @@ caller — `permitted_external.list` resolves no end user because it carries no
 Two answers in the table are worth reading twice, because they are what the code
 does rather than what a route's declaration suggests:
 
-* `workspaces.describe` declares no membership requirement, so a non-member is
-  *admitted* by auth and refused by the view's own lookup. `workspaces.switch`,
-  one path segment away, declares one and is refused by auth.
+* `workspaces.describe` shares the `workspaces.switch` membership guard.
+  Both hide the workspace before a token-specific scope policy can reveal its existence.
 * No token the shipped registry mints can fail `CheckScope` — `dfoa_` carries
   `Scope.FULL` and `dfoe_` carries exactly the two scopes its routes ask for — so
   the scope rows mint from a deliberately narrowed registry. Those rows are not
@@ -2159,7 +2158,7 @@ DECLARED: dict[str, tuple[Requirement, ...]] = {
         CheckSubject(allowed=(AccountSubject, ResourceAccessSubject)),
         *_REQ_ACCOUNT_WORKSPACE_READ[1:],
     ),
-    "workspaces.describe": _REQ_ACCOUNT_WORKSPACE_READ,
+    "workspaces.describe": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "workspaces.switch": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "workspaces.members.list": _REQ_ACCOUNT_WORKSPACE_READ_MEMBER,
     "workspaces.members.invite": (*_REQ_MEMBER_MANAGE, CheckWorkspaceInvitationQuota()),

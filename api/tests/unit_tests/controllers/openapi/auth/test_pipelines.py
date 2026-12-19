@@ -5,7 +5,7 @@ from typing import override
 from unittest.mock import patch
 
 import pytest
-from flask import Flask
+from flask import Flask, g
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -19,6 +19,7 @@ from controllers.openapi.auth import loaders
 from controllers.openapi.auth.admission import Admission, AppCallerContext, IdentityContext
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, get_auth_ctx
+from controllers.openapi.auth.login import Login
 from controllers.openapi.auth.personal_access import CheckPersonalAccess
 from controllers.openapi.auth.pipelines import (
     _PIPELINES,
@@ -26,6 +27,7 @@ from controllers.openapi.auth.pipelines import (
     ExternalSsoPipeline,
     Pipeline,
     _RequiresCurrentCatalog,
+    mounted,
 )
 from controllers.openapi.auth.requirements import (
     CheckAppAccess,
@@ -38,7 +40,9 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, EndpointSpec, Kind
 from controllers.openapi.auth.subjects import _SUBJECT_CLASSES, AccountSubject
 from enums import DeploymentEdition
+from extensions.ext_login import login_manager
 from machinery.context import AppRequestContext, RequestContext
+from machinery.logging_context import get_identity_context, set_identity_context
 from machinery.scope import UNRESTRICTED
 from services.enterprise.enterprise_service import WebAppAccessMode
 from tests.helpers.unit.controllers.openapi.auth._world import (
@@ -167,6 +171,55 @@ def test_auth_ctx_is_published_for_the_view_and_reset_after_it(
 
     assert seen == [subject.auth]
     assert _published_auth() is None
+
+
+def test_nested_discovery_cannot_borrow_an_outer_account(app: Flask) -> None:
+    """An operation without a local caller cannot execute or log as its parent."""
+    login_manager.init_app(app)
+    outer = make_admission(account_subject())
+    account = make_account()
+    outer._caller = Login(account)
+    inner = make_admission(sso_subject())
+    original = get_identity_context()
+    try:
+        with app.test_request_context(), mounted(outer):
+            with mounted(inner):
+                assert get_auth_ctx() is inner.subject.auth
+                assert g._login_user is None
+                assert get_identity_context() == ("", "", "")
+            assert g._login_user is account
+            assert get_identity_context() == ("", account.id, "account")
+    finally:
+        set_identity_context(**original._asdict())
+
+
+@pytest.mark.parametrize("cached_anonymous", [False, True])
+def test_failed_nested_login_restores_discovery(app: Flask, cached_anonymous: bool) -> None:
+    """An inner failure must restore both a missing login cache and a previously cached anonymous state."""
+    login_manager.init_app(app)
+    outer = make_admission(sso_subject())
+    inner = make_admission(account_subject())
+    account = make_account()
+    inner._caller = Login(account)
+
+    def fail_operation() -> None:
+        with mounted(inner):
+            assert g._login_user is account
+            raise RuntimeError("boom")
+
+    original = get_identity_context()
+    try:
+        with app.test_request_context(), mounted(outer):
+            if cached_anonymous:
+                g._login_user = None
+            with pytest.raises(RuntimeError, match="boom"):
+                fail_operation()
+            assert get_auth_ctx() is outer.subject.auth
+            assert ("_login_user" in g) is cached_anonymous
+            assert g.get("_login_user") is None
+            assert get_identity_context() == original
+    finally:
+        set_identity_context(**original._asdict())
 
 
 def test_a_caller_that_cannot_be_resolved_leaves_the_auth_ctx_unset(
