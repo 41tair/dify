@@ -1,5 +1,6 @@
 """Resolve Skill file references in the workspace before opening object storage."""
 
+import logging
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from repositories.file.tool_file_repository import discard_tool_files, read_tool
 from services.entities.file_access import StoredToolFile
 from services.skills.archives import SkillArchiveCodec
 from services.skills.contracts import SkillManagementServiceError
+
+logger = logging.getLogger(__name__)
 
 
 def skill_archive_codec() -> SkillArchiveCodec:
@@ -47,11 +50,16 @@ class SkillUploadCleanup:
     delete_object: Callable[[str], None]
 
     def __call__(self, *, tenant_id: str, files: list[StoredToolFile]) -> None:
-        """Delete new objects after a rollback, then drop the same tenant's ToolFile rows."""
+        """After rollback, remove each new tenant object independently. Keep records for failed deletions."""
+        removed: list[str] = []
         for file in files:
             if file.tenant_id == tenant_id:
-                with suppress(FileNotFoundError):
-                    self.delete_object(file.file_key)
-        discard_tool_files(
-            self.sessions, tenant_id=tenant_id, file_ids=[file.id for file in files if file.tenant_id == tenant_id]
-        )
+                try:
+                    with suppress(FileNotFoundError):
+                        self.delete_object(file.file_key)
+                except Exception:
+                    logger.exception("Failed to delete rolled-back Skill upload %s in tenant %s", file.id, tenant_id)
+                else:
+                    removed.append(file.id)
+        if removed:
+            discard_tool_files(self.sessions, tenant_id=tenant_id, file_ids=removed)

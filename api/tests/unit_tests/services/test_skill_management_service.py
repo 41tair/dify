@@ -4088,6 +4088,34 @@ def test_import_failure_after_upload_deletes_its_files_and_keeps_its_error_if_cl
         _import_package(service, _package({"assets/logo.png": _LOGO}))
 
 
+def test_created_skill_returns_persisted_workspace_tags(service: SkillWrites) -> None:
+    service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="first", tags=["Finance"]))
+    created = service.create_skill(
+        tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="second", tags=[" finance ", "", "FINANCE"])
+    )
+    saved = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
+    assert created["tags"] == saved["tags"] == ["Finance"]
+
+
+def test_failed_import_cleans_remaining_files_after_one_storage_error(
+    service: SkillWrites, tool_files: _FakeToolFileManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def reject(*_args: object, **_kwargs: object) -> None:
+        raise _ForcedFailureError
+
+    def delete(key: str) -> None:
+        if tool_files.stored[key] == _LOGO:
+            raise OSError("storage unavailable for logo")
+        del tool_files.stored[key]
+
+    monkeypatch.setattr(SkillEditorRepository, "_build_draft_rows_from_tree", reject)
+    monkeypatch.setattr("extensions.ext_storage.storage.delete", delete)
+    with pytest.raises(_ForcedFailureError):
+        _import_package(service, _package({"assets/logo.png": _LOGO, "assets/chart.png": _CHART}))
+    (remaining_id,) = _tool_file_ids()
+    assert tool_files.stored == {_tool_file_key(remaining_id): _LOGO}
+
+
 def test_failed_metadata_edit_keeps_tags_and_draft_in_one_transaction(service: SkillWrites) -> None:
     skill_id = service.create_skill(
         tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name="expense-sop", tags=["finance"])
