@@ -54,7 +54,7 @@ from controllers.console.workspace.tool_providers import (
     ToolProviderListApi,
     is_valid_url,
 )
-from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
+from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from enums import DeploymentEdition
 from enums.account import AccountStatus
 from extensions.ext_application_services import ApplicationServices
@@ -64,6 +64,7 @@ from models import Account, BuiltinToolProvider, Tenant, TenantAccountJoin
 from models.account import TenantAccountRole
 from models.enums import PermissionEnum
 from runtime_contracts.i18n import I18nObject
+from runtime_contracts.plugin.oauth import PluginOAuthAuthorizationUrlResponse
 from runtime_contracts.tools.parameters import ToolParameter
 from runtime_contracts.tools.providers import ToolProviderApiEntity as CoreToolProviderApiEntity
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
