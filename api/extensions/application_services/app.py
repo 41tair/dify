@@ -16,6 +16,7 @@ from extensions.application_services.rbac import rbac_admission
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
+from libs.helper import build_icon_url
 from models.model import App, EndUser
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.agent.agent_app_repository import AgentAppRepository
@@ -284,6 +285,7 @@ def build_web_app_runtime(
 ) -> WebAppRuntimeQueryService:
     """Compose public site reads using the existing definition repository and deployment capability."""
     return WebAppRuntimeQueryService(
+        form_icon=build_icon_url,
         runtime=definitions,
         file_service=files,
         workspace_features=features.get_workspace_features,

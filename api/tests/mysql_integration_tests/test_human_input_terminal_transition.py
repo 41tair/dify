@@ -9,10 +9,10 @@ from sqlalchemy import delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
-from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.workflow.nodes.human_input.entities import FormDefinition, UserActionConfig
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from models.human_input import HumanInputForm
+from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 from services.errors.human_input import FormAlreadyHandledError
 
 

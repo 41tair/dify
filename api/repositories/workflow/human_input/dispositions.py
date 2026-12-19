@@ -11,13 +11,14 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.workflow.human_input_policy import (
+from domain.human_input.recipients import (
     FormDisposition,
     HumanInputSurface,
+    RecipientType,
     disposition_for_surface,
 )
 from extensions.ext_database import db
-from models.human_input import HumanInputFormRecipient, RecipientType
+from models.human_input import HumanInputFormRecipient
 
 
 def load_form_dispositions_by_form_id(

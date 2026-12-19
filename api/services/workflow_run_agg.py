@@ -24,7 +24,6 @@ from core.app.layers.pause_state_persist_layer import (
 )
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.db.session_factory import session_factory
-from core.repositories.human_input_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime, resolve_dify_run_context
@@ -59,6 +58,7 @@ from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime.container_state import CustomContainerRunState
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowPauseStoppedError
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
 from services.conversation_variable_updater import ConversationVariableUpdater
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository

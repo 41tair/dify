@@ -11,7 +11,6 @@ from core.repositories.human_input_repository import (
     FormCreateParams,
     HumanInputFormEntity,
     HumanInputFormRepositoryImpl,
-    HumanInputFormSubmissionRepository,
 )
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import (
@@ -29,6 +28,7 @@ from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.factory import build_segment
 from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputForm
+from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 
 
 def _ctx(

@@ -47,7 +47,6 @@ from core.repositories.human_input_repository import (
     HumanInputFormEntity,
     HumanInputFormRecipientEntity,
     HumanInputFormRepository,
-    HumanInputFormSubmissionRepository,
 )
 from core.workflow.human_input_adapter import (
     DeliveryMethodType,
@@ -118,6 +117,7 @@ from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import ConversationFromSource, MessageStatus
 from models.human_input import HumanInputForm
 from models.model import AppMode
+from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

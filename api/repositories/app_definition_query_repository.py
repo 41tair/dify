@@ -52,6 +52,8 @@ from services.app_definition_query_service import AppDefinitionQuery
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageActor
 from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
+from services.human_input_v2.form_contracts import FormSiteUnavailableError
+from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 from services.workflow.entities import TriggerWorkflowSnapshot
 from services.workflow.tool_credentials import requires_end_user_connections
@@ -612,25 +614,39 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             return map_site_configuration(site)
 
     def get_runtime_record(self, app_id: str, *, tenant_id: str) -> WebAppRuntimeRecord | None:
-        """Resolve the admitted App, site and owning workspace in one read before external feature or icon lookups."""
+        return self._runtime_record(app_id, tenant_id=tenant_id, for_form=False)
+
+    def get_form_runtime(self, context: AppRequestContext) -> WebAppRuntimeRecord:
+        """Read the stored mode for a form with no current browser actor."""
+        record = self._runtime_record(context.app_id, tenant_id=context.tenant_id, for_form=True)
+        if record is None or record.tenant_status == TenantStatus.ARCHIVE:
+            raise FormSiteUnavailableError()
+        return record
+
+    def _runtime_record(self, app_id: str, *, tenant_id: str, for_form: bool) -> WebAppRuntimeRecord | None:
+        """Keep missing app and missing site distinct in a single tenant-scoped read."""
         with self._session_factory() as session:
             row = session.execute(
                 select(App, Site, Tenant)
-                .join_from(App, Site, Site.app_id == App.id)
-                .join_from(App, Tenant, Tenant.id == App.tenant_id)
+                .outerjoin_from(App, Site, Site.app_id == App.id)
+                .outerjoin_from(App, Tenant, Tenant.id == App.tenant_id)
                 .where(App.id == app_id, App.tenant_id == tenant_id)
                 .limit(1)
             ).one_or_none()
             if row is None:
+                if for_form:
+                    raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
                 return None
             app, site, tenant = row
+            if site is None or tenant is None:
+                return None
             enable_site = app.enable_site
             site_configuration = map_site_configuration(site)
             plan = tenant.plan
             tenant_status = tenant.status.value
             tenant_custom_config_json = tenant.custom_config
             mode = AppMode.value_of(app.mode).value
-            if tenant.status != TenantStatus.ARCHIVE:
+            if not for_form and tenant.status != TenantStatus.ARCHIVE:
                 mode = AppMode.value_of(app.mode_compatible_with_agent_with_session(session=session)).value
             return WebAppRuntimeRecord(
                 app_id=app_id,

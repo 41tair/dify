@@ -40,6 +40,7 @@ from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
 from core.db.session_factory import session_factory
+from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation
 from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
@@ -76,9 +77,9 @@ class HumanInputV2FormApi(Resource):
     )
     @web_ns.response(200, "Form definition", web_ns.models[FormDefinitionResponse.__name__])
     def get(self, form_token: str):
-        service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
+        service = application_services().human_input_forms
         try:
-            form = service.get_public_form(form_token=form_token, ip_address=extract_remote_ip(request) or None)
+            form = service.public_v2(form_token, extract_remote_ip(request) or None)
         except HumanInputFormError as error:
             _raise_public_form_error(error)
         presentation = build_form_presentation(form.resolved_form)
@@ -89,7 +90,7 @@ class HumanInputV2FormApi(Resource):
                 "inputs": presentation.inputs,
                 "resolved_default_values": presentation.resolved_default_values,
                 "user_actions": presentation.user_actions,
-                "expiration_time": to_utc_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+                "expiration_time": to_utc_timestamp(form.expiration_time),
             },
         )
 

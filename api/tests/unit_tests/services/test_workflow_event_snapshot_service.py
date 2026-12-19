@@ -21,7 +21,6 @@ from core.app.layers.pause_state_persist_layer import (
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
-from core.workflow.human_input_policy import FormDisposition, HumanInputSurface
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
     FormInputConfig,
@@ -30,6 +29,7 @@ from core.workflow.nodes.human_input.entities import (
 )
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.recipients import FormDisposition, HumanInputSurface, RecipientType
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import ExternalWait
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
@@ -37,7 +37,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from libs.broadcast_channel.exc import SubscriptionClosedError
 from libs.datetime_utils import to_utc_timestamp
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
-from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
+from models.human_input import HumanInputForm, HumanInputFormRecipient
 from models.model import AppMode, Message
 from models.workflow import (
     WorkflowNodeExecutionModel,

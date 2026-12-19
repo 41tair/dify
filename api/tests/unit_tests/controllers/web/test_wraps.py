@@ -21,6 +21,7 @@ from controllers.web import app as app_controller
 from controllers.web import bp, login, passport, site, wraps
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
+from libs.helper import build_icon_url
 from libs.passport import PassportService
 from machinery.logging_context import clear_request_context, get_identity_context
 from models.account import Tenant
@@ -172,6 +173,7 @@ def _harness(
             connection_revisions=base_services.app_definitions._connection_revisions,
         ),
         web_app_runtime=WebAppRuntimeQueryService(
+            form_icon=build_icon_url,
             runtime=definitions,
             file_service=build_file_service(session_factory=factory),
             workspace_features=lambda _: FeatureModel(),

@@ -19,6 +19,7 @@ from core.workflow.nodes.human_input.enums import ButtonStyle, HumanInputFormSta
 from core.workflow.nodes.human_input_v2.entities import Initiator
 from domain.human_input_v2.values import ContactId, TenantId
 from enums import DeploymentEdition, WebAppAccessMode
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models import Account, App
@@ -62,7 +63,12 @@ class Approval:
 
 
 @pytest.fixture
-def approval(admitted_bearer: AdmittedWorld, sqlite_session_factory: sessionmaker[Session]) -> Approval:
+def approval(
+    admitted_bearer: AdmittedWorld,
+    sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
+) -> Approval:
+    admitted_bearer.client.application.extensions["application_services"] = application_service_graph
     tenant_id = TenantId(admitted_bearer.workspace_id)
     app_id = admitted_bearer.app_id
     run_id, contact_id, token = str(uuid4()), ContactId(str(uuid4())), "v2-initiator-token"

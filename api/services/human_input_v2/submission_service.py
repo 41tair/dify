@@ -54,6 +54,7 @@ from services.human_input_v2.email_otp_service import (
     ExternalContactSubject,
     VerifiedEmail,
 )
+from services.human_input_v2.form_contracts import ServiceAPIFormActor, WebAppFormActor
 from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError, HumanInputFormErrorCode, OtpFailure
 
 _STRING = TypeAdapter(str)
@@ -65,27 +66,6 @@ logger = logging.getLogger(__name__)
 class _InputValidationMode(Enum):
     STRICT = auto()
     LEGACY_COMPATIBLE = auto()
-
-
-@dataclass(frozen=True, slots=True)
-class WebAppFormActor:
-    """App-owned EndUser established by passport or OpenAPI authentication."""
-
-    tenant_id: TenantId
-    app_id: str
-    end_user_id: str
-
-
-@dataclass(frozen=True, slots=True)
-class ServiceAPIFormActor:
-    """App ownership established by the Service API bearer token.
-
-    The caller may submit for a different EndUser than the run initiator.
-    EndUser attribution is recorded separately from the recipient grant.
-    """
-
-    tenant_id: TenantId
-    app_id: str
 
 
 @dataclass(frozen=True, slots=True)

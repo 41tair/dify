@@ -28,14 +28,10 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from services.human_input_v2.form_contracts import ServiceAPIFormActor, WebAppFormActor
 from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError
 from services.human_input_v2.form_service import AccountInitiator
-from services.human_input_v2.submission_service import (
-    HumanInputSubmissionService,
-    IMFormActor,
-    ServiceAPIFormActor,
-    WebAppFormActor,
-)
+from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
 from tests.helpers.unit.model_factories import make_upload_file
 from tests.unit_tests.services.human_input_v2.test_form_delivery_runtime import Context, PublicFormApproval
 
@@ -60,7 +56,7 @@ pytest_plugins = (
 )
 def test_restored_file_access_requires_an_accepted_submission_in_the_current_run(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
+    config_overrides: Callable[..., None],
     transfer_method: FileTransferMethod,
     form_tenant: str,
     form_app: str,
@@ -116,7 +112,7 @@ def test_restored_file_access_requires_an_accepted_submission_in_the_current_run
             session.get_one(HumanInputForm, form.id).status = status
 
     runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
-    monkeypatch.setattr(runtime, "_secret_key", lambda: b"test-key")
+    config_overrides(SECRET_KEY="unit-secret")
     scope = FileAccessScope(
         tenant_id="tenant", user_id="end-user", user_from=UserFrom.END_USER, invoke_from=InvokeFrom.WEB_APP
     )

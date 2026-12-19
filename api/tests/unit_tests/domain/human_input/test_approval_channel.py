@@ -1,6 +1,6 @@
 import pytest
 
-from models.human_input import ApprovalChannel, RecipientType
+from domain.human_input.recipients import ApprovalChannel, RecipientType
 
 
 @pytest.mark.parametrize(

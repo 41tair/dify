@@ -1642,7 +1642,6 @@ forbidden_modules =
     services.enterprise
     services.web_passport_gateways
     services.webapp_access_adapters
-    adapters.webapp.form_site
     libs.passport
     sqlalchemy
     tasks
@@ -5211,4 +5210,52 @@ forbidden_modules =
     services.human_input_v2.message_template_test_composition
     sqlalchemy
     tasks
+allow_indirect_imports = True
+
+[importlinter:contract:hitl-form-reads]
+name = Human Input form ownership and version selection use detached records and reader ports
+type = forbidden
+source_modules =
+    services.human_input_v2.form_queries
+    services.human_input_v2.form_contracts
+    services.human_input_v2.form_errors
+    domain.human_input
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.human_input_service
+    services.human_input_v2.submission_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:hitl-form-controllers]
+name = Form routes use application queries for token ownership, recipient access and workflow snapshots
+type = forbidden
+source_modules =
+    controllers.common.human_input_reads
+    controllers.console.human_input_form
+    controllers.console.human_input_v2.form
+    controllers.openapi.human_input_form
+    controllers.service_api.app.human_input_form
+    controllers.web.human_input_form
+    controllers.web.human_input_form_access_request
+    controllers.web.human_input_v2
+forbidden_modules =
+    adapters.human_input_runtime
+    core.repositories.human_input_repository
+    core.workflow.human_input_adapter
+    extensions.ext_database
+    models.human_input
+    models.human_input_v2
+    repositories.app_definition_query_repository
+    repositories.human_input_v2
+    repositories.workflow.human_input
 allow_indirect_imports = True

@@ -13,6 +13,11 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_runtime import (
+    enrich_human_input_pause_reasons,
+    resolve_human_input_pause_reason_inputs,
+    resolve_variable_select_input_options,
+)
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.message_generator import MessageGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
@@ -26,22 +31,13 @@ from core.app.entities.task_entities import (
     WorkflowStartStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-from core.workflow.human_input_forms import (
-    load_form_dispositions_by_form_id,
-)
-from core.workflow.human_input_policy import (
-    FormDisposition,
-    HumanInputSurface,
-    enrich_human_input_pause_reasons,
-    resolve_human_input_pause_reason_inputs,
-    resolve_variable_select_input_options,
-)
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
     serialize_workflow_pause_reason,
 )
+from domain.human_input.recipients import FormDisposition, HumanInputSurface
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState
@@ -55,6 +51,9 @@ from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTri
 from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.human_input.dispositions import (
+    load_form_dispositions_by_form_id,
+)
 from services.app_task_service import AppTaskService
 from services.workflow_pause_service import WorkflowPauseSnapshot, load_workflow_pause_snapshot
 

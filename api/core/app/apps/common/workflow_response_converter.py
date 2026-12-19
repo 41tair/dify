@@ -9,6 +9,7 @@ from typing import Any, NewType, TypedDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.human_input_runtime import enrich_human_input_pause_reasons, resolve_variable_select_input_options
 from adapters.trigger.client import PluginTriggerClient
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
@@ -52,18 +53,11 @@ from core.app.entities.task_entities import (
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
-from core.workflow.human_input_forms import (
-    load_form_dispositions_by_form_id,
-)
-from core.workflow.human_input_policy import (
-    HumanInputSurface,
-    enrich_human_input_pause_reasons,
-    resolve_variable_select_input_options,
-)
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, serialize_workflow_pause_reason
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, system_variables_to_mapping
+from domain.human_input.recipients import HumanInputSurface
 from extensions.ext_database import db
 from graphon.entities import WorkflowStartReason
 from graphon.enums import (
@@ -84,6 +78,9 @@ from models.human_input import HumanInputForm
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from models.workflow import WorkflowRun
+from repositories.workflow.human_input.dispositions import (
+    load_form_dispositions_by_form_id,
+)
 from runtime_contracts.generation import InvokeFrom
 from services.variable_truncator import BaseTruncator, DummyVariableTruncator, VariableTruncator
 

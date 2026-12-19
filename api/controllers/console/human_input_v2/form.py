@@ -13,15 +13,18 @@ from controllers.common.human_input_v2_errors import (
 )
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
 from core.db.session_factory import session_factory
 from domain.human_input_v2.values import AccountId
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.human_input_v2 import ResolvedForm, build_resolved_form_response
 from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
 from libs.helper import dump_response, extract_remote_ip
 from libs.login import login_required
+from machinery.context import RequestContext
 from models.account import Account
 from services.human_input_v2.form_errors import HumanInputFormError
 from services.human_input_v2.submission_service import HumanInputSubmissionService
@@ -54,31 +57,24 @@ register_response_schema_models(
 @console_ns.route("/form/human-input/v2/<string:form_token>")
 class ConsoleHumanInputV2FormApi(Resource):
     @error_responses(HumanInputV2AlreadySubmittedError, HumanInputV2ExpiredError)
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
+    @console_account_admission()
     @console_ns.doc(
         "get_console_human_input_v2_form",
         description="Read a frozen v2 form using the current Account's Contact authorization.",
         responses={401: "Login required", 404: "Form not found", 409: "Already submitted", 410: "Expired"},
     )
     @console_ns.response(200, "Form retrieved", console_ns.models[ConsoleHumanInputV2FormDefinitionResponse.__name__])
-    def get(self, current_user: Account, form_token: str):
-        service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
+    def get(self, context: RequestContext, form_token: str):
+        service = application_services().human_input_forms
         try:
-            form = service.get_console_form(
-                account_id=AccountId(current_user.id),
-                form_token=form_token,
-                ip_address=extract_remote_ip(request) or None,
-            )
+            form = service.console_v2(AccountId(context.account_id), form_token, extract_remote_ip(request) or None)
         except HumanInputFormError as exc:
             raise form_http_error(exc, message="The form could not be retrieved.") from exc
         return dump_response(
             ConsoleHumanInputV2FormDefinitionResponse,
             {
                 "resolved_form": build_resolved_form_response(form.resolved_form),
-                "expiration_time": to_utc_timestamp(min(form.expiration_time, form.global_timeout_deadline)),
+                "expiration_time": to_utc_timestamp(form.expiration_time),
             },
         )
 

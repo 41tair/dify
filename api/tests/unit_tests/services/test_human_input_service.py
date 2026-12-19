@@ -16,10 +16,6 @@ import services.human_input_service as human_input_service_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
-from core.repositories.human_input_repository import (
-    HumanInputFormRecord,
-    HumanInputFormSubmissionRepository,
-)
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
@@ -37,14 +33,15 @@ from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_service import (
     Form,
-    FormExpiredError,
     FormSubmittedError,
     HumanInputService,
     InvalidFormDataError,
 )
+from services.human_input_v2.form_errors import FormStateError
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -198,7 +195,7 @@ def test_ensure_form_active_respects_global_timeout(
     )
     apply_config_overrides(monkeypatch, HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS=3600)
 
-    with pytest.raises(FormExpiredError):
+    with pytest.raises(FormStateError, match="expired"):
         service.ensure_form_active(Form(expired_record))
 
 
@@ -252,22 +249,6 @@ def test_enqueue_resume_skips_unsupported_app_mode(
     service.enqueue_resume("workflow-run-id")
 
     resume_task.apply_async.assert_not_called()
-
-
-def test_get_form_definition_by_token_for_console_uses_repository(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    console_record = dataclasses.replace(sample_form_record, recipient_type=RecipientType.CONSOLE)
-    repo = form_repository(console_record)
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    form = service.get_form_definition_by_token_for_console("token")
-
-    cast(MagicMock, repo.get_by_token).assert_called_once_with("token")
-    assert form is not None
-    assert form.get_definition() == console_record.definition
 
 
 def _build_resumption_context_state(*, options: list[str], workflow_run_id: str) -> bytes:
@@ -613,42 +594,6 @@ def test_get_form_by_token_none(
     assert service.get_form_by_token("invalid") is None
 
 
-def test_get_form_definition_by_token_mismatch(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    repo = form_repository(sample_form_record)
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    # RecipientType mismatch
-    assert service.get_form_definition_by_token(RecipientType.CONSOLE, "token") is None
-
-
-def test_get_form_definition_by_token_success(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    repo = form_repository(sample_form_record)
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    form = service.get_form_definition_by_token(RecipientType.STANDALONE_WEB_APP, "token")
-    assert form is not None
-    assert form.id == sample_form_record.form_id
-
-
-def test_get_form_definition_by_token_for_console_mismatch(
-    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    repo = form_repository(sample_form_record)  # is STANDALONE_WEB_APP
-
-    service = HumanInputService(unbound_session_factory, form_repository=repo)
-    assert service.get_form_definition_by_token_for_console("token") is None
-
-
 def test_submit_form_by_token_delivery_not_enabled(
     form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
     unbound_session_factory: sessionmaker[Session],
@@ -684,31 +629,20 @@ def test_ensure_form_active_errors(
 
     # Submitted
     submitted_record = dataclasses.replace(sample_form_record, submitted_at=naive_utc_now())
-    with pytest.raises(human_input_service_module.FormSubmittedError):
+    with pytest.raises(FormStateError, match="already_submitted"):
         service.ensure_form_active(Form(submitted_record))
 
     # Timeout status
     timeout_record = dataclasses.replace(sample_form_record, status=HumanInputFormStatus.TIMEOUT)
-    with pytest.raises(FormExpiredError):
+    with pytest.raises(FormStateError, match="expired"):
         service.ensure_form_active(Form(timeout_record))
 
     # Expired time
     expired_time_record = dataclasses.replace(
         sample_form_record, expiration_time=naive_utc_now() - timedelta(minutes=1)
     )
-    with pytest.raises(FormExpiredError):
+    with pytest.raises(FormStateError, match="expired"):
         service.ensure_form_active(Form(expired_time_record))
-
-
-def test_ensure_not_submitted_raises(
-    sample_form_record: HumanInputFormRecord,
-    unbound_session_factory: sessionmaker[Session],
-) -> None:
-    service = HumanInputService(unbound_session_factory)
-    submitted_record = dataclasses.replace(sample_form_record, submitted_at=naive_utc_now())
-
-    with pytest.raises(human_input_service_module.FormSubmittedError):
-        service._ensure_not_submitted(Form(submitted_record))
 
 
 def test_enqueue_resume_workflow_not_found(

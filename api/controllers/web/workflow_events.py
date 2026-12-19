@@ -18,7 +18,7 @@ from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.workflow.human_input_policy import HumanInputSurface
+from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from libs.external_api import error_responses

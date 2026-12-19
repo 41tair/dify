@@ -14,6 +14,7 @@ import json
 import sys
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -39,6 +40,7 @@ from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.workflow.nodes.human_input import FormInputConfig, ParagraphInputConfig, UserActionConfig
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from models.human_input import RecipientType
 from services.app.service_api_contracts import ServiceApiAppRecord
 from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission
@@ -51,11 +53,19 @@ def _context(caller_id: str, caller_role: CreatorUserRole) -> AppCallerContext:
     return AppCallerContext(tenant_id="tenant-1", app_id="app-1", caller_id=caller_id, caller_role=caller_role)
 
 
+@pytest.fixture(autouse=True)
+def bind_form_queries(monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices) -> None:
+    monkeypatch.setattr(sys.modules[_MODULE], "application_services", lambda: application_service_graph)
+
+
 def _mock_service(monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None) -> Mock:
     """Bind a mocked `HumanInputService` into the module."""
     service_mock = Mock()
     service_mock.get_form_by_token.return_value = form
     module = sys.modules[_MODULE]
+    services: ApplicationServices = module.application_services()
+    queries = replace(services.human_input_forms, legacy=service_mock)
+    monkeypatch.setattr(module, "application_services", lambda: replace(services, human_input_forms=queries))
     monkeypatch.setattr(module, "HumanInputService", lambda _engine: service_mock)
     return service_mock
 

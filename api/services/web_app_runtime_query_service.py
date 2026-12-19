@@ -58,12 +58,14 @@ class WebAppRuntimeQueryService:
         *,
         runtime: WebAppRuntimeQuery,
         file_service: SiteIconQuery,
+        form_icon: Callable[[str | None, str | None], str | None],
         workspace_features: Callable[[str], FeatureModel],
         files_url: str,
         require_copyright_entitlement: bool,
     ) -> None:
         self._runtime = runtime
         self._file_service = file_service
+        self._form_icon = form_icon
         self._workspace_features = workspace_features
         self._files_url = files_url
         self._require_copyright_entitlement = require_copyright_entitlement
@@ -99,6 +101,18 @@ class WebAppRuntimeQueryService:
             require_copyright_entitlement=self._require_copyright_entitlement,
             site_icon_url=site_icon_url,
             site_icon_unavailable=site_icon_unavailable,
+        )
+
+    def form_bootstrap(self, record: WebAppRuntimeRecord) -> WebAppBootstrap:
+        """Project the authorized site without a second app lookup or browser identity."""
+        features = self._workspace_features(record.tenant_id)
+        return project_web_site(
+            record,
+            features=features,
+            files_url=self._files_url,
+            require_copyright_entitlement=self._require_copyright_entitlement,
+            site_icon_url=self._form_icon(record.site.icon_type, record.site.icon),
+            site_icon_unavailable=False,
         )
 
 

@@ -11,7 +11,7 @@ from werkzeug.exceptions import BadRequest
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.common.human_input import stringify_form_default_values
+from controllers.common.human_input_reads import form_state_error, serialize_form_v1
 from controllers.common.human_input_v2_errors import (
     HumanInputV2AlreadySubmittedError,
     HumanInputV2ExpiredError,
@@ -43,17 +43,20 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
 from core.db.session_factory import session_factory
-from core.workflow.human_input_policy import HumanInputSurface, is_recipient_type_allowed_for_surface
 from domain.human_input_v2.values import AccountId, TenantId
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
+from machinery.context import AppRequestContext
 from services.entities.upload_file import FileUploadActor
 from services.human_input_service import FormNotFoundError, HumanInputService
-from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-from services.human_input_v2.submission_service import HumanInputSubmissionService, WebAppFormActor
+from services.human_input_v2.form_contracts import FormDefinitionV1, FormSurfaceMismatchError, WebAppFormActor
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
+from services.human_input_v2.form_queries import belongs_to_app
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 logger = logging.getLogger(__name__)
 
@@ -74,29 +77,16 @@ class CheckFormSurface(Requirement):
     def run(self, ctx: Admission) -> None:
         form_token = ctx.view_args[PathParam.FORM_TOKEN]
         app = load_app(ctx)
-        # `HumanInputService` takes an engine or a maker, never a `Session`, so this
-        # read is a separate transaction from the handler's — as it was before the move.
-        form = HumanInputService(session_factory.get_session_maker()).get_form_by_token(form_token)
-        if form is None or form.app_id != app.app_id or form.tenant_id != app.tenant_id:
-            return
-        if not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.OPENAPI):
-            raise RecipientSurfaceMismatch()
+        try:
+            application_services().human_input_forms.check_openapi_surface(
+                AppRequestContext(tenant_id=app.tenant_id, app_id=app.app_id), form_token
+            )
+        except FormSurfaceMismatchError as error:
+            raise RecipientSurfaceMismatch() from error
 
 
-def _jsonify_form_definition(form) -> Response:
-    definition_payload = form.get_definition().model_dump()
-    payload = {
-        "form_content": definition_payload["rendered_content"],
-        "inputs": definition_payload["inputs"],
-        "resolved_default_values": stringify_form_default_values(definition_payload["default_values"]),
-        "user_actions": definition_payload["user_actions"],
-        "expiration_time": to_timestamp(form.expiration_time),
-    }
-    return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
-
-
-def _ensure_form_belongs_to_app(form, ctx: AppCallerContext) -> None:
-    if form.app_id != ctx.app_id or form.tenant_id != ctx.tenant_id:
+def _ensure_form_belongs_to_app(form, app_model: AppCallerContext) -> None:
+    if not belongs_to_app(form, AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.app_id)):
         raise HumanInputFormNotFound()
 
 
@@ -164,29 +154,30 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
     )
     @error_responses(HumanInputV2AlreadySubmittedError, HumanInputV2ExpiredError)
     def get(self, ctx: AppCallerContext, app_id: str, form_token: str):
-        service = HumanInputService(session_factory.get_session_maker())
-        form = service.get_form_by_token(form_token)
-        if form is None:
-            v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
-            try:
-                v2_form = v2_service.get_openapi_form(
-                    actor=_v2_actor(ctx), form_token=form_token, ip_address=extract_remote_ip(request) or None
-                )
-            except HumanInputFormError as error:
-                raise _v2_form_error(error) from error
-            _ensure_form_belongs_to_app(v2_form, ctx)
-            presentation = build_form_presentation(v2_form.resolved_form)
-            return HumanInputFormDefinitionResponse(
-                form_content=presentation.form_content,
-                inputs=presentation.inputs,
-                resolved_default_values=presentation.resolved_default_values,
-                user_actions=presentation.user_actions,
-                expiration_time=to_timestamp(min(v2_form.expiration_time, v2_form.global_timeout_deadline)),
+        """Read the admitted app's definition, preserving OpenAPI's distinct surface error."""
+        try:
+            form = application_services().human_input_forms.openapi(
+                AppRequestContext(tenant_id=ctx.tenant_id, app_id=ctx.app_id),
+                form_token,
+                _v2_actor(ctx),
+                extract_remote_ip(request) or None,
             )
-
-        _ensure_form_belongs_to_app(form, ctx)
-        service.ensure_form_active(form)
-        return _jsonify_form_definition(form)
+        except FormSurfaceMismatchError as error:
+            raise RecipientSurfaceMismatch() from error
+        except FormStateError as error:
+            raise form_state_error(error) from error
+        except HumanInputFormError as error:
+            raise _v2_form_error(error) from error
+        if isinstance(form, FormDefinitionV1):
+            return Response(json.dumps(serialize_form_v1(form), ensure_ascii=False), mimetype="application/json")
+        presentation = build_form_presentation(form.resolved_form)
+        return HumanInputFormDefinitionResponse(
+            form_content=presentation.form_content,
+            inputs=presentation.inputs,
+            resolved_default_values=presentation.resolved_default_values,
+            user_actions=presentation.user_actions,
+            expiration_time=to_timestamp(form.expiration_time),
+        )
 
 
 @openapi_ns.route("/apps/<string:app_id>/human-input-forms/<string:form_token>:submit")

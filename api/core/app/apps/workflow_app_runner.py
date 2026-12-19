@@ -43,7 +43,6 @@ from core.app.entities.queue_entities import (
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.credit_usage import CreditUsageAppType
-from core.repositories.human_input_repository import HumanInputFormRecord
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
 from core.workflow.node_execution_process_data import recover_agent_input_text_truncations
 from core.workflow.node_factory import (
@@ -111,6 +110,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from graphon.variables.factory import build_segment
 from models.workflow import Workflow
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.knowledge.entities.citation import RetrievalSourceMetadata

@@ -21,6 +21,10 @@ class HumanInputFormError(Exception):
         super().__init__(code.value)
 
 
+class FormStateError(HumanInputFormError):
+    """Mark v1 terminal states for transports where v2 uses different status codes."""
+
+
 class OtpFailure(StrEnum):
     NOT_FOUND = "human_input_form_not_found"
     EXPIRED = "human_input_form_expired"

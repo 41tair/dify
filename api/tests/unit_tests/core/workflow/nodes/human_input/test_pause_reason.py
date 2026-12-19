@@ -5,13 +5,12 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
+from adapters.human_input_runtime import enrich_human_input_pause_reasons
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.entities.execution_extra_content import (
     HumanInputContent,
     HumanInputFormDefinition,
 )
-from core.repositories.human_input_repository import HumanInputFormRecord
-from core.workflow.human_input_policy import FormDisposition, enrich_human_input_pause_reasons
 from core.workflow.nodes.human_input.boundary import build_human_input_pause_reason, human_input_container_selector
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
@@ -29,9 +28,11 @@ from core.workflow.nodes.human_input.enums import (
 )
 from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import SessionBinding
+from domain.human_input.recipients import ApprovalChannel, FormDisposition
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState, VariablePool
-from models.human_input import ApprovalChannel, HumanInputForm
+from models.human_input import HumanInputForm
+from repositories.workflow.human_input.form_repository import HumanInputFormRecord
 
 _HUMAN_INPUT_REASON = {"TYPE": DifyHITLEventType.HUMAN_INPUT_REQUIRED, "form_id": "f1"}
 

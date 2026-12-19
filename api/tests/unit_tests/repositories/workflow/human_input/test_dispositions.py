@@ -4,16 +4,18 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from core.workflow.human_input_forms import (
+from domain.human_input.recipients import (
+    ApprovalChannel,
+    FormDisposition,
+    HumanInputSurface,
+    RecipientType,
+    disposition_for_surface,
+)
+from models.human_input import HumanInputFormRecipient
+from repositories.workflow.human_input.dispositions import (
     load_form_dispositions_by_form_id,
     load_form_tokens_by_form_id,
 )
-from core.workflow.human_input_policy import (
-    FormDisposition,
-    HumanInputSurface,
-    disposition_for_surface,
-)
-from models.human_input import ApprovalChannel, HumanInputFormRecipient, RecipientType
 
 TABLES = (HumanInputFormRecipient,)
 

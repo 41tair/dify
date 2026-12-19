@@ -8,11 +8,9 @@ import pytest
 from flask import Flask
 from sqlalchemy.orm import Session
 
-from adapters.webapp.form_site import form_site_bootstrap
 from controllers.web.error import WebAppNotFoundError
-from controllers.web.site import AppSiteApi, WebAppSiteResponse, WebModelConfigResponse
+from controllers.web.site import AppSiteApi, WebModelConfigResponse
 from models import Tenant, TenantStatus
-from models.account import TenantCustomConfigDict
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, CustomizeTokenStrategy, EndUser, IconType, Site
 from repositories.web_passport_repository import web_passport_identity
@@ -88,15 +86,16 @@ class TestAppSiteApi:
         tenant = _create_tenant(db_session_with_containers)
         app_model = _create_app(db_session_with_containers, tenant.id)
         _create_site(db_session_with_containers, app_model.id)
-        end_user = _end_user(tenant.id, app_model.id)
-        identity = web_passport_identity(app_model, end_user, app_code=f"code-{app_model.id[-6:]}")
+        identity = web_passport_identity(
+            app_model, _end_user(tenant.id, app_model.id), app_code=f"code-{app_model.id[-6:]}"
+        )
         mock_features.return_value = FeatureModel(can_replace_logo=False)
 
         with app.test_request_context("/site"):
             result = AppSiteApi().get(identity.app, identity.end_user)
 
         assert result["app_id"] == app_model.id
-        assert result["end_user_id"] == end_user.id
+        assert result["end_user_id"] == identity.end_user.id
         assert result["plan"] == "basic"
         assert result["enable_site"] is True
         assert result["mode"] == AppMode.CHAT
@@ -105,8 +104,9 @@ class TestAppSiteApi:
         app.config["RESTX_MASK_HEADER"] = "X-Fields"
         tenant = _create_tenant(db_session_with_containers)
         app_model = _create_app(db_session_with_containers, tenant.id)
-        end_user = _end_user(tenant.id, app_model.id)
-        identity = web_passport_identity(app_model, end_user, app_code=f"code-{app_model.id[-6:]}")
+        identity = web_passport_identity(
+            app_model, _end_user(tenant.id, app_model.id), app_code=f"code-{app_model.id[-6:]}"
+        )
 
         with app.test_request_context("/site"):
             with pytest.raises(WebAppNotFoundError):
@@ -117,112 +117,13 @@ class TestAppSiteApi:
         tenant = _create_tenant(db_session_with_containers, status=TenantStatus.ARCHIVE)
         app_model = _create_app(db_session_with_containers, tenant.id)
         _create_site(db_session_with_containers, app_model.id)
-        end_user = _end_user(tenant.id, app_model.id)
-        identity = web_passport_identity(app_model, end_user, app_code=f"code-{app_model.id[-6:]}")
+        identity = web_passport_identity(
+            app_model, _end_user(tenant.id, app_model.id), app_code=f"code-{app_model.id[-6:]}"
+        )
 
         with app.test_request_context("/site"):
             with pytest.raises(WebAppNotFoundError):
                 AppSiteApi().get(identity.app, identity.end_user)
-
-
-def _tenant_model(*, plan: str = "basic", custom_config: TenantCustomConfigDict | None = None) -> Tenant:
-    tenant = Tenant(name="test-tenant", plan=plan)
-    tenant.custom_config_dict = custom_config or {}
-    return tenant
-
-
-def _app_model(*, tenant: Tenant, enable_site: bool = True) -> App:
-    app_model = App(
-        tenant_id=tenant.id,
-        mode=AppMode.CHAT,
-        name="test-app",
-        enable_site=enable_site,
-        enable_api=True,
-    )
-    app_model.id = "app-test"
-    return app_model
-
-
-class TestWebAppSiteResponse:
-    def test_basic_fields(self) -> None:
-        tenant = _tenant_model()
-        app_model = _app_model(tenant=tenant)
-        response = WebAppSiteResponse.from_bootstrap(
-            form_site_bootstrap(
-                tenant=tenant,
-                app_model=app_model,
-                site=_site_model(app_id=app_model.id),
-                features=FeatureModel(can_replace_logo=False, webapp_copyright_enabled=True),
-            ),
-            end_user_id="eu-1",
-        )
-
-        assert response.app_id == app_model.id
-        assert response.mode == AppMode.CHAT
-        assert response.end_user_id == "eu-1"
-        assert response.enable_site is True
-        assert response.plan == "basic"
-        assert response.can_replace_logo is False
-        assert response.model_config_ is None
-        assert response.custom_config is None
-        assert response.site.input_placeholder == "Ask the app"
-        assert response.site.custom_disclaimer == ""
-
-    def test_nullable_site_fields_preserve_none(self) -> None:
-        tenant = _tenant_model()
-        app_model = _app_model(tenant=tenant)
-        site = _site_model(app_id=app_model.id)
-        site.chat_color_theme = None
-        site.icon_type = None
-        site.icon = None
-        site.icon_background = None
-        site.description = None
-        site.copyright = None
-        site.privacy_policy = None
-
-        response = WebAppSiteResponse.from_bootstrap(
-            form_site_bootstrap(
-                tenant=tenant,
-                app_model=app_model,
-                site=site,
-                features=FeatureModel(can_replace_logo=False, webapp_copyright_enabled=True),
-            ),
-            end_user_id=None,
-        )
-
-        dumped = response.model_dump(mode="json")
-        assert dumped["end_user_id"] is None
-        assert dumped["site"]["chat_color_theme"] is None
-        assert dumped["site"]["icon_type"] is None
-        assert dumped["site"]["icon"] is None
-        assert dumped["site"]["icon_background"] is None
-        assert dumped["site"]["description"] is None
-        assert dumped["site"]["copyright"] is None
-        assert dumped["site"]["privacy_policy"] is None
-        assert dumped["site"]["custom_disclaimer"] == ""
-
-    @patch("adapters.webapp.form_site.dify_config.FILES_URL", "https://files.example.com")
-    def test_can_replace_logo_sets_custom_config(self) -> None:
-        tenant = _tenant_model(
-            plan="pro",
-            custom_config={"remove_webapp_brand": True, "replace_webapp_logo": "enabled"},
-        )
-        app_model = _app_model(tenant=tenant)
-        response = WebAppSiteResponse.from_bootstrap(
-            form_site_bootstrap(
-                tenant=tenant,
-                app_model=app_model,
-                site=_site_model(app_id=app_model.id),
-                features=FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True),
-            ),
-            end_user_id="eu-1",
-        )
-
-        assert response.can_replace_logo is True
-        assert response.custom_config is not None
-        assert response.custom_config.remove_webapp_brand is True
-        assert response.custom_config.replace_webapp_logo is not None
-        assert "webapp-logo" in response.custom_config.replace_webapp_logo
 
 
 class TestWebModelConfigResponse:

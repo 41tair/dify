@@ -23,7 +23,7 @@ from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.task_entities import StreamEvent
 from core.db.session_factory import session_factory
-from core.workflow.human_input_policy import HumanInputSurface
+from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from libs.external_api import error_responses
 from models.model import App, AppMode, EndUser

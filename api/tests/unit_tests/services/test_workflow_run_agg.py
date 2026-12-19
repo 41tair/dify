@@ -574,9 +574,9 @@ class TestWorkflowRunAggCases:
     def test_late_form_submission_is_refreshed_before_the_real_queue_closes(sqlite_session: Session) -> None:
         from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from graphon.engine_events import NodeRunStartedEvent
+        from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
         from tests.unit_tests.core.app.apps.test_workflow_app_runner import (
             _make_paused_workflow,
             _resume_events,
@@ -613,8 +613,8 @@ class TestWorkflowRunAggCases:
     @pytest.mark.usefixtures("_local_storage")
     def test_durable_pause_resumes_with_one_form_completion_and_continuing_indexes(sqlite_engine: Engine) -> None:
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent, QueueWorkflowStartedEvent
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from models.human_input import HumanInputForm
+        from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 
         original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         config = PauseStateLayerConfig(sqlite_engine, original.application_generate_entity.user_id)
@@ -669,11 +669,11 @@ class TestWorkflowRunAggCases:
     @pytest.mark.usefixtures("_local_storage")
     def test_pause_before_first_tool_call_preserves_its_published_definition(sqlite_engine: Engine) -> None:
         from core.app.entities.queue_entities import QueueHumanInputFormFilledEvent
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from graphon.nodes.tool.entities import ToolNodeData
         from models.human_input import HumanInputForm
         from models.model import App
         from models.tools import WorkflowToolProvider
+        from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 
         original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         original_entity = original.application_generate_entity
@@ -898,11 +898,11 @@ class TestWorkflowRunAggCases:
     ) -> None:
         from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
         from core.app.entities.task_entities import WorkflowPauseStreamResponse
-        from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
         from core.workflow.nodes.human_input.enums import HumanInputFormStatus
         from core.workflow.system_variables import build_system_variables
         from graphon.entities import WorkflowStartReason
         from models.human_input import HumanInputForm
+        from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 
         clock = [100.0]
         monkeypatch.setattr("runtime_contracts.workflow_execution.perf_counter", lambda: clock[0])
@@ -1159,7 +1159,7 @@ def test_v2_pause_persists_only_checkpoint_references_and_publishes_frozen_form(
         pytest.fail("V2 forms must not be loaded from the legacy repository")
 
     monkeypatch.setattr(
-        "core.repositories.human_input_repository.HumanInputFormSubmissionRepository.get_by_form_ids",
+        "repositories.workflow.human_input.form_repository.HumanInputFormSubmissionRepository.get_by_form_ids",
         reject_legacy_lookup,
     )
     WorkflowRunAgg.run(
