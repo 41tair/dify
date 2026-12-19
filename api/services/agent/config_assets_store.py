@@ -34,7 +34,6 @@ class AgentConfigTarget:
     agent_id: str
     version_id: str
     kind: AgentConfigVersionKind
-    writable: bool
     agent_soul: AgentSoulConfig
 
 
@@ -86,6 +85,22 @@ class AgentConfigStore(AgentConfigReader, Protocol):
         Use the context for database operations and in-memory changes. An exception aborts the edit,
         and a context used only to look up file sources closes without writing. Snapshots are read-only.
         """
+        ...
+
+
+class AgentConfigStorage(Protocol):
+    def load_once(self, filename: str) -> bytes:
+        """Read an authorized asset after its database session has closed."""
+        ...
+
+
+class AgentConfigDownloadSigner(Protocol):
+    def sign(self, *, kind: FileKind, file_id: str, metadata: FileContentRecord) -> str:
+        """Sign an authorized file for download without selecting an origin."""
+        ...
+
+    def console_url(self, uri: str) -> str:
+        """Bind an issued download URI to the Console file origin."""
         ...
 
 

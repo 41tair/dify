@@ -1,7 +1,8 @@
 """Agent App persistence, reusing the roster's canonical app and reference queries."""
 
-from collections.abc import Sequence
-from dataclasses import replace
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -125,12 +126,8 @@ from services.agent.agent_app_contracts import (
 from services.agent.agent_config_contracts import (
     AgentConfigNodeUnboundError,
     AgentConfigRuntimeMissingError,
-    AgentConfigSelection,
     AgentConfigVersionMissingError,
     AgentConfigWorkflowMissingError,
-)
-from services.agent.agent_config_contracts import (
-    AgentConfigVersionKind as ConfigSelectionKind,
 )
 from services.agent.app_composer_store import (
     AgentComposerAgentMissingError,
@@ -174,6 +171,62 @@ from services.entities.message_entities import MessageAccount
 from services.entities.site_dsl import SiteDsl, apply_site_dsl
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.icon_configuration import DEFAULT_ICON, DEFAULT_ICON_BACKGROUND, DEFAULT_ICON_TYPE, is_valid_image_icon
+
+
+@dataclass(frozen=True, slots=True)
+class _AgentConfigSource:
+    """Keep scoped lookups on the admission session until a detached version is selected."""
+
+    session: Session
+    context: RequestContext
+    agent_id: str
+    resolved_agent: Agent | None
+
+    def find_build_id(self) -> str | None:
+        """Return the owner's existing Build id without preparing a new draft."""
+        draft = find_agent_draft(
+            self.session,
+            tenant_id=self.context.active_workspace_id,
+            agent_id=self.agent_id,
+            draft_type=AgentConfigDraftType.DEBUG_BUILD,
+            account_id=self.context.account_id,
+        )
+        return draft.id if draft is not None else None
+
+    def _agent(self) -> Agent:
+        """Reuse the Agent resolved by direct admission or load the bound workflow Agent."""
+        try:
+            return self.resolved_agent or require_composer_agent(
+                self.session, tenant_id=self.context.active_workspace_id, agent_id=self.agent_id
+            )
+        except AgentComposerAgentMissingError as exc:
+            raise AgentConfigRuntimeMissingError from exc
+
+    def prepare_shared_draft(self) -> str:
+        """Create or rebase the shared draft under lock and commit before asset work."""
+        try:
+            draft = get_or_create_agent_draft(
+                session=self.session,
+                tenant_id=self.context.active_workspace_id,
+                agent=self._agent(),
+                draft_type=AgentConfigDraftType.DRAFT,
+                account_id=None,
+                created_by=self.context.account_id,
+            )
+        except AgentBuildAgentNotFoundError as exc:
+            raise AgentConfigRuntimeMissingError from exc
+        except AgentBuildBaseUnavailableError as exc:
+            raise AgentConfigVersionMissingError from exc
+        draft_id = draft.id
+        self.session.commit()
+        return draft_id
+
+    def read_composer(self) -> AgentComposerState:
+        """Return the current scoped Composer state without locking or writing."""
+        try:
+            return read_composer_state(self.session, agent=self._agent())
+        except AgentComposerSnapshotMissingError as exc:
+            raise AgentConfigVersionMissingError from exc
 
 
 class AgentAppRepository:
@@ -741,10 +794,9 @@ class AgentAppRepository:
                 mapping.conversation_id = conversation_id
             return AgentBuildRefresh(conversation_id=conversation_id, retired_binding_id=retired_binding_id)
 
-    def resolve_config_selection(
-        self, context: RequestContext, agent_id: str, *, version_id: str | None, build: bool, for_write: bool
-    ) -> AgentConfigSelection:
-        """Select the eligible Agent's config and prepare a normal draft for asset writes.
+    @contextmanager
+    def agent_config(self, context: RequestContext, agent_id: str) -> Generator[_AgentConfigSource]:
+        """Admit the Agent and share its session for configuration selection.
 
         Runtime App resolution may also create and commit a missing hidden
         backing App for a workflow-only Agent, including on reads.
@@ -755,26 +807,16 @@ class AgentAppRepository:
             if target is None:
                 raise AgentConfigRuntimeMissingError
             agent, _ = target
-            return self._config_selection(
-                session,
-                context,
-                agent.id,
-                resolved_agent=agent,
-                version_id=version_id,
-                build=build,
-                for_write=for_write,
-            )
+            yield _AgentConfigSource(session, context, agent.id, agent)
 
-    def resolve_workflow_config_selection(
+    @contextmanager
+    def workflow_config(
         self,
         context: RequestContext,
         app_id: str,
         *,
         node_id: str | None,
-        version_id: str | None,
-        build: bool,
-        for_write: bool,
-    ) -> AgentConfigSelection:
+    ) -> Generator[_AgentConfigSource]:
         """Resolve a draft node's Agent without creating a runtime App or editing its active snapshot."""
         tenant_id = context.active_workspace_id
         with self._session_factory() as session:
@@ -803,69 +845,7 @@ class AgentAppRepository:
                 agent_id = app.bound_agent_id_with_session(session=session)
             if not agent_id:
                 raise AgentConfigNodeUnboundError
-            return self._config_selection(
-                session, context, agent_id, resolved_agent=None, version_id=version_id, build=build, for_write=for_write
-            )
-
-    @staticmethod
-    def _config_selection(
-        session: Session,
-        context: RequestContext,
-        agent_id: str,
-        *,
-        resolved_agent: Agent | None,
-        version_id: str | None,
-        build: bool,
-        for_write: bool,
-    ) -> AgentConfigSelection:
-        """Resolve shared, private Build, or immutable config and commit explicit draft preparation."""
-        tenant_id = context.active_workspace_id
-        account_id = context.account_id
-        if version_id:
-            return AgentConfigSelection(tenant_id, agent_id, account_id, version_id, ConfigSelectionKind.SNAPSHOT)
-        try:
-            if build:
-                draft = find_agent_draft(
-                    session,
-                    tenant_id=tenant_id,
-                    agent_id=agent_id,
-                    draft_type=AgentConfigDraftType.DEBUG_BUILD,
-                    account_id=account_id,
-                )
-                if draft is None:
-                    raise AgentConfigVersionMissingError
-                return AgentConfigSelection(tenant_id, agent_id, account_id, draft.id, ConfigSelectionKind.BUILD_DRAFT)
-            agent = resolved_agent or require_composer_agent(session, tenant_id=tenant_id, agent_id=agent_id)
-            if for_write:
-                draft = get_or_create_agent_draft(
-                    session=session,
-                    tenant_id=tenant_id,
-                    agent=agent,
-                    draft_type=AgentConfigDraftType.DRAFT,
-                    account_id=None,
-                    created_by=account_id,
-                )
-                draft_id = draft.id
-                session.commit()
-                return AgentConfigSelection(tenant_id, agent_id, account_id, draft_id, ConfigSelectionKind.DRAFT)
-            state = read_composer_state(session, agent=agent)
-        except (AgentComposerAgentMissingError, AgentBuildAgentNotFoundError) as exc:
-            raise AgentConfigRuntimeMissingError from exc
-        except (AgentComposerSnapshotMissingError, AgentBuildBaseUnavailableError) as exc:
-            raise AgentConfigVersionMissingError from exc
-        snapshot = state.active_config_snapshot
-        draft_summary = state.draft
-        stale_inline = (
-            agent.scope == AgentScope.WORKFLOW_ONLY
-            and snapshot is not None
-            and draft_summary is not None
-            and draft_summary.base_snapshot_id != snapshot.id
-        )
-        if draft_summary is not None and not stale_inline:
-            return AgentConfigSelection(tenant_id, agent_id, account_id, draft_summary.id, ConfigSelectionKind.DRAFT)
-        if snapshot is None:
-            raise AgentConfigVersionMissingError
-        return AgentConfigSelection(tenant_id, agent_id, account_id, snapshot.id, ConfigSelectionKind.SNAPSHOT)
+            yield _AgentConfigSource(session, context, agent_id, None)
 
     def get_composer(self, *, tenant_id: str, agent_id: str) -> AgentComposerState:
         """Return the tenant's Agent configuration without writing a draft."""

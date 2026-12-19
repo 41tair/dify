@@ -1,9 +1,11 @@
 """Application services for Agent App workflow references and presentation features."""
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import replace
 from typing import Any, Protocol
 
+from domain.agent.config_versions import is_stale_inline_draft
 from machinery.context import RequestContext
 from services.agent.agent_app_contracts import (
     AgentApiAccess,
@@ -15,7 +17,12 @@ from services.agent.agent_app_contracts import (
     AgentAppNotFoundError,
     AgentReferencingWorkflow,
 )
-from services.agent.agent_config_contracts import AgentConfigSelection
+from services.agent.agent_config_contracts import (
+    AgentConfigSelection,
+    AgentConfigVersionKind,
+    AgentConfigVersionMissingError,
+)
+from services.agent.app_composer_store import AgentComposerState
 from services.entities.app_entities import (
     AppCreationSettings,
     AppDeletion,
@@ -27,27 +34,33 @@ from services.entities.app_entities import (
 from services.rbac.contracts import ResourcePermissionSnapshot
 
 
+class AgentConfigSource(Protocol):
+    """Access one admitted Agent for the duration of version selection."""
+
+    @property
+    def agent_id(self) -> str: ...
+
+    def find_build_id(self) -> str | None:
+        """Read only the current account's existing Build draft."""
+        ...
+
+    def prepare_shared_draft(self) -> str:
+        """Commit the locked shared draft before subsequent asset I/O."""
+        ...
+
+    def read_composer(self) -> AgentComposerState:
+        """Read current versions without materializing a draft."""
+        ...
+
+
 class AgentAppAccessStore(Protocol):
     """Resolve Agent App targets, configuration versions, and referencing workflows."""
 
-    def resolve_config_selection(
-        self, context: RequestContext, agent_id: str, *, version_id: str | None, build: bool, for_write: bool
-    ) -> AgentConfigSelection:
-        """Select config from the admitted Agent, preparing the write draft when needed."""
-        ...
+    def agent_config(self, context: RequestContext, agent_id: str) -> AbstractContextManager[AgentConfigSource]: ...
 
-    def resolve_workflow_config_selection(
-        self,
-        context: RequestContext,
-        app_id: str,
-        *,
-        node_id: str | None,
-        version_id: str | None,
-        build: bool,
-        for_write: bool,
-    ) -> AgentConfigSelection:
-        """Select the config of a tenant workflow node."""
-        ...
+    def workflow_config(
+        self, context: RequestContext, app_id: str, *, node_id: str | None
+    ) -> AbstractContextManager[AgentConfigSource]: ...
 
     def resolve_existing_runtime_app_id(self, *, tenant_id: str, agent_id: str) -> str:
         """Return the tenant's existing runtime App ID without creating it."""
@@ -295,9 +308,8 @@ class AgentAppAccessService:
         self, context: RequestContext, agent_id: str, *, version_id: str | None, build: bool, for_write: bool
     ) -> AgentConfigSelection:
         """Return the selected asset version with no live ORM objects or session."""
-        return self._store.resolve_config_selection(
-            context, agent_id, version_id=version_id, build=build, for_write=for_write
-        )
+        with self._store.agent_config(context, agent_id) as source:
+            return self._select_config(context, source, version_id=version_id, build=build, for_write=for_write)
 
     def resolve_workflow_config_selection(
         self,
@@ -310,9 +322,40 @@ class AgentAppAccessService:
         for_write: bool,
     ) -> AgentConfigSelection:
         """Select the admitted workflow configuration before opening any asset store."""
-        return self._store.resolve_workflow_config_selection(
-            context, app_id, node_id=node_id, version_id=version_id, build=build, for_write=for_write
-        )
+        with self._store.workflow_config(context, app_id, node_id=node_id) as source:
+            return self._select_config(context, source, version_id=version_id, build=build, for_write=for_write)
+
+    @staticmethod
+    def _select_config(
+        context: RequestContext, source: AgentConfigSource, *, version_id: str | None, build: bool, for_write: bool
+    ) -> AgentConfigSelection:
+        """Explicit snapshots take precedence and never prepare a draft, even for a write request."""
+
+        def select(version: str, kind: AgentConfigVersionKind) -> AgentConfigSelection:
+            return AgentConfigSelection(context.active_workspace_id, source.agent_id, context.account_id, version, kind)
+
+        if version_id:
+            return select(version_id, AgentConfigVersionKind.SNAPSHOT)
+        if build:
+            build_id = source.find_build_id()
+            if build_id is None:
+                raise AgentConfigVersionMissingError
+            return select(build_id, AgentConfigVersionKind.BUILD_DRAFT)
+        if for_write:
+            return select(source.prepare_shared_draft(), AgentConfigVersionKind.DRAFT)
+
+        state = source.read_composer()
+        snapshot = state.active_config_snapshot
+        draft = state.draft
+        if draft is not None and not is_stale_inline_draft(
+            scope=state.agent.scope,
+            active_snapshot_id=snapshot.id if snapshot else None,
+            base_snapshot_id=draft.base_snapshot_id,
+        ):
+            return select(draft.id, AgentConfigVersionKind.DRAFT)
+        if snapshot is None:
+            raise AgentConfigVersionMissingError
+        return select(snapshot.id, AgentConfigVersionKind.SNAPSHOT)
 
     def resolve_existing_runtime_app_id(self, context: RequestContext, agent_id: str) -> str:
         """Require an existing runtime App in the admitted workspace without writing."""

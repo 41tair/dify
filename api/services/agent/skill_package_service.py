@@ -23,61 +23,20 @@ import zlib
 from dataclasses import dataclass
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import ValidationError
 
 from configs import dify_config
+from domain.agent.skill_package import (
+    MAX_SKILL_DESCRIPTION_LENGTH,
+    NormalizedSkillPackage,
+    SkillManifest,
+    SkillPackageError,
+    SkillPackageInspection,
+)
 from libs.zip_filename_recovery import open_zip_with_replacement_names
 
 _ALLOWED_EXTENSIONS = (".zip", ".skill")
 _SKILL_MD_NAME = "SKILL.md"
-_SKILL_NAME_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
-_MAX_SKILL_DESCRIPTION_LENGTH = 1024
-
-
-class SkillPackageError(Exception):
-    """A skill-package validation failure mapped to an HTTP status by the controller."""
-
-    code: str
-    message: str
-    status_code: int
-
-    def __init__(self, code: str, message: str, *, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-
-
-class _SkillMetadata(BaseModel):
-    name: str = Field(min_length=1, max_length=64, pattern=_SKILL_NAME_PATTERN)
-    description: str = Field(min_length=1, max_length=_MAX_SKILL_DESCRIPTION_LENGTH)
-
-    @field_validator("name", "description", mode="before")
-    @classmethod
-    def _strip_required_string(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
-
-
-class SkillPackageInspection(_SkillMetadata):
-    """Metadata read without rebuilding or fully extracting a Skill archive."""
-
-    uncompressed_size: int = Field(ge=0)
-
-
-class SkillManifest(_SkillMetadata):
-    """Validated metadata extracted from a Skill package."""
-
-    entry_path: str  # path of SKILL.md inside the archive
-    files: list[str]  # all (safe) file paths inside the archive
-    size: int  # total uncompressed bytes
-    hash: str  # sha256 of the archive bytes
-
-
-class NormalizedSkillPackage(BaseModel):
-    """Canonical skill package bytes and metadata ready to store as Agent config."""
-
-    manifest: SkillManifest
-    archive_bytes: bytes
 
 
 @dataclass(frozen=True)
@@ -192,7 +151,7 @@ class SkillPackageService:
             message = (
                 "SKILL.md frontmatter description is required"
                 if code == "missing_skill_description"
-                else f"SKILL.md frontmatter description must be at most {_MAX_SKILL_DESCRIPTION_LENGTH} characters"
+                else f"SKILL.md frontmatter description must be at most {MAX_SKILL_DESCRIPTION_LENGTH} characters"
             )
             return SkillPackageError(code, message, status_code=400)
         return SkillPackageError("invalid_skill_manifest", "SKILL.md frontmatter is invalid", status_code=400)
@@ -381,12 +340,3 @@ class SkillPackageService:
                 "invalid_frontmatter", "SKILL.md frontmatter is not valid YAML", status_code=400
             ) from exc
         return loaded if isinstance(loaded, dict) else {}
-
-
-__all__ = [
-    "NormalizedSkillPackage",
-    "SkillManifest",
-    "SkillPackageError",
-    "SkillPackageInspection",
-    "SkillPackageService",
-]

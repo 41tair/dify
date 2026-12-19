@@ -38,7 +38,6 @@ def _config_target(
         agent_id=selection.agent_id,
         version_id=version.id,
         kind=selection.version_kind,
-        writable=selection.version_kind == AgentConfigVersionKind.BUILD_DRAFT,
         agent_soul=AgentSoulConfig.model_validate(version.config_snapshot_dict).model_copy(deep=True),
     )
 

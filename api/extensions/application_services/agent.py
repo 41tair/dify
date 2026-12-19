@@ -6,7 +6,9 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.agent_config import AgentConfigFileSigner
 from adapters.files.signature import get_signed_file_uri_for_plugin
+from adapters.files.tool_file_manager import ToolFileManager
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
@@ -50,6 +52,7 @@ from services.agent.build_snapshot_gateway import AgentBuildSnapshotGateway
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
+from services.agent.config_skill_normalize_service import ConfigSkillNormalizeService
 from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.difyctl_pat_service import AgentDifyctlPatService, PersonalAccessTokenIssuer
 from services.agent.file_request_service import AgentFileRequestService
@@ -68,6 +71,7 @@ from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.sandbox_file_gateway import AgentSandboxFileGateway, create_sandbox_client
 from services.agent.sandbox_service import AgentAppSandboxService
+from services.agent.skill_package_service import SkillPackageService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
@@ -279,7 +283,16 @@ def build_agent_app_services(
             generate=app_generation.generate,
             collect_resources=enqueue_agent_resource_collection,
         ),
-        config_assets=AgentConfigService(configs=configs, files=config_files, workspace_skills=workspace_skills),
+        config_assets=AgentConfigService(
+            storage=storage,
+            signer=AgentConfigFileSigner(files_url=dify_config.FILES_URL),
+            skill_normalize_service=ConfigSkillNormalizeService(
+                package_service=SkillPackageService(), tool_file_manager=ToolFileManager(sessions=database_client)
+            ),
+            configs=configs,
+            files=config_files,
+            workspace_skills=workspace_skills,
+        ),
         knowledge=AgentKnowledgeGateway(
             configs=configs,
             contexts=knowledge_store,
