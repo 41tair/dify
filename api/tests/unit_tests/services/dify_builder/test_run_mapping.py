@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import pytest
 
-from core.dify_builder.models import Graph, NodeEvent, NodeOutput, Run
+from domain.dify_builder.models import Graph, NodeEvent, NodeOutput, Run
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.workflow import WorkflowNodeExecutionModel, WorkflowRun
 from services.dify_builder.application.verification import (

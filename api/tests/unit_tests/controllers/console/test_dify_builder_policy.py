@@ -8,12 +8,14 @@ import pytest
 from flask import Flask
 from flask_restx import Resource
 from pydantic import ValidationError
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, NotFound
 
 from controllers.console import dify_builder_policy as controller
 from controllers.console.dify_builder_policy_fields import DifyBuilderPolicyPayload, DifyBuilderPolicyResponse
-from core.dify_builder.models import Actor
+from domain.dify_builder.errors import NotFoundError
+from domain.dify_builder.models import Actor
 from machinery.context import RequestContext
+from services.dify_builder.application.access import AppAccess, BuilderAccessDeniedError
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError, CognitionPolicySource
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -112,38 +114,6 @@ def test_disabled_builder_blocks_policy_and_availability(
         assert handler(resource(), CONTEXT, **path_params) == ({"code": "feature_unavailable"}, 403)
 
 
-def test_get_admits_actor_then_reads_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, DIFY_BUILDER_ENABLED=True)
-    calls: list[Actor] = []
-
-    class Service:
-        def availability(self, actor: Actor, *, admin: bool) -> None:
-            assert admin
-            calls.append(actor)
-
-    service = Service()
-    monkeypatch.setattr(controller, "build_cognition_policy_service", lambda: service)
-    monkeypatch.setattr(
-        controller,
-        "policy_projection",
-        lambda _status: {
-            "enabled": True,
-            "models": [],
-            "default_model_id": None,
-            "fallback_model_ids": [],
-            "source": "workspace_default",
-            "revision": 0,
-            "available": False,
-            "reason_code": "model_unavailable",
-        },
-    )
-    with Flask(__name__).test_request_context():
-        body, status = unwrap(controller.DifyBuilderPolicyApi.get)(controller.DifyBuilderPolicyApi(), CONTEXT)
-    assert status == 200
-    assert calls == [Actor(tenant_id="workspace", account_id="account")]
-    assert body["revision"] == 0
-
-
 @pytest.mark.parametrize("operation", ["get", "put"])
 @pytest.mark.parametrize("reason", ["model_unavailable", "model_availability_unknown"])
 def test_admin_policy_routes_serialize_missing_and_unknown_default_status(
@@ -180,3 +150,27 @@ def test_admin_policy_routes_serialize_missing_and_unknown_default_status(
     assert body["reason_code"] == reason
     assert body["source"] == "workspace_default"
     assert body["revision"] == 0
+
+
+@pytest.mark.parametrize(("error", "expected"), [(NotFoundError, NotFound), (BuilderAccessDeniedError, Forbidden)])
+def test_app_availability_denied_before_model_probe(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception], expected: type[Exception]
+) -> None:
+    from services.dify_builder.application.cognition_policy import CognitionPolicyService
+    from tests.unit_tests.services.dify_builder.test_cognition_policy import Models, Policies
+
+    apply_config_overrides(monkeypatch, DIFY_BUILDER_ENABLED=True)
+    models = Models()
+    app_id = UUID(int=1)
+
+    def deny(actor: Actor, target: str, access: AppAccess) -> None:
+        assert actor == Actor(tenant_id="workspace", account_id="account")
+        assert target == str(app_id)
+        assert access == AppAccess.EDIT
+        raise error()
+
+    service = CognitionPolicyService(Policies(), models, authorize_app=deny)
+    monkeypatch.setattr(controller, "build_cognition_policy_service", lambda: service)
+    with pytest.raises(expected):
+        unwrap(controller.DifyBuilderAvailabilityApi.get)(controller.DifyBuilderAvailabilityApi(), CONTEXT, app_id)
+    assert models.inspections == []

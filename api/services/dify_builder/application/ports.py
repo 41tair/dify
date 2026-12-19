@@ -22,8 +22,8 @@ Deltas from the Go source (per the P1 port plan's Global Constraints / ADR):
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
-from core.dify_builder.contract import ConversationPage, ResourceOption
-from core.dify_builder.models import (
+from domain.dify_builder.contract import ConversationPage, ResourceOption
+from domain.dify_builder.models import (
     Actor,
     ApplyResult,
     BuildNodesResult,
@@ -46,7 +46,7 @@ from core.dify_builder.models import (
     StartSchema,
     TestInput,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder.plan import BuildClarification, WorkflowPlan
 
 __all__ = [

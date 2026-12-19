@@ -16,7 +16,7 @@ translation step."""
 
 from typing import Any
 
-from core.dify_builder.models import MutationIntent
+from domain.dify_builder.models import MutationIntent
 
 # The node-level ReactFlow type every ordinary node carries. Only a
 # non-generic value is worth putting on an intent -- `_build_node` already

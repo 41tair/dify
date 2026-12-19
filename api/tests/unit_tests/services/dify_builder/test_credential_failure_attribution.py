@@ -6,15 +6,15 @@ from collections.abc import Callable
 
 import pytest
 
-from core.dify_builder.models import Actor, Graph, Inputs, NodeEvent, NodeOutput, Run, RunVerification, Turn
-from core.dify_builder.state import PcState
 from core.tools.errors import ToolProviderCredentialValidationError
+from domain.dify_builder.models import Actor, Graph, Inputs, NodeEvent, NodeOutput, Run, RunVerification, Turn
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.execution import ExecutionEvidenceSummary
 from services.dify_builder import trace_diagnostics
 from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
 from services.dify_builder.application.verification import result_card
 from services.enterprise.plugin_manager_service import CredentialPolicyViolationError
-from tests.unit_tests.core.dify_builder.fakes import saved_test_context
+from tests.unit_tests.services.dify_builder.application.fakes import saved_test_context
 from tests.unit_tests.services.dify_builder.presentation_helpers import english_text
 
 GLOBAL_ERROR = "Failed to get tool runtime: Credentials not available: Please use ENTERPRISE global credentials"
@@ -40,7 +40,7 @@ TOOL_GRAPH: Graph = {
 def test_handler_attributes_global_credentials_to_exact_failed_tool(
     flow: str, reply_language: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    helpers = importlib.import_module(f"tests.unit_tests.core.dify_builder.test_handlers_{flow}")
+    helpers = importlib.import_module(f"tests.unit_tests.services.dify_builder.application.test_handlers_{flow}")
     env, repo = helpers._new_env()
     env.fake_dify.graph = TOOL_GRAPH
     session = helpers._session(
@@ -312,7 +312,7 @@ def test_native_model_setup_failures_keep_existing_handler_gate_without_graph_re
     from core.errors.error import ProviderTokenNotInitError
     from graphon.nodes.llm.exc import ModelNotExistError
     from services.dify_builder.revision import executable_graph_revision
-    from tests.unit_tests.core.dify_builder.fakes import StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import StubAgent
 
     failure = (
         ModelNotExistError("Model gpt-5.6 schema does not exist.")
@@ -320,7 +320,7 @@ def test_native_model_setup_failures_keep_existing_handler_gate_without_graph_re
         else ProviderTokenNotInitError("Model gpt-5.6 credentials is not initialized.")
     )
     error = str(failure)
-    helpers = importlib.import_module(f"tests.unit_tests.core.dify_builder.test_handlers_{flow}")
+    helpers = importlib.import_module(f"tests.unit_tests.services.dify_builder.application.test_handlers_{flow}")
     env, repo = helpers._new_env()
     env.agent = StubAgent()
     graph: Graph = {

@@ -7,7 +7,7 @@ still match the initial template. Keep the frontend Builder classifier aligned.
 
 from collections.abc import Collection
 
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 from services.dify_builder.graph_ops import apply_create_node, validate_intent_args
 
 

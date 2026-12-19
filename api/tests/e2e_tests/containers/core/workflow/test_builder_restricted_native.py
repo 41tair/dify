@@ -15,8 +15,8 @@ import pytest
 import yaml
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.dify_builder.input_schema import schema_hash, start_schema
-from core.dify_builder.models import Actor, DifyBuilderContext
+from domain.dify_builder.input_schema import schema_hash, start_schema
+from domain.dify_builder.models import Actor, DifyBuilderContext
 from enums import WorkflowKind
 from extensions.ext_database import db
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole

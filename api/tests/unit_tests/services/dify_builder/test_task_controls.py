@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import Session as SqlSession
 
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session, Turn
+from domain.dify_builder.state import PcState
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.dify_builder import DifyBuilderSession as DomainRow
@@ -189,8 +189,8 @@ def test_stopped_generation_rejects_sql_mutation_even_with_unchanged_app_revisio
 def test_internal_continuation_cannot_enter_through_public_action(
     service: DifyBuilderService, repo: SqlDifyBuilderRepository
 ) -> None:
-    from core.dify_builder.errors import BadRequestError
-    from core.dify_builder.models import Action
+    from domain.dify_builder.errors import BadRequestError
+    from domain.dify_builder.models import Action
 
     s = seed(repo, PcState.BUILD_PLAN_APPROVAL)
     with pytest.raises(BadRequestError, match="not allowed"):
@@ -284,12 +284,12 @@ def test_retest_after_resume_mints_new_input_and_builder_run_without_consent(
 ) -> None:
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Run, TestInput, Turn
+    from domain.dify_builder.models import Action, Run, TestInput, Turn
     from services.dify_builder.application.handlers_build import build_registry
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.task_control_service import claim_continuation
     from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-    from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort
 
     s = seed(repo)
     old_input = TestInput(session_id=s.id, inputs={}, source="upload")
@@ -362,7 +362,7 @@ def test_stop_captures_late_old_generation_lease_and_resume_keeps_new_owner(
 def test_stale_queued_action_cannot_bind_to_new_resumed_generation(
     service: DifyBuilderService, repo: SqlDifyBuilderRepository
 ) -> None:
-    from core.dify_builder.models import Action
+    from domain.dify_builder.models import Action
 
     s = seed(repo, PcState.BUILD_PLAN_APPROVAL)
     stopped = service.stop_task(s.id, _actor(), base_version=1, client_action_id="stop")
@@ -379,7 +379,7 @@ def test_actual_action_stream_closes_on_stop_of_blocked_command(
 ) -> None:
     import json
 
-    from core.dify_builder.models import Action
+    from domain.dify_builder.models import Action
     from services.dify_builder import progress_bus
 
     s = seed(repo, PcState.BUILD_PLAN_APPROVAL)
@@ -412,8 +412,8 @@ def test_actual_wired_command_stream_reads_after_request_context_teardown(
     from flask import Flask, current_app
     from flask_sqlalchemy import SQLAlchemy
 
-    from core.dify_builder.models import Action
-    from services.dify_builder import wiring
+    from domain.dify_builder.models import Action
+    from extensions.application_services import dify_builder as wiring
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
     s = seed(repo, PcState.BUILD_PLAN_APPROVAL)
@@ -439,7 +439,7 @@ def test_actual_wired_command_stream_reads_after_request_context_teardown(
         assert current_app.app_context().app is app
         return app.name
 
-    monkeypatch.setattr(wiring, "_authorize_app", read_revision)
+    monkeypatch.setattr(wiring, "authorize_builder_app", read_revision)
     monkeypatch.setattr(wiring, "_get_app_revision", read_revision)
     monkeypatch.setattr(wiring, "_get_verification_identity", lambda *_: (read_revision(), "graph"))
     policy_admissions: list[Actor] = []
@@ -471,7 +471,7 @@ def test_actual_wired_command_stream_reads_after_request_context_teardown(
 def test_legacy_flag_only_pause_resumes_through_dsl_owner(
     service: DifyBuilderService, repo: SqlDifyBuilderRepository, enqueued: list[Enqueued]
 ) -> None:
-    from core.dify_builder.models import Action
+    from domain.dify_builder.models import Action
 
     s = seed(repo, PcState.BUILD_REVIEW)
     _, fc = repo.get_session(s.id)
@@ -504,7 +504,7 @@ def test_resume_response_receipt_cannot_invalidate_running_worker_cas(
     from services.dify_builder.repository import SqlDifyBuilderRepository
     from services.dify_builder.service import DifyBuilderService
     from tasks import dify_builder_advance_task as task
-    from tests.unit_tests.core.dify_builder.fakes import StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import StubAgent
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
     engine = create_engine(f"sqlite:///{tmp_path / 'resume-race.db'}")
@@ -586,11 +586,11 @@ def test_resume_opening_edit_goal_continues_cognition_without_resubmission(
 ) -> None:
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Turn
+    from domain.dify_builder.models import Action, Turn
     from services.dify_builder.application.handlers_edit import handle_capability_check
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.task_control_service import claim_continuation
-    from tests.unit_tests.core.dify_builder.fakes import FakeEditDifyPort, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeEditDifyPort, StubAgent
 
     service._read_task_dsl_fn = lambda *_: (Graph(graph=Graph()), "current")
     original_goal = "Preserve Start and End while updating the calculation"
@@ -636,8 +636,8 @@ def test_resume_opening_edit_goal_continues_cognition_without_resubmission(
 def test_busy_edit_goal_is_not_persisted_without_dispatch_admission(
     service: DifyBuilderService, repo: SqlDifyBuilderRepository, lock: FakeSessionLock
 ) -> None:
-    from core.dify_builder.errors import BusyError
-    from core.dify_builder.models import Action
+    from domain.dify_builder.errors import BusyError
+    from domain.dify_builder.models import Action
 
     session_id, _ = service.prepare_edit_session(APP_ID, _actor(), "accepted original goal")
     lock.acquire(session_id)

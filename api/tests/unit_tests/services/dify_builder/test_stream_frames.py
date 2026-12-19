@@ -3,15 +3,15 @@ from collections.abc import Iterable
 
 import pytest
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     ExecutionActivity,
     ExecutionActivityState,
     ExecutionProgress,
     ExecutionProgressStatus,
 )
-from core.dify_builder.models import ConversationItem, Graph
-from services.dify_builder import wiring
-from services.dify_builder.progress_snapshot import ProgressSnapshot
+from domain.dify_builder.models import ConversationItem, Graph
+from domain.dify_builder.progress import ProgressSnapshot
+from services.dify_builder import stream as builder_stream
 from tests.unit_tests.services.dify_builder.workflow_stream_fixtures import native_workflow_payloads
 
 
@@ -80,9 +80,9 @@ def _internal_finished(**overrides: object) -> Graph:
 
 def test_stream_advance_frames_closes_subscription_when_never_iterated() -> None:
     subscription = _FakeSubscription([json.dumps(_internal_finished()).encode()])
-    stream = wiring.stream_advance_frames(_view(), subscription, expect_advance=True)
+    stream = builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True)
 
-    assert isinstance(stream, wiring._ClosingFrameStream)
+    assert isinstance(stream, builder_stream._ClosingFrameStream)
     stream.close()
 
     assert subscription.closed is True
@@ -96,7 +96,9 @@ def test_stream_advance_frames_relays_typed_envelopes_until_command_finished() -
         [json.dumps(node).encode(), None, json.dumps(finished).encode(), json.dumps(extra).encode()]
     )
 
-    frames = list(wiring.stream_advance_frames(_view(), subscription, expect_advance=True, command_id="command-1"))
+    frames = list(
+        builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True, command_id="command-1")
+    )
 
     assert _event(frames[0]) == {
         "event": "command_started",
@@ -125,7 +127,7 @@ def test_stream_advance_frames_relays_typed_envelopes_until_command_finished() -
     }
     assert len(frames) == 4
     assert subscription.closed is True
-    assert subscription.timeouts == [wiring._HEARTBEAT_SECONDS] * 3
+    assert subscription.timeouts == [builder_stream._HEARTBEAT_SECONDS] * 3
 
 
 @pytest.mark.parametrize(
@@ -139,7 +141,7 @@ def test_stream_advance_frames_relays_typed_envelopes_until_command_finished() -
 def test_stream_advance_frames_turns_invalid_progress_into_typed_terminal_error(raw: bytes) -> None:
     subscription = _FakeSubscription([raw])
 
-    frames = list(wiring.stream_advance_frames(_view(), subscription, expect_advance=True))
+    frames = list(builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True))
 
     assert _event(frames[-1]) == {
         "event": "error",
@@ -160,7 +162,7 @@ def test_stream_advance_frames_normalizes_internal_error_event() -> None:
     }
     subscription = _FakeSubscription([json.dumps(error).encode()])
 
-    frames = list(wiring.stream_advance_frames(_view(), subscription, expect_advance=True))
+    frames = list(builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True))
 
     assert _event(frames[-1]) == {
         "event": "error",
@@ -180,7 +182,7 @@ def test_native_workflow_terminal_event_does_not_end_the_builder_command(event: 
     finished = _internal_finished()
     subscription = _FakeSubscription([json.dumps(item).encode() for item in (workflow, finished)])
 
-    frames = list(wiring.stream_advance_frames(_view(), subscription, expect_advance=True))
+    frames = list(builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True))
 
     assert [_event(frame)["event"] for frame in frames] == [
         "command_started",
@@ -194,7 +196,7 @@ def test_stream_advance_frames_can_emit_public_command_finished_for_settled_mess
     view = _view(version=2, run_status="waiting_input", state="success", app_id="private")
 
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             view,
             None,
             expect_advance=False,
@@ -236,7 +238,7 @@ def test_reconnect_recovers_settled_state_when_terminal_notification_is_missing(
     subscription = _FakeSubscription([None])
 
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(),
             subscription,
             expect_advance=True,
@@ -260,7 +262,7 @@ def test_reconnect_keeps_watching_while_the_worker_is_active() -> None:
     subscription = _FakeSubscription([None, json.dumps(_internal_finished()).encode()])
 
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(),
             subscription,
             expect_advance=True,
@@ -282,7 +284,7 @@ def test_stream_advance_frames_emits_synchronously_persisted_items_individually(
     ]
 
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(version=2, run_status="waiting_input", conversation_last_seq=1),
             None,
             expect_advance=False,
@@ -326,7 +328,7 @@ def test_reconnect_restores_progress_before_live_events_without_replaying_commit
     subscription = _FakeSubscription([json.dumps(_internal_finished()).encode()])
 
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(), subscription, expect_advance=True, emit_command_started=False, initial_progress=snapshot
         )
     )
@@ -357,7 +359,7 @@ def test_observation_uses_original_command_only_for_task_stop(task_paused: bool,
         _task_paused=task_paused,
     )
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(),
             subscription,
             expect_advance=True,
@@ -380,7 +382,7 @@ def test_stream_defers_initializing_observation_until_real_view(native_notificat
     subscription = _FakeSubscription([notification if native_notification else None, notification])
     views = iter([None, _view(run_status="waiting_input", version=2)])
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(), subscription, True, read_session_view=lambda: next(views), command_id="original-command"
         )
     )
@@ -401,7 +403,7 @@ def test_stream_surfaces_projection_policy_refusal_as_terminal_error(reason: str
         raise BuilderExecutionPolicyError(reason)
 
     frames = list(
-        wiring.stream_advance_frames(
+        builder_stream.stream_advance_frames(
             _view(), subscription, True, read_session_view=read_view, command_id="original-command"
         )
     )

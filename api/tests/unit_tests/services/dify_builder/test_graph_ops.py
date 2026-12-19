@@ -11,7 +11,7 @@ import copy
 
 import pytest
 
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 from services.dify_builder import credentials, graph_ops
 from services.dify_builder.graph_ops import (
     MUTATION_ARG_KEYS,

@@ -21,7 +21,7 @@ Three layers, each built on the one above:
 Pure with respect to the Builder: no session, no DB, no engine state. It
 imports ``core.workflow.node_factory`` (the same validation ``create_node``
 does), which is why it lives in ``services/dify_builder`` and not in the
-I/O-free ``core/dify_builder``.
+I/O-free ``domain/dify_builder``.
 """
 
 import copy
@@ -30,7 +30,7 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 from graphon.entities.base_node_data import BaseNodeData
 from services.dify_builder import credentials, graph_ops, trace_diagnostics
 

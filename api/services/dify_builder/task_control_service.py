@@ -6,10 +6,10 @@ from uuid import uuid4
 
 from pydantic import TypeAdapter
 
-from core.dify_builder.contract import SessionView
-from core.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
-from core.dify_builder.models import Action, Actor
-from core.dify_builder.state import PcState, is_terminal
+from domain.dify_builder.contract import SessionView
+from domain.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
+from domain.dify_builder.models import Action, Actor
+from domain.dify_builder.state import PcState, is_terminal
 from services.dify_builder.errors import EnqueueAcknowledgementError
 from services.dify_builder.task_controls import generation
 
@@ -74,7 +74,7 @@ def control(
     client_action_id: str,
     base_app_revision: str,
 ):
-    from services.dify_builder.service import AppAccess
+    from services.dify_builder.application.access import AppAccess
 
     session, context = service._get_authorized_session(session_id, actor, AppAccess.EDIT)
     if context.task_control.get("conversation_clear") or (kind == "resume" and context.task_status == "abandoned"):

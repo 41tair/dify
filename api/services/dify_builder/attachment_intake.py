@@ -7,15 +7,20 @@ never automatically bound inputs, permissions, credentials or resource identity.
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import UUID
 
-from core.dify_builder.errors import BadRequestError
-from core.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
-from services.dify_builder.attachment_extraction import ExtractedContext
+from domain.dify_builder.errors import BadRequestError
+from domain.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
+from services.dify_builder.attachment_extraction import (
+    MAX_FILE_BYTES,
+    AttachmentExtractionStatus,
+    ExtractedContext,
+    extract_local_context,
+)
 from services.dify_builder.task_controls import check_current, generation
 
 MAX_PROMPT_CHARS = 40_000
@@ -55,6 +60,16 @@ class NativeContextUpload:
     key: str
     extension: str
     size: int
+
+
+def extract_upload(
+    upload: NativeContextUpload, *, load: Callable[[str], Iterable[bytes]], upload_limit: int
+) -> ExtractedContext:
+    """Reject oversized metadata before storage access and enforce the same limit on streamed bytes."""
+    limit = min(MAX_FILE_BYTES, upload_limit)
+    if upload.size > limit:
+        return ExtractedContext(AttachmentExtractionStatus.REJECTED, reason="byte_limit")
+    return extract_local_context(upload.extension, load(upload.key), max_bytes=limit)
 
 
 class MaterialRepository(Protocol):

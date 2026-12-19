@@ -113,7 +113,7 @@ def test_agent_without_admitted_actor_and_app_cannot_use_heuristics() -> None:
             ).continuation_intent(
                 model,
                 {},
-                __import__("core.dify_builder.models", fromlist=["DifyBuilderContext"]).DifyBuilderContext(),
+                __import__("domain.dify_builder.models", fromlist=["DifyBuilderContext"]).DifyBuilderContext(),
                 {},
                 "hello",
             ),
@@ -131,7 +131,7 @@ def test_policy_denial_escapes_helper_heuristic_fallback(
 
 
 def test_worker_policy_refusal_keeps_actionable_reason_in_typed_stream() -> None:
-    from services.dify_builder.wiring import _error_event
+    from services.dify_builder.stream import _error_event
 
     event = _error_event(
         {"session_id": "s", "error": "model_unavailable", "reason_code": "builder_disabled", "recoverable": True},

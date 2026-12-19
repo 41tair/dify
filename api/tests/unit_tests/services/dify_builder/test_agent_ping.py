@@ -1,7 +1,7 @@
 import pytest
 
-from core.dify_builder.models import Inputs
 from core.model_manager import ModelInstance
+from domain.dify_builder.models import Inputs
 from extensions.application_services import dify_builder_cognition_policy as policy
 from services.dify_builder.agent import ping
 from tests.helpers.unit.core.model_fixtures import make_model_instance

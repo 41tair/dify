@@ -22,9 +22,9 @@ from sqlalchemy.orm import sessionmaker
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
-from core.dify_builder.errors import BusyError, ConflictError
-from core.dify_builder.models import Action, Actor
-from core.dify_builder.state import PcState
+from domain.dify_builder.errors import BusyError, ConflictError
+from domain.dify_builder.models import Action, Actor
+from domain.dify_builder.state import PcState
 from extensions import ext_redis
 from extensions.ext_redis import RedisClientWrapper
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
@@ -359,7 +359,7 @@ def test_workflow_writer_migration_upgrade_and_downgrade(infrastructure: Infrast
 
 
 def test_replacement_token_fences_sql_session_cas_at_unchanged_version(harness: Harness) -> None:
-    from core.dify_builder.models import Action
+    from domain.dify_builder.models import Action
 
     tenant = harness.create_tenant()
     owner = harness.create_actor(tenant)
@@ -394,7 +394,7 @@ def test_clear_fences_sql_inserts_after_a_worker_last_checked(harness: Harness) 
     """A real SQL fence closes the check→insert gap while Redis is released."""
     from threading import Event
 
-    from core.dify_builder.models import Checkpoint, DifyBuilderContext, EntryMode, Run, Session, Snapshot, TestInput
+    from domain.dify_builder.models import Checkpoint, DifyBuilderContext, EntryMode, Run, Session, Snapshot, TestInput
     from services.dify_builder.conversation_lifecycle import clear
 
     tenant = harness.create_tenant()
@@ -453,7 +453,7 @@ def test_clear_fences_sql_inserts_after_a_worker_last_checked(harness: Harness) 
 
 
 def test_first_fix_selection_and_creation_is_serialized_under_app_lock(harness: Harness) -> None:
-    from core.dify_builder.models import DifyBuilderContext, EntryMode, Run, Session
+    from domain.dify_builder.models import DifyBuilderContext, EntryMode, Run, Session
 
     tenant = harness.create_tenant()
     actor = harness.create_actor(tenant)

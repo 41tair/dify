@@ -12,7 +12,7 @@ from controllers.console.dify_builder_fields import (
     DifyBuilderConversationItemAppendedEventResponse,
     DifyBuilderStreamEventResponse,
 )
-from core.dify_builder.contract import AssistantTurnItem
+from domain.dify_builder.contract import AssistantTurnItem
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import _PARAMETERS, BuilderCopy, copy_text, stored_text, text_parts
 

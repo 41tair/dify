@@ -6,10 +6,10 @@ from uuid import uuid4
 
 import pytest
 
-from core.dify_builder.contract import SessionView
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import Action, Actor
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import SessionView
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import Action, Actor
+from domain.dify_builder.state import PcState
 from graphon.enums import WorkflowExecutionStatus
 from models.base import Base
 from models.dify_builder import DifyBuilderFixIntent

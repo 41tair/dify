@@ -6,10 +6,10 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy import func, select
 
-from core.dify_builder.contract import PreflightContextCard, PreflightIssue, RunContextCard
-from core.dify_builder.errors import ConflictError, NotFoundError
-from core.dify_builder.models import Actor, ChecklistError, DifyBuilderContext, EntryMode
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import PreflightContextCard, PreflightIssue, RunContextCard
+from domain.dify_builder.errors import ConflictError, NotFoundError
+from domain.dify_builder.models import Actor, ChecklistError, DifyBuilderContext, EntryMode
+from domain.dify_builder.state import PcState
 from models.dify_builder import (
     DifyBuilderFixIntent,
     DifyBuilderRun,

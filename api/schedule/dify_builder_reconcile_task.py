@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
-from core.dify_builder.state import PcState, is_working
+from domain.dify_builder.state import PcState, is_working
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from models.dify_builder import DifyBuilderSession

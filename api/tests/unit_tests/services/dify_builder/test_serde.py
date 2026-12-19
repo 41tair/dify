@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     ChangeSet,
     ChecklistError,
     Diagnosis,
@@ -78,7 +78,7 @@ def test_from_dict_tolerates_missing_optional_keys() -> None:
 
 
 def test_context_round_trips_build_fields() -> None:
-    from core.dify_builder.models import DifyBuilderContext
+    from domain.dify_builder.models import DifyBuilderContext
     from services.dify_builder.serde import context_from_dict, context_to_dict
 
     fc = DifyBuilderContext(
@@ -94,7 +94,7 @@ def test_context_round_trips_build_fields() -> None:
 
 
 def test_serde_round_trips_recovery_fields() -> None:
-    from core.dify_builder.models import DifyBuilderContext
+    from domain.dify_builder.models import DifyBuilderContext
     from services.dify_builder.serde import context_from_dict, context_to_dict
 
     fc = DifyBuilderContext(last_structure_fingerprint="fp-abc", recovery_class="config_only")
@@ -128,7 +128,7 @@ def test_repair_loop_fields_default_when_absent() -> None:
 
 
 def test_unknown_outcome_count_round_trips_and_defaults_to_zero() -> None:
-    from core.dify_builder.models import DifyBuilderContext
+    from domain.dify_builder.models import DifyBuilderContext
     from services.dify_builder.serde import context_from_dict, context_to_dict
 
     fc = DifyBuilderContext(unknown_outcome_count=2)

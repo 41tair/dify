@@ -5,11 +5,12 @@ from collections.abc import Sequence
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.dify_builder.models import Actor
 from core.rbac import RBACPermission, RBACResourceScope
+from domain.dify_builder.models import Actor
 from runtime_contracts.builder.execution import (
     BuilderExecutionPolicyError,
 )
+from services.dify_builder.application.access import AppAccess
 from services.rbac.resource_queries import ResourceQueryService
 
 
@@ -57,3 +58,13 @@ def check_app_permissions(
                 raise BuilderExecutionPolicyError("execution_permission_denied")
     except Exception:
         raise BuilderExecutionPolicyError("execution_permission_denied") from None
+
+
+def check_builder_permissions(actor: Actor, app_id: str, access: AppAccess, *, queries: ResourceQueryService) -> None:
+    """For a verified member, enforce edit plus the requested operation or raise a policy refusal."""
+    scenes = [RBACPermission.APP_EDIT]
+    if access == AppAccess.TEST_AND_RUN:
+        scenes.append(RBACPermission.APP_TEST_AND_RUN)
+    elif access == AppAccess.RELEASE:
+        scenes.append(RBACPermission.APP_RELEASE_AND_VERSION)
+    check_app_permissions(actor, app_id, queries=queries, permissions=scenes)

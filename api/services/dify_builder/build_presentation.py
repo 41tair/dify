@@ -3,7 +3,7 @@
 import re
 from collections.abc import Sequence
 
-from core.dify_builder.models import ApplyResult, Graph, MutationIntent
+from domain.dify_builder.models import ApplyResult, Graph, MutationIntent
 
 # Native node names are display fallbacks, never inferred from internal IDs.
 _NATIVE_NAMES = {

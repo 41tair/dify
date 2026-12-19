@@ -31,9 +31,10 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
-from core.dify_builder.contract import ConversationPage, LifecycleSettlement
-from core.dify_builder.errors import ConflictError, NotFoundError
-from core.dify_builder.models import (
+from domain.dify_builder.contract import ConversationPage, LifecycleSettlement
+from domain.dify_builder.errors import ConflictError, NotFoundError
+from domain.dify_builder.models import (
+    Actor,
     Checkpoint,
     ContextTaskStatus,
     ConversationItem,
@@ -46,10 +47,11 @@ from core.dify_builder.models import (
     Snapshot,
     TestInput,
 )
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Session as DomainSession,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
+from enums.account import TenantAccountRole
 from models.account import Tenant, TenantAccountJoin
 from models.dify_builder import (
     DifyBuilderCheckpoint,
@@ -62,6 +64,7 @@ from models.dify_builder import (
     DifyBuilderWorkflowWriter,
 )
 from models.dify_builder_cognition_policy import DifyBuilderCognitionPolicy
+from models.model import App
 from services.dify_builder.application.cognition_policy import (
     CognitionModel,
     CognitionPolicy,
@@ -168,6 +171,21 @@ def _conversation_groups_backward(items: Iterator[ConversationItem]) -> Iterator
 
 class SqlDifyBuilderRepository:
     """SQL-backed Repository and current Workspace policy persistence."""
+
+    def app_membership(self, actor: Actor, app_id: str) -> tuple[str, TenantAccountRole | None]:
+        """Read a normal tenant App and optional membership in one short query, or raise NotFoundError."""
+        with self._session_factory() as session:
+            row = session.execute(
+                select(App.id, TenantAccountJoin.role)
+                .outerjoin(
+                    TenantAccountJoin,
+                    (TenantAccountJoin.tenant_id == App.tenant_id) & (TenantAccountJoin.account_id == actor.account_id),
+                )
+                .where(App.id == app_id, App.tenant_id == actor.tenant_id, App.status == "normal")
+            ).first()
+        if row is None:
+            raise NotFoundError("app not found")
+        return str(row.id), row.role
 
     def require_member(self, actor, *, admin: bool) -> None:
         with self._session_factory() as session:
@@ -459,7 +477,7 @@ class SqlDifyBuilderRepository:
             if task_identity(session, context) != expected_task_id:
                 raise ConflictError("task stop targets a superseded task")
             old_generation = generation(context)
-            from core.dify_builder.state import is_terminal
+            from domain.dify_builder.state import is_terminal
 
             if is_terminal(session.current_state) or context.task_status in {"completed", "abandoned"}:
                 return session, context, old_generation
@@ -1359,7 +1377,7 @@ class SqlDifyBuilderRepository:
         upload_file_ids,
         as_message=False,
     ):
-        from core.dify_builder.errors import BadRequestError
+        from domain.dify_builder.errors import BadRequestError
         from models.dify_builder_material import DifyBuilderMaterial
         from runtime_contracts.builder.execution import canonical_digest
         from services.dify_builder.attachment_intake import validated_upload_ids
@@ -1561,7 +1579,7 @@ class SqlDifyBuilderRepository:
             )
             if [row.id for row in rows] != [result.receipt_id for result in results]:
                 raise ConflictError("material watermark changed")
-            from core.dify_builder.contract import UserItem
+            from domain.dify_builder.contract import UserItem
 
             items = []
             for row in rows:

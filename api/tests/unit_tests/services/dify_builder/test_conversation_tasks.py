@@ -4,7 +4,7 @@ from datetime import datetime
 
 import pytest
 
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Action,
     Actor,
     ContextTaskStatus,
@@ -17,12 +17,12 @@ from core.dify_builder.models import (
     TestInput,
     Turn,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.handlers_edit import edit_registry
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.service import _internal_action_allowed
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 
 
 def setup_task(intent: str = "test") -> tuple[Env, InMemoryRepository, Session]:
@@ -225,7 +225,7 @@ def test_settled_abandoned_goal_starts_new_task_without_reopening_old_cards() ->
 
 @pytest.mark.parametrize("settlement", ["pending", "unknown"])
 def test_abandoned_goal_waits_for_known_cancellation_settlement(settlement: str) -> None:
-    from core.dify_builder.errors import ConflictError
+    from domain.dify_builder.errors import ConflictError
 
     env, repo, session = setup_task("edit")
     _, context = repo.get_session(session.id)
@@ -277,7 +277,7 @@ def test_abandoned_activation_is_pure_and_prepares_one_new_fenced_task() -> None
 
 @pytest.mark.parametrize("settlement", ["pending", "unknown"])
 def test_pure_abandoned_activation_cannot_bypass_unsettled_effects(settlement: str) -> None:
-    from core.dify_builder.errors import ConflictError
+    from domain.dify_builder.errors import ConflictError
     from services.dify_builder.conversation_tasks import prepare_abandoned_continuation
 
     _, repo, session = setup_task("edit")
@@ -396,7 +396,7 @@ def test_edit_continuation_does_not_inherit_previous_task_restore_point() -> Non
 def test_known_failed_run_allows_fresh_form_without_reusing_consent(before_execution: bool) -> None:
     from copy import deepcopy
 
-    from core.dify_builder.models import RunVerification
+    from domain.dify_builder.models import RunVerification
     from runtime_contracts.builder.execution import ExecutionEvidenceSummary
 
     env, repo, session = setup_task()

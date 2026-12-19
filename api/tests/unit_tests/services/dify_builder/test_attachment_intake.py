@@ -10,9 +10,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session as SqlSession
 from sqlalchemy.orm import sessionmaker
 
-from core.dify_builder.errors import ConflictError, NotFoundError
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.errors import ConflictError, NotFoundError
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session
+from domain.dify_builder.state import PcState
 from extensions.storage.storage_type import StorageType
 from models.base import Base
 from models.enums import CreatorUserRole
@@ -159,12 +159,12 @@ def test_fixed_watermark_consumes_only_accepted_prefix_atomically(queued: Queued
 def test_runner_consumes_local_material_before_cognition_without_changing_trusted_goal(queued: Queued) -> None:
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Turn
+    from domain.dify_builder.models import Action, Turn
     from services.dify_builder.application.handlers_build import build_registry
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.attachment_extraction import extract_local_context
     from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, StubAgent
 
     repo, session, _, upload_id = queued
     queue(repo, session, upload_id)
@@ -292,12 +292,12 @@ def test_consumption_persists_ordered_user_supplements_in_conversation(queued: Q
 def test_queued_edit_material_reanalyzes_and_never_uses_old_plan_approval(queued: Queued) -> None:
     from datetime import datetime
 
-    from core.dify_builder.models import Action, Turn
+    from domain.dify_builder.models import Action, Turn
     from services.dify_builder.application.handlers_edit import edit_registry
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.attachment_extraction import ExtractedContext
     from services.dify_builder.attachment_intake import BuilderAttachmentIntake
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, StubAgent
 
     repo, session, context, upload_id = queued
     context.active_entry_mode = "edit"
@@ -380,7 +380,7 @@ def test_consumed_receipt_reports_escaped_prompt_truncation(queued: Queued) -> N
 
 
 def test_conversation_reference_budget_and_missing_session_fence(queued: Queued) -> None:
-    from core.dify_builder.errors import BadRequestError
+    from domain.dify_builder.errors import BadRequestError
     from models.dify_builder import DifyBuilderSession
 
     repo, session, _, upload_id = queued
@@ -620,13 +620,13 @@ def test_post_release_pending_dispatch_reuses_existing_lease_and_dedupes_wakeups
 def test_ordinary_message_keeps_existing_two_commit_retry_and_hidden_chat_receipts(queued: Queued) -> None:
     from datetime import datetime
 
-    from core.dify_builder.contract import UserItem
-    from core.dify_builder.models import Turn
+    from domain.dify_builder.contract import UserItem
+    from domain.dify_builder.models import Turn
     from services.dify_builder.application.runner import Env, Runner
     from services.dify_builder.attachment_extraction import ExtractedContext
     from services.dify_builder.attachment_intake import BuilderAttachmentIntake
     from services.dify_builder.service import DifyBuilderService
-    from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, StubAgent
+    from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, StubAgent
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
     repo, session, context, _ = queued
@@ -661,7 +661,7 @@ def test_ordinary_message_keeps_existing_two_commit_retry_and_hidden_chat_receip
 
 
 def test_chat_receipt_completion_preserves_conversation_conflict_translation(queued: Queued) -> None:
-    from core.dify_builder.models import ConversationItem
+    from domain.dify_builder.models import ConversationItem
 
     repo, session, context, _ = queued
     first = ConversationItem(seq=0, kind="user", payload={"text": "old"})
@@ -740,3 +740,21 @@ def test_working_supplement_stream_acknowledges_pending_receipt_without_dispatch
     assert repo.get_session(session.id) == (session, context)
     assert dispatched == []
     assert lock.current_owner(session.id) == owner
+
+
+def test_extract_upload_checks_both_size_and_stream_against_the_stricter_limit() -> None:
+    from services.dify_builder.attachment_extraction import MAX_FILE_BYTES
+    from services.dify_builder.attachment_intake import NativeContextUpload, extract_upload
+
+    reads: list[str] = []
+
+    def load(key: str) -> list[bytes]:
+        reads.append(key)
+        return [b"abc"]
+
+    oversized = NativeContextUpload("id", "key", "txt", MAX_FILE_BYTES + 1)
+    assert extract_upload(oversized, load=load, upload_limit=MAX_FILE_BYTES * 2).reason == "byte_limit"
+    assert reads == []
+    understated = NativeContextUpload("id", "key", "txt", 1)
+    assert extract_upload(understated, load=load, upload_limit=2).reason == "byte_limit"
+    assert reads == ["key"]

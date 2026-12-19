@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.dify_builder.models import Actor, Graph, NodeOutput, Run
+from domain.dify_builder.models import Actor, Graph, NodeOutput, Run
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.model import App, AppMode

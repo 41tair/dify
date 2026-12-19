@@ -9,9 +9,9 @@ Recovery only changes durable state. The service projects its explanation in
 the existing decision card; the runner preserves user choice receipts.
 """
 
-from core.dify_builder.contract import RecoveryClass, RecoveryRef
-from core.dify_builder.models import ConversationItem, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import RecoveryClass, RecoveryRef
+from domain.dify_builder.models import ConversationItem, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.ports import DifyPort
 
 __all__ = [

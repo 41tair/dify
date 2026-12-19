@@ -9,8 +9,8 @@ from typing import NoReturn
 import pytest
 from sqlalchemy import select
 
-from core.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
-from core.dify_builder.models import (
+from domain.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
+from domain.dify_builder.models import (
     Actor,
     Checkpoint,
     ContextTaskStatus,
@@ -22,7 +22,7 @@ from core.dify_builder.models import (
     Snapshot,
     TestInput,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from models.dify_builder import DifyBuilderConversationItem, DifyBuilderRun
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from services.dify_builder.service import DifyBuilderService
@@ -129,7 +129,7 @@ def test_clear_reload_projects_durable_settlement_without_reviving_history(
 ) -> None:
     from copy import deepcopy
 
-    from services.dify_builder.wiring import _public_session_view, session_view_to_dict
+    from services.dify_builder.stream import _public_session_view, session_view_to_dict
 
     session = seed(repo)
     base = session.version

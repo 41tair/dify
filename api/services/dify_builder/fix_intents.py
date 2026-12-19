@@ -10,8 +10,8 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from core.dify_builder.contract import Action as UiAction
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import Action as UiAction
+from domain.dify_builder.contract import (
     ActionKind,
     CardOption,
     Decision,
@@ -20,9 +20,9 @@ from core.dify_builder.contract import (
     RunContextCard,
     SessionView,
 )
-from core.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, Session
-from core.dify_builder.state import is_terminal
+from domain.dify_builder.errors import BadRequestError, ConflictError, NotFoundError
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, Session
+from domain.dify_builder.state import is_terminal
 
 if TYPE_CHECKING:
     from services.dify_builder.service import DifyBuilderService

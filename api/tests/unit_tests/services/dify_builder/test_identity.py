@@ -9,8 +9,8 @@ import pytest
 import pytest_mock
 from sqlalchemy.orm import Session
 
-from core.dify_builder.errors import NotFoundError
-from core.dify_builder.models import Actor
+from domain.dify_builder.errors import NotFoundError
+from domain.dify_builder.models import Actor
 from models.account import Account
 from models.model import App, AppMode
 from services.dify_builder.identity import load_app, resolve_account

@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 from services.dify_builder.node_policy import proposal_policy_rejections
 
 

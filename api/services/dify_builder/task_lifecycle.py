@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from core.dify_builder.errors import NotFoundError
-from core.dify_builder.models import (
+from domain.dify_builder.errors import NotFoundError
+from domain.dify_builder.models import (
     ContextTaskStatus,
     DifyBuilderContext,
     EntryMode,

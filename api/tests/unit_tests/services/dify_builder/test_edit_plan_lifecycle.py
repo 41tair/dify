@@ -8,9 +8,18 @@ from unittest.mock import patch
 
 import pytest
 
-from core.dify_builder.contract import ProgressEventData
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, MutationIntent, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import ProgressEventData
+from domain.dify_builder.models import (
+    Action,
+    Actor,
+    DifyBuilderContext,
+    EntryMode,
+    Graph,
+    MutationIntent,
+    Session,
+    Turn,
+)
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from services.dify_builder.agent import edit
 from services.dify_builder.application.handlers_edit import edit_registry
@@ -18,7 +27,7 @@ from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.plan import WorkflowPlan, make_plan_card
 from services.dify_builder.serde import context_from_dict, context_to_dict
 from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-from tests.unit_tests.core.dify_builder.fakes import FakeEditDifyPort, InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import FakeEditDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_edit_plan_generation import RecordingModel
 
 

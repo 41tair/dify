@@ -5,17 +5,18 @@ from uuid import uuid4
 
 import pytest
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     ExecutionActivity,
     ExecutionActivityState,
     ExecutionProgress,
     ExecutionProgressStatus,
 )
+from domain.dify_builder.progress import ProgressSnapshot
 from services.dify_builder import progress_snapshot, session_lock
 
 
-def _snapshot(session_id: str) -> progress_snapshot.ProgressSnapshot:
-    return progress_snapshot.ProgressSnapshot(
+def _snapshot(session_id: str) -> ProgressSnapshot:
+    return ProgressSnapshot(
         session_id=session_id,
         operation_id="operation-1",
         at_version=2,

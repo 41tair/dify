@@ -9,9 +9,9 @@ import pytest
 from sqlalchemy.orm import Session as SqlSession
 from sqlalchemy.orm import sessionmaker
 
-from core.dify_builder.errors import BadRequestError, ConflictError
-from core.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.errors import BadRequestError, ConflictError
+from domain.dify_builder.models import Actor, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
 from extensions.storage.storage_type import StorageType
 from models.enums import CreatorUserRole
 from models.model import UploadFile

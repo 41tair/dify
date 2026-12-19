@@ -1,6 +1,6 @@
 """Pure JSON (de)serialization for the domain ``DifyBuilderContext``.
 
-``DifyBuilderContext`` (see ``core.dify_builder.models``) is the per-session
+``DifyBuilderContext`` (see ``domain.dify_builder.models``) is the per-session
 working state persisted, one row per version, as the ``context`` JSONB
 column on ``dify_builder_session_commits``. This module has no I/O and
 no SQLAlchemy dependency -- it only converts between the dataclass and a
@@ -13,7 +13,7 @@ as-is.
 from dataclasses import asdict
 from typing import Any
 
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     ChangeSet,
     ChecklistError,
     Diagnosis,

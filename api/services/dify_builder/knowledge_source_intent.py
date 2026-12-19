@@ -8,7 +8,7 @@ Existing actor, version, resource and explicit waiver owners remain authoritativ
 import json
 from typing import NotRequired, TypedDict
 
-from core.dify_builder.models import DifyBuilderContext
+from domain.dify_builder.models import DifyBuilderContext
 from runtime_contracts.builder.execution import canonical_digest
 from runtime_contracts.builder.string_enum import BuilderStringEnum
 

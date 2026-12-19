@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from core.dify_builder.models import Graph, NodeOutput
+from domain.dify_builder.models import Graph, NodeOutput
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.workflow import ExecutionOffLoadType, WorkflowNodeExecutionModel, WorkflowNodeExecutionOffload, WorkflowRun
 from services.dify_builder import run_mapping

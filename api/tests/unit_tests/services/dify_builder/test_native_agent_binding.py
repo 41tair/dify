@@ -7,8 +7,8 @@ import sqlalchemy.orm
 from pydantic import JsonValue, ValidationError
 from typing_extensions import TypedDict
 
-from core.dify_builder.models import Actor, Graph
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
+from domain.dify_builder.models import Actor, Graph
 from services.dify_builder.agent_binding import AgentBindingSelection
 from tests.builder_agent_fixtures import AgentCase
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -71,7 +71,7 @@ def test_native_job_contract_survives_graph_translation_and_prompt() -> None:
 
 
 def test_only_bound_new_agent_is_admitted_by_proposal_policy() -> None:
-    from core.dify_builder.models import MutationIntent
+    from domain.dify_builder.models import MutationIntent
     from services.dify_builder.node_policy import proposal_policy_rejections
 
     data = {

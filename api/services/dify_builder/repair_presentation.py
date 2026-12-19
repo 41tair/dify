@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.dify_builder.models import ApplyResult, Diagnosis, Graph, MutationIntent, Risk, Run
+from domain.dify_builder.models import ApplyResult, Diagnosis, Graph, MutationIntent, Risk, Run
 from services.dify_builder.build_presentation import _MARKDOWN, _NATIVE_NAMES
 from services.dify_builder.diagnostic_context import redact_diagnostic_text
 

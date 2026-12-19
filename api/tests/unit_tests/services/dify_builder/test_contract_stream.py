@@ -7,8 +7,8 @@ from collections.abc import Iterator, Sequence
 import pytest
 
 from controllers.console.dify_builder_fields import DifyBuilderStreamEventResponse
-from core.dify_builder.models import Graph
-from services.dify_builder import wiring
+from domain.dify_builder.models import Graph
+from services.dify_builder import stream as builder_stream
 from tests.unit_tests.services.dify_builder.workflow_stream_fixtures import (
     native_chatflow_payloads,
     native_workflow_payloads,
@@ -49,7 +49,7 @@ def _view(**overrides: object) -> Graph:
 )
 def test_canvas_stream_preserves_the_notification_contract(notification: Graph) -> None:
     metadata = {"session_id": "s1", "operation_id": "operation-1", "at_version": 2, "revision": 1}
-    projected = wiring._progress_event(
+    projected = builder_stream._progress_event(
         json.dumps(
             {
                 "kind": "canvas",
@@ -181,7 +181,7 @@ def test_stream_projects_incremental_events_and_drops_internal_fields() -> None:
         [json.dumps(item).encode() for item in (canvas, progress, reasoning, message, finished)]
     )
 
-    frames = list(wiring.stream_advance_frames(view, subscription, expect_advance=True, command_id="command-1"))
+    frames = list(builder_stream.stream_advance_frames(view, subscription, expect_advance=True, command_id="command-1"))
 
     assert [_event(frame) for frame in frames] == [
         {
@@ -268,7 +268,7 @@ def test_command_handshake_contains_only_live_ui_status() -> None:
         actions=[{"id": "run_verify", "label": "Run verify", "kind": "primary"}],
     )
 
-    frames = list(wiring.stream_advance_frames(view, None, expect_advance=False, command_id="command-1"))
+    frames = list(builder_stream.stream_advance_frames(view, None, expect_advance=False, command_id="command-1"))
 
     assert _event(frames[0]) == {
         "event": "command_started",
@@ -284,10 +284,12 @@ def test_command_handshake_contains_only_live_ui_status() -> None:
 
 def test_stream_timeout_emits_normalized_terminal_error(monkeypatch: pytest.MonkeyPatch) -> None:
     subscription = _FakeSubscription([None])
-    monotonic: Iterator[float] = iter([0, 0, wiring._MAX_STREAM_SECONDS + 1])
-    monkeypatch.setattr(wiring.time, "monotonic", lambda: next(monotonic))
+    monotonic: Iterator[float] = iter([0, 0, builder_stream._MAX_STREAM_SECONDS + 1])
+    monkeypatch.setattr(builder_stream.time, "monotonic", lambda: next(monotonic))
 
-    frames = list(wiring.stream_advance_frames(_view(), subscription, expect_advance=True, command_id="command-1"))
+    frames = list(
+        builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True, command_id="command-1")
+    )
 
     assert _event(frames[-1]) == {
         "event": "error",

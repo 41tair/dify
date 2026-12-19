@@ -2,10 +2,10 @@
 
 from dataclasses import fields, replace
 
-from core.dify_builder.contract import ExecutionProgressStatus, FormCard
-from core.dify_builder.models import DifyBuilderContext, Session
-from core.dify_builder.progress import ProgressReporter
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import ExecutionProgressStatus, FormCard
+from domain.dify_builder.models import DifyBuilderContext, Session
+from domain.dify_builder.progress import ProgressReporter
+from domain.dify_builder.state import PcState
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import BuilderText, copy_text
 from services.dify_builder.application.handlers_fix import append_assistant, append_card

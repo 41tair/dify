@@ -2,7 +2,7 @@
 
 import json
 
-from core.dify_builder.models import DifyBuilderContext
+from domain.dify_builder.models import DifyBuilderContext
 
 
 def mock_input_business_context(context: DifyBuilderContext) -> str:

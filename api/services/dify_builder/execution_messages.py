@@ -11,7 +11,7 @@ from runtime_contracts.builder.execution import ExecutionEvidenceSummary, Failur
 from runtime_contracts.builder.presentation import BuilderText, copy_text, text_parts
 
 if TYPE_CHECKING:
-    from core.dify_builder.models import Run
+    from domain.dify_builder.models import Run
     from services.dify_builder.native_runtime_failure import FailureResource
 
 FALLBACK = copy_text(BuilderCopyId.REPLIES_EXECUTION_SAFETY_REQUIRES_REVIEW_OR_REVISED)
@@ -298,7 +298,7 @@ def sanitize_resource_failure_event(
     classification still requires the persisted executed graph and native rows.
     Code/unattributed errors retain their existing diagnostics.
     """
-    from core.dify_builder.models import NodeOutput, Run
+    from domain.dify_builder.models import NodeOutput, Run
     from services.dify_builder.native_runtime_failure import native_resource_failure
     from services.dify_builder.run_mapping import run_id_from_stream_chunk
 

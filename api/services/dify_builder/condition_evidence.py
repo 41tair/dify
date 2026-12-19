@@ -16,7 +16,7 @@ from dataclasses import replace
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Actor,
     Diagnosis,
     Graph,

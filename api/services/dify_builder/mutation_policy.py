@@ -8,7 +8,7 @@ preflight: malformed proposals still take Fix's corrective/refusal path.
 import re
 from typing import Any
 
-from core.dify_builder.models import Graph, MutationIntent
+from domain.dify_builder.models import Graph, MutationIntent
 from graphon.enums import BuiltinNodeTypes
 from services.dify_builder import graph_ops
 

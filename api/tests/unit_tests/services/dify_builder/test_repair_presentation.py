@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.dify_builder.models import ApplyResult, ChangedNode, Diagnosis, Graph, MutationIntent, Risk
+from domain.dify_builder.models import ApplyResult, ChangedNode, Diagnosis, Graph, MutationIntent, Risk
 from services.dify_builder.credentials import REDACTED
 from services.dify_builder.repair_presentation import applied_repair_summary, repair_proposal
 

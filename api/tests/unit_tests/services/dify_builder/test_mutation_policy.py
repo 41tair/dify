@@ -5,7 +5,7 @@ from itertools import starmap
 
 import pytest
 
-from core.dify_builder.models import Graph, MutationIntent, Risk
+from domain.dify_builder.models import Graph, MutationIntent, Risk
 from services.dify_builder.agent import fix
 
 

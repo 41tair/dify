@@ -8,9 +8,9 @@ from copy import deepcopy
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import Action, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState, is_terminal
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import Action, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState, is_terminal
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text
 from services.dify_builder.application.ports import ContinuationClassifyingAgent

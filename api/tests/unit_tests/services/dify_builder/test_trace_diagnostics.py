@@ -6,9 +6,9 @@ from typing import Protocol
 
 import pytest
 
-from core.dify_builder.contract import AssistantReplyMode, ExecutionProgressStatus
-from core.dify_builder.models import Session
 from core.model_manager import ModelInstance
+from domain.dify_builder.contract import AssistantReplyMode, ExecutionProgressStatus
+from domain.dify_builder.models import Session
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from services.dify_builder import trace_diagnostics as diagnostics
@@ -18,7 +18,7 @@ from services.dify_builder.agent.resources import TenantResources
 from services.dify_builder.application.runner import Env
 from services.dify_builder.repository import SqlDifyBuilderRepository
 from tests.helpers.unit.core.model_fixtures import make_model_instance
-from tests.unit_tests.core.dify_builder.test_runner import _new_env, _session
+from tests.unit_tests.services.dify_builder.application.test_runner import _new_env, _session
 
 
 class DiagnosticFactory(Protocol):
@@ -117,11 +117,11 @@ def test_connection_refusal_requires_typed_error_without_echo(failure: Exception
 def test_cas_emission_and_reload_preserve_additive_safe_diagnostics(
     repo: SqlDifyBuilderRepository, monkeypatch: pytest.MonkeyPatch, diagnostic_model: DiagnosticFactory
 ) -> None:
-    from core.dify_builder.contract import AssistantTurnItem, ExecutionProgress
-    from core.dify_builder.models import Action, DifyBuilderContext, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.contract import AssistantTurnItem, ExecutionProgress
+    from domain.dify_builder.models import Action, DifyBuilderContext, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.application.runner import Runner, StepResult
-    from tests.unit_tests.core.dify_builder.test_runner import _actor
+    from tests.unit_tests.services.dify_builder.application.test_runner import _actor
 
     env, _ = _new_env()
     env.repo = repo
@@ -207,7 +207,7 @@ def test_stream_iterator_failure_retains_scope(diagnostic_model: DiagnosticFacto
 
 
 def test_snapshot_history_preserves_identity_and_previous_failure_after_success() -> None:
-    from core.dify_builder.models import ConversationItem
+    from domain.dify_builder.models import ConversationItem
 
     record = diagnostics.project({"code": "provider_invocation_failed"})
     rows = [
@@ -221,10 +221,10 @@ def test_snapshot_history_preserves_identity_and_previous_failure_after_success(
 
 
 def test_native_preparation_diagnostic_is_persisted_with_handler_reply() -> None:
-    from core.dify_builder.models import Action, ConversationItem, DifyBuilderContext, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, ConversationItem, DifyBuilderContext, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.application.runner import Runner, StepResult
-    from tests.unit_tests.core.dify_builder.test_runner import _actor
+    from tests.unit_tests.services.dify_builder.application.test_runner import _actor
 
     env, memory_repo = _new_env()
     session = _session()
@@ -328,7 +328,7 @@ def test_repair_detail_projection_bounds_counts_and_drops_arbitrary_metadata() -
     )
     assert len(deep["validation_details"][0]["path"]) == 8
     assert deep["validation_details"][0]["path_truncated"] is True
-    from core.dify_builder.models import MutationIntent
+    from domain.dify_builder.models import MutationIntent
     from services.dify_builder.preflight import vet_intents
 
     actual = vet_intents({"nodes": [], "edges": []}, [MutationIntent(op="SECRET", args={}) for _ in range(40)])
@@ -346,13 +346,13 @@ def test_repair_detail_projection_bounds_counts_and_drops_arbitrary_metadata() -
 
 def test_repair_details_survive_real_cas_item_history_and_http_projection(repo: SqlDifyBuilderRepository) -> None:
     from controllers.console.dify_builder_fields import DifyBuilderConversationPageResponse
-    from core.dify_builder.contract import AssistantTurnItem, ExecutionProgress
-    from core.dify_builder.models import Action, DifyBuilderContext, MutationIntent, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.contract import AssistantTurnItem, ExecutionProgress
+    from domain.dify_builder.models import Action, DifyBuilderContext, MutationIntent, Turn
+    from domain.dify_builder.state import PcState
     from libs.helper import dump_response
     from services.dify_builder.application.runner import Runner, StepResult
     from services.dify_builder.preflight import vet_intents
-    from tests.unit_tests.core.dify_builder.test_runner import _actor
+    from tests.unit_tests.services.dify_builder.application.test_runner import _actor
 
     env, _ = _new_env()
     env.repo = repo
@@ -485,14 +485,14 @@ def test_planning_facts_survive_sql_cas_and_public_trace_export(
     from httpx import HTTPStatusError, Request, Response
 
     from controllers.console.dify_builder_fields import DifyBuilderConversationPageResponse
-    from core.dify_builder.contract import AssistantTurnItem, ExecutionProgress
-    from core.dify_builder.models import Action, DifyBuilderContext, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.contract import AssistantTurnItem, ExecutionProgress
+    from domain.dify_builder.models import Action, DifyBuilderContext, Turn
+    from domain.dify_builder.state import PcState
     from libs.helper import dump_response
     from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
     from services.dify_builder.application.runner import Runner, StepResult
     from services.dify_builder.cognition_model_gateway import PolicyModelInstance
-    from tests.unit_tests.core.dify_builder.test_runner import _actor
+    from tests.unit_tests.services.dify_builder.application.test_runner import _actor
 
     request = Request("POST", "https://provider.example.invalid/models")
     model = diagnostic_model(

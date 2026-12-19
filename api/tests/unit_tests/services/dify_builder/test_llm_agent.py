@@ -3,8 +3,8 @@ from typing import Never
 
 import pytest
 
-from core.dify_builder.models import ConversationItem, Diagnosis, DifyBuilderContext, Graph, Inputs
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import ConversationItem, Diagnosis, DifyBuilderContext, Graph, Inputs
+from domain.dify_builder.state import PcState
 from services.dify_builder.agent import build as build_mod
 from services.dify_builder.agent import chat as chat_mod
 from services.dify_builder.agent import fix as fix_mod

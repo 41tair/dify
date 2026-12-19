@@ -142,10 +142,10 @@ def test_is_credential_key_false_for_empty_key() -> None:
 
 
 def test_is_credential_key_still_importable_after_moving_into_core() -> None:
-    """The pure logic now lives in core.dify_builder.credentials (core must
+    """The pure logic now lives in domain.dify_builder.credentials (core must
     not import services); user_supplied re-exports it so this module's own
     API is unchanged."""
-    from core.dify_builder.credentials import is_credential_key as core_is_credential_key
+    from domain.dify_builder.credentials import is_credential_key as core_is_credential_key
 
     assert us.is_credential_key is core_is_credential_key
 

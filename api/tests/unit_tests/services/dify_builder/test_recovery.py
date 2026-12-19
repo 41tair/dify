@@ -3,13 +3,13 @@ from typing import override
 
 import pytest
 
-from core.dify_builder.contract import FormCard, SessionView, UserItem
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import FormCard, SessionView, UserItem
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, Session, Turn
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.handlers_edit import edit_registry
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock, resolve_submitted_action
 
 type EditFlow = tuple[DifyBuilderService, InMemoryRepository, FakeDifyPort, ImpactAgent, Session, Actor]
@@ -191,7 +191,7 @@ def test_conflict_continue_at_edit_entry_reanalyzes_the_saved_goal(edit_flow: Ed
 
 
 def test_restart_same_goal_and_executable_graph_keeps_repeated_failure_budget(edit_flow: EditFlow) -> None:
-    from core.dify_builder.models import Run
+    from domain.dify_builder.models import Run
     from services.dify_builder.application.handlers_fix import note_repair_error, repair_is_repeating
     from services.dify_builder.application.recovery import apply_recovery_action
     from services.dify_builder.serde import context_from_dict, context_to_dict

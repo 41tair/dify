@@ -3,8 +3,8 @@
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import (
+from domain.dify_builder.contract import ResourceOption
+from domain.dify_builder.models import (
     BuildNodesResult,
     ChecklistError,
     ConversationItem,
@@ -18,7 +18,7 @@ from core.dify_builder.models import (
     Run,
     StartSchema,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from graphon.enums import BuiltinNodeTypes
 from services.dify_builder.plan import WorkflowPlan
 from services.workflow.node_defaults import generated_node_defaults

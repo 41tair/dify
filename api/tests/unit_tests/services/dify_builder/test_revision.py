@@ -6,16 +6,16 @@ from unittest.mock import patch
 
 import pytest
 
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, MutationIntent, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Graph, MutationIntent, Session
+from domain.dify_builder.state import PcState
 from graphon.variables import SecretVariable, StringVariable
 from models.workflow import Workflow
 from services.app.console_gateway import _CHATFLOW_STARTER_GRAPH
 from services.dify_builder.graph_ops import apply_connect, apply_create_node
 from services.dify_builder.revision import executable_graph_revision, execution_revision, merge_canvas_presentation
 from services.dify_builder.service import DifyBuilderService
-from tests.unit_tests.core.dify_builder.fakes import InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
 

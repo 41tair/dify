@@ -1,7 +1,7 @@
 """Pure publication policy and execution presentation; no native graph interpretation."""
 
-from core.dify_builder.contract import TestResultCard, TestResultOutcome, TestResultStatus
-from core.dify_builder.models import PublicationDecision, PublicationReason, Run
+from domain.dify_builder.contract import TestResultCard, TestResultOutcome, TestResultStatus
+from domain.dify_builder.models import PublicationDecision, PublicationReason, Run
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.execution import SafetyOutcome
 from runtime_contracts.builder.presentation import copy_text, text_parts

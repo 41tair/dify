@@ -2,10 +2,9 @@
 
 import pytest
 
-from extensions.application_services.dify_builder_cognition_policy import _ConfiguredInvocation
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-from services.dify_builder.cognition_model_gateway import PolicyModelInstance
+from services.dify_builder.cognition_model_gateway import ConfiguredInvocation, PolicyModelInstance
 from services.workflow_generation.runner import (
     WorkflowGenerator,
     _clamp_for_planner,
@@ -37,7 +36,7 @@ def test_actual_planner_budget_survives_inherited_empty_policy(monkeypatch: pyte
         )
 
     monkeypatch.setattr(native, "invoke_llm", invoke)
-    proxy = PolicyModelInstance(lambda: _ConfiguredInvocation(native, {}))
+    proxy = PolicyModelInstance(lambda: ConfiguredInvocation(native, {}))
     _invoke_planner(proxy, {})
     expected = _clamp_for_planner({})
     assert requests[0]["model_parameters"] == expected
@@ -75,7 +74,7 @@ def test_admin_parameters_are_authoritative_without_reexpanding_owner_budget(
         return LLMResult(model="model", message=AssistantPromptMessage(content="ok"), usage=LLMUsage.empty_usage())
 
     monkeypatch.setattr(native, "invoke_llm", invoke)
-    model = PolicyModelInstance(lambda: _ConfiguredInvocation(native, administrator))
+    model = PolicyModelInstance(lambda: ConfiguredInvocation(native, administrator))
     WorkflowGenerator._invoke_with_retry(
         model_instance=model, prompt_messages=[], model_parameters=owner, stage="Builder", owner_defaults=owner
     )
@@ -105,7 +104,7 @@ def test_stop_sequence_preserves_owner_default_unless_administrator_configures_i
         return LLMResult(model="model", message=AssistantPromptMessage(content="ok"), usage=LLMUsage.empty_usage())
 
     monkeypatch.setattr(native, "invoke_llm", invoke)
-    model = PolicyModelInstance(lambda: _ConfiguredInvocation(native, administrator))
+    model = PolicyModelInstance(lambda: ConfiguredInvocation(native, administrator))
     model.invoke_llm(prompt_messages=[], model_parameters={}, stop=owner_stop, owner_defaults={"stop": owner_stop})
     assert requests[0]["stop"] == expected
     assert requests[0]["model_parameters"] == {}
@@ -123,9 +122,9 @@ def test_actual_proxy_invocation_failure_does_not_reselect_or_retry(monkeypatch:
         requests.append(kwargs)
         raise InvokeConnectionError(description="request outcome unknown")
 
-    def selected() -> _ConfiguredInvocation:
+    def selected() -> ConfiguredInvocation:
         selections.append(1)
-        return _ConfiguredInvocation(native, {})
+        return ConfiguredInvocation(native, {})
 
     monkeypatch.setattr(native, "invoke_llm", invoke)
     with pytest.raises(CognitionPolicyDeniedError, match="model_invocation_failed"):
@@ -157,7 +156,7 @@ def test_actual_planner_fallback_drops_primary_parameters_and_stop(
     monkeypatch.setattr(native, "invoke_llm", invoke)
     # The proxy already selected the fallback's administrator configuration.
     # These primary-option params must not be relabelled as trusted defaults.
-    model = PolicyModelInstance(lambda: _ConfiguredInvocation(native, administrator))
+    model = PolicyModelInstance(lambda: ConfiguredInvocation(native, administrator))
     _invoke_planner(model, {"seed": 77, "top_p": 0.9, "stop": ["PRIMARY"], "max_tokens": 999999})
     assert requests[0]["model_parameters"] == {
         "temperature": administrator.get("temperature", 0.2),
@@ -180,7 +179,7 @@ def test_actual_tool_router_keeps_lower_budget_under_administrator_cap(monkeypat
         )
 
     monkeypatch.setattr(native, "invoke_llm", invoke)
-    model = PolicyModelInstance(lambda: _ConfiguredInvocation(native, {"max_tokens": 8192, "stop": []}))
+    model = PolicyModelInstance(lambda: ConfiguredInvocation(native, {"max_tokens": 8192, "stop": []}))
     assert WorkflowGenerator._run_tool_router(
         model_instance=model,
         model_parameters={"seed": 7, "stop": ["PRIMARY"], "max_tokens": 999999},

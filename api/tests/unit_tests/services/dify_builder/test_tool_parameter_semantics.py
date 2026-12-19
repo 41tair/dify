@@ -12,11 +12,11 @@ from copy import deepcopy
 
 import pytest
 
-from core.dify_builder.models import Diagnosis, Graph
 from core.model_manager import ModelInstance
 from core.workflow.generator.prompts.node_builder_prompts import get_node_builder_system_prompt
 from core.workflow.generator.prompts.planner_prompts import PLANNER_SYSTEM_PROMPT
 from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+from domain.dify_builder.models import Diagnosis, Graph
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from graphon.nodes.tool.entities import ToolNodeData

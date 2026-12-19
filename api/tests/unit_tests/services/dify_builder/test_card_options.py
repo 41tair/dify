@@ -6,16 +6,16 @@ plan approval. These project the same choice into the fixed interaction dock.
 
 import pytest
 
-from core.dify_builder.contract import CONFIRM_ACTION_ID, ActionKind, Decision
-from core.dify_builder.models import Graph, Run
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import CONFIRM_ACTION_ID, ActionKind, Decision
+from domain.dify_builder.models import Graph, Run
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.verification import publication_decision
 from services.dify_builder.service import (
     _actions_for,
     _decision_for,
     resolve_submitted_action,
 )
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, successful_verification
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, successful_verification
 
 
 def _decision(state: PcState, *, verified: bool = False) -> Decision | None:
@@ -65,7 +65,7 @@ def test_form_and_resource_gates_do_not_also_project_a_choice(state: PcState) ->
 
 
 def test_an_automatic_action_is_never_offered_as_an_option() -> None:
-    from core.dify_builder.contract import Action as UiAction
+    from domain.dify_builder.contract import Action as UiAction
 
     decision = _decision_for(
         PcState.BUILD_REVIEW,

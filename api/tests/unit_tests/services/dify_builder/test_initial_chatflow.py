@@ -11,7 +11,7 @@ import pytest
 from typing_extensions import TypedDict
 
 from core.app.app_config.entities import ModelConfig
-from core.dify_builder.models import (
+from domain.dify_builder.models import (
     Action,
     Actor,
     BuildNodesResult,
@@ -23,7 +23,7 @@ from core.dify_builder.models import (
     Session,
     Turn,
 )
-from core.dify_builder.state import PcState
+from domain.dify_builder.state import PcState
 from services.app.console_gateway import _CHATFLOW_STARTER_GRAPH
 from services.dify_builder.agent import build, resources
 from services.dify_builder.agent.graph_translate import to_intents
@@ -36,7 +36,7 @@ from services.dify_builder.application.handlers_build import (
 from services.dify_builder.application.runner import Env
 from services.dify_builder.initial_draft import build_intents_for_draft, is_initial_chatflow
 from tests.helpers.builder_placeholder_agent import PlaceholderAgent
-from tests.unit_tests.core.dify_builder.fakes import FakeBuildDifyPort, InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import FakeBuildDifyPort, InMemoryRepository
 
 
 @pytest.fixture
@@ -399,7 +399,7 @@ def test_worker_resolves_the_persisted_app_mode_before_constructing_the_agent(
 def test_rejected_generated_graph_keeps_the_initial_template(
     monkeypatch: pytest.MonkeyPatch, initial_graph: Graph
 ) -> None:
-    from core.dify_builder.errors import DraftWouldNotStartError
+    from domain.dify_builder.errors import DraftWouldNotStartError
 
     env, port, actor, session, fc = _build_env(initial_graph, to_intents(_generated_chatflow(initial_graph)))
 

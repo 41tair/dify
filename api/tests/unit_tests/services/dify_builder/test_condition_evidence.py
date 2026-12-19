@@ -12,8 +12,8 @@ import pytest
 import pytest_mock
 import sqlalchemy
 
-from core.dify_builder.errors import NotFoundError
-from core.dify_builder.models import Actor, ApplyResult, Diagnosis, Graph, MutationIntent, NodeOutput, Risk, Run
+from domain.dify_builder.errors import NotFoundError
+from domain.dify_builder.models import Actor, ApplyResult, Diagnosis, Graph, MutationIntent, NodeOutput, Risk, Run
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from models.enums import ExecutionOffLoadType
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionOffload, WorkflowRun
@@ -23,7 +23,7 @@ from services.dify_builder.condition_evidence import build_evidence
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
 from services.dify_builder.errors import PreflightError
 from services.dify_builder.revision import execution_revision
-from tests.unit_tests.core.dify_builder.fakes import FakeEditDifyPort, InMemoryRepository
+from tests.unit_tests.services.dify_builder.application.fakes import FakeEditDifyPort, InMemoryRepository
 from tests.unit_tests.services.dify_builder.test_dify_port import (
     PortDatabase,
     TrackedPortSession,
@@ -112,7 +112,7 @@ def test_diagnosis_shows_active_condition_even_without_historical_binding() -> N
 
 def test_real_proposal_rejects_an_unknown_evidence_operator_guess() -> None:
     """Real vet must prevent changing threshold ordering solely on error prose."""
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
 
     graph = evidence_graph("<")
     diagnosis = Diagnosis(culprit_node_id="branch", root_cause="Invalid actual value type: number")
@@ -497,7 +497,7 @@ def test_real_model_boundary_diagnosis_and_proposal_share_sanitized_types(native
 
 
 def test_minimal_numeric_equality_repair_preserves_unrelated_invalid_sibling() -> None:
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
 
     graph = evidence_graph()
     sibling = deepcopy(graph["nodes"][1]["data"]["cases"][0]["conditions"][0])
@@ -522,7 +522,7 @@ def test_minimal_numeric_equality_repair_preserves_unrelated_invalid_sibling() -
 
 @pytest.mark.parametrize("operator", ["null", "not null", "empty", "not empty", "exists", "not exists", "<"])
 def test_harmless_if_metadata_edit_preserves_valid_comparison(operator: str) -> None:
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
 
     graph = evidence_graph(operator)
     _, _, _, evidence = build_evidence(Run(), graph, graph, failed_rows())
@@ -570,7 +570,7 @@ def test_malformed_historical_graph_cannot_crash_or_bind_runtime_types(malformed
 def test_real_vet_rejects_equality_transition_with_native_incompatible_expected(
     actual: float | int, expected: None | str
 ) -> None:
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
 
     graph = evidence_graph()
     graph["nodes"][1]["data"]["cases"][0]["conditions"][0]["value"] = expected
@@ -593,12 +593,12 @@ def test_real_vet_rejects_equality_transition_with_native_incompatible_expected(
 
 @pytest.mark.parametrize("mode", ["build", "edit"])
 def test_runtime_build_edit_handlers_bind_native_condition_evidence(mode: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.dify_builder.models import DifyBuilderContext, EntryMode, TestInput, Turn
+    from domain.dify_builder.models import DifyBuilderContext, EntryMode, TestInput, Turn
     from services.dify_builder.agent import llm_agent
     from services.dify_builder.application import handlers_build, handlers_edit
-    from tests.unit_tests.core.dify_builder import test_handlers_build as build_tests
-    from tests.unit_tests.core.dify_builder import test_handlers_edit as edit_tests
-    from tests.unit_tests.core.dify_builder.fakes import failed_verification
+    from tests.unit_tests.services.dify_builder.application import test_handlers_build as build_tests
+    from tests.unit_tests.services.dify_builder.application import test_handlers_edit as edit_tests
+    from tests.unit_tests.services.dify_builder.application.fakes import failed_verification
 
     graph = evidence_graph()
     graph["nodes"].insert(0, {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}})
@@ -661,7 +661,7 @@ def test_runtime_build_edit_handlers_bind_native_condition_evidence(mode: str, m
 
 @pytest.mark.parametrize("attack", ["producer", "delete-if", "disconnect", "new-node", "schema"])
 def test_real_proposal_cannot_bypass_failed_if_gate_via_other_graph_mutations(attack: str) -> None:
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
 
     graph = evidence_graph("<")
     _, _, _, evidence = build_evidence(Run(), graph, graph, failed_rows("not-numeric"))
@@ -747,7 +747,7 @@ def test_incomplete_or_repeated_execution_scope_cannot_establish_types(
 
 @pytest.mark.parametrize("actual", ["0.69", False, None])
 def test_real_proposal_cannot_claim_value_only_noop_is_an_if_repair(actual: None | bool | str) -> None:
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
 
     graph = evidence_graph("<")
     _, _, _, evidence = build_evidence(Run(), graph, graph, failed_rows(actual))
@@ -835,7 +835,7 @@ def test_actual_write_refuses_indirect_if_gate_bypass(native_adapter: NativeEvid
 def test_proven_equality_repair_preserves_native_threshold_route(
     actual: float | int, wire: str, expected_route: bool
 ) -> None:
-    from core.dify_builder.models import Diagnosis
+    from domain.dify_builder.models import Diagnosis
     from graphon.utils.condition.processor import _assert_equal
     from services.dify_builder import graph_ops
 
@@ -866,10 +866,10 @@ def test_proven_equality_repair_preserves_native_threshold_route(
 def test_runtime_handler_write_reloads_trusted_failed_run_and_refuses_value_only(
     native_adapter: NativeEvidenceCase, mode: str
 ) -> None:
-    from core.dify_builder.models import Action, DifyBuilderContext, EntryMode, Turn
-    from core.dify_builder.state import PcState
+    from domain.dify_builder.models import Action, DifyBuilderContext, EntryMode, Turn
+    from domain.dify_builder.state import PcState
     from services.dify_builder.application import handlers_build, handlers_edit, handlers_fix
-    from tests.unit_tests.core.dify_builder import test_handlers_build as build_tests
+    from tests.unit_tests.services.dify_builder.application import test_handlers_build as build_tests
 
     env, repo = build_tests._new_env(dify=native_adapter.port)
     session = build_tests._session(

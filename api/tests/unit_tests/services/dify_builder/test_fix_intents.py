@@ -7,10 +7,10 @@ from uuid import uuid4
 import pytest
 from typing_extensions import TypedDict
 
-from core.dify_builder.contract import RunContextCard
-from core.dify_builder.errors import ConflictError, NotFoundError
-from core.dify_builder.models import Action, Actor, ContextTaskStatus, DifyBuilderContext, EntryMode, Session
-from core.dify_builder.state import PcState
+from domain.dify_builder.contract import RunContextCard
+from domain.dify_builder.errors import ConflictError, NotFoundError
+from domain.dify_builder.models import Action, Actor, ContextTaskStatus, DifyBuilderContext, EntryMode, Session
+from domain.dify_builder.state import PcState
 from graphon.enums import WorkflowExecutionStatus
 from models.dify_builder import DifyBuilderRun, DifyBuilderSession
 from models.enums import CreatorUserRole

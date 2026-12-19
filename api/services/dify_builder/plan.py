@@ -7,8 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from core.dify_builder.contract import PlanCard, ResourceOption
-from core.dify_builder.models import DifyBuilderContext
+from domain.dify_builder.contract import PlanCard, ResourceOption
+from domain.dify_builder.models import DifyBuilderContext
 from runtime_contracts.builder.string_enum import BuilderStringEnum
 from services.dify_builder.knowledge_source_intent import KnowledgeSourceIntent
 

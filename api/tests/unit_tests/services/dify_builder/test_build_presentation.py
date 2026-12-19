@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.dify_builder.models import ApplyResult, ChangedNode, Graph, MutationIntent
+from domain.dify_builder.models import ApplyResult, ChangedNode, Graph, MutationIntent
 from services.dify_builder.build_presentation import build_node_summary
 
 

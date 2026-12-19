@@ -10,13 +10,14 @@ from unittest.mock import Mock, patch
 import pytest
 from redis import Redis
 
-from core.dify_builder.contract import (
+from domain.dify_builder.contract import (
     ExecutionActivity,
     ExecutionActivityKind,
     ExecutionActivityState,
     ExecutionProgress,
     ExecutionProgressStatus,
 )
+from domain.dify_builder.progress import ProgressSnapshot
 from extensions.redis_names import serialize_redis_name
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text
@@ -24,8 +25,8 @@ from services.dify_builder import progress_snapshot, session_lock
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
-def _snapshot() -> progress_snapshot.ProgressSnapshot:
-    return progress_snapshot.ProgressSnapshot(
+def _snapshot() -> ProgressSnapshot:
+    return ProgressSnapshot(
         session_id="session-1",
         operation_id="operation-1",
         at_version=3,

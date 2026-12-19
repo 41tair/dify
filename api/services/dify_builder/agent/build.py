@@ -17,12 +17,12 @@ from urllib.parse import urlsplit
 import json_repair
 
 from core.app.app_config.entities import ModelConfig
-from core.dify_builder import urls
-from core.dify_builder.contract import ResourceOption
-from core.dify_builder.models import BuildNodesResult, MutationIntent
 from core.workflow.generator.prompts.builder_prompts import CODE_FAILURE_POLICY_RULES, TOOL_OUTPUT_SEMANTICS_RULES
 from core.workflow.generator.tool_catalogue import score_tool_relevance
 from core.workflow.generator.types import WorkflowGraphMode
+from domain.dify_builder import urls
+from domain.dify_builder.contract import ResourceOption
+from domain.dify_builder.models import BuildNodesResult, MutationIntent
 from graphon.enums import BUILT_IN_NODE_TYPES
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text

@@ -12,12 +12,12 @@ from typing import override
 
 import pytest
 
-from core.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
-from core.dify_builder.state import PcState
+from domain.dify_builder.models import Action, Actor, DifyBuilderContext, EntryMode, Session, Turn
+from domain.dify_builder.state import PcState
 from services.dify_builder.application.handlers_build import build_registry
 from services.dify_builder.application.runner import Env, Runner
 from services.dify_builder.plan import WorkflowPlan
-from tests.unit_tests.core.dify_builder.fakes import FakeDifyPort, InMemoryRepository, StubAgent
+from tests.unit_tests.services.dify_builder.application.fakes import FakeDifyPort, InMemoryRepository, StubAgent
 
 SELECTED = "agent:published-classifier:snapshot-v3:" + "a" * 64
 GOAL = "Classify supplied tickets using an existing published Agent; preserve ticket_text input and category output."
@@ -262,8 +262,8 @@ def test_real_id_suffix_does_not_turn_a_fallback_into_a_bound_action(
 
 
 def test_failed_reconciliation_keeps_live_resource_card_and_accepts_a_new_selection() -> None:
-    from core.dify_builder.errors import ConflictError
-    from core.dify_builder.models import ConversationItem
+    from domain.dify_builder.errors import ConflictError
+    from domain.dify_builder.models import ConversationItem
     from services.dify_builder.service import DifyBuilderService
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
 
@@ -338,9 +338,9 @@ def test_failed_reconciliation_keeps_live_resource_card_and_accepts_a_new_select
 
 @pytest.mark.parametrize("fresh_visible", [True, False])
 def test_snapshot_drift_requires_explicit_rediscovery_and_new_snapshot_confirmation(fresh_visible: bool) -> None:
-    from core.dify_builder.contract import ResourceOption
-    from core.dify_builder.errors import NotFoundError
-    from core.dify_builder.models import ConversationItem
+    from domain.dify_builder.contract import ResourceOption
+    from domain.dify_builder.errors import NotFoundError
+    from domain.dify_builder.models import ConversationItem
     from services.dify_builder.agent_binding import AgentSnapshotChanged
     from services.dify_builder.service import DifyBuilderService, resolve_submitted_action
     from tests.unit_tests.services.dify_builder.test_service import FakeSessionLock
@@ -448,7 +448,7 @@ def test_snapshot_drift_requires_explicit_rediscovery_and_new_snapshot_confirmat
     assert agent.discovery_calls == 0  # No automatic refresh or silent snapshot replacement.
     assert len(agent.requests) == 1
     assert not repo.get_session(session.id)[1].checkpoint_id
-    from core.dify_builder.errors import BadRequestError
+    from domain.dify_builder.errors import BadRequestError
 
     with pytest.raises(BadRequestError):
         service._prepare_action(
@@ -478,7 +478,7 @@ def test_snapshot_drift_requires_explicit_rediscovery_and_new_snapshot_confirmat
     assert not any(item.kind == "plan" for item in repo.list_conversation(session.id))
     assert not repo.get_session(session.id)[1].checkpoint_id
     # A duplicate/stale refresh submission cannot trigger another source read.
-    from core.dify_builder.errors import ConflictError
+    from domain.dify_builder.errors import ConflictError
 
     with pytest.raises((ConflictError, BadRequestError)):
         service._prepare_action(session.id, actor, refresh)

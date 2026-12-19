@@ -1,9 +1,9 @@
 """Recovery command orchestration and re-entry using durable session inputs."""
 
-from core.dify_builder.contract import RecoveryClass
-from core.dify_builder.errors import ConflictError
-from core.dify_builder.models import Action, ConversationItem, DifyBuilderContext, Session, Turn
-from core.dify_builder.state import PcState, is_terminal, is_waiting
+from domain.dify_builder.contract import RecoveryClass
+from domain.dify_builder.errors import ConflictError
+from domain.dify_builder.models import Action, ConversationItem, DifyBuilderContext, Session, Turn
+from domain.dify_builder.state import PcState, is_terminal, is_waiting
 from services.dify_builder.application.ports import DifyPort
 from services.dify_builder.application.recovery import apply_recovery_action, classify
 

@@ -8,8 +8,8 @@ import pytest
 from flask import Flask, current_app, has_app_context
 from flask_sqlalchemy import SQLAlchemy
 
-from core.dify_builder.models import Actor
 from core.model_manager import ModelInstance
+from domain.dify_builder.models import Actor
 from extensions.application_services import dify_builder_cognition_policy as composition
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
@@ -51,13 +51,13 @@ def test_threaded_generation_rechecks_current_policy_without_losing_application_
             raise RuntimeError("unknown request outcome")
         return LLMResult(model=MODEL.name, message=AssistantPromptMessage(content="ok"), usage=LLMUsage.empty_usage())
 
-    monkeypatch.setattr(composition, "_require_feature", feature)
+    monkeypatch.setattr(composition, "require_builder_feature", feature)
     monkeypatch.setattr(composition, "SqlDifyBuilderRepository", lambda _sessions: policies)
     monkeypatch.setattr(composition, "NativeCognitionModels", lambda _credentials: Native())
     monkeypatch.setattr(native.model_type_instance, "invoke", invoke)
-    from services.dify_builder import wiring
+    from extensions.application_services import dify_builder as wiring
 
-    monkeypatch.setattr(wiring, "_authorize_app", lambda *_args: feature(None))
+    monkeypatch.setattr(wiring, "authorize_builder_app", lambda *_args: feature(None))
 
     def complete(model: PolicyModelInstance) -> LLMResult:
         return WorkflowGenerator._invoke_with_retry(

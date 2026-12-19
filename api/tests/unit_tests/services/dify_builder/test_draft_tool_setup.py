@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm import Session as OrmSession
 
 from core.app.app_config.entities import ModelConfig
-from core.dify_builder.models import BuildNodesResult, Graph
+from domain.dify_builder.models import BuildNodesResult, Graph
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from models.enums import PermissionEnum

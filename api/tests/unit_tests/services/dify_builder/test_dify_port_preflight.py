@@ -13,7 +13,7 @@ import pytest_mock
 import sqlalchemy
 from sqlalchemy.orm import Session
 
-from core.dify_builder.models import ApplyResult, Graph, MutationIntent
+from domain.dify_builder.models import ApplyResult, Graph, MutationIntent
 from models.workflow import Workflow
 from services.dify_builder.dify_port import WorkflowServiceDifyPort
 from services.dify_builder.errors import PreflightError
