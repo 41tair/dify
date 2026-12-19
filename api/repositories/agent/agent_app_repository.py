@@ -1,6 +1,6 @@
 """Agent App persistence, reusing the roster's canonical app and reference queries."""
 
-from collections.abc import Generator, Sequence
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -80,6 +80,7 @@ from repositories.agent.agent_roster_queries import (
     load_reference_counts_by_agent_id,
     project_agent_draft_summary,
     project_referencing_workflow,
+    roster_visibility_filter,
     unique_roster_name,
 )
 from repositories.agent.agent_runtime_app import (
@@ -560,9 +561,13 @@ class AgentAppRepository:
             scoped_params = params
             if accessible_agent_ids is not None:
                 app_ids = self._load_app_ids_for_agents(
-                    session, tenant_id=tenant_id, agent_ids=sorted(accessible_agent_ids)
+                    session, tenant_id=tenant_id, account_id=account_id, agent_ids=accessible_agent_ids
                 )
-                scoped_params = params.model_copy(update={"accessible_app_ids": app_ids})
+                # App maintainers do not inherit access to standalone Agents. Apply
+                # this boundary even when the caller filters to Apps they created.
+                if params.resource_ids is not None:
+                    app_ids = sorted(set(app_ids).intersection(params.resource_ids))
+                scoped_params = params.model_copy(update={"resource_ids": app_ids})
             counts = ConsoleAppRepository.get_agent_publication_counts(account_id, tenant_id, scoped_params, session)
             page = ConsoleAppRepository.get_paginate_apps(account_id, tenant_id, scoped_params, session)
             if page is None:
@@ -644,14 +649,14 @@ class AgentAppRepository:
         return {agent.app_id: agent for agent in agents if agent.app_id and agent.id}
 
     @staticmethod
-    def _load_app_ids_for_agents(session: Session, *, tenant_id: str, agent_ids: Sequence[str]) -> list[str]:
-        """Return active Agent App ids for the requested roster Agents."""
-        if not agent_ids:
-            return []
+    def _load_app_ids_for_agents(
+        session: Session, *, tenant_id: str, account_id: str, agent_ids: set[str]
+    ) -> list[str]:
+        """Return active App IDs for the permitted roster Agents and the caller's own Agents."""
         app_ids = session.scalars(
             select(Agent.app_id).where(
                 active_app_backed_agent_filter(tenant_id),
-                Agent.id.in_(agent_ids),
+                roster_visibility_filter(account_id=account_id, agent_ids=agent_ids),
                 Agent.app_id.is_not(None),
             )
         ).all()

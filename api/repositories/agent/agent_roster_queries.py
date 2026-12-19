@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import Select, select
+from sqlalchemy import ColumnElement, Select, or_, select
 from sqlalchemy.orm import Session
 
 from libs.helper import escape_like_pattern, to_timestamp
@@ -20,6 +20,12 @@ from models.model import App
 from models.workflow import Workflow
 from services.agent.agent_app_contracts import AgentReferencingWorkflow
 from services.agent.build_session_store import AgentDraftSummary
+
+
+def roster_visibility_filter(*, account_id: str | None, agent_ids: set[str]) -> ColumnElement[bool]:
+    """Limit an active tenant roster to explicitly visible Agents and the requesting creator's own Agents."""
+    listed = Agent.id.in_(agent_ids)
+    return or_(listed, Agent.created_by == account_id) if account_id else listed
 
 
 def unique_roster_name(session: Session, *, tenant_id: str, requested: str) -> str:
