@@ -1,13 +1,12 @@
 import json
 import logging
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Generator, Mapping
 from decimal import Decimal
 from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.workflow_topics import stream_topic_events
 from configs import dify_config
 from context.file_access import get_current_file_access_scope
 from core.app.app_config.entities import EasyUIBasedAppConfig, EasyUIBasedAppModelConfigFrom
@@ -27,9 +26,7 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from enums.creator import CreatorUserRole
 from extensions.application_services.end_user_connections import initialize_conversation_connections
 from extensions.ext_database import db
-from extensions.ext_redis import get_pubsub_broadcast_channel
 from graphon.file import File, FileTransferMethod
-from libs.broadcast_channel.channel import SupportsPreparedSubscription, Topic
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, ConversationStatus, MessageFileBelongsTo
 from models.enums import InvokeFrom as ModelInvokeFrom
@@ -44,7 +41,6 @@ from runtime_contracts.generation_events import (
     ChatbotAppStreamResponse,
     CompletionAppBlockingResponse,
     CompletionAppStreamResponse,
-    StreamTopicEvent,
 )
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
@@ -393,35 +389,3 @@ class MessageBasedAppGenerator(BaseAppGenerator):
             raise MessageNotExistsError("Message not exists")
 
         return message
-
-    @staticmethod
-    def _make_channel_key(app_mode: AppMode, workflow_run_id: str):
-        return f"channel:{app_mode}:{workflow_run_id}"
-
-    @classmethod
-    def get_response_topic(cls, app_mode: AppMode, workflow_run_id: str) -> Topic:
-        key = cls._make_channel_key(app_mode, workflow_run_id)
-        channel = get_pubsub_broadcast_channel()
-        topic = channel.topic(key)
-        return topic
-
-    @classmethod
-    def retrieve_events(
-        cls,
-        app_mode: AppMode,
-        workflow_run_id: str,
-        idle_timeout=300,
-        on_subscribe: Callable[[], None] | None = None,
-    ) -> Generator[StreamTopicEvent | str]:
-        topic = cls.get_response_topic(app_mode, workflow_run_id)
-        subscriber = topic.as_subscriber()
-        subscription = (
-            subscriber.prepare_subscription()
-            if isinstance(subscriber, SupportsPreparedSubscription)
-            else subscriber.subscribe()
-        )
-        return stream_topic_events(
-            subscription=subscription,
-            idle_timeout=idle_timeout,
-            on_subscribe=on_subscribe,
-        )

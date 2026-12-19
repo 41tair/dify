@@ -6296,6 +6296,7 @@ forbidden_modules =
     extensions.application_services.human_input_webhooks
     extensions.application_services.human_input_forms
     extensions.application_services.human_input_otp
+    services.human_input_service
     services.human_input_v2.email_otp_service
     services.human_input_v2.submission_service
     services.human_input_v2.submission_contracts
@@ -6306,6 +6307,18 @@ forbidden_modules =
     repositories.app_definition_query_repository
     repositories.human_input_v2
     repositories.workflow.human_input
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-generator-topics]
+name = App generators leave workflow subscriptions and channel selection to the workflow topic adapter
+type = forbidden
+source_modules =
+    core.app.apps.base_app_generator
+    core.app.apps.message_based_app_generator
+forbidden_modules =
+    adapters.workflow_topics
+    extensions.ext_redis
+    libs.broadcast_channel
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-run-application-boundary]
@@ -6335,6 +6348,7 @@ type = forbidden
 source_modules =
     controllers.console.app.workflow_run
     controllers.console.app.workflow_run_admission
+    controllers.console.human_input_form
     controllers.console.app.workflow_node_output_inspector
     controllers.web.workflow_events
     controllers.openapi.workflow_events

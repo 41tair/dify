@@ -2,8 +2,10 @@
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Generator, Iterable, Mapping
 from typing import Any, Final, Protocol, runtime_checkable
+
+from libs.orjson import orjson_dumps
 
 logger = logging.getLogger(__name__)
 
@@ -40,3 +42,12 @@ def decode_data_frame(frame: str) -> dict[str, Any] | None:
 def encode_data_frame(payload: Mapping[str, Any]) -> str:
     """Postcondition: a `data:` frame that decode_data_frame reads back as payload."""
     return f"{DATA_PREFIX}{json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def live_event_frames(events: Iterable[Mapping[str, object] | str]) -> Generator[str]:
+    """Frame live generation or replay messages in order. The caller retains ownership of the source."""
+    for event in events:
+        if isinstance(event, Mapping):
+            yield f"{DATA_PREFIX}{orjson_dumps(event)}\n\n"
+        else:
+            yield f"event: {event}\n\n"

@@ -37,7 +37,6 @@ from repositories.workflow.human_input.form_repository import HumanInputFormReco
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_service import (
     Form,
-    FormSubmittedError,
     HumanInputService,
 )
 from services.human_input_v2.form_commands import FormSubmissionV1
@@ -617,12 +616,6 @@ def test_form_properties(sample_form_record: HumanInputFormRecord) -> None:
     assert form.form_kind == HumanInputFormKind.RUNTIME
     assert isinstance(form.created_at, datetime)
     assert isinstance(form.expiration_time, datetime)
-
-
-def test_form_submitted_error_init() -> None:
-    error = FormSubmittedError(form_id="test-form")
-    assert error.description == "This form has already been submitted by another user, form_id=test-form"
-    assert error.code == 412
 
 
 def test_human_input_service_init_with_engine(sqlite_engine: Engine) -> None:

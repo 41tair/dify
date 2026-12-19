@@ -17,10 +17,8 @@ from adapters import app_rate_limit as rate_limit_module
 from adapters.app.generation import AppGenerateService
 from adapters.app_rate_limit import RateLimit
 from adapters.workflow_topics import WorkflowTopics
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from enums import DeploymentEdition, QuotaType
-from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
 from libs.generation_stream import RateLimitGenerator
 from models.account import Account
@@ -69,14 +67,14 @@ CHOSEN_RUN: StreamOptions = {"streamed_run_id": "chosen-run", "stream_idle_timeo
 def _assert_run_id_and_idle_timeout(
     new_spy: MagicMock, retrieve_spy: MagicMock, mode: AppMode, run_id: str, given: StreamOptions
 ) -> None:
-    """Without the run job's arguments the calls are the ones made before them: a fresh uuid4 for the run and core's
-    own idle timeout. With them, the run takes the chosen id and the stream the given idle timeout."""
+    """Initial generation sends only an opening ping and honors optional job IDs and idle timeouts."""
     chosen = new_spy.call_args.kwargs["workflow_run_id"]
     retrieved = retrieve_spy.call_args
+    assert retrieved.kwargs["ping_interval"] is None
     if not given:
         assert uuid.UUID(chosen).version == 4
         assert retrieved.args == (mode, run_id)
-        assert set(retrieved.kwargs) == {"on_subscribe"}
+        assert retrieved.kwargs["idle_timeout"] is None
         return
     assert chosen == given["streamed_run_id"]
     assert retrieved.kwargs["idle_timeout"] == given["stream_idle_timeout"]
@@ -527,7 +525,7 @@ class TestAppGenerateServiceCases:
             workflow = _make_workflow()
             mocker.patch.object(AppGenerateService, "_get_workflow", return_value=workflow)
 
-            retrieve_spy = mocker.patch("adapters.app.generation.AdvancedChatAppGenerator.retrieve_events")
+            retrieve_spy = mocker.patch("adapters.app.generation.WorkflowTopics.retrieve_events")
             gen_spy = mocker.patch(
                 "adapters.app.generation.AdvancedChatAppGenerator.generate",
                 return_value={"result": "advanced-blocking"},
@@ -567,7 +565,7 @@ class TestAppGenerateServiceCases:
             )
             delay_spy = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
             retrieve_spy = mocker.patch(
-                "adapters.app.generation.AdvancedChatAppGenerator.retrieve_events",
+                "adapters.app.generation.WorkflowTopics.retrieve_events",
                 return_value=iter([]),
             )
 
@@ -768,7 +766,7 @@ class TestAppGenerateServiceCases:
             )
             delay_spy = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
             retrieve_spy = mocker.patch(
-                "adapters.app.generation.MessageBasedAppGenerator.retrieve_events",
+                "adapters.app.generation.WorkflowTopics.retrieve_events",
                 return_value=iter([]),
             )
             mocker.patch(
@@ -817,7 +815,7 @@ class TestAppGenerateServiceCases:
             prepare = mocker.patch("adapters.app.generation.prepare_web_connection_execution", return_value=None)
             generator_name = "WorkflowAppGenerator" if mode == AppMode.WORKFLOW else "AdvancedChatAppGenerator"
             generate = mocker.patch(f"adapters.app.generation.{generator_name}.generate", return_value={})
-            mocker.patch("adapters.app.generation.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
+            mocker.patch("adapters.app.generation.WorkflowTopics.retrieve_events", return_value=iter(()))
             mocker.patch(
                 f"adapters.app.generation.{generator_name}.convert_to_event_stream",
                 side_effect=lambda value: value,
@@ -870,7 +868,7 @@ class TestAppGenerateServiceCases:
                 if termination == "error":
                     raise RuntimeError("stream failed")
 
-            monkeypatch.setattr(MessageBasedAppGenerator, "retrieve_events", retrieve_events)
+            monkeypatch.setattr(WorkflowTopics, "retrieve_events", retrieve_events)
             app = _make_app(app_mode, max_active_requests=1)
 
             def generate() -> RateLimitGenerator:
@@ -1414,13 +1412,7 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         # _FakeStreams implements only the Redis commands the channel uses.
         chan = StreamsBroadcastChannel(fake, retention_seconds=60)  # pyrefly: ignore[bad-argument-type]
 
-        def _get_channel() -> StreamsBroadcastChannel:
-            return chan
-
-        # Patch the source and the imported aliases used by WorkflowTopics / MessageBasedAppGenerator
-        monkeypatch.setattr("extensions.ext_redis.get_pubsub_broadcast_channel", lambda: chan)
         monkeypatch.setattr("adapters.workflow_topics.get_pubsub_broadcast_channel", lambda: chan)
-        monkeypatch.setattr("core.app.apps.message_based_app_generator.get_pubsub_broadcast_channel", lambda: chan)
         apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="streams")
 
     @staticmethod
@@ -1433,11 +1425,6 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         # _FakeRedisClient implements only the Redis commands the channel uses.
         chan = RedisBroadcastChannel(client)  # pyrefly: ignore[bad-argument-type]
 
-        def _get_channel() -> BroadcastChannel:
-            return chan
-
-        # Patch both the source and the imported alias used by WorkflowTopics
-        monkeypatch.setattr("extensions.ext_redis.get_pubsub_broadcast_channel", lambda: chan)
         monkeypatch.setattr("adapters.workflow_topics.get_pubsub_broadcast_channel", lambda: chan)
         apply_config_overrides(monkeypatch, PUBSUB_REDIS_CHANNEL_TYPE="pubsub")
 
@@ -1460,11 +1447,9 @@ class TestAppGenerateServiceStreamingIntegrationCases:
         def start_task() -> None:
             _publish_events(app_mode, run_id, events)
 
-        # MessageBasedAppGenerator is what AppGenerateService actually dispatches WORKFLOW /
-        # ADVANCED_CHAT streaming runs through in production.
         on_subscribe = AppGenerateService._build_streaming_task_on_subscribe(start_task)
 
-        gen = MessageBasedAppGenerator.retrieve_events(app_mode, run_id, idle_timeout=2.0, on_subscribe=on_subscribe)
+        gen = WorkflowTopics.retrieve_events(app_mode, run_id, idle_timeout=2.0, on_subscribe=on_subscribe)
 
         received = []
         for msg in gen:

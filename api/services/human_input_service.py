@@ -31,7 +31,6 @@ from graphon.file import FileUploadConfig
 from graphon.runtime import RuntimeState
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
-from libs.exception import BaseHTTPException
 from models.human_input import RecipientType
 from models.model import App, AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -98,40 +97,6 @@ class Form:
     @property
     def expiration_time(self) -> "datetime":
         return self._record.expiration_time
-
-
-class HumanInputError(Exception):
-    pass
-
-
-class FormSubmittedError(BaseHTTPException, HumanInputError):
-    error_code = "human_input_form_submitted"
-    description = "This form has already been submitted by another user, form_id={form_id}"
-    code = 412
-
-    def __init__(self, form_id: str):
-        template = self.description or "This form has already been submitted by another user, form_id={form_id}"
-        description = template.format(form_id=form_id)
-        BaseHTTPException.__init__(self, description=description)
-
-
-class InvalidFormDataError(BaseHTTPException, HumanInputError):
-    error_code = "invalid_form_data"
-    code = 400
-
-    def __init__(self, description: str):
-        BaseHTTPException.__init__(self, description=description)
-
-
-class FormExpiredError(BaseHTTPException, HumanInputError):
-    error_code = "human_input_form_expired"
-    code = 412
-
-    def __init__(self, form_id: str):
-        BaseHTTPException.__init__(
-            self,
-            description=f"This form has expired, form_id={form_id}",
-        )
 
 
 logger = logging.getLogger(__name__)

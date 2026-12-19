@@ -38,14 +38,17 @@ def build_workflow_runs(
         node_executions=nodes,
         session_factory=sessions,
     )
+    check_source = partial(source_access, admission=rbac_admission, resources=resources)
     return WorkflowRunServices(
         history=WorkflowRunService(
             queries=reader,
-            source_access=partial(source_access, admission=rbac_admission, resources=resources),
+            source_access=check_source,
             app_web_url=dify_config.APP_WEB_URL,
         ),
         reader=reader,
-        events=WorkflowEventService(reader=reader, source=WorkflowEventSource(sessions, reader)),
+        events=WorkflowEventService(
+            reader=reader, source=WorkflowEventSource(sessions, reader), source_access=check_source
+        ),
         inspector=NodeOutputInspectorService(
             reader=reader,
             declarations=partial(workflow_inspector.declared_outputs, WorkflowAgentBindingResolver(sessions)),

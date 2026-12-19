@@ -19,7 +19,7 @@ from factories import file_factory
 from graphon.enums import NodeType
 from graphon.file import File, FileUploadConfig
 from graphon.variables.input_entities import VariableEntityType
-from libs.orjson import orjson_dumps
+from libs.stream import live_event_frames
 from models import Account, EndUser, Workflow, WorkflowRun
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app.file_input_defaults import apply_file_input_defaults
@@ -328,21 +328,10 @@ class BaseAppGenerator:
 
     @classmethod
     def convert_to_event_stream(cls, generator: Mapping | Generator[Mapping | str]):
-        """
-        Convert messages into event stream
-        """
+        """Pass through a blocking result, or lazily frame the generator without taking ownership of it."""
         if isinstance(generator, dict):
             return generator
-        else:
-
-            def gen():
-                for message in generator:
-                    if isinstance(message, Mapping | dict):
-                        yield f"data: {orjson_dumps(message)}\n\n"
-                    else:
-                        yield f"event: {message}\n\n"
-
-            return gen()
+        return live_event_frames(generator)
 
     @final
     @staticmethod

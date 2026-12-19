@@ -164,7 +164,7 @@ class _ResponsePublisher(queue.Queue[bytes]):
 def response_publisher(monkeypatch: pytest.MonkeyPatch) -> _ResponsePublisher:
     publisher = _ResponsePublisher()
     monkeypatch.setattr(
-        workflow_execute_task_module.MessageBasedAppGenerator,
+        workflow_execute_task_module.WorkflowTopics,
         "get_response_topic",
         lambda *_args, **_kwargs: publisher,
     )
@@ -628,7 +628,7 @@ def test_get_error_message(event: str | Mapping[str, object] | BaseModel, expect
 def mock_topic(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     topic = MagicMock()
     monkeypatch.setattr(
-        "tasks.app_generate.workflow_execute_task.MessageBasedAppGenerator.get_response_topic",
+        "tasks.app_generate.workflow_execute_task.WorkflowTopics.get_response_topic",
         lambda *_args, **_kwargs: topic,
     )
     return topic
@@ -740,9 +740,7 @@ def test_chatflow_saves_message_after_stream_publish_broken_pipe(
     with Redis() as client:
         monkeypatch.setattr(client, "execute_command", execute_command)
         topic = StreamsTopic(client, "test", retention_seconds=0) if command == "XADD" else ShardedTopic(client, "test")
-        monkeypatch.setattr(
-            workflow_execute_task_module.MessageBasedAppGenerator, "get_response_topic", lambda *_: topic
-        )
+        monkeypatch.setattr(workflow_execute_task_module.WorkflowTopics, "get_response_topic", lambda *_: topic)
         _publish_streaming_response(
             response_stream(), "workflow-run-id", AppMode.ADVANCED_CHAT, "workflow-id", {}, WorkflowStartReason.INITIAL
         )
@@ -932,11 +930,13 @@ def test_redis_reconnect_failure_propagates_after_old_socket_breaks(
 
     monkeypatch.setattr(connection, "can_read", can_read)
     monkeypatch.setattr(connection, "_connect", reconnect)
-    with socket.socket() as old_socket:
-        monkeypatch.setattr(connection, "_sock", old_socket)
-        with pytest.raises(redis_errors.ConnectionError) as reconnect_error:
-            ConnectionPool().ensure_connection(connection)
+    # Keep the real Redis reconnect path, but never open a network socket in a publisher unit test.
+    old_socket = create_autospec(socket.socket, instance=True)
+    monkeypatch.setattr(connection, "_sock", old_socket)
+    with pytest.raises(redis_errors.ConnectionError) as reconnect_error:
+        ConnectionPool().ensure_connection(connection)
 
+    old_socket.close.assert_called_once_with()
     assert failure.__context__ is pipe
     if isinstance(failure, ConnectionRefusedError):
         assert reconnect_error.value.__cause__ is failure

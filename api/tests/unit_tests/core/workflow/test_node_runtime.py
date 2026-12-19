@@ -2505,7 +2505,7 @@ class TestNodeRuntimeCases:
                 identity=ToolIdentity(
                     author="test",
                     name="workflow-tool",
-                    label=I18nObject(en_US="Workflow Tool"),
+                    label=CoreI18nObject(en_US="Workflow Tool"),
                     provider="workflow-provider",
                 ),
                 parameters=[],

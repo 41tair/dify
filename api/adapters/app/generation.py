@@ -15,7 +15,6 @@ from core.app.apps.agent_app.app_generator import AgentAppGenerator
 from core.app.apps.agent_chat.app_generator import AgentChatAppGenerator
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.completion.app_generator import CompletionAppGenerator
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from enums import QuotaType
@@ -229,8 +228,6 @@ class AppGenerateService:
         streamed_run_id: str | None = None,
         stream_idle_timeout: float | None = None,
     ):
-        # Passed only when given, so every other caller makes the call it made before.
-        idle_timeout = {} if stream_idle_timeout is None else {"idle_timeout": stream_idle_timeout}
         effective_mode = (
             AppMode.AGENT_CHAT
             if app_model.mode != AppMode.AGENT_CHAT and app_model.is_agent_with_session(session=session)
@@ -339,18 +336,16 @@ class AppGenerateService:
                     def start_task() -> None:
                         workflow_based_app_execution_task.delay(payload_json)
 
-                    on_subscribe = self._build_streaming_task_on_subscribe(start_task)
-                    if effective_mode == AppMode.ADVANCED_CHAT:
-                        return AdvancedChatAppGenerator.convert_to_event_stream(
-                            AdvancedChatAppGenerator.retrieve_events(
-                                effective_mode, payload.workflow_run_id, on_subscribe=on_subscribe, **idle_timeout
-                            )
-                        )
-                    return WorkflowAppGenerator.convert_to_event_stream(
-                        MessageBasedAppGenerator.retrieve_events(
-                            effective_mode, payload.workflow_run_id, on_subscribe=on_subscribe, **idle_timeout
-                        )
+                    events = WorkflowTopics.retrieve_events(
+                        effective_mode,
+                        payload.workflow_run_id,
+                        ping_interval=None,
+                        on_subscribe=self._build_streaming_task_on_subscribe(start_task),
+                        idle_timeout=stream_idle_timeout,
                     )
+                    if effective_mode == AppMode.ADVANCED_CHAT:
+                        return AdvancedChatAppGenerator.convert_to_event_stream(events)
+                    return WorkflowAppGenerator.convert_to_event_stream(events)
 
                 pause_config = PauseStateLayerConfig(
                     session_factory=self._sessions,

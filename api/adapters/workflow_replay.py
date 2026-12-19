@@ -83,7 +83,13 @@ class WorkflowEventSource:
         return response.model_dump(mode="json")
 
     def subscribe(
-        self, run: WorkflowRunSnapshot, mode: AppMode, surface: HumanInputSurface, options: EventOptions
+        self,
+        run: WorkflowRunSnapshot,
+        mode: AppMode,
+        surface: HumanInputSurface,
+        options: EventOptions,
+        *,
+        include_node_details: bool = False,
     ) -> LiveEvents:
         """Open only the selected live or replay source after authorization, preserving each surface's pause policy."""
         if options.include_state_snapshot:
@@ -96,9 +102,10 @@ class WorkflowEventSource:
                 reader=self.reader,
                 human_input_surface=surface,
                 close_on_pause=not options.continue_on_pause,
+                include_node_details=include_node_details,
             )
-        # Plain Web reconnects retain the topic's default terminators, even when replay is opted out.
-        keep_open = surface != HumanInputSurface.WEB_APP and options.continue_on_pause
+        # Console and Web only honor continue_on_pause for persisted snapshots.
+        keep_open = surface in (HumanInputSurface.SERVICE_API, HumanInputSurface.OPENAPI) and options.continue_on_pause
         return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[] if keep_open else None)
 
 

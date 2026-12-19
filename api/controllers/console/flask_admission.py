@@ -273,3 +273,10 @@ def console_logged_in_workspace[T, **P, R](
         )
 
     return login_required(inject)
+
+
+def console_initialized_workspace[T, **P, R](
+    view: Callable[Concatenate[T, RequestContext, P], R],
+) -> Callable[Concatenate[T, P], R | Response]:
+    """For form submissions and reconnects, check initialization before login and CSRF, without a setup gate."""
+    return account_initialization_required(console_logged_in_workspace(view))

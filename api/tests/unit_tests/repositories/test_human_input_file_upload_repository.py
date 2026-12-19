@@ -20,7 +20,7 @@ from models.model import App, AppMode, EndUser, IconType, UploadFile
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.human_input_service import FormSubmittedError
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormErrorCode
 from services.human_input_v2.upload_contracts import HumanInputUploadFormRecord, InvalidUploadTokenError
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -297,9 +297,9 @@ def test_add_file_revalidates_current_form_state_before_linking(
 
     def reject_submitted(current_form: HumanInputUploadFormRecord) -> None:
         assert current_form.status == HumanInputFormStatus.SUBMITTED
-        raise FormSubmittedError(current_form.form_id)
+        raise FormStateError(HumanInputFormErrorCode.ALREADY_SUBMITTED, form_id=current_form.form_id)
 
-    with pytest.raises(FormSubmittedError):
+    with pytest.raises(FormStateError):
         repository.add_file(
             tenant_id=_TENANT_ID,
             app_id=_APP_ID,

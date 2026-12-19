@@ -116,9 +116,7 @@ def _graph_events[R: AppBlockingResponse](
 ) -> list[Mapping[str, object] | str]:
     """The events the API reads from a graph run's topic: the worker publishes them, the topic reader yields them."""
     topic = _RecordedTopic()
-    monkeypatch.setattr(
-        workflow_execute_task.MessageBasedAppGenerator, "get_response_topic", lambda *_args, **_kwargs: topic
-    )
+    monkeypatch.setattr(workflow_execute_task.WorkflowTopics, "get_response_topic", lambda *_args, **_kwargs: topic)
     workflow_execute_task._publish_streaming_response(
         _converted(converter, responses), RUN_ID, mode, WORKFLOW_ID, {}, WorkflowStartReason.INITIAL
     )

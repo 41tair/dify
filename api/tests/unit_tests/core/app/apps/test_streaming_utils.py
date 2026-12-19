@@ -10,7 +10,12 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session
 
-from adapters.workflow_topics import STREAM_COMPLETE_SIGNAL, _normalize_terminal_events, stream_topic_events
+from adapters.workflow_topics import (
+    STREAM_COMPLETE_SIGNAL,
+    WorkflowTopics,
+    _normalize_terminal_events,
+    stream_topic_events,
+)
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
@@ -22,7 +27,6 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
 )
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.base_app_queue_manager import PublishFrom
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.queue_entities import (
@@ -181,19 +185,17 @@ class FailingPreparedTopic(FakeTopic):
 def test_retrieve_events_falls_back_to_subscribe_and_invokes_hook_after_entry(monkeypatch: pytest.MonkeyPatch) -> None:
     topic = FakeTopic()
 
-    def fake_get_response_topic(
-        cls: type[MessageBasedAppGenerator], app_mode: AppMode, workflow_run_id: str
-    ) -> FakeTopic:
+    def fake_get_response_topic(cls: type[WorkflowTopics], app_mode: AppMode, workflow_run_id: str) -> FakeTopic:
         return topic
 
-    monkeypatch.setattr(MessageBasedAppGenerator, "get_response_topic", classmethod(fake_get_response_topic))
+    monkeypatch.setattr(WorkflowTopics, "get_response_topic", classmethod(fake_get_response_topic))
 
     def on_subscribe() -> None:
         assert topic.subscribed is True
         event = {"event": StreamEvent.WORKFLOW_FINISHED.value}
         topic.publish(json.dumps(event).encode())
 
-    generator = MessageBasedAppGenerator.retrieve_events(
+    generator = WorkflowTopics.retrieve_events(
         AppMode.WORKFLOW,
         "workflow-run-id",
         idle_timeout=0.5,
@@ -212,14 +214,12 @@ def test_retrieve_events_falls_back_to_subscribe_and_invokes_hook_after_entry(mo
 def test_retrieve_events_prepares_capable_topic_before_generator_iteration(monkeypatch: pytest.MonkeyPatch) -> None:
     topic = FakePreparedTopic()
 
-    def fake_get_response_topic(
-        cls: type[MessageBasedAppGenerator], app_mode: AppMode, workflow_run_id: str
-    ) -> FakeTopic:
+    def fake_get_response_topic(cls: type[WorkflowTopics], app_mode: AppMode, workflow_run_id: str) -> FakeTopic:
         return topic
 
-    monkeypatch.setattr(MessageBasedAppGenerator, "get_response_topic", classmethod(fake_get_response_topic))
+    monkeypatch.setattr(WorkflowTopics, "get_response_topic", classmethod(fake_get_response_topic))
 
-    generator = MessageBasedAppGenerator.retrieve_events(
+    generator = WorkflowTopics.retrieve_events(
         AppMode.WORKFLOW,
         "workflow-run-id",
         idle_timeout=0.5,
@@ -240,15 +240,13 @@ def test_retrieve_events_propagates_preparation_error_before_generator_iteration
 ) -> None:
     topic = FailingPreparedTopic()
 
-    def fake_get_response_topic(
-        cls: type[MessageBasedAppGenerator], app_mode: AppMode, workflow_run_id: str
-    ) -> FakeTopic:
+    def fake_get_response_topic(cls: type[WorkflowTopics], app_mode: AppMode, workflow_run_id: str) -> FakeTopic:
         return topic
 
-    monkeypatch.setattr(MessageBasedAppGenerator, "get_response_topic", classmethod(fake_get_response_topic))
+    monkeypatch.setattr(WorkflowTopics, "get_response_topic", classmethod(fake_get_response_topic))
 
     with pytest.raises(RuntimeError, match="prepare failed"):
-        MessageBasedAppGenerator.retrieve_events(
+        WorkflowTopics.retrieve_events(
             AppMode.WORKFLOW,
             "workflow-run-id",
             idle_timeout=0.5,
@@ -357,12 +355,10 @@ def test_stream_topic_events_yields_non_dict_json_payloads_unchanged() -> None:
 def test_annotation_shaped_response_stream_completes_without_workflow_events(monkeypatch: pytest.MonkeyPatch) -> None:
     topic = FakeTopic()
 
-    def fake_get_response_topic(
-        cls: type[MessageBasedAppGenerator], app_mode: AppMode, workflow_run_id: str
-    ) -> FakeTopic:
+    def fake_get_response_topic(cls: type[WorkflowTopics], app_mode: AppMode, workflow_run_id: str) -> FakeTopic:
         return topic
 
-    monkeypatch.setattr(MessageBasedAppGenerator, "get_response_topic", classmethod(fake_get_response_topic))
+    monkeypatch.setattr(WorkflowTopics, "get_response_topic", classmethod(fake_get_response_topic))
     subscription = topic.subscribe()
 
     def runtime_responses() -> Generator[ChatbotAppStreamResponse]:
@@ -488,7 +484,7 @@ def test_input_moderation_direct_reply_completes_without_workflow_events(
     converted = AdvancedChatAppGenerateResponseConverter.convert(runtime_responses, InvokeFrom.WEB_APP)
     assert isinstance(converted, Generator)
     topic = FakeTopic()
-    monkeypatch.setattr(MessageBasedAppGenerator, "get_response_topic", lambda *_args, **_kwargs: topic)
+    monkeypatch.setattr(WorkflowTopics, "get_response_topic", lambda *_args, **_kwargs: topic)
     subscription = topic.subscribe()
 
     assert generate_entity.workflow_run_id is not None

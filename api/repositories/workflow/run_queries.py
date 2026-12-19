@@ -3,13 +3,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from enums.app import AppMode
 from enums.creator import CreatorUserRole
 from enums.invocation import WorkflowRunTriggeredFrom
 from machinery.context import AppRequestContext
 from models.account import Account
-from models.model import EndUser
+from models.model import App, EndUser
 from models.workflow import WorkflowNodeExecutionTriggeredFrom, WorkflowRun
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.conversation_access import may_read_conversation_run, original_run_creator
@@ -97,7 +99,7 @@ def read_replay_nodes(
 
 
 class WorkflowRunQueries:
-    """Run reads are scoped to the admitted app. Pauses use their existing workspace-only scope."""
+    """Published reads require an app. Console reconnects and pauses initially have only a workspace."""
 
     def __init__(
         self,
@@ -115,6 +117,16 @@ class WorkflowRunQueries:
         """Return a detached run or hide missing, cross-app and cross-tenant IDs."""
         row = scoped_workflow_run(self._workflow_runs, scope, run_id)
         return _snapshot(row) if row is not None else None
+
+    def workspace_run(self, tenant_id: str, run_id: str) -> WorkflowRunSnapshot | None:
+        """For Console routes without an app ID, return only a detached run within the active workspace."""
+        row = self._workflow_runs.get_workflow_run_by_id_and_tenant_id(tenant_id=tenant_id, run_id=run_id)
+        return _snapshot(row) if row is not None else None
+
+    def event_app_mode(self, run: WorkflowRunSnapshot) -> AppMode | None:
+        """After ownership checks, read the persisted app without applying unrelated Console catalog filters."""
+        with self._session_factory() as session:
+            return session.scalar(select(App.mode).where(App.id == run.app_id, App.tenant_id == run.tenant_id))
 
     def web_owns_run(self, run: WorkflowRunSnapshot, actor: WebPassportEndUser) -> bool:
         """Check live conversation ownership and guest provenance within an admitted Web app."""

@@ -18,11 +18,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_v2.submissions import grant_submitted_file_access
 from adapters.workflow_payloads import workflow_finish_response
-from adapters.workflow_topics import STREAM_COMPLETE_SIGNAL
+from adapters.workflow_topics import STREAM_COMPLETE_SIGNAL, WorkflowTopics
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.execution_coordinator import clear_app_task_cancellation_signals
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
@@ -355,7 +354,7 @@ def _publish_failed_workflow_terminal_events(exc: Exception, exec_params: AppExe
     timestamp = to_timestamp(naive_utc_now())
     assert timestamp is not None
 
-    topic = MessageBasedAppGenerator.get_response_topic(exec_params.app_mode, exec_params.workflow_run_id)
+    topic = WorkflowTopics.get_response_topic(exec_params.app_mode, exec_params.workflow_run_id)
     started_payload = WorkflowStartStreamResponse(
         task_id=exec_params.workflow_run_id,
         workflow_run_id=exec_params.workflow_run_id,
@@ -536,7 +535,7 @@ def _publish_streaming_response(
 
     terminal_events = {"workflow_finished", "workflow_paused"}
     unexpected_stream_end_message = "Workflow stream ended without a terminal event"
-    topic = MessageBasedAppGenerator.get_response_topic(app_mode, normalized_workflow_run_id)
+    topic = WorkflowTopics.get_response_topic(app_mode, normalized_workflow_run_id)
     started_published = False
     terminal_published = False
     message_end_published = False
@@ -789,7 +788,7 @@ def _resume_app_execution(
                     if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
                     else AppMode.WORKFLOW
                 )
-                topic = MessageBasedAppGenerator.get_response_topic(app_mode, workflow_run_id)
+                topic = WorkflowTopics.get_response_topic(app_mode, workflow_run_id)
                 topic.publish(response.model_dump_json().encode())
                 try:
                     workflow_run_repo.delete_workflow_pause(pause_entity)

@@ -15,7 +15,14 @@ from pydantic import WithJsonSchema
 from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.human_input import HumanInputFormSubmitPayload
-from controllers.common.human_input_reads import serialize_form_v1, submission_errors
+from controllers.common.human_input_reads import (
+    FormExpiredError,
+    FormSubmittedError,
+    InvalidFormDataError,
+    form_state_error,
+    serialize_form_v1,
+    submission_errors,
+)
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
@@ -50,11 +57,6 @@ from fields.human_input_v2 import (
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
 from machinery.context import AppRequestContext, ServiceApiEndUserContext
-from services.human_input_service import (
-    FormExpiredError,
-    FormSubmittedError,
-    InvalidFormDataError,
-)
 from services.human_input_v2.form_contracts import FormDefinitionV1
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 
@@ -150,12 +152,8 @@ def _raise_form_error(error: HumanInputFormError) -> NoReturn:
     match error.code:
         case HumanInputFormErrorCode.NOT_FOUND:
             raise NotFound("Form not found") from error
-        case HumanInputFormErrorCode.ALREADY_SUBMITTED:
-            assert error.form_id is not None
-            raise FormSubmittedError(error.form_id) from error
-        case HumanInputFormErrorCode.EXPIRED:
-            assert error.form_id is not None
-            raise FormExpiredError(error.form_id) from error
+        case HumanInputFormErrorCode.ALREADY_SUBMITTED | HumanInputFormErrorCode.EXPIRED:
+            raise form_state_error(error) from error
         case HumanInputFormErrorCode.INVALID_INPUT:
             description = str(error.__cause__) if error.__cause__ is not None else "Invalid form data"
             raise InvalidFormDataError(description) from error

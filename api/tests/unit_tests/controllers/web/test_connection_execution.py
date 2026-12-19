@@ -290,7 +290,7 @@ def test_ready_selection_is_checked_before_serializing_the_queued_context(
     connection = harness.service.create_api_key(harness.context, harness.command())
     harness.auth.calls.clear()
     enqueue = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
-    retrieve = mocker.patch("adapters.app.generation.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
+    retrieve = mocker.patch("adapters.app.generation.WorkflowTopics.retrieve_events", return_value=iter(()))
     http, path = client
     response = http.post(
         path,
@@ -336,7 +336,7 @@ def test_only_chatflow_omission_restores_last_conversation_choices(
         session.flush()
         conversation_id = conversation.id
     params = mocker.spy(AppExecutionParams, "new")
-    mocker.patch("adapters.app.generation.MessageBasedAppGenerator.retrieve_events", return_value=iter(()))
+    mocker.patch("adapters.app.generation.WorkflowTopics.retrieve_events", return_value=iter(()))
     enqueue = mocker.patch("adapters.app.generation.workflow_based_app_execution_task.delay")
     http, path = client
     payload: dict[str, object] = {

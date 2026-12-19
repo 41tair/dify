@@ -94,6 +94,7 @@ class WorkflowTopics:
 
     @classmethod
     def get_response_topic(cls, app_mode: AppMode, workflow_run_id: str) -> Topic:
+        """Use one channel key for publishers, initial generation, cancellation and replay of the same run."""
         key = cls._make_channel_key(app_mode, workflow_run_id)
         return get_pubsub_broadcast_channel().topic(key)
 
@@ -102,11 +103,16 @@ class WorkflowTopics:
         cls,
         app_mode: AppMode,
         workflow_run_id: str,
-        idle_timeout: float = 300,
-        ping_interval: float = 10.0,
+        idle_timeout: float | None = None,
+        ping_interval: float | None = 10.0,
         on_subscribe: Callable[[], None] | None = None,
         terminal_events: Iterable[str | StreamEvent] | None = None,
     ) -> Generator[StreamTopicEvent | str]:
+        """Prepare the subscription before dispatch, propagating setup failures without starting a task.
+
+        An unspecified idle timeout keeps the five-minute limit for both surfaces.
+        Reconnects send periodic heartbeats. Initial generation passes None to emit only the opening ping.
+        """
         topic = cls.get_response_topic(app_mode, workflow_run_id)
         subscriber = topic.as_subscriber()
         subscription = (
@@ -116,7 +122,7 @@ class WorkflowTopics:
         )
         return stream_topic_events(
             subscription=subscription,
-            idle_timeout=idle_timeout,
+            idle_timeout=300 if idle_timeout is None else idle_timeout,
             ping_interval=ping_interval,
             on_subscribe=on_subscribe,
             terminal_events=terminal_events,

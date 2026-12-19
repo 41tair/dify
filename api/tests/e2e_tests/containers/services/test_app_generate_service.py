@@ -45,7 +45,7 @@ class TestAppGenerateService:
             patch("adapters.app.generation.AgentChatAppGenerator", autospec=True) as mock_agent_chat_generator,
             patch("adapters.app.generation.AdvancedChatAppGenerator", autospec=True) as mock_advanced_chat_generator,
             patch("adapters.app.generation.WorkflowAppGenerator", autospec=True) as mock_workflow_generator,
-            patch("adapters.app.generation.MessageBasedAppGenerator", autospec=True) as mock_message_based_generator,
+            patch("adapters.app.generation.WorkflowTopics", autospec=True) as mock_workflow_topics,
             patch(
                 "services.account.login_adapters.SystemFeatureService", autospec=True
             ) as mock_account_feature_service,
@@ -107,7 +107,6 @@ class TestAppGenerateService:
             mock_advanced_chat_generator_instance.generate.return_value = ["advanced_chat_response"]
             mock_advanced_chat_generator_instance.single_iteration_generate.return_value = ["single_iteration_response"]
             mock_advanced_chat_generator_instance.single_loop_generate.return_value = ["single_loop_response"]
-            mock_advanced_chat_generator.retrieve_events.return_value = ["advanced_chat_events"]
             mock_advanced_chat_generator_instance.convert_to_event_stream.return_value = ["advanced_chat_stream"]
             mock_advanced_chat_generator.convert_to_event_stream.return_value = ["advanced_chat_stream"]
 
@@ -119,7 +118,7 @@ class TestAppGenerateService:
             mock_workflow_generator_instance.single_loop_generate.return_value = ["workflow_single_loop_response"]
             mock_workflow_generator.convert_to_event_stream.return_value = ["workflow_stream"]
 
-            mock_message_based_generator.retrieve_events.return_value = ["workflow_events"]
+            mock_workflow_topics.retrieve_events.return_value = ["workflow_events"]
 
             # Setup default mock returns for account service
             mock_account_feature_service.is_registration_allowed.return_value = True
@@ -149,7 +148,7 @@ class TestAppGenerateService:
                 "agent_chat_generator": mock_agent_chat_generator,
                 "advanced_chat_generator": mock_advanced_chat_generator,
                 "workflow_generator": mock_workflow_generator,
-                "message_based_generator": mock_message_based_generator,
+                "workflow_topics": mock_workflow_topics,
                 "account_feature_service": mock_account_feature_service,
                 "dify_config": mock_dify_config,
                 "quota_dify_config": mock_quota_dify_config,
@@ -380,7 +379,7 @@ class TestAppGenerateService:
         assert result == ["test_response"]
 
         # Verify advanced chat generator was called
-        mock_external_service_dependencies["advanced_chat_generator"].retrieve_events.assert_called_once()
+        mock_external_service_dependencies["workflow_topics"].retrieve_events.assert_called_once()
         mock_external_service_dependencies["advanced_chat_generator"].convert_to_event_stream.assert_called_once()
 
     def test_generate_workflow_mode_success(
@@ -411,7 +410,7 @@ class TestAppGenerateService:
         assert result == ["test_response"]
 
         # Verify workflow generator was called
-        mock_external_service_dependencies["message_based_generator"].retrieve_events.assert_called_once()
+        mock_external_service_dependencies["workflow_topics"].retrieve_events.assert_called_once()
         mock_external_service_dependencies["workflow_generator"].convert_to_event_stream.assert_called_once()
 
     def test_generate_with_specific_workflow_id(
@@ -1101,8 +1100,10 @@ class TestAppGenerateService:
         assert call_kwargs["args"] == args
 
         # Verify workflow streaming event retrieval was used
-        mock_external_service_dependencies["message_based_generator"].retrieve_events.assert_called_once_with(
+        mock_external_service_dependencies["workflow_topics"].retrieve_events.assert_called_once_with(
             ANY,
             mock_payload.workflow_run_id,
+            idle_timeout=None,
+            ping_interval=None,
             on_subscribe=ANY,
         )

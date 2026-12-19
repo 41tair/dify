@@ -12,8 +12,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from adapters.workflow_topics import WorkflowTopics
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
-from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
@@ -339,7 +339,7 @@ class AppTaskService:
                 files=[],
             ),
         )
-        topic = MessageBasedAppGenerator.get_response_topic(app_mode, run.id)
+        topic = WorkflowTopics.get_response_topic(app_mode, run.id)
         topic.publish(json.dumps(event.model_dump(mode="json"), ensure_ascii=False).encode())
         return True
 
