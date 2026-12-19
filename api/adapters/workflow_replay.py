@@ -46,8 +46,8 @@ from libs.broadcast_channel.exc import SubscriptionClosedError
 from models.workflow import WorkflowNodeExecutionModel, WorkflowRun
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.workflow.event_replay import (
-    LegacyFormSnapshot,
     MessageContext,
+    V1FormSnapshot,
     message_context_for_run,
     waiting_forms,
 )
@@ -473,7 +473,7 @@ def _build_human_input_required_events(
     workflow_run_id: str,
     task_id: str,
     pause_snapshot: WorkflowPauseSnapshot,
-    legacy_forms: LegacyFormSnapshot,
+    legacy_forms: V1FormSnapshot,
 ) -> list[dict[str, Any]]:
     reasons = pause_snapshot.reasons
     v2_forms = pause_snapshot.v2_forms
@@ -571,7 +571,7 @@ def _build_pause_event(
     workflow_run_id: str,
     task_id: str,
     pause_snapshot: WorkflowPauseSnapshot,
-    legacy_forms: LegacyFormSnapshot,
+    legacy_forms: V1FormSnapshot,
 ) -> dict[str, Any]:
     state = pause_snapshot.runtime_state
     outputs = dict(WorkflowRuntimeTypeConverter().to_json_encodable(state.outputs or {}))
