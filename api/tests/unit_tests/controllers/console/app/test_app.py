@@ -62,9 +62,9 @@ from controllers.console.app.error import (
     TracingConfigVerificationFailedError,
 )
 from controllers.console.app.mcp_server import MCPServerCreatePayload, MCPServerUpdatePayload
-from controllers.console.app.ops_trace import TraceConfigPayload, TraceProviderQuery
 from controllers.console.app.response import app_detail_response
 from controllers.console.app.site import AppSiteUpdatePayload
+from controllers.console.app.tracing import TraceConfigPayload, TraceProviderQuery
 from controllers.console.app.workflow import (
     AdvancedChatWorkflowRunPayload,
     SyncDraftWorkflowPayload,

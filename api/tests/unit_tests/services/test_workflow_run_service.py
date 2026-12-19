@@ -160,6 +160,23 @@ class TestWorkflowRunServiceCases:
                 time_range="7d",
             )
 
+        @pytest.mark.parametrize("field", ["id", "tenant_id", "app_id"])
+        def test_mismatched_run_cannot_expose_node_logs_or_cancellations(
+            self, service_dependencies: tuple[MagicMock, MagicMock], field: str
+        ) -> None:
+            node_executions, workflow_runs = service_dependencies
+            run = _workflow_run(status=WorkflowExecutionStatus.STOPPED)
+            setattr(run, field, "foreign")
+            workflow_runs.get_workflow_run_by_id.return_value = run
+
+            result = _mocked_service(service_dependencies).get_workflow_run_node_executions(
+                _request_context(), app_id="app-1", run_id="run-1"
+            )
+
+            assert result == []
+            node_executions.get_executions_by_workflow_run.assert_not_called()
+            workflow_runs.get_sent_external_cancellations.assert_not_called()
+
         def test_get_workflow_run_node_executions_projects_external_cancellations_into_agent_log_metadata(
             self,
             service_dependencies: tuple[MagicMock, MagicMock],
@@ -168,6 +185,7 @@ class TestWorkflowRunServiceCases:
             node_executions, workflow_runs = service_dependencies
             service = _mocked_service(service_dependencies)
             workflow_run = _workflow_run(status=WorkflowExecutionStatus.STOPPED)
+            workflow_run.tenant_id = "tenant-context"
             workflow_run.error = "Aborted: User requested stop"
             workflow_runs.get_workflow_run_by_id.return_value = workflow_run
             workflow_runs.get_sent_external_cancellations.return_value = {

@@ -8,9 +8,97 @@ from typing import Protocol
 from uuid import UUID
 
 from machinery.context import RequestContext
+from runtime_contracts.generation import InvokeFrom
 from services.entities.log_identity import ConsoleLogIdentity
 
 AGENT_LOG_DEBUGGER_SOURCE = "debugger"
+
+
+@dataclass(frozen=True)
+class AgentSourceFilter:
+    """A normalized Agent log source shared by log and statistics readers."""
+
+    kind: str
+    app_id: str | None = None
+    workflow_id: str | None = None
+    workflow_version: str | None = None
+    node_id: str | None = None
+    invoke_from: InvokeFrom | None = None
+
+
+_SOURCE_ALIASES: dict[str, InvokeFrom] = {
+    "api": InvokeFrom.SERVICE_API,
+    "service-api": InvokeFrom.SERVICE_API,
+    "service_api": InvokeFrom.SERVICE_API,
+    "console": InvokeFrom.EXPLORE,
+    "explore": InvokeFrom.EXPLORE,
+    "explore-app": InvokeFrom.EXPLORE,
+    "explore_app": InvokeFrom.EXPLORE,
+    "web": InvokeFrom.WEB_APP,
+    "web-app": InvokeFrom.WEB_APP,
+    "web_app": InvokeFrom.WEB_APP,
+    AGENT_LOG_DEBUGGER_SOURCE: InvokeFrom.DEBUGGER,
+    "dev": InvokeFrom.DEBUGGER,
+    "openapi": InvokeFrom.OPENAPI,
+    "trigger": InvokeFrom.TRIGGER,
+}
+
+
+def resolve_source(source: str | None) -> InvokeFrom | None:
+    """Resolve legacy invocation aliases, leaving unrestricted sources unset."""
+    if not source or source == "all":
+        return None
+    normalized = source.strip().lower()
+    if not normalized or normalized == "all":
+        return None
+    try:
+        return _SOURCE_ALIASES[normalized]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported source: {source}") from exc
+
+
+def resolve_source_filter(source: str | None) -> AgentSourceFilter:
+    """Parse a selector while preserving colons inside workflow versions."""
+    if not source or source.strip().lower() == "all":
+        return AgentSourceFilter(kind="all")
+    normalized = source.strip()
+    lowered = normalized.lower()
+    if lowered == "webapp":
+        return AgentSourceFilter(kind="webapp")
+    if lowered.startswith("webapp:"):
+        app_id = normalized.split(":", 1)[1]
+        if not app_id or ":" in app_id:
+            raise ValueError(f"Unsupported source: {source}")
+        return AgentSourceFilter(kind="webapp", app_id=app_id)
+    if lowered == "workflow":
+        return AgentSourceFilter(kind="workflow")
+    if lowered.startswith("workflow:"):
+        parts = normalized.split(":")
+        if len(parts) == 2 and parts[1]:
+            return AgentSourceFilter(kind="workflow", app_id=parts[1])
+        if len(parts) < 5 or not all(parts[1:]):
+            raise ValueError(f"Unsupported source: {source}")
+        return AgentSourceFilter(
+            kind="workflow",
+            app_id=parts[1],
+            workflow_id=parts[2],
+            workflow_version=":".join(parts[3:-1]),
+            node_id=parts[-1],
+        )
+    return AgentSourceFilter(kind="webapp", invoke_from=resolve_source(source))
+
+
+def resolve_source_filters(sources: tuple[str, ...]) -> list[AgentSourceFilter]:
+    """Preserve selection order and stop at an unrestricted source."""
+    if not sources:
+        return [AgentSourceFilter(kind="all")]
+    filters: list[AgentSourceFilter] = []
+    for source in sources:
+        source_filter = resolve_source_filter(source)
+        if source_filter.kind == "all":
+            return [source_filter]
+        filters.append(source_filter)
+    return filters
 
 
 class AgentObservabilityNotFoundError(Exception):

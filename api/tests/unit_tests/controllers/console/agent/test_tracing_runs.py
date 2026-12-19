@@ -207,6 +207,19 @@ def test_source_kind_is_validated_before_service_lookup(app: Flask, services: Ru
     assert services.status_calls == []
 
 
+def test_retry_rejects_unknown_agent_before_validating_node_or_payload(app: Flask, services: RunCase) -> None:
+    services.owner_error = AgentAppNotFoundError()
+    with (
+        app.test_request_context("/?node_execution_id=bad", method="POST", json={"provider": "other"}),
+        pytest.raises(NotFound),
+    ):
+        inspect.unwrap(tracing_runs.AgentTraceRunRetryApi.post)(
+            tracing_runs.AgentTraceRunRetryApi(), CONTEXT, AGENT_ID, SOURCE_ID
+        )
+    assert services.owner_calls == [(CONTEXT, str(AGENT_ID))]
+    assert services.retry_calls == []
+
+
 def test_agent_owner_rejection_prevents_run_lookup(app: Flask, services: RunCase) -> None:
     services.owner_error = AgentAppNotFoundError()
     with app.test_request_context(), pytest.raises(NotFound):

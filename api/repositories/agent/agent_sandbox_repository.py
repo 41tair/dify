@@ -6,11 +6,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.workspace import WorkspaceOwnerScope
-from core.workflow.node_execution_process_data import (
+from core.workflow.nodes.agent_v2.session_store import resolve_workflow_agent_workspace_owner_scope
+from domain.workflow.agent_execution import (
+    WORKFLOW_AGENT_BINDING_ID_KEY,
     read_workflow_agent_session_branch,
     read_workflow_agent_session_policy,
 )
-from core.workflow.nodes.agent_v2.session_store import resolve_workflow_agent_workspace_owner_scope
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from machinery.context import RequestContext
 from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentWorkspaceBinding, AgentWorkspaceOwnerType
@@ -166,7 +167,9 @@ class AgentSandboxRepository:
             )
         )
         process_data = execution.process_data_dict if execution is not None else None
-        workflow_agent_binding_id = process_data.get("workflow_agent_binding_id") if process_data is not None else None
+        workflow_agent_binding_id = (
+            process_data.get(WORKFLOW_AGENT_BINDING_ID_KEY) if process_data is not None else None
+        )
         invocation_id = process_data.get(WORKFLOW_TOOL_INVOCATION_ID_KEY) if process_data is not None else None
         if (
             execution is None

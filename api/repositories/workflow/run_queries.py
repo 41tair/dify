@@ -22,6 +22,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.workflow.scoped_executions import scoped_workflow_run
 from services.workflow.run_queries import (
     NodeOutputRecord,
     RunPage,
@@ -95,7 +96,7 @@ class WorkflowRunQueries:
 
     def run(self, scope: AppRequestContext, run_id: str) -> WorkflowRunSnapshot | None:
         """Return a detached run or hide missing, cross-app and cross-tenant IDs."""
-        row = self._workflow_runs.get_workflow_run_by_id(tenant_id=scope.tenant_id, app_id=scope.app_id, run_id=run_id)
+        row = scoped_workflow_run(self._workflow_runs, scope, run_id)
         return _snapshot(row) if row is not None else None
 
     def replay_nodes(self, run: WorkflowRunSnapshot) -> Sequence[WorkflowNodeExecutionSnapshot]:

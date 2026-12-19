@@ -18,7 +18,7 @@ from tenacity import before_sleep_log, retry, retry_if_exception, stop_after_att
 
 from configs import dify_config
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
-from core.workflow.node_execution_process_data import keep_agent_and_tool_ids
+from domain.workflow.agent_execution import keep_agent_and_tool_ids
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities import WorkflowNodeExecution

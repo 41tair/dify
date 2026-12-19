@@ -14,7 +14,7 @@ from sqlalchemy import and_, or_, select
 
 from core.db.session_factory import session_factory
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
-from core.workflow.node_execution_process_data import keep_agent_and_tool_ids
+from domain.workflow.agent_execution import keep_agent_and_tool_ids
 from enums.creator import CreatorUserRole
 from graphon.entities.workflow_node_execution import (
     WorkflowNodeExecution,

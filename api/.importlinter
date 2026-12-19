@@ -3060,11 +3060,12 @@ source_modules =
     controllers.console.agent.tracing
     controllers.console.agent.tracing_runs
     controllers.console.app.ops_trace
+    controllers.console.app.tracing
     controllers.inner_api.agent.tracing
 forbidden_modules =
     extensions.ext_database
-    models.application_trace
-    models.model
+    core
+    models
     repositories
     sqlalchemy
     services.tracing.adapters
@@ -3084,8 +3085,11 @@ source_modules =
     repositories.application_trace_repository
     repositories.trace_record_repository
     repositories.tracing_store_errors
+    repositories.workflow.scoped_executions
 forbidden_modules =
     controllers
+    core
+    repositories.workflow.factory
     extensions
     flask
     tasks
@@ -3729,6 +3733,24 @@ forbidden_modules =
     tasks
 allow_indirect_imports = True
 
+[importlinter:contract:workflow-agent-execution-boundary]
+name = Persisted workflow Agent binding and diagnostics are independent of application and storage adapters
+type = forbidden
+source_modules =
+    domain.workflow.agent_execution
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:agent-observability-query-boundary]
 name = Agent observability contracts and log commands are framework and persistence neutral
 type = forbidden
@@ -3738,11 +3760,13 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 allow_indirect_imports = True
 
@@ -3752,6 +3776,8 @@ type = forbidden
 source_modules =
     repositories.agent.agent_observability_repository
 forbidden_modules =
+    controllers
+    core
     services.agent
 allow_indirect_imports = True
 ignore_imports =

@@ -14,10 +14,11 @@ from sqlalchemy.orm import Session
 from clients.agent_backend.factory import allocate_execution_binding
 from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
 from core.db.session_factory import session_factory
-from core.workflow.node_execution_process_data import (
+from domain.workflow.agent_execution import (
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
+    WORKFLOW_AGENT_BINDING_ID_KEY,
     read_workflow_agent_session_branch,
     read_workflow_agent_session_policy,
 )
@@ -183,7 +184,7 @@ class WorkflowAgentWorkspaceStore:
             process_data = execution.process_data_dict
             if not isinstance(process_data, dict):
                 raise AgentWorkspaceNotFoundError("Workflow node execution caller identity is invalid")
-            workflow_agent_binding_id = process_data.get("workflow_agent_binding_id")
+            workflow_agent_binding_id = process_data.get(WORKFLOW_AGENT_BINDING_ID_KEY)
             if not isinstance(workflow_agent_binding_id, str):
                 raise AgentWorkspaceNotFoundError("Workflow node execution caller identity is missing")
             if process_data.get(WORKFLOW_TOOL_INVOCATION_ID_KEY) != workflow_tool_invocation_id:
@@ -247,7 +248,7 @@ class WorkflowAgentWorkspaceStore:
                 process_data = {}
             if not isinstance(process_data, dict):
                 raise AgentWorkspaceNotFoundError("Workflow node execution caller identity is invalid")
-            stored_workflow_binding_id = process_data.get("workflow_agent_binding_id")
+            stored_workflow_binding_id = process_data.get(WORKFLOW_AGENT_BINDING_ID_KEY)
             if stored_workflow_binding_id is not None and stored_workflow_binding_id != scope.workflow_agent_binding_id:
                 raise AgentWorkspaceNotFoundError("Workflow node execution caller identity does not match")
             stored_invocation_id = process_data.get(WORKFLOW_TOOL_INVOCATION_ID_KEY)
@@ -277,7 +278,7 @@ class WorkflowAgentWorkspaceStore:
                 execution.process_data = json.dumps(
                     {
                         **process_data,
-                        "workflow_agent_binding_id": scope.workflow_agent_binding_id,
+                        WORKFLOW_AGENT_BINDING_ID_KEY: scope.workflow_agent_binding_id,
                         CONTINUE_AGENT_SESSION_KEY: scope.continue_agent_session,
                         AGENT_SESSION_GENERATION_KEY: scope.session_generation,
                         AGENT_SESSION_BRANCH_KEY: scope.session_branch,

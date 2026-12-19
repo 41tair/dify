@@ -1,12 +1,14 @@
+"""Workflow Agent identity, frozen session settings and diagnostics shared by writers and log readers."""
+
 from collections.abc import Mapping
 from re import fullmatch
 from typing import Any
 
-from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.node_events import NodeRunResult
 
+WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY = "input_text_truncations"
 WORKFLOW_AGENT_BINDING_ID_KEY = "workflow_agent_binding_id"
 CONTINUE_AGENT_SESSION_KEY = "continue_agent_session"
 AGENT_SESSION_GENERATION_KEY = "agent_session_generation"
@@ -106,11 +108,14 @@ def keep_agent_and_tool_ids(
 
 
 __all__ = [
+    "AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY",
     "AGENT_SESSION_BRANCH_KEY",
     "AGENT_SESSION_GENERATION_KEY",
     "CONTINUE_AGENT_SESSION_KEY",
     "WORKFLOW_AGENT_BINDING_ID_KEY",
+    "WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY",
     "keep_agent_and_tool_ids",
     "read_workflow_agent_session_branch",
     "read_workflow_agent_session_policy",
+    "recover_agent_input_text_truncations",
 ]

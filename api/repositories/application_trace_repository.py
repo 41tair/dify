@@ -26,12 +26,13 @@ from domain.tracing.trace_run_agg import (
     TraceSourceKind,
 )
 from libs.datetime_utils import naive_utc_now
+from machinery.context import AppRequestContext
 from models.application_trace import ApplicationTraceBatch, ApplicationTraceInvocation, ApplicationTraceRun
 from models.enums import MessageStatus
 from models.model import App, AppMode, Conversation, Message, TraceAppConfig
-from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowRun
+from models.workflow import Workflow
 from repositories.tracing_store_errors import tracing_store_errors
-from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.scoped_executions import WorkflowExecutionReaders, scoped_node_execution, scoped_workflow_run
 from services.tracing.collection import AppTracingSnapshot, SourceMessage, TraceApp, TraceAppMode, TraceRun
 from services.tracing.collection_ports import LockedTraceRun, TraceRunQuery, TraceRunRepository, TraceSourceQuery
 from services.tracing.errors import TraceCollectionConflictError
@@ -212,8 +213,14 @@ def _invocation(row: ApplicationTraceInvocation) -> TraceInvocation:
 
 
 class ApplicationTraceRepository(TraceRunRepository, TraceRunQuery, TraceSourceQuery):
-    def __init__(self, sessions: sessionmaker[Session]) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        readers: WorkflowExecutionReaders,
+    ) -> None:
+        """Resolve configured readers only after checking SQL ownership."""
         self._sessions = sessions
+        self._readers = readers
 
     @contextmanager
     def _read(self) -> Generator[Session]:
@@ -228,31 +235,10 @@ class ApplicationTraceRepository(TraceRunRepository, TraceRunQuery, TraceSourceQ
     def _owned_app_id(self, session: Session, *, tenant_id: str, app_id: str) -> str | None:
         return session.scalar(select(App.id).where(App.id == app_id, App.tenant_id == tenant_id))
 
-    def _source_row(
-        self, *, tenant_id: str, app_id: str, kind: TraceSourceKind, source_id: str
-    ) -> Message | WorkflowRun | WorkflowNodeExecutionModel | None:
-        # Close the SQL owner read before consulting a configured backend: LogStore
-        # can perform network I/O and need not have a corresponding SQL run/node row.
+    def _owns_app(self, scope: AppRequestContext) -> bool:
+        """Close the SQL ownership read before any configured backend performs network I/O."""
         with self._read() as session:
-            if self._owned_app_id(session, tenant_id=tenant_id, app_id=app_id) is None:
-                return None
-            if kind == "message":
-                return session.scalar(select(Message).where(Message.id == source_id, Message.app_id == app_id))
-        source: WorkflowRun | WorkflowNodeExecutionModel | None
-        with tracing_store_errors():
-            if kind == "workflow":
-                repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._sessions)
-                source = repository.get_workflow_run_by_id(tenant_id=tenant_id, app_id=app_id, run_id=source_id)
-            else:
-                node_repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-                    self._sessions
-                )
-                source = node_repository.get_execution_by_id(execution_id=source_id, tenant_id=tenant_id)
-        # The node reader has no app filter. Check the entire chain on either
-        # backend's result before exposing a destination or authorizing a retry.
-        if source is None or (source.id, source.tenant_id, source.app_id) != (source_id, tenant_id, app_id):
-            return None
-        return source
+            return self._owned_app_id(session, tenant_id=scope.tenant_id, app_id=scope.app_id) is not None
 
     @override
     def app(self, *, tenant_id: str, app_id: str) -> TraceApp | None:
@@ -295,8 +281,12 @@ class ApplicationTraceRepository(TraceRunRepository, TraceRunQuery, TraceSourceQ
 
     @override
     def workflow_run(self, *, tenant_id: str, app_id: str, workflow_run_id: str) -> SourceWorkflowRun | None:
-        run = self._source_row(tenant_id=tenant_id, app_id=app_id, kind="workflow", source_id=workflow_run_id)
-        if not isinstance(run, WorkflowRun):
+        scope = AppRequestContext(tenant_id=tenant_id, app_id=app_id)
+        if not self._owns_app(scope):
+            return None
+        with tracing_store_errors():
+            run = scoped_workflow_run(self._readers.workflow_runs(), scope, workflow_run_id)
+        if run is None:
             return None
         return SourceWorkflowRun(
             id=run.id,
@@ -309,8 +299,12 @@ class ApplicationTraceRepository(TraceRunRepository, TraceRunQuery, TraceSourceQ
 
     @override
     def node_execution(self, *, tenant_id: str, app_id: str, node_execution_id: str) -> SourceNodeExecution | None:
-        node = self._source_row(tenant_id=tenant_id, app_id=app_id, kind="node", source_id=node_execution_id)
-        if not isinstance(node, WorkflowNodeExecutionModel):
+        scope = AppRequestContext(tenant_id=tenant_id, app_id=app_id)
+        if not self._owns_app(scope):
+            return None
+        with tracing_store_errors():
+            node = scoped_node_execution(self._readers.node_executions(), scope, node_execution_id)
+        if node is None:
             return None
         return SourceNodeExecution(
             id=node.id,

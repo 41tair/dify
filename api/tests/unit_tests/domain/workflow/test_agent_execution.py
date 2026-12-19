@@ -2,7 +2,7 @@ from uuid import uuid4
 
 import pytest
 
-from core.workflow.node_execution_process_data import (
+from domain.workflow.agent_execution import (
     AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY,
     keep_agent_and_tool_ids,
     read_workflow_agent_session_policy,
@@ -70,3 +70,11 @@ def test_later_event_cannot_replace_persisted_session_settings(key: str) -> None
     changed = True if key == "continue_agent_session" else str(uuid4())
     with pytest.raises(ValueError, match="does not match"):
         keep_agent_and_tool_ids(source, {key: changed})
+
+
+@pytest.mark.parametrize("replacement", ["other-binding", 42])
+def test_log_binding_survives_partial_updates_and_cannot_be_reassigned(replacement: object) -> None:
+    persisted = {"workflow_agent_binding_id": "binding-1"}
+    assert keep_agent_and_tool_ids(persisted, None) == persisted
+    with pytest.raises(ValueError, match="workflow_agent_binding_id"):
+        keep_agent_and_tool_ids(persisted, {"workflow_agent_binding_id": replacement})

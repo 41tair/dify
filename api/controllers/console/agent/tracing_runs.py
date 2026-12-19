@@ -13,7 +13,9 @@ from werkzeug.exceptions import NotFound
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
+from controllers.console.agent.admission import AGENT_EDIT_ROLES
 from controllers.console.agent.tracing import TraceProviderSupportResponse
+from controllers.console.app.tracing import APP_TRACING_EDIT_ROLES
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -22,13 +24,11 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.tracing.errors import TraceCollectionError
 
 type TraceSourceKind = Literal["message", "workflow", "node"]
 _source_kind_adapter = TypeAdapter(TraceSourceKind)
-_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
 
 class TraceRunQuery(BaseModel):
@@ -201,7 +201,9 @@ class AgentTraceRunRetryApi(Resource):
     @console_ns.response(
         200, "Retry state for the same frozen destination", console_ns.models[TraceRunStatusResponse.__name__]
     )
-    @console_account_admission(allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())])
+    @console_account_admission(
+        allowed_roles=AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())]
+    )
     def post(self, context: RequestContext, agent_id: UUID, message_id: UUID):
         return _retry(context, _agent_app_id(context, agent_id), "message", str(message_id))
 
@@ -239,7 +241,7 @@ class AppTraceRunRetryApi(Resource):
         200, "Retry state for the same frozen destination", console_ns.models[TraceRunStatusResponse.__name__]
     )
     @console_account_admission(
-        allowed_roles=_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())]
+        allowed_roles=APP_TRACING_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_TRACING_CONFIG, PlainApp())]
     )
     def post(self, context: RequestContext, app_id: UUID, source_kind: str, source_id: UUID):
         return _retry(context, str(app_id), _source_kind_adapter.validate_python(source_kind), str(source_id))

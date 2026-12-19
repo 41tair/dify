@@ -44,7 +44,6 @@ from core.app.entities.queue_entities import (
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.credit_usage import CreditUsageAppType
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
-from core.workflow.node_execution_process_data import recover_agent_input_text_truncations
 from core.workflow.node_factory import (
     DifyGraphInitContext,
     DifyNodeFactory,
@@ -71,6 +70,7 @@ from core.workflow.system_variables import (
 from core.workflow.variable_pool_initializer import add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
 from core.workflow.workflow_run_outputs import project_node_outputs_for_workflow_run
+from domain.workflow.agent_execution import recover_agent_input_text_truncations
 from graphon.engine.layer import Layer
 from graphon.engine_events import (
     EngineEvent,

@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
-from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.entities import PluginCredentialType
@@ -32,7 +31,6 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
     validate_llm_environment_model_references,
 )
-from core.workflow.node_execution_process_data import recover_agent_input_text_truncations
 from core.workflow.node_factory import (
     LATEST_VERSION,
     get_node_type_classes_mapping,
@@ -59,6 +57,10 @@ from core.workflow.system_variables import (
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.workflow.agent_execution import (
+    WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY,
+    recover_agent_input_text_truncations,
+)
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
 from enums import CloudPlan, DeploymentEdition

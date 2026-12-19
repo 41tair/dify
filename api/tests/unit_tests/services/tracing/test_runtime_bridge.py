@@ -35,6 +35,7 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLA
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeBuildContext
 from domain.tracing.trace_run_agg import TraceRunState, TraceSourceKind
+from extensions.application_services.tracing import build_trace_source_readers
 from extensions.tracing import application_tracing_hooks, bind_tracing
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import VariablePool
@@ -132,7 +133,7 @@ class _FreezeFails(ApplicationTraceRepository):
     """The real ledger, except that reading the tracing snapshot a run freezes fails with ``failure``."""
 
     def __init__(self, sessions: sessionmaker[Session], failure: Exception) -> None:
-        super().__init__(sessions)
+        super().__init__(sessions, build_trace_source_readers(sessions))
         self._failure = failure
 
     @override
@@ -251,7 +252,7 @@ def seed(sessions: sessionmaker[Session], name: str) -> Collection:
                 tracing_config=langfuse_config(tenant_id, "https://langfuse.test"),
             )
         )
-    repository = ApplicationTraceRepository(sessions)
+    repository = ApplicationTraceRepository(sessions, build_trace_source_readers(sessions))
     run = tracing_service(sessions, repository, no_egress(), [], AGENT_TRACE_SETTINGS).start(
         tenant_id=tenant_id,
         app_id=app_id,
@@ -701,10 +702,13 @@ class TestApplicationTraceHandoffCases:
         case = setup(sqlite_session_factory, "collector-unavailable", AppMode.AGENT, snapshot=True)
         # The ledger's database cannot be opened while the business records stay readable.
         unreachable = create_engine(URL.create("sqlite", database=str(tmp_path / "missing" / "ledger.sqlite3")))
+        unreachable_sessions = sessionmaker(bind=unreachable)
         destination = no_egress()
         try:
             collector = handoff(
-                case.collection, ApplicationTraceRepository(sessionmaker(bind=unreachable)), no_egress()
+                case.collection,
+                ApplicationTraceRepository(unreachable_sessions, build_trace_source_readers(unreachable_sessions)),
+                no_egress(),
             )
             with pytest.raises(TraceCollectorUnavailableError):
                 deliver(collector, message_event(case), destination)
@@ -977,7 +981,7 @@ class TestRuntimeBridgeCases:
                     from_source=ConversationFromSource.CONSOLE,
                 )
             )
-        traces = ApplicationTraceRepository(sqlite_session_factory)
+        traces = ApplicationTraceRepository(sqlite_session_factory, build_trace_source_readers(sqlite_session_factory))
         return Bridge(
             sqlite_session_factory, traces, bridge_hooks(sqlite_session_factory, traces, AGENT_TRACE_SETTINGS)
         )
@@ -1277,7 +1281,7 @@ def _workflow_tool_tracing_boundary_seed(
             )
             node_record.created_at = now
             session.add(node_record)
-    traces = ApplicationTraceRepository(sessions)
+    traces = ApplicationTraceRepository(sessions, build_trace_source_readers(sessions))
     hooks = bridge_hooks(sessions, traces, AGENT_TRACE_SETTINGS)
     entity = workflow_entity({})
     entity.app_config = entity.app_config.model_copy(

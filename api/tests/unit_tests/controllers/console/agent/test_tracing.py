@@ -12,11 +12,12 @@ from werkzeug.exceptions import Forbidden, NotFound
 from controllers.common.rbac import AgentId, RBACCheck
 from controllers.console import flask_admission
 from controllers.console.agent import tracing
-from controllers.console.app.app import AppTracePayload
+from controllers.console.app.tracing import AppTracePayload
 from extensions.ext_application_services import ApplicationServices
 from libs.login import AccountWithTenant
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, TenantAccountRole
+from services import app_tracing_config_service
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.app_tracing_config_service import AppTraceSettings, AppTracingConfigRecord
 from services.tracing.provider_configs import TraceProviderCapabilitiesQuery
@@ -257,18 +258,24 @@ class TestTracingCases:
         ("error", "expected"),
         [
             (tracing.ConsoleAppNotFoundError(), NotFound),
-            (tracing.AppTracingConfigAppNotFoundError(), tracing.AppNotFoundError),
-            (tracing.AppTracingConfigAlreadyExistsError(), tracing.TracingConfigAlreadyExistsError),
-            (tracing.AppTracingConfigNotFoundError(), tracing.TracingConfigNotFoundError),
-            (tracing.AppTracingConfigConflictError(), tracing.TracingConfigConflictError),
+            (app_tracing_config_service.AppTracingConfigAppNotFoundError(), tracing.AppNotFoundError),
+            (app_tracing_config_service.AppTracingConfigAlreadyExistsError(), tracing.TracingConfigAlreadyExistsError),
+            (app_tracing_config_service.AppTracingConfigNotFoundError(), tracing.TracingConfigNotFoundError),
+            (app_tracing_config_service.AppTracingConfigConflictError(), tracing.TracingConfigConflictError),
             (
-                tracing.AppTracingConfigInvalidProviderError("private-provider-secret"),
+                app_tracing_config_service.AppTracingConfigInvalidProviderError("private-provider-secret"),
                 tracing.UnsupportedTracingProviderError,
             ),
-            (tracing.AppTracingConfigProviderUnavailableError(), tracing.TracingProviderUnavailableError),
-            (tracing.AppTracingConfigInvalidConfigurationError(), tracing.InvalidTracingConfigError),
-            (tracing.AppTracingConfigVerificationFailedError(), tracing.TracingConfigVerificationFailedError),
-            (tracing.AppTracingConfigProcessingError(), tracing.TracingConfigProcessingError),
+            (
+                app_tracing_config_service.AppTracingConfigProviderUnavailableError(),
+                tracing.TracingProviderUnavailableError,
+            ),
+            (app_tracing_config_service.AppTracingConfigInvalidConfigurationError(), tracing.InvalidTracingConfigError),
+            (
+                app_tracing_config_service.AppTracingConfigVerificationFailedError(),
+                tracing.TracingConfigVerificationFailedError,
+            ),
+            (app_tracing_config_service.AppTracingConfigProcessingError(), tracing.TracingConfigProcessingError),
         ],
     )
     def test_config_domain_errors_use_public_contract_without_provider_details(

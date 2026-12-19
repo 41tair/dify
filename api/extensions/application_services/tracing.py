@@ -1,6 +1,7 @@
 """Composition of the trace pipeline, Agent trace collection, and tracing provider configurations."""
 
 from dataclasses import dataclass
+from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -10,6 +11,7 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.application_trace_repository import ApplicationTraceRepository
 from repositories.trace_record_repository import TraceRecordRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.scoped_executions import WorkflowExecutionReaders
 from services.tracing.adapters import (
     CeleryExportRetryQueue,
     CeleryTraceEmitter,
@@ -40,6 +42,16 @@ class TracingServices:
     provider_capabilities: TraceProviderCapabilitiesQuery
 
 
+def build_trace_source_readers(database_client: sessionmaker[Session]) -> WorkflowExecutionReaders:
+    """Keep configured workflow and node readers lazy for source lookups."""
+    return WorkflowExecutionReaders(
+        workflow_runs=partial(WorkflowRepositoryFactory.create_api_workflow_run_repository, database_client),
+        node_executions=partial(
+            WorkflowRepositoryFactory.create_api_workflow_node_execution_repository, database_client
+        ),
+    )
+
+
 def build_tracing_services(*, database_client: sessionmaker[Session]) -> TracingServices:
     egress = SSRFEgress()
     providers = EntryPointTraceProviderCatalog()
@@ -47,8 +59,9 @@ def build_tracing_services(*, database_client: sessionmaker[Session]) -> Tracing
     builder = CanonicalTraceBuilder()
     configs = SQLAlchemyAppTracingConfigRepository(session_factory=database_client)
     enterprise_telemetry = is_enterprise_telemetry_enabled()
-    workflow_runs = WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client)
-    node_executions = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(database_client)
+    readers = build_trace_source_readers(database_client)
+    workflow_runs = readers.workflow_runs()
+    node_executions = readers.node_executions()
     agent_settings = AgentTraceSettings(
         enabled=dify_config.OPS_AGENT_TRACE_ENABLED,
         max_spans=dify_config.OPS_AGENT_TRACE_MAX_SPANS,
@@ -58,7 +71,7 @@ def build_tracing_services(*, database_client: sessionmaker[Session]) -> Tracing
         max_export_attempts=dify_config.OPS_AGENT_TRACE_MAX_ATTEMPTS,
         retention_days=dify_config.OPS_AGENT_TRACE_RETENTION_DAYS,
     )
-    agent_trace_runs = ApplicationTraceRepository(database_client)
+    agent_trace_runs = ApplicationTraceRepository(database_client, readers)
     agent_traces = ApplicationTracingService(
         runs=agent_trace_runs,
         run_query=agent_trace_runs,
