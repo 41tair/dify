@@ -2,6 +2,7 @@
 
 from typing import IO, Protocol
 
+from libs.file_utils import read_up_to
 from services.entities.file_delivery import PluginFileUploadResult, PluginUploadUserFrom
 from services.errors.file import FileTooLargeError, PluginFileUploadAccessDeniedError
 
@@ -100,7 +101,7 @@ class PluginFileUploadService:
         if max_size is None:
             content = stream.read()
         else:
-            content = stream.read(max_size + 1)
+            content = read_up_to(stream, max_size + 1)
             if len(content) > max_size:
                 raise FileTooLargeError("File size exceeds the signed upload limit.")
 

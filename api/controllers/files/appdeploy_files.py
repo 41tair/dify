@@ -21,18 +21,15 @@ from uuid import UUID
 from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, HttpUrl, ValidationError
-from werkzeug.datastructures import FileStorage
 
 import services
 from controllers.common.errors import (
     BlockedFileExtensionError,
-    FilenameNotExistsError,
     FileTooLargeError,
-    NoFileUploadedError,
     RemoteFileUploadError,
-    TooManyFilesError,
     UnsupportedFileTypeError,
 )
+from controllers.common.file_upload import multipart_file
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.files import files_ns
 from controllers.files.wraps import FileGrantInvalidError, GrantedFileNotFoundError, file_grant_required
@@ -135,10 +132,10 @@ class GrantedFileUploadApi(Resource):
     )
     @files_ns.response(201, "File uploaded", files_ns.models[FileResponse.__name__])
     def post(self, grant: FileGrantContext):
-        upload = _single_upload()
+        upload, filename = multipart_file(require_mime=False)
         upload_file = _store_upload(
             grant,
-            filename=upload.filename or "",
+            filename=filename,
             stream=upload.stream,
             mimetype=upload.mimetype,
         )
@@ -204,11 +201,11 @@ class ProducedFileApi(Resource):
     )
     @files_ns.response(201, "Produced file stored", files_ns.models[ProducedFileResponse.__name__])
     def post(self, grant: FileGrantContext):
-        upload = _single_upload()
+        upload, filename = multipart_file(require_mime=False)
         try:
             tool_file, access = application_services().file_grants.store_produced(
                 context=grant,
-                filename=upload.filename,
+                filename=filename,
                 stream=upload.stream,
                 mimetype=upload.mimetype,
             )
@@ -322,18 +319,6 @@ def _content_response(content: FileContent) -> Response:
 
 def _normalized_mime_type(mime_type: str | None) -> str:
     return mime_type.split(";", 1)[0].strip().lower() if mime_type else ""
-
-
-def _single_upload() -> FileStorage:
-    if "file" not in request.files:
-        raise NoFileUploadedError()
-    if len(request.files) > 1:
-        raise TooManyFilesError()
-
-    upload = request.files["file"]
-    if not upload.filename:
-        raise FilenameNotExistsError()
-    return upload
 
 
 def _store_upload(

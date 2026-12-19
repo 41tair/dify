@@ -384,12 +384,15 @@ def test_upload_rejects_a_request_carrying_no_file(app: Flask, end_user: EndUser
 
 
 @pytest.mark.usefixtures("sqlite_db")
-def test_upload_rejects_a_batch_of_files(app: Flask, end_user: EndUser) -> None:
+@pytest.mark.parametrize("repeated", [False, True])
+def test_upload_rejects_a_batch_of_files(app: Flask, end_user: EndUser, repeated: bool) -> None:
     with app.test_request_context(
         "/files/appdeploy/upload",
         method="POST",
         headers=_bearer(FileGrantScope.UPLOAD, end_user_id=end_user.id),
-        data={
+        data={"file": [(BytesIO(b"first"), "first.pdf"), (BytesIO(b"second"), "second.pdf")]}
+        if repeated
+        else {
             "file": (BytesIO(b"first"), "first.pdf"),
             "second": (BytesIO(b"second"), "second.pdf"),
         },
