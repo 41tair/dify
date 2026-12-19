@@ -216,18 +216,7 @@ class _FakeTriggers:
             subscriptions=self.subscriptions,
             builders=self.builders,
             management=self.subscription_management,
-            get_account=_language_for_account,
         )
-
-
-@dataclass(frozen=True)
-class _Account:
-    interface_language: str
-
-
-def _language_for_account(account_id: str) -> _Account:
-    assert account_id == "actor"
-    return _Account("fr-FR")
 
 
 @dataclass
@@ -252,7 +241,9 @@ class _FakeApplicationServices:
 
 
 def _ctx() -> RequestContext:
-    return RequestContext(request_id="request", trace_id=None, account_id="actor", active_workspace_id="ws")
+    return RequestContext(
+        request_id="request", trace_id=None, account_id="actor", active_workspace_id="ws", interface_language="fr-FR"
+    )
 
 
 def _handler(view: Callable[..., object]) -> Callable[..., object]:

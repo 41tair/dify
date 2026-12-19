@@ -875,7 +875,6 @@ def build_application_services(
     trigger_subscriptions = TriggerSubscriptionRepository(session_factory=database_client)
     trigger_providers = PluginTriggerProviderLoader(client=PluginTriggerClient())
     triggers = build_trigger_services(
-        accounts=accounts,
         knowledge_retrieval=knowledge.retrieval,
         database_client=database_client,
         redis=redis,

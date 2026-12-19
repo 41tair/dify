@@ -47,11 +47,6 @@ class TriggerOAuthCredentialsError(Exception):
     """OAuth credentials can only be changed through authorization."""
 
 
-class _AccountLanguage(Protocol):
-    @property
-    def interface_language(self) -> str | None: ...
-
-
 class _Subscriptions(Protocol):
     def list(
         self, *, tenant_id: str, account_id: str, provider_id: TriggerProviderID
@@ -107,15 +102,10 @@ class TriggerProviderOperations:
     subscriptions: _Subscriptions
     builders: _Builders
     management: _Management
-    get_account: Callable[[str], _AccountLanguage | None]
-
-    def _language(self, ctx: RequestContext) -> str | None:
-        account = self.get_account(ctx.account_id)
-        return account.interface_language if account is not None else None
 
     def list_providers(self, ctx: RequestContext) -> tuple[list[TriggerProviderApiEntity], str | None]:
         """Return installed declarations and the caller's preferred display language."""
-        return self.providers.list(tenant_id=ctx.active_workspace_id), self._language(ctx)
+        return self.providers.list(tenant_id=ctx.active_workspace_id), ctx.interface_language
 
     def _provider(self, ctx: RequestContext, provider: str) -> tuple[TriggerProviderID, TriggerProviderApiEntity]:
         try:
@@ -129,7 +119,7 @@ class TriggerProviderOperations:
     ) -> tuple[TriggerProviderApiEntity, str | None, list[TriggerProviderSubscriptionApiEntity] | None]:
         """Check optional access after provider lookup. None hides both subscriptions and creation hints."""
         provider_id, entity = self._provider(ctx, provider)
-        language = self._language(ctx)
+        language = ctx.interface_language
         return entity, language, self._list(ctx, provider_id) if can_read_subscriptions() else None
 
     def _list(self, ctx: RequestContext, provider_id: TriggerProviderID) -> list[TriggerProviderSubscriptionApiEntity]:
