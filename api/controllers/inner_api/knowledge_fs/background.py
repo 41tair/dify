@@ -11,7 +11,7 @@ from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
 from extensions.ext_application_services import application_services
-from services.knowledge_fs.background_contract import BackgroundJobPayload
+from services.knowledge_fs.background_contract import BackgroundJobPayload, BackgroundScheduleError
 
 register_schema_models(inner_api_ns, BackgroundJobPayload)
 
@@ -31,7 +31,7 @@ class KnowledgeFSBackgroundJobApi(Resource):
             raise BadRequest("Invalid KnowledgeFS background locator") from error
         try:
             application_services().knowledge_fs.inner.background.publish(job)
-        except ValueError as error:
+        except BackgroundScheduleError as error:
             raise BadRequest("Invalid KnowledgeFS background schedule") from error
         except Exception as error:
             # A failed/uncertain publish must leave the durable outbox eligible for redelivery.
