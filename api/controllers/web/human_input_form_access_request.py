@@ -39,17 +39,14 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.human_input_file_upload import InvalidUploadTokenForbiddenError
-from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation
 from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
 from libs.helper import dump_response, extract_remote_ip
 from services.human_input_file_upload_service import InvalidUploadTokenError
-from services.human_input_v2.email_otp_composition import build_email_otp_service
 from services.human_input_v2.file_upload_service import build_file_upload_service
 from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 register_schema_models(web_ns, FormAccessRequestPayload, HumanInputV2FormSubmitRequest)
 register_response_schema_models(
@@ -121,11 +118,9 @@ class HumanInputV2FormApi(Resource):
     @web_ns.response(200, "Form submitted", web_ns.models[FormSubmitResponse.__name__])
     @model_validate(HumanInputV2FormSubmitRequest)
     def post(self, payload: HumanInputV2FormSubmitRequest, form_token: str):
-        service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
         try:
-            service.submit_public_form(
-                email_otp_service=build_email_otp_service(),
-                form_token=form_token,
+            application_services().human_input_commands.public_v2(
+                token=form_token,
                 action=payload.action,
                 inputs=payload.inputs,
                 challenge_token=payload.challenge_token,
@@ -180,8 +175,8 @@ class FormAccessRequestApi(Resource):
     def post(self, payload: FormAccessRequestPayload, form_token: str):
         """Issue email proof in the page's language, or English when the locale is omitted."""
         try:
-            challenge = build_email_otp_service(language_code=payload.language or "en-US").request_access(
-                form_token, ip_address=extract_remote_ip(request) or None
+            challenge = application_services().human_input_commands.request_access(
+                form_token, payload.language, ip_address=extract_remote_ip(request) or None
             )
         except EmailOtpError as error:
             raise email_otp_http_error(error) from error

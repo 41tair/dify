@@ -7,13 +7,14 @@ that used to live in graphon.
 
 import abc
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, Self, assert_never, override
 
 from pydantic import BaseModel, Field, NonNegativeInt, field_validator, model_validator
 
 from core.workflow.human_input_adapter import DeliveryChannelConfig
+from domain.human_input.enums import ButtonStyle, FormInputType, TimeoutUnit, ValueSourceType
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeType
 from graphon.file.enums import FileTransferMethod, FileType
@@ -22,7 +23,6 @@ from graphon.variables.consts import SELECTORS_LENGTH
 from graphon.variables.segments import Segment
 
 from . import _exc as exc
-from .enums import ButtonStyle, FormInputType, TimeoutUnit, ValueSourceType
 
 OUTPUT_VARIABLE_PATTERN = re.compile(
     r"\{\{#\$output\.(?P<field_name>[a-zA-Z_][a-zA-Z0-9_]{0,29})#\}\}",
@@ -346,35 +346,6 @@ class FormDefinition(BaseModel):
 
     # display_in_ui controls whether the form should be displayed in UI surfaces.
     display_in_ui: bool | None = None
-
-
-class HumanInputSubmissionValidationError(ValueError):
-    pass
-
-
-def validate_human_input_submission(
-    *,
-    inputs: Sequence[FormInputConfig],
-    user_actions: Sequence[UserActionConfig],
-    selected_action_id: str,
-    form_data: Mapping[str, Any],
-) -> None:
-    available_actions = {action.id for action in user_actions}
-    if selected_action_id not in available_actions:
-        msg = f"Invalid action: {selected_action_id}"
-        raise HumanInputSubmissionValidationError(msg)
-
-    provided_inputs = set(form_data.keys())
-    missing_inputs = [
-        form_input.output_variable_name
-        for form_input in inputs
-        if form_input.output_variable_name not in provided_inputs
-    ]
-
-    if missing_inputs:
-        missing_list = ", ".join(missing_inputs)
-        msg = f"Missing required inputs: {missing_list}"
-        raise HumanInputSubmissionValidationError(msg)
 
 
 class HumanInputNodeDataFull(HumanInputNodeData):

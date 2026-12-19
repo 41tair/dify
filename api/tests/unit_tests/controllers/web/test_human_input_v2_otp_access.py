@@ -1,11 +1,19 @@
-from unittest.mock import patch
+from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from flask import Flask
 
 from controllers.web import human_input_form_access_request as controller
+from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
-from services.human_input_v2.email_otp_service import AccessChallenge, EmailOtpService
+from services.human_input_v2.email_otp_service import EmailOtpService
+from services.human_input_v2.otp_contracts import AccessChallenge
+
+
+@pytest.fixture(autouse=True)
+def bind_services(app: Flask, application_service_graph: ApplicationServices) -> None:
+    app.extensions["application_services"] = application_service_graph
 
 
 def test_access_returns_challenge_without_changing_public_contract(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -26,8 +34,12 @@ def test_access_returns_challenge_without_changing_public_contract(app: Flask, m
 )
 def test_access_uses_page_locale_or_english_default(app: Flask, payload: dict[str, str] | None, locale: str) -> None:
     challenge = AccessChallenge(challenge_token="opaque-challenge", expires_in_seconds=600, resend_after_seconds=60)
+    services = app.extensions["application_services"]
+    build = Mock()
+    app.extensions["application_services"] = replace(
+        services, human_input_commands=replace(services.human_input_commands, proof=build)
+    )
     with (
-        patch.object(controller, "build_email_otp_service", autospec=True) as build,
         app.test_request_context(
             "/api/form/human-input/v2/public/form-token/access-request",
             method="POST",
@@ -38,7 +50,7 @@ def test_access_uses_page_locale_or_english_default(app: Flask, payload: dict[st
         build.return_value.request_access.return_value = challenge
         controller.FormAccessRequestApi().post("form-token")
 
-    build.assert_called_once_with(language_code=locale)
+    build.assert_called_once_with(locale)
 
 
 def test_access_rate_limit_preserves_error_code_and_retry_after(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:

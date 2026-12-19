@@ -31,12 +31,12 @@ from core.app.entities.task_entities import (
     WorkflowStartStreamResponse,
 )
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
     PauseReason,
     serialize_workflow_pause_reason,
 )
+from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input.recipients import FormDisposition, HumanInputSurface
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus

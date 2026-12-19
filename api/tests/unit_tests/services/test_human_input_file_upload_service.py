@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_file_upload_service as service_module
 from core.workflow.human_input_adapter import DeliveryMethodType
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now

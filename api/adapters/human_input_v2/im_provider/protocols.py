@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from core.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.credential_test import CredentialTestFailure, CredentialTestSuccess
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.entities import IMProvider
@@ -23,6 +22,7 @@ from domain.human_input_v2.im_provider import (
     WebhookRequest,
     WebhookResponse,
 )
+from domain.human_input_v2.resolved_form import ResolvedForm
 
 
 class IMDirectory(Protocol):

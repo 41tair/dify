@@ -12,8 +12,7 @@ import pytest
 from pydantic import JsonValue
 
 from adapters.human_input_v2.im_provider import ms_teams
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import (
@@ -25,6 +24,7 @@ from domain.human_input_v2.im_provider import (
     IMEventIngressKind,
     UnrecognizedIMEvent,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
 
 _CALLBACK_FIXTURE_PATH = Path(__file__).parent / "fixtures" / "ms_teams_card_submit.json"
 _RECEIVED_AT = datetime(2026, 8, 12, 2, 26, 40)

@@ -20,6 +20,7 @@ import core.app.apps.workflow.app_generator as app_generator_module
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from adapters.files.tool_file_manager import ToolFileManager
+from adapters.human_input_v2.submissions import grant_submitted_file_access
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.apps.exc import GenerateTaskStoppedError
@@ -34,10 +35,11 @@ from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _WorkflowGenerateEntityWrapper,
 )
-from core.human_input_v2.resolved_form import ResolvedForm
 from core.repositories import SQLAlchemyWorkflowExecutionRepository, SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.node_runtime import resolve_dify_run_context
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import RecipientId, TenantId
 from enums.creator import CreatorUserRole
 from graphon.engine_events import GraphRunSucceededEvent
@@ -52,7 +54,7 @@ from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
-from repositories.human_input_v2.form_repository import Form, FormCreateParams
+from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.plugin_end_user_repository import PluginEndUserRepository
 from runtime_contracts.file_reference import build_file_reference
@@ -60,7 +62,6 @@ from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import WorkflowExecutionIdentity
 from services.file_adapters import build_file_service
 from services.file_request_service import FileRequestService
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account, make_upload_file, make_workflow
@@ -344,7 +345,7 @@ class TestWorkflowAppGeneratorCases:
             workflow_execution_repository=execution_repository,
             workflow_node_execution_repository=node_repository,
             restore_file_access=partial(
-                HumanInputSubmissionService(session_factory=sqlite_session_factory).grant_submitted_file_access,
+                partial(grant_submitted_file_access, sqlite_session_factory),
                 app_id=app.id,
                 workflow_run_id="run",
             ),

@@ -16,6 +16,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_v2.submissions import grant_submitted_file_access
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
@@ -52,7 +53,6 @@ from services.app_task_service import AppTaskService
 from services.end_user_connection_execution_adapters import validate_connection_execution
 from services.end_user_connections.errors import ConnectionError, ConnectionIdentityError, ConnectionRequiredError
 from services.file_adapters import build_file_service
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_execution_identity import build_workflow_execution_identity
@@ -945,7 +945,7 @@ def _resume_advanced_chat(
             pause_state_config=pause_state_config,
             response_stream_filter=response_stream_filter,
             restore_file_access=partial(
-                HumanInputSubmissionService(session_factory=session_factory).grant_submitted_file_access,
+                partial(grant_submitted_file_access, session_factory),
                 app_id=app_model.id,
                 workflow_run_id=workflow_run_id,
             ),
@@ -1021,7 +1021,7 @@ def _resume_workflow(
             pause_state_config=pause_state_config,
             response_stream_filter=response_stream_filter,
             restore_file_access=partial(
-                HumanInputSubmissionService(session_factory=session_factory).grant_submitted_file_access,
+                partial(grant_submitted_file_access, session_factory),
                 app_id=app_model.id,
                 workflow_run_id=workflow_run_id,
             ),

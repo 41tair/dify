@@ -1,6 +1,6 @@
 """Application-visible conflicts for human-input form handling."""
 
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormStatus
 
 
 class FormAlreadyHandledError(Exception):

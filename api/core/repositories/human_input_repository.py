@@ -22,7 +22,7 @@ from core.workflow.human_input_adapter import (
     is_human_input_webapp_enabled,
 )
 from core.workflow.nodes.human_input.entities import FormDefinition, HumanInputNodeData
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.account import Account, TenantAccountJoin

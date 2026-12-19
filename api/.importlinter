@@ -190,7 +190,6 @@ ignore_imports =
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
     core.helper.credential_utils -> services.enterprise.plugin_manager_service
     core.helper.credential_utils -> services.system_feature_service
-    core.mcp.auth_client -> services
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
     core.rag.index_processor.index_processor -> services.vector_space_admission_service
@@ -200,8 +199,6 @@ ignore_imports =
     core.rag.index_processor.processor.qa_index_processor -> services.knowledge.summaries.adapters
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.file_service
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
-    core.tools.tool_manager -> services
-    core.workflow.node_runtime -> services
     # Personal credential resolution is wired through the application composition root.
     core.workflow.node_runtime -> extensions.application_services.end_user_connections
     # Initial selections share the new Conversation transaction through the composition root.
@@ -213,10 +210,8 @@ ignore_imports =
     # The KnowledgeFS retrieval node is owned by services.knowledge_fs and only wired in here.
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.entities
-    core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.skill_management_service
@@ -5250,6 +5245,14 @@ source_modules =
     controllers.web.human_input_v2
 forbidden_modules =
     adapters.human_input_runtime
+    adapters.human_input_v2.email_challenges
+    adapters.human_input_v2.submissions
+    extensions.application_services.human_input_forms
+    extensions.application_services.human_input_otp
+    services.human_input_v2.email_otp_service
+    services.human_input_v2.submission_service
+    services.human_input_v2.submission_contracts
+    services.human_input_v2.otp_contracts
     core.repositories.human_input_repository
     core.workflow.human_input_adapter
     extensions.ext_database
@@ -5259,3 +5262,31 @@ forbidden_modules =
     repositories.human_input_v2
     repositories.workflow.human_input
 allow_indirect_imports = True
+
+
+[importlinter:contract:hitl-form-commands]
+name = Human Input decisions and email proof use only plain grants, transaction and challenge contracts
+type = forbidden
+source_modules =
+    services.human_input_v2.form_commands
+    services.human_input_v2.submission_contracts
+    services.human_input_v2.submission_service
+    services.human_input_v2.email_otp_service
+    services.human_input_v2.otp_contracts
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    factories
+    flask
+    kombu
+    models
+    redis
+    repositories
+    services.human_input_service
+    sqlalchemy
+    tasks
+    werkzeug

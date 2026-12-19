@@ -21,13 +21,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from configs import dify_config
-from core.human_input_v2.resolved_form import ParagraphInput, SelectInput
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.delivery import EmailTargetSnapshot, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.email_channel import ResendCredentials
 from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
 from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, MessageSendingError
+from domain.human_input_v2.resolved_form import ParagraphInput, SelectInput
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
+from extensions.application_services.human_input_forms import build_submission_service
 from graphon.variables.segments import ArrayStringSegment, StringSegment
 from graphon.variables.variables import StringVariable
 from libs.datetime_utils import naive_utc_now
@@ -46,11 +48,6 @@ from models.human_input_v2 import (
     IMIdentityRawPayload,
 )
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
-from repositories.human_input_v2.delivery_repository import (
-    EmailTargetSnapshot,
-    IMUserTargetSnapshot,
-    SubmissionAuthType,
-)
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
@@ -63,7 +60,6 @@ from services.human_input_v2.message_template_test_service import (
     MessageTemplateTestError,
     MessageTemplateTestService,
 )
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.core.human_input_v2.slack import SlackApiServer, make_slack_adapter
 
@@ -255,7 +251,7 @@ def test_email_renders_and_sends_only_to_editor_with_a_real_test_form(
     assert sent["to"] == "editor@example.com"
     assert sent["subject"] == "Review Alice Bcc: other@example.com"
     token = urlsplit(context.request_url()).path.rsplit("/", 1)[1]
-    form = HumanInputSubmissionService(session_factory=context.sessions).get_console_form(
+    form = build_submission_service(session_factory=context.sessions).get_console_form(
         account_id=_ACCOUNT, form_token=token
     )
     assert form.form_kind is HumanInputFormKind.DELIVERY_TEST
@@ -324,7 +320,7 @@ def test_test_link_submits_only_its_frozen_form_without_resuming_a_workflow(
     monkeypatch.setattr(resume_app_execution, "apply_async", resumed)
     context.send(channel, **{"#start.name#": "Alice"})
     token = urlsplit(context.request_url(channel)).path.rsplit("/", 1)[1]
-    submissions = HumanInputSubmissionService(session_factory=context.sessions)
+    submissions = build_submission_service(session_factory=context.sessions)
     original = submissions.get_console_form(account_id=_ACCOUNT, form_token=token)
     context.template("Edited subject", "Edited body {{#url#}}", form_content="Edited form")
     assert submissions.get_console_form(account_id=_ACCOUNT, form_token=token).resolved_form == original.resolved_form
@@ -352,7 +348,7 @@ def test_test_link_submits_only_its_frozen_form_without_resuming_a_workflow(
 def test_test_link_requires_its_editors_current_workspace_membership(context: _Context, channel: DebugChannel) -> None:
     context.send(channel, **{"#start.name#": "Alice"})
     token = urlsplit(context.request_url(channel)).path.rsplit("/", 1)[1]
-    submissions = HumanInputSubmissionService(session_factory=context.sessions)
+    submissions = build_submission_service(session_factory=context.sessions)
     with pytest.raises(HumanInputFormError) as another_editor:
         submissions.get_console_form(account_id=AccountId("00000000-0000-0000-0000-000000000099"), form_token=token)
     assert another_editor.value.code is HumanInputFormErrorCode.NOT_FOUND
@@ -378,7 +374,7 @@ def test_test_form_obeys_node_and_global_deadlines(context: _Context) -> None:
     context.send(**{"#start.name#": "Alice"})
     after = naive_utc_now()
     token = urlsplit(context.request_url()).path.rsplit("/", 1)[1]
-    form = HumanInputSubmissionService(session_factory=context.sessions).get_console_form(
+    form = build_submission_service(session_factory=context.sessions).get_console_form(
         account_id=_ACCOUNT, form_token=token
     )
     assert before + timedelta(hours=36) <= form.expiration_time <= after + timedelta(hours=36)
@@ -423,7 +419,7 @@ def test_test_form_resolves_form_only_draft_values_and_message_test_overrides(co
         )
     context.send(**{"#start.name#": "Alice"})
     token = urlsplit(context.request_url()).path.rsplit("/", 1)[1]
-    form = HumanInputSubmissionService(session_factory=context.sessions).get_console_form(
+    form = build_submission_service(session_factory=context.sessions).get_console_form(
         account_id=_ACCOUNT, form_token=token
     )
     assert form.resolved_form.legacy_form_content == (

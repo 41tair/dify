@@ -14,8 +14,7 @@ from pydantic import JsonValue, TypeAdapter
 
 from adapters.human_input_v2.im_provider import slack as slack_module
 from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter, _SlackCardCodec
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import (
@@ -26,6 +25,7 @@ from domain.human_input_v2.im_provider import (
     IMEventIngressKind,
     UnrecognizedIMEvent,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
 
 _FIXTURE_DIRECTORY = Path(__file__).with_name("fixtures")
 _WEBHOOK_FIXTURE = _FIXTURE_DIRECTORY / "slack_block_actions_webhook.json"

@@ -19,15 +19,15 @@ from core.workflow.nodes.human_input.entities import (
     SelectInputConfig,
     StringListSource,
 )
-from core.workflow.nodes.human_input.enums import (
+from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
+from core.workflow.nodes.human_input.session_binding import SessionBinding
+from domain.human_input.enums import (
     ButtonStyle,
     HumanInputFormKind,
     HumanInputFormStatus,
     TimeoutUnit,
     ValueSourceType,
 )
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
-from core.workflow.nodes.human_input.session_binding import SessionBinding
 from domain.human_input.recipients import ApprovalChannel, FormDisposition
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState, VariablePool

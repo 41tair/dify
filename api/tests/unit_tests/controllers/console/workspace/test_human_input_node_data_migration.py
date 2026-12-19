@@ -17,21 +17,21 @@ from werkzeug.exceptions import Forbidden
 from werkzeug.local import LocalProxy
 
 from controllers.console.human_input_v2.contact import NodeDataMigrationAPI
-from core.human_input_v2.resolved_form import (
-    FileInput,
-    FileListInput,
-    ParagraphDefaultConfig,
-    ParagraphInput,
-    SelectInput,
-)
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input.enums import FormInputType, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.form_compiler import compile_resolved_form
 from core.workflow.nodes.human_input_v2.migration import (
     MemberContactSnapshot,
     MigrationBlockerCode,
     convert_legacy_human_input_node_data,
+)
+from domain.human_input.enums import FormInputType, ValueSourceType
+from domain.human_input_v2.resolved_form import (
+    FileInput,
+    FileListInput,
+    ParagraphDefaultConfig,
+    ParagraphInput,
+    SelectInput,
 )
 from domain.human_input_v2.values import ContactId, TenantId
 from graphon.file.enums import FileTransferMethod, FileType

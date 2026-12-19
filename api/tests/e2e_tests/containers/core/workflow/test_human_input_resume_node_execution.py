@@ -16,8 +16,8 @@ from core.workflow.nodes.human_input.callback import (
     DifyHITLCallback,
 )
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.system_variables import build_system_variables
+from domain.human_input.enums import HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel

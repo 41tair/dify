@@ -18,10 +18,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import ConnectionPoolEntry
 
-from core.human_input_v2.resolved_form import ResolvedForm
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import DynamicEmail, OnetimeEmail
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input_v2.delivery import Delivery, DeliveryCreateParams, EmailTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
+from extensions.application_services.human_input_otp import compose_email_proof
 from extensions.ext_redis import RedisClientWrapper
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
@@ -36,13 +39,8 @@ from models.human_input_v2 import (
     OtpVerificationEvent,
 )
 from models.model import App, AppMode
-from repositories.human_input_v2.delivery_repository import (
-    Delivery,
-    DeliveryCreateParams,
-    EmailTargetSnapshot,
-    SubmissionAuthType,
-)
-from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
+from repositories.human_input_v2.email_proof import record_verified_submission
+from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.recipient_repository import (
     ContactRecipientSubject,
     EmailRecipientSubject,
@@ -53,8 +51,9 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from services.human_input_v2.contact_contracts import ExternalContact
-from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail, VerificationStatus, VerifiedEmail
+from services.human_input_v2.email_otp_service import EmailOtpService
 from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
+from services.human_input_v2.otp_contracts import OtpMail, VerificationStatus, VerifiedEmail
 
 
 @dataclass
@@ -165,7 +164,7 @@ def context(request: pytest.FixtureRequest, sqlite_engine: sa.Engine, monkeypatc
     def send(address: str, code: str) -> None:
         result.send(address, code)
 
-    service = EmailOtpService(
+    service = compose_email_proof(
         session_factory=sessions,
         redis=redis,
         limiter=limiter,
@@ -295,7 +294,7 @@ def test_submission_and_success_audit_commit_or_rollback_together(context: Conte
 
     with context.sessions() as session:
         assert isinstance(submit(session), Form)
-        verified.add_submission_audit(session, ip_address=None)
+        record_verified_submission(session, verified, ip_address=None)
         session.flush()
         session.rollback()
     with context.sessions() as session:
@@ -305,7 +304,7 @@ def test_submission_and_success_audit_commit_or_rollback_together(context: Conte
     verified = context.service.verify(context.token, challenge_token="proof", otp_code="123456", ip_address=None)
     with context.sessions.begin() as session:
         assert isinstance(submit(session), Form)
-        verified.add_submission_audit(session, ip_address=None)
+        record_verified_submission(session, verified, ip_address=None)
     context.service.cleanup(context.delivery.id, "proof")
     with context.sessions() as session:
         assert submit(session) == FormSubmissionFailure.ALREADY_SUBMITTED
@@ -424,19 +423,20 @@ def test_deployment_mail_content_and_provider_failure_redaction(
     subject: str,
 ) -> None:
     monkeypatch.setattr("services.human_input_v2.email_otp_service.secrets.randbelow", lambda _bound: 1234)
+    from extensions.application_services import human_input_otp as composition
     from extensions.ext_mail import Mail
-    from services.human_input_v2 import email_otp_composition as composition
 
     mail = create_autospec(Mail, instance=True)
     mail.is_inited.return_value = True
     mail.send.side_effect = TimeoutError("provider echoed otp-secret")
     monkeypatch.setattr(composition, "mail", mail)
-    monkeypatch.setattr(composition.session_factory, "create_session", context.sessions)
-    monkeypatch.setattr(composition, "redis_client", context.redis)
+    monkeypatch.setattr("adapters.human_input_v2.approval_mail.mail", mail)
     monkeypatch.setattr(composition, "RateLimiter", lambda **_kwargs: context.limiter)
     app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[4] / "templates"))
     with app.app_context(), pytest.raises(EmailOtpError) as error:
-        composition.build_email_otp_service(language_code=language_code).request_access(context.token)
+        composition.build_email_otp_service(
+            context.sessions, context.redis, language_code=language_code
+        ).request_access(context.token)
     assert error.value.reason == OtpFailure.DELIVERY
     sent = mail.send.call_args.kwargs
     assert sent["subject"] == subject
@@ -448,7 +448,7 @@ def test_deployment_mail_content_and_provider_failure_redaction(
 
 
 def test_unconfigured_deployment_mail_does_not_spend_sending_budget(context: Context) -> None:
-    service = EmailOtpService(
+    service = compose_email_proof(
         session_factory=context.sessions,
         redis=context.redis,
         limiter=context.limiter,
@@ -483,7 +483,7 @@ def test_two_verified_challenges_accept_one_submission_and_success_audit(context
                 normalized_submission_data={},
             )
             if isinstance(result, Form):
-                verified.add_submission_audit(session, ip_address=None)
+                record_verified_submission(session, verified, ip_address=None)
             return result
 
     with ThreadPoolExecutor(max_workers=2) as executor:
@@ -506,7 +506,7 @@ def test_mail_is_sent_after_authorization_session_closes(context: Context) -> No
         assert opened
         assert all(not session.in_transaction() for session in opened)
 
-    service = EmailOtpService(
+    service = compose_email_proof(
         session_factory=sessions,
         redis=context.redis,
         limiter=context.limiter,
@@ -643,7 +643,7 @@ def test_unsent_otp_does_not_record_a_send(context: Context, failure: str, monke
         case "rate_limit":
             context.limiter.acquire.return_value = 30
         case "unavailable":
-            service = EmailOtpService(
+            service = compose_email_proof(
                 session_factory=context.sessions,
                 redis=context.redis,
                 limiter=context.limiter,

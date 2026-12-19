@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_file_upload_service as service_module
 import tasks.delete_conversation_task as delete_conversation_module
-from core.workflow.nodes.human_input.enums import HumanInputFormKind
+from domain.human_input.enums import HumanInputFormKind
 from enums.creator import CreatorUserRole
 from extensions.application_services.files import build_remote_file_service
 from extensions.ext_database import db

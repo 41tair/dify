@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
-from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.enums import FormInputType, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities import WorkflowExecution

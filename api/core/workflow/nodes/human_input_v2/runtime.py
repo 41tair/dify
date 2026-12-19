@@ -7,8 +7,8 @@ from typing import Protocol
 
 from pydantic import SecretStr
 
+from domain.human_input_v2.form import Form
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
-from repositories.human_input_v2.form_repository import Form
 
 from .entities import HumanInputNodeData
 

@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session
 from adapters.human_input_v2.im_provider import factory as im_adapter_factory_module
 from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
 from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import IMMessageType, IMUserTargetSnapshot
+from domain.human_input_v2.form import Form
 from domain.human_input_v2.im_provider import ReplacementErrorKind, StaticCardIntent
 from domain.human_input_v2.values import TenantId
 from extensions.ext_key_provider import key_provider_manager
 from factories.human_input_v2_form_presentation import render_filled_content
-from repositories.human_input_v2.delivery_repository import IMMessageType, IMUserTargetSnapshot
-from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (

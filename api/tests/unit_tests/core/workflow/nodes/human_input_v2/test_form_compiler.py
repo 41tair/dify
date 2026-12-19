@@ -4,15 +4,6 @@ import pytest
 from pydantic import ValidationError
 
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from core.human_input_v2.resolved_form import (
-    FileInput,
-    FileListInput,
-    MarkdownFragment,
-    ParagraphDefaultConfig,
-    ParagraphInput,
-    SelectInput,
-    UserAction,
-)
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -23,9 +14,18 @@ from core.workflow.nodes.human_input.entities import (
     StringSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import ButtonStyle, ValueSourceType
 from core.workflow.nodes.human_input_v2.entities import DebugModeConfig, HumanInputNodeData, MessageTemplateConfig
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
+from domain.human_input.enums import ButtonStyle, ValueSourceType
+from domain.human_input_v2.resolved_form import (
+    FileInput,
+    FileListInput,
+    MarkdownFragment,
+    ParagraphDefaultConfig,
+    ParagraphInput,
+    SelectInput,
+    UserAction,
+)
 from graphon.file.enums import FileTransferMethod, FileType
 from graphon.runtime import VariablePool
 from graphon.variables import ArrayStringSegment, StringSegment

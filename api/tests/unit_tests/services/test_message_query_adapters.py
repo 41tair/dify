@@ -19,9 +19,14 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
 from context.file_access import FileAccessScope, bind_file_access_scope
 from core.helper import encrypter, http_client_pooling
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import ButtonStyle, HumanInputFormStatus
+from domain.human_input_v2.delivery import (
+    DeliveryTargetType,
+    EmailTargetSnapshot,
+    InitiatorSnapshot,
+    SubmissionAuthType,
+)
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
 from extensions.storage.storage_type import StorageType
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod, FileType
@@ -31,12 +36,6 @@ from models.execution_extra_content import HumanInputContent
 from models.human_input_v2 import HumanInputDelivery
 from models.human_input_v2 import HumanInputForm as V2Form
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryTargetType,
-    EmailTargetSnapshot,
-    InitiatorSnapshot,
-    SubmissionAuthType,
-)
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
 from runtime_contracts.file_reference import build_file_reference, resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom

@@ -1,6 +1,15 @@
+"""Channel-neutral Human Input enumerations."""
+
 import enum
 
-from core.human_input import ButtonStyle
+
+class ButtonStyle(enum.StrEnum):
+    """Button styles for user actions."""
+
+    PRIMARY = enum.auto()
+    DEFAULT = enum.auto()
+    ACCENT = enum.auto()
+    GHOST = enum.auto()
 
 
 class HumanInputFormStatus(enum.StrEnum):

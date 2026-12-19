@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from celery import Task
+from flask import Flask
 from flask.testing import FlaskClient
 from pydantic import JsonValue
 from sqlalchemy import event
@@ -22,7 +23,6 @@ from werkzeug.test import TestResponse
 
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import (
     Contact,
     DynamicEmail,
@@ -32,16 +32,21 @@ from core.workflow.nodes.human_input_v2.entities import (
 )
 from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.email_channel import ResendCandidate, ResendCredentials
 from domain.human_input_v2.entities import EmailProviderType, IMProvider
+from domain.human_input_v2.form import Form
 from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, StaticCardIntent
 from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.application_services.human_input_otp import compose_email_proof
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
 from graphon.variables import SecretVariable
 from libs.datetime_utils import naive_utc_now
+from machinery.context import RequestContext
 from models.account import Account, TenantAccountJoin
 from models.enums import EndUserType
 from models.human_input_v2 import (
@@ -62,15 +67,12 @@ from models.human_input_v2 import (
 )
 from models.model import EndUser
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun, WorkflowType
-from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot, SubmissionAuthType
-from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from services.human_input_v2.email_otp_service import AccessChallenge
 from services.human_input_v2.form_service import (
     CreatedForm,
     HumanInputFormService,
@@ -80,6 +82,7 @@ from services.human_input_v2.node_data_migration import (
     MigrationNode,
     NodeDataMigrationSuccess,
 )
+from services.human_input_v2.otp_contracts import AccessChallenge
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
     ACCOUNT_ID as _ACCOUNT,
 )
@@ -532,7 +535,7 @@ def test_initiator_token_is_encrypted_and_recovered_without_another_delivery(
 ) -> None:
     import hashlib
 
-    from repositories.human_input_v2.delivery_repository import InitiatorSnapshot
+    from domain.human_input_v2.delivery import InitiatorSnapshot
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     created = context.prepare(_node(Initiator()))
@@ -551,7 +554,7 @@ def test_initiator_token_is_encrypted_and_recovered_without_another_delivery(
             for item in session.scalars(sa.select(HumanInputDelivery))
             if isinstance(item.target_snapshot, InitiatorSnapshot)
         )
-        from repositories.human_input_v2.delivery_repository import InitiatorSnapshot
+        from domain.human_input_v2.delivery import InitiatorSnapshot
 
         assert isinstance(delivery.target_snapshot, InitiatorSnapshot)
         assert delivery.target_snapshot.protected_form_token != token
@@ -571,8 +574,8 @@ def test_initiator_token_is_encrypted_and_recovered_without_another_delivery(
 def test_im_assessment_controls_message_form_and_auth_without_losing_email(
     context: Context, providers: tuple[Mock, EmailOutbox], supports_card: bool, workspace_override: bool
 ) -> None:
+    from domain.human_input_v2.delivery import IMUserTargetSnapshot, SubmissionAuthType
     from domain.human_input_v2.im_provider import CardAssessment
-    from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot, SubmissionAuthType
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     _add_im(context)
@@ -994,10 +997,10 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
 ) -> None:
     import re
 
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
     from services.human_input_v2.runtime import DifyHumanInputRuntime
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     provider_accept = providers[1].on_send
@@ -1007,7 +1010,7 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    submission_service = HumanInputSubmissionService(session_factory=context.sessions)
+    submission_service = build_submission_service(session_factory=context.sessions)
 
     def submit_on_acceptance(candidate: ResendCandidate, *, to: str, subject: str, html: str) -> None:
         provider_accept(candidate, to=to, subject=subject, html=html)
@@ -2059,7 +2062,7 @@ def test_missing_v1_pause_form_does_not_fall_back_to_v2(context: Context, monkey
 def test_original_web_app_initiator_uses_web_auth_and_recovers_its_token(
     context: Context, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from repositories.human_input_v2.delivery_repository import SubmissionAuthType
+    from domain.human_input_v2.delivery import SubmissionAuthType
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.form_service import EndUserInitiator
     from services.human_input_v2.runtime import DifyHumanInputRuntime
@@ -2123,9 +2126,9 @@ def test_cloud_without_workspace_email_configuration_does_not_use_default_mail(
 def test_card_send_failure_does_not_change_saved_auth_or_send_an_im_link(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
+    from domain.human_input_v2.delivery import IMUserTargetSnapshot, SubmissionAuthType
     from domain.human_input_v2.im_provider import MessageSendingError
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot, SubmissionAuthType
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     _add_im(context)
@@ -2157,11 +2160,7 @@ def test_card_send_failure_does_not_change_saved_auth_or_send_an_im_link(
 def console_approval(context: Context) -> tuple[str, str]:
     import hashlib
 
-    from repositories.human_input_v2.delivery_repository import (
-        DeliveryCreateParams,
-        InitiatorSnapshot,
-        SubmissionAuthType,
-    )
+    from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 
     node_data = _node(Initiator()).model_dump(mode="json")
@@ -2196,18 +2195,18 @@ def console_approval(context: Context) -> tuple[str, str]:
 def test_submission_fans_out_each_created_im_card_after_commit(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from domain.human_input_v2.im_provider import MessageLocator
-    from domain.human_input_v2.values import IMBindingId
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
-    from repositories.human_input_v2.delivery_repository import (
+    from domain.human_input_v2.delivery import (
         DeliveryCreateParams,
         IMMessageType,
         IMUserTargetSnapshot,
         SubmissionAuthType,
     )
+    from domain.human_input_v2.im_provider import MessageLocator
+    from domain.human_input_v2.values import IMBindingId
+    from extensions.application_services.human_input_forms import build_submission_service
+    from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
@@ -2279,7 +2278,7 @@ def test_submission_fans_out_each_created_im_card_after_commit(
         "apply_async",
         lambda **kwargs: publish(update_human_input_im_card_task, **kwargs),
     )
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
     )
     card_updates = [kwargs for name, kwargs in published if "delivery_id" in kwargs]
@@ -2295,9 +2294,9 @@ def created_im_cards(
     providers: tuple[Mock, EmailOutbox],
     monkeypatch: pytest.MonkeyPatch,
 ) -> CreatedIMCards:
+    from domain.human_input_v2.delivery import IMUserTargetSnapshot
     from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator
     from models.model import App, AppMode
-    from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot
     from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
     from services.human_input_v2.delivery_service import HumanInputDeliveryService, ResolvedMessageTemplate
     from tasks.app_generate.workflow_execute_task import resume_app_execution
@@ -2350,11 +2349,11 @@ def created_im_cards(
 def test_im_card_tasks_replace_exact_cards_with_committed_submission(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
+    from extensions.application_services.human_input_forms import build_submission_service
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     form_id, token, deliveries, adapter, published, _ = created_im_cards
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted {{#$output.note#}}"}
     )
     assert {call["delivery_id"] for call in published} == deliveries
@@ -2390,7 +2389,7 @@ def test_im_card_tasks_replace_exact_cards_with_committed_submission(
 def test_im_card_updates_render_typed_inputs_and_skip_missing_values(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
-    from core.human_input_v2.resolved_form import (
+    from domain.human_input_v2.resolved_form import (
         FileInput,
         FileListInput,
         MarkdownFragment,
@@ -2483,7 +2482,7 @@ def test_im_card_updates_render_typed_inputs_and_skip_missing_values(
 def test_im_card_updates_do_not_depend_on_attempt_history(context: Context, created_im_cards: CreatedIMCards) -> None:
     import json
 
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
+    from extensions.application_services.human_input_forms import build_submission_service
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     _, token, deliveries, adapter, published, _ = created_im_cards
@@ -2513,7 +2512,7 @@ def test_im_card_updates_do_not_depend_on_attempt_history(context: Context, crea
             sa.delete(HumanInputDeliveryAttempt).where(HumanInputDeliveryAttempt.delivery_id.in_(deliveries))
         )
 
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
     )
     assert {call["delivery_id"] for call in published} == deliveries
@@ -2527,7 +2526,7 @@ def test_im_card_updates_do_not_depend_on_attempt_history(context: Context, crea
 def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot
+    from domain.human_input_v2.delivery import IMUserTargetSnapshot
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
     from services.human_input_v2.delivery_service import HumanInputDeliveryService, ResolvedMessageTemplate
 
@@ -2560,13 +2559,13 @@ def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
 def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
     from services.human_input_v2.im_card_service import HumanInputIMCardService
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
 
     form_id, token, deliveries, adapter, _, _ = created_im_cards
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
     )
     delivery_id = next(iter(deliveries))
@@ -2605,18 +2604,14 @@ def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
 def test_im_card_update_ignores_unrelated_or_unavailable_cards(
     context: Context, created_im_cards: CreatedIMCards, scenario: str
 ) -> None:
-    from repositories.human_input_v2.delivery_repository import (
-        DeliveryTargetType,
-        EmailTargetSnapshot,
-        IMMessageType,
-    )
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
+    from domain.human_input_v2.delivery import DeliveryTargetType, EmailTargetSnapshot, IMMessageType
+    from extensions.application_services.human_input_forms import build_submission_service
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     form_id, token, deliveries, adapter, _, _ = created_im_cards
     delivery_id = next(iter(deliveries))
     if scenario != "waiting":
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        build_submission_service(session_factory=context.sessions).submit_console_form(
             account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
         )
     with context.sessions.begin() as session:
@@ -2662,7 +2657,7 @@ def test_card_publication_failure_keeps_other_deliveries_and_workflow_resume(
 ) -> None:
     from kombu.exceptions import OperationalError
 
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
+    from extensions.application_services.human_input_forms import build_submission_service
 
     form_id, token, deliveries, _, published, resumed = created_im_cards
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
@@ -2673,7 +2668,7 @@ def test_card_publication_failure_keeps_other_deliveries_and_workflow_resume(
             raise OperationalError("broker unavailable")
 
     monkeypatch.setattr(update_human_input_im_card_task, "apply_async", publish_card)
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
     )
     assert len(published) == len(deliveries)
@@ -2688,12 +2683,12 @@ def test_im_card_update_failure_is_an_independent_follow_up(
     context: Context, created_im_cards: CreatedIMCards, failure_kind: str
 ) -> None:
     from domain.human_input_v2.im_provider import ReplacementError, ReplacementErrorKind
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.im_card_service import HumanInputIMCardService, IMCardUpdateRetryableError
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     form_id, token, deliveries, adapter, _, resumed = created_im_cards
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
     )
     if failure_kind == "unsupported":
@@ -2725,11 +2720,11 @@ def test_im_card_task_retries_unknown_outcome_with_the_same_static_content(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
     from domain.human_input_v2.im_provider import ReplacementError, ReplacementErrorKind
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
+    from extensions.application_services.human_input_forms import build_submission_service
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     form_id, token, deliveries, adapter, _, _ = created_im_cards
-    HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+    build_submission_service(session_factory=context.sessions).submit_console_form(
         account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Accepted"}
     )
     adapter.dynamic_card_messaging.replace_with_static.side_effect = [
@@ -2749,14 +2744,15 @@ def test_im_callback_redelivery_republishes_cards_after_workflow_resume(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
     from domain.human_input_v2.values import IMChannelId
-    from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
+    from extensions.application_services.human_input_forms import build_submission_service
+    from services.human_input_v2.submission_contracts import IMFormActor
 
     form_id, _, deliveries, adapter, published, resumed = created_im_cards
     with context.sessions() as session:
         channel = session.scalars(sa.select(HumanInputIMChannel)).one()
         actor = IMFormActor(IMChannelId(channel.id), IMProvider.SLACK, "provider-team", "im-user")
     token = adapter.dynamic_card_messaging.send_card.call_args_list[0].args[2]
-    service = HumanInputSubmissionService(session_factory=context.sessions)
+    service = build_submission_service(session_factory=context.sessions)
     service.submit_im_form(actor=actor, form_token=token, action="approve", inputs={"note": "Accepted"})
     with context.sessions.begin() as session:
         original_submitted_at = session.get_one(HumanInputForm, form_id).submitted_at
@@ -2770,21 +2766,34 @@ def test_im_callback_redelivery_republishes_cards_after_workflow_resume(
         assert session.get_one(HumanInputForm, form_id).submitted_at == original_submitted_at
 
 
+def _approval_app(context: Context) -> Flask:
+    """Exercise the runtime with its own SQLite session factory and the real application graph."""
+    from configs import dify_config
+    from extensions.ext_application_services import build_application_services
+    from extensions.ext_redis import redis_client
+
+    app = Flask(__name__)
+    app.extensions["application_services"] = build_application_services(
+        database_client=context.sessions,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_client,
+    )
+    return app
+
+
 def test_console_approve_http_commits_before_resuming(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from inspect import unwrap
 
-    from flask import Flask
     from flask_restx import Resource
 
     from controllers.console import console_ns
-    from core.db.session_factory import session_factory
     from libs.external_api import ExternalApi
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
-    monkeypatch.setattr(session_factory, "create_session", context.sessions)
     published = []
 
     def publish(*, kwargs: dict[str, dict[str, str]]) -> None:
@@ -2796,7 +2805,7 @@ def test_console_approve_http_commits_before_resuming(
         published.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", publish)
-    app = Flask(__name__)
+    app = _approval_app(context)
     api = ExternalApi(app)
     # Exercise the registered transport and real service, isolating only Console
     # login admission and the async broker from the approval behavior.
@@ -2809,7 +2818,9 @@ def test_console_approve_http_commits_before_resuming(
 
     class ApprovalEndpoint(Resource):
         def post(self, form_token: str) -> object:
-            return handler(resource(), current_user=account, form_token=form_token)
+            return handler(
+                resource(), context=RequestContext("request", None, account.id, _TENANT), form_token=form_token
+            )
 
     api.add_resource(ApprovalEndpoint, "/form/human-input/v2/<string:form_token>")
     client = app.test_client()
@@ -2840,8 +2851,8 @@ def test_console_approval_rejects_invalid_submission(
     action: str,
     inputs: dict[str, JsonValue],
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2852,7 +2863,7 @@ def test_console_approval_rejects_invalid_submission(
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
     with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        build_submission_service(session_factory=context.sessions).submit_console_form(
             account_id=_ACCOUNT, form_token=token, action=action, inputs=inputs
         )
     assert exc.value.code == HumanInputFormErrorCode.INVALID_INPUT
@@ -2867,8 +2878,8 @@ def test_console_approval_rejects_invalid_submission(
 def test_console_approval_requires_the_delivery_recipient(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2896,7 +2907,7 @@ def test_console_approval_requires_the_delivery_recipient(
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
     with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        build_submission_service(session_factory=context.sessions).submit_console_form(
             account_id=account_id, form_token=token, action="approve", inputs={"note": "Approved"}
         )
     assert exc.value.code == HumanInputFormErrorCode.NOT_FOUND
@@ -2909,8 +2920,8 @@ def test_console_approval_requires_the_delivery_recipient(
 def test_console_approval_rejects_expiration(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, deadline: str
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2927,7 +2938,7 @@ def test_console_approval_rejects_expiration(
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
     with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        build_submission_service(session_factory=context.sessions).submit_console_form(
             account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
         )
     assert exc.value.code == HumanInputFormErrorCode.EXPIRED
@@ -2937,9 +2948,9 @@ def test_console_approval_rejects_expiration(
 def test_console_approval_preserves_first_submission(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from graphon.variables.segments import StringSegment
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2949,7 +2960,7 @@ def test_console_approval_preserves_first_submission(
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    service = HumanInputSubmissionService(session_factory=context.sessions)
+    service = build_submission_service(session_factory=context.sessions)
     service.submit_console_form(account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": " First "})
     with pytest.raises(HumanInputFormError) as exc:
         service.submit_console_form(account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Second"})
@@ -2979,8 +2990,8 @@ def test_console_approval_requires_paused_workflow(
     status: WorkflowExecutionStatus,
     expected_code: str,
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.form_errors import HumanInputFormError
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -2993,7 +3004,7 @@ def test_console_approval_requires_paused_workflow(
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
     with pytest.raises(HumanInputFormError) as exc:
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        build_submission_service(session_factory=context.sessions).submit_console_form(
             account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
         )
     assert exc.value.code.value == expected_code
@@ -3006,8 +3017,8 @@ def test_console_approval_requires_paused_workflow(
 def test_console_approval_requires_committed_active_pause(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, pause_state: str
 ) -> None:
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3024,7 +3035,7 @@ def test_console_approval_requires_committed_active_pause(
         enqueue_calls.append(kwargs)
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
-    service = HumanInputSubmissionService(session_factory=context.sessions)
+    service = build_submission_service(session_factory=context.sessions)
     with pytest.raises(HumanInputFormError) as exc:
         service.submit_console_form(
             account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": "Approved"}
@@ -3054,9 +3065,9 @@ def test_console_approval_requires_committed_active_pause(
 def test_console_approval_uses_frozen_select_options(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, choice: str | int
 ) -> None:
-    from core.human_input_v2.resolved_form import SelectInput
+    from domain.human_input_v2.resolved_form import SelectInput
+    from extensions.application_services.human_input_forms import build_submission_service
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3068,7 +3079,7 @@ def test_console_approval_uses_frozen_select_options(
             }
         )
     monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
-    service = HumanInputSubmissionService(session_factory=context.sessions)
+    service = build_submission_service(session_factory=context.sessions)
     if choice == "Yes":
         service.submit_console_form(account_id=_ACCOUNT, form_token=token, action="approve", inputs={"note": choice})
         with context.sessions() as session:
@@ -3086,13 +3097,13 @@ def test_console_approval_validates_files_and_persists_typed_segments(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
     from core.db.session_factory import session_factory
-    from core.human_input_v2.resolved_form import FileInput, FileListInput
+    from domain.human_input_v2.resolved_form import FileInput, FileListInput
+    from extensions.application_services.human_input_forms import build_submission_service
     from extensions.storage.storage_type import StorageType
     from graphon.file.enums import FileTransferMethod, FileType
     from graphon.variables.segments import ArrayFileSegment, FileSegment
     from models.model import UploadFile
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, token = console_approval
@@ -3143,7 +3154,7 @@ def test_console_approval_validates_files_and_persists_typed_segments(
 
     monkeypatch.setattr(resume_app_execution, "apply_async", enqueue)
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
-    service = HumanInputSubmissionService(session_factory=context.sessions)
+    service = build_submission_service(session_factory=context.sessions)
     if scenario in ("foreign_file", "over_limit", "invalid_mapping"):
         with pytest.raises(HumanInputFormError) as exc:
             service.submit_console_form(
@@ -3300,7 +3311,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
         )
 
     if not expect_failure:
-        from repositories.human_input_v2.delivery_repository import InitiatorSnapshot
+        from domain.human_input_v2.delivery import InitiatorSnapshot
         from repositories.human_input_v2.recipient_repository import RecipientId
         from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 
@@ -3350,11 +3361,11 @@ def test_public_email_links_use_the_v2_form_page(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Deliver a public approval email and resolve its form using the rendered URL."""
+    from extensions.application_services.human_input_forms import build_submission_service
     from models.model import App, AppMode
     from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.contact_contracts import ExternalContact
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
 
     with context.sessions.begin() as session:
         session.add(
@@ -3398,7 +3409,7 @@ def test_public_email_links_use_the_v2_form_page(
     assert sent.to == email
     match = re.search(r"https://app\.example\.com/form-v2/([A-Za-z0-9_-]+)", sent.html)
     assert match is not None, sent.html
-    form = HumanInputSubmissionService(session_factory=context.sessions).get_public_form(form_token=match[1])
+    form = build_submission_service(session_factory=context.sessions).get_public_form(form_token=match[1])
     assert form.id == created.form.id
 
 
@@ -3473,17 +3484,13 @@ def web_app_approval(
     from configs import dify_config
     from controllers.web import web_ns
     from core.db.session_factory import session_factory
+    from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
     from extensions.ext_application_services import build_application_services
     from extensions.ext_redis import redis_client
     from libs.external_api import ExternalApi
     from libs.passport import PassportService
     from models.model import App, AppMode, CustomizeTokenStrategy, Site
     from models.workflow import Workflow
-    from repositories.human_input_v2.delivery_repository import (
-        DeliveryCreateParams,
-        InitiatorSnapshot,
-        SubmissionAuthType,
-    )
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
     from services.human_input_v2.form_service import EndUserInitiator
     from services.system_feature_service import SystemFeatureService
@@ -3912,25 +3919,20 @@ def public_form_approval(
 ) -> PublicFormApproval:
     import hashlib
 
-    from flask import Flask
     from redis import Redis
     from redis.client import Pipeline
 
     from controllers.web import human_input_form_access_request as controller
+    from domain.human_input_v2.delivery import DeliveryCreateParams, EmailTargetSnapshot, SubmissionAuthType
     from extensions.ext_redis import RedisClientWrapper
     from extensions.redis_names import serialize_redis_name
     from libs.external_api import ExternalApi
     from libs.helper import RateLimiter
     from models.model import App, AppMode
-    from repositories.human_input_v2.delivery_repository import (
-        DeliveryCreateParams,
-        EmailTargetSnapshot,
-        SubmissionAuthType,
-    )
     from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
     from services.human_input_v2.contact_contracts import ExternalContact
-    from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail
+    from services.human_input_v2.otp_contracts import OtpMail
 
     with context.sessions.begin() as session:
         session.add(
@@ -4012,22 +4014,15 @@ def public_form_approval(
     def send(address: str, code: str) -> None:
         sent_codes.append((address, code))
 
-    otp_service = EmailOtpService(
+    otp_service = compose_email_proof(
         session_factory=context.sessions, redis=redis, limiter=limiter, mail=OtpMail(available=lambda: True, send=send)
     )
     challenge = otp_service.request_access(token)
-    monkeypatch.setattr(controller, "build_email_otp_service", lambda **_kwargs: otp_service)
-    from configs import dify_config
-    from extensions.ext_application_services import build_application_services
-    from extensions.ext_redis import redis_client
-
-    app = Flask(__name__)
-    app.extensions["application_services"] = build_application_services(
-        database_client=context.sessions,
-        deployment_edition=dify_config.DEPLOYMENT_EDITION,
-        initialization_password="",
-        redis=redis_client,
+    monkeypatch.setattr(
+        "extensions.application_services.human_input_forms.build_email_otp_service",
+        lambda _sessions, _redis, _lang: otp_service,
     )
+    app = _approval_app(context)
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
     return PublicFormApproval(app.test_client(), created.form.id, token, challenge, sent_codes[-1][1], redis)
 
@@ -4328,8 +4323,6 @@ def test_console_form_read_audits_only_successful_views(
     from functools import partial
     from inspect import unwrap
 
-    from flask import Flask
-
     from controllers.console.human_input_v2.form import ConsoleHumanInputV2FormApi
 
     form_id, token = console_approval
@@ -4341,11 +4334,15 @@ def test_console_form_read_audits_only_successful_views(
             session.get_one(HumanInputForm, form_id).expiration_time = naive_utc_now() - timedelta(seconds=1)
         elif denial == "token":
             token = "unknown"
-    app = Flask(__name__)
+    app = _approval_app(context)
     app.add_url_rule(
         "/form/<form_token>",
         endpoint="view",
-        view_func=partial(unwrap(ConsoleHumanInputV2FormApi.get), ConsoleHumanInputV2FormApi(), current_user=account),
+        view_func=partial(
+            unwrap(ConsoleHumanInputV2FormApi.get),
+            ConsoleHumanInputV2FormApi(),
+            context=RequestContext("request", None, account.id, _TENANT),
+        ),
     )
     response = app.test_client().get(f"/form/{token}", environ_overrides={"REMOTE_ADDR": remote_address})
     assert response.status_code == (200 if denial is None else 410 if denial == "expired" else 404)

@@ -19,7 +19,7 @@ from core.entities.execution_extra_content import (
 )
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import FormDefinition
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormStatus
 from models.execution_extra_content import (
     ExecutionExtraContent as ExecutionExtraContentModel,
 )

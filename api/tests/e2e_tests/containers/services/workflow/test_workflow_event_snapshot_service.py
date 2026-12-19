@@ -17,8 +17,8 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.

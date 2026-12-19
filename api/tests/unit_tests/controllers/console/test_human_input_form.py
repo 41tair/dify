@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -30,7 +31,7 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from domain.human_input.recipients import HumanInputSurface, RecipientType
 from domain.rbac.permissions import AppAgentBinding, RBACPermission, RBACResourceScope
 from enums.creator import CreatorUserRole
@@ -154,13 +155,6 @@ def test_jsonify_form_definition() -> None:
     assert payload["expiration_time"] == int(expiration.timestamp())
 
 
-def test_ensure_console_access_rejects(monkeypatch: pytest.MonkeyPatch) -> None:
-    form = _form(definition=_definition(datetime(2024, 1, 1, tzinfo=UTC)), tenant_id="tenant-1")
-
-    with pytest.raises(NotFoundError):
-        ConsoleHumanInputFormApi._ensure_console_access(form, "tenant-2")
-
-
 def test_get_form_definition_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     expiration = datetime(2024, 1, 1, tzinfo=UTC)
     definition = FormDefinition(
@@ -200,100 +194,36 @@ def test_get_form_definition_not_found(app: Flask, monkeypatch: pytest.MonkeyPat
             handler(api, RequestContext("id", None, "user", "tenant-1"), form_token="token")
 
 
-def test_post_form_invalid_recipient_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    form = SimpleNamespace(tenant_id="tenant-1", recipient_type=RecipientType.EMAIL_MEMBER)
-
-    class _ServiceStub:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            pass
-
-        def get_form_by_token(self, _token: str) -> Mock:
-            return form
-
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
-
-    api = ConsoleHumanInputFormApi()
-    handler = unwrap(api.post)
-
-    with app.test_request_context(
-        "/console/api/form/human_input/token",
-        method="POST",
-        json={"inputs": {"content": "ok"}, "action": "approve"},
+@pytest.mark.parametrize(
+    ("tenant", "recipient", "message"),
+    [
+        ("tenant-1", RecipientType.EMAIL_MEMBER, "form not found"),
+        ("tenant-1", RecipientType.STANDALONE_WEB_APP, "form not found"),
+        ("foreign", RecipientType.EMAIL_MEMBER, "App not found"),
+        ("foreign", RecipientType.CONSOLE, "App not found"),
+    ],
+)
+def test_post_checks_tenant_before_recipient(app: Flask, tenant: str, recipient: RecipientType, message: str) -> None:
+    definition = FormDefinition(
+        form_content="review", rendered_content="review", expiration_time=datetime(2099, 1, 1, tzinfo=UTC)
+    )
+    form = _form(definition=definition, tenant_id=tenant, recipient_type=recipient)
+    services = app.extensions["application_services"]
+    commands = services.human_input_commands
+    v1 = replace(commands.v1, get_form_by_token=lambda _token: form)
+    app.extensions["application_services"] = replace(services, human_input_commands=replace(commands, v1=v1))
+    with (
+        app.test_request_context("/console/api/form/human_input/token", method="POST"),
+        pytest.raises(NotFoundError) as error,
     ):
-        with pytest.raises(NotFoundError):
-            handler(
-                api,
-                HumanInputFormSubmitPayload.model_validate({"inputs": {"content": "ok"}, "action": "approve"}),
-                "tenant-1",
-                _account(),
-                form_token="token",
-            )
-
-
-def test_post_form_rejects_webapp_recipient_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    form = SimpleNamespace(tenant_id="tenant-1", recipient_type=RecipientType.STANDALONE_WEB_APP)
-
-    class _ServiceStub:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            pass
-
-        def get_form_by_token(self, _token: str) -> Mock:
-            return form
-
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
-
-    api = ConsoleHumanInputFormApi()
-    handler = unwrap(api.post)
-
-    with app.test_request_context(
-        "/console/api/form/human_input/token",
-        method="POST",
-        json={"inputs": {"content": "ok"}, "action": "approve"},
-    ):
-        with pytest.raises(NotFoundError):
-            handler(
-                api,
-                HumanInputFormSubmitPayload.model_validate({"inputs": {"content": "ok"}, "action": "approve"}),
-                "tenant-1",
-                _account(),
-                form_token="token",
-            )
-
-
-def test_post_form_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    submit_mock = Mock()
-    form = SimpleNamespace(tenant_id="tenant-1", recipient_type=RecipientType.CONSOLE)
-
-    class _ServiceStub:
-        def __init__(self, *_args: object, **_kwargs: object) -> None:
-            pass
-
-        def get_form_by_token(self, _token: str) -> Mock:
-            return form
-
-        def submit_form_by_token(self, **kwargs: object) -> None:
-            submit_mock(**kwargs)
-
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
-
-    api = ConsoleHumanInputFormApi()
-    handler = unwrap(api.post)
-
-    with app.test_request_context(
-        "/console/api/form/human_input/token",
-        method="POST",
-        json={"inputs": {"content": "ok"}, "action": "approve"},
-    ):
-        response = handler(
-            api,
-            HumanInputFormSubmitPayload.model_validate({"inputs": {"content": "ok"}, "action": "approve"}),
+        unwrap(ConsoleHumanInputFormApi.post)(
+            ConsoleHumanInputFormApi(),
+            HumanInputFormSubmitPayload(inputs={}, action="approve"),
             "tenant-1",
-            _account(),
+            "user-1",
             form_token="token",
         )
-
-    assert response.get_json() == {}
-    submit_mock.assert_called_once()
+    assert error.value.description == message
 
 
 def test_post_form_decorated_success_validates_request_body(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -311,7 +241,10 @@ def test_post_form_decorated_success_validates_request_body(app: Flask, monkeypa
         def submit_form_by_token(self, **kwargs: object) -> None:
             submit_mock(**kwargs)
 
-    monkeypatch.setattr("controllers.console.human_input_form.HumanInputService", _ServiceStub)
+    services = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_commands=replace(services.human_input_commands, v1=_ServiceStub())
+    )
     monkeypatch.setattr(
         "controllers.console.wraps.current_account_with_tenant",
         lambda: (current_user, "tenant-1"),
@@ -639,7 +572,7 @@ def test_post_form_submits_real_form_via_session_factory(
             api,
             HumanInputFormSubmitPayload(inputs={}, action="approve"),
             "tenant-1",
-            account,
+            account.id,
             form_token="console-post-token",
         )
 

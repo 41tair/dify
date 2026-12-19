@@ -17,7 +17,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import EventStreamResponse
 from controllers.common.human_input import HumanInputFormSubmitPayload
-from controllers.common.human_input_reads import form_state_error
+from controllers.common.human_input_reads import form_state_error, submission_errors
 from controllers.common.rbac import PlainApp, RBACCheck, RBACPermission, enforce_rbac_checks
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
@@ -27,6 +27,7 @@ from controllers.console.wraps import (
     model_validate,
     with_current_tenant_id,
     with_current_user,
+    with_current_user_id,
 )
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.base_app_generator import BaseAppGenerator
@@ -34,7 +35,7 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.db.session_factory import session_factory
-from domain.human_input.recipients import HumanInputSurface, is_recipient_type_allowed_for_surface
+from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
@@ -45,13 +46,11 @@ from models.model import AppMode
 from models.workflow import WorkflowRun
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.human_input_service import (
-    Form,
     FormExpiredError,
     FormSubmittedError,
-    HumanInputService,
     InvalidFormDataError,
 )
-from services.human_input_v2.form_contracts import ForeignConsoleFormError, FormDefinitionV1
+from services.human_input_v2.form_contracts import ForeignConsoleFormError, FormDefinitionV1, FormSurfaceMismatchError
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormError
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
@@ -85,17 +84,6 @@ def _jsonify_form_definition(form: FormDefinitionV1) -> Response:
 class ConsoleHumanInputFormApi(Resource):
     """Console API for getting human input form definition."""
 
-    @staticmethod
-    def _ensure_console_access(form: Form, current_tenant_id: str) -> None:
-        """Ensure a console form token resolves only inside the current tenant."""
-        if form.tenant_id != current_tenant_id:
-            raise NotFoundError("App not found")
-
-    @staticmethod
-    def _ensure_console_recipient_type(form: Form) -> None:
-        if not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.CONSOLE):
-            raise NotFoundError("form not found")
-
     @error_responses(FormSubmittedError)
     @console_account_admission()
     @console_ns.response(200, "Success", console_ns.models[ConsoleHumanInputFormDefinitionResponse.__name__])
@@ -118,7 +106,7 @@ class ConsoleHumanInputFormApi(Resource):
     @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
     @account_initialization_required
     @login_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
     @model_validate(HumanInputFormSubmitPayload)
     @console_ns.expect(console_ns.models[HumanInputFormSubmitPayload.__name__])
@@ -127,7 +115,7 @@ class ConsoleHumanInputFormApi(Resource):
         self,
         payload: HumanInputFormSubmitPayload,
         current_tenant_id: str,
-        current_user: Account,
+        account_id: str,
         form_token: str,
     ):
         """
@@ -143,26 +131,17 @@ class ConsoleHumanInputFormApi(Resource):
             "action": "Approve"
         }
         """
-        service = HumanInputService(session_factory.get_session_maker())
-        form = service.get_form_by_token(form_token)
-        if form is None:
-            raise NotFoundError(f"form not found, token={form_token}")
-
-        self._ensure_console_access(form, current_tenant_id)
-        self._ensure_console_recipient_type(form)
-        recipient_type = form.recipient_type
-        # The type checker is not smart enough to validate the following invariant.
-        # So we need to assert it manually.
-        assert recipient_type is not None, "recipient_type cannot be None here."
-
-        service.submit_form_by_token(
-            recipient_type=recipient_type,
-            form_token=form_token,
-            selected_action_id=payload.action,
-            form_data=payload.inputs,
-            submission_user_id=current_user.id,
-        )
-
+        try:
+            with submission_errors():
+                application_services().human_input_commands.console(
+                    current_tenant_id, account_id, form_token, payload.action, payload.inputs
+                )
+        except ForeignConsoleFormError as error:
+            raise NotFoundError("App not found") from error
+        except FormSurfaceMismatchError as error:
+            raise NotFoundError("form not found") from error
+        except HumanInputFormError as error:
+            raise NotFoundError(f"form not found, token={form_token}") from error
         return jsonify({})
 
 

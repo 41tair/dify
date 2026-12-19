@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from configs import dify_config
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
 from models.account import Account

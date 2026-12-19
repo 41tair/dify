@@ -2,7 +2,7 @@ import pytest
 
 from adapters.human_input_runtime import resolve_variable_select_input_options
 from core.workflow.nodes.human_input.entities import SelectInputConfig, StringListSource
-from core.workflow.nodes.human_input.enums import ValueSourceType
+from domain.human_input.enums import ValueSourceType
 from graphon.runtime import VariablePool
 from graphon.variables import ArrayStringSegment
 

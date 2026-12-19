@@ -27,6 +27,7 @@ import core.app.apps.advanced_chat.app_generator as app_generator_module
 import core.workflow.nodes.human_input.entities  # noqa: F401
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
+from adapters.human_input_v2.submissions import grant_submitted_file_access
 from constants import UUID_NIL
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat import app_generator as adv_app_gen_module
@@ -44,10 +45,11 @@ from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity,
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.task_pipeline import message_cycle_manager
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow import node_factory as node_factory_module
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import RecipientId, TenantId
 from graphon.engine import Engine as _pause_resume_Engine
 from graphon.engine.command import InMemoryChannel
@@ -82,14 +84,13 @@ from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow as _app_generator_Workflow
 from models.workflow import Workflow as _pause_resume_Workflow
 from models.workflow import WorkflowType
-from repositories.human_input_v2.form_repository import Form, FormCreateParams
+from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.errors.conversation import ConversationNotExistsError
 from services.file_service import UploadFileCreator
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_upload_file
@@ -1090,7 +1091,7 @@ class TestAdvancedChatAppGeneratorInternals:
             graph_runtime_state=_build_runtime_state("run-id") if resuming else None,
             restore_file_access=(
                 partial(
-                    HumanInputSubmissionService(session_factory=sqlite_session_factory).grant_submitted_file_access,
+                    partial(grant_submitted_file_access, sqlite_session_factory),
                     app_id=app_config.app_id,
                     workflow_run_id="run-id",
                 )

@@ -4,14 +4,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import assert_never
 
-from core.human_input_v2.resolved_form import (
-    FileInput,
-    FileListInput,
-    MarkdownFragment,
-    ParagraphInput,
-    ResolvedForm,
-    SelectInput,
-)
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -22,7 +14,15 @@ from core.workflow.nodes.human_input.entities import (
     StringSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import ValueSourceType
+from domain.human_input.enums import ValueSourceType
+from domain.human_input_v2.resolved_form import (
+    FileInput,
+    FileListInput,
+    MarkdownFragment,
+    ParagraphInput,
+    ResolvedForm,
+    SelectInput,
+)
 from factories.file_url_factory import re_sign_file_urls
 from graphon.variables.segments import ArrayFileSegment, Segment
 

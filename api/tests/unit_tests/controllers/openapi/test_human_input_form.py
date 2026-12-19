@@ -65,8 +65,12 @@ def _mock_service(monkeypatch: pytest.MonkeyPatch, form: SimpleNamespace | None)
     module = sys.modules[_MODULE]
     services: ApplicationServices = module.application_services()
     queries = replace(services.human_input_forms, legacy=service_mock)
-    monkeypatch.setattr(module, "application_services", lambda: replace(services, human_input_forms=queries))
-    monkeypatch.setattr(module, "HumanInputService", lambda _engine: service_mock)
+    commands = replace(services.human_input_commands, v1=service_mock)
+    monkeypatch.setattr(
+        module,
+        "application_services",
+        lambda: replace(services, human_input_forms=queries, human_input_commands=commands),
+    )
     return service_mock
 
 

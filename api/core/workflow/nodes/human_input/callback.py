@@ -11,6 +11,7 @@ from configs import dify_config
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormEntity, HumanInputFormRepository
 from core.workflow.human_input_adapter import DeliveryChannelConfig
 from core.workflow.node_runtime import DifyFileReferenceFactory
+from domain.human_input.enums import HumanInputFormStatus
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, HITLDecision, PauseRequested
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.factory import build_segment
@@ -27,7 +28,6 @@ from .entities import (
     ParagraphInputConfig,
     SelectInputConfig,
 )
-from .enums import HumanInputFormStatus
 from .session_binding import default_session_binding
 
 logger = logging.getLogger(__name__)

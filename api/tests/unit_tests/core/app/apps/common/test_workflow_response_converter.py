@@ -39,9 +39,9 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
+from domain.human_input.enums import ValueSourceType
 from graphon.engine_events import GraphRunPausedEvent
 from graphon.entities import WorkflowStartReason
 from graphon.entities.pause_reason import HitlRequired
@@ -1891,13 +1891,13 @@ class TestWorkflowPauseEventsCases:
 def test_mixed_human_input_versions_preserve_order_and_wire_payloads(sqlite_pause_session: Session):
     from pydantic import SecretStr
 
-    from core.human_input_v2.resolved_form import ResolvedForm, SelectInput
-    from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from core.workflow.nodes.human_input_v2.runtime import PreparedForm
+    from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+    from domain.human_input_v2.form import Form
+    from domain.human_input_v2.resolved_form import ResolvedForm, SelectInput
     from domain.human_input_v2.values import TenantId
     from graphon.entities.pause_reason import SchedulingPause
-    from repositories.human_input_v2.form_repository import Form
 
     _persist_human_input_form(sqlite_pause_session)
     now = datetime(2024, 1, 1)

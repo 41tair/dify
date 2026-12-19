@@ -14,8 +14,6 @@ from controllers.common.human_input_v2_errors import (
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import account_initialization_required, setup_required, with_current_user
-from core.db.session_factory import session_factory
 from domain.human_input_v2.values import AccountId
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -23,11 +21,8 @@ from fields.human_input_v2 import ResolvedForm, build_resolved_form_response
 from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
 from libs.helper import dump_response, extract_remote_ip
-from libs.login import login_required
 from machinery.context import RequestContext
-from models.account import Account
 from services.human_input_v2.form_errors import HumanInputFormError
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 
 class ConsoleHumanInputV2SubmitPayload(BaseModel):
@@ -84,18 +79,14 @@ class ConsoleHumanInputV2FormApi(Resource):
         HumanInputV2WorkflowNotActiveError,
         HumanInputV2InvalidInputError,
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
+    @console_account_admission()
     @console_ns.expect(console_ns.models[ConsoleHumanInputV2SubmitPayload.__name__])
     @console_ns.response(200, "Approval accepted", console_ns.models[ConsoleHumanInputV2SubmitResponse.__name__])
-    def post(self, current_user: Account, form_token: str):
+    def post(self, context: RequestContext, form_token: str):
         payload = ConsoleHumanInputV2SubmitPayload.model_validate(console_ns.payload or {})
-        service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
         try:
-            service.submit_console_form(
-                account_id=AccountId(current_user.id),
+            application_services().human_input_commands.frozen.submit_console_form(
+                account_id=AccountId(context.account_id),
                 form_token=form_token,
                 action=payload.action,
                 inputs=payload.inputs,

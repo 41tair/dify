@@ -15,8 +15,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import sign_tool_file, verify_tool_file_signature
 from controllers.web import human_input_form_access_request as controller
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import (
+from core.workflow.nodes.human_input_v2.entities import Contact, DynamicEmail, OnetimeEmail
+from domain.human_input.enums import ButtonStyle, HumanInputFormKind, HumanInputFormStatus
+from domain.human_input_v2.delivery import (
+    DeliveryCreateParams,
+    EmailTargetSnapshot,
+    InitiatorSnapshot,
+    SubmissionAuthType,
+)
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
     MarkdownFragment,
@@ -25,8 +33,6 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
-from core.workflow.nodes.human_input_v2.entities import Contact, DynamicEmail, OnetimeEmail
 from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
 from extensions.ext_application_services import ApplicationServices
 from graphon.file.enums import FileTransferMethod, FileType
@@ -42,13 +48,7 @@ from models.human_input_v2 import (
     HumanInputRecipient,
 )
 from models.model import App, AppMode
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryCreateParams,
-    EmailTargetSnapshot,
-    InitiatorSnapshot,
-    SubmissionAuthType,
-)
-from repositories.human_input_v2.form_repository import Form, FormCreateParams
+from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.recipient_repository import (
     ContactRecipientSubject,
     EmailRecipientSubject,
@@ -173,6 +173,7 @@ def public_form(
     monkeypatch.setattr(EmailOtpService, "request_access", reject_otp)
     monkeypatch.setattr(EmailOtpService, "verify", reject_otp)
     monkeypatch.setattr("services.human_input_v2.submission_service.naive_utc_now", lambda: _NOW)
+    monkeypatch.setattr("repositories.human_input_v2.submissions.naive_utc_now", lambda: _NOW)
     app = Flask(__name__)
     app.extensions["application_services"] = application_service_graph
     ExternalApi(app).add_namespace(controller.web_ns, path="/api")
@@ -494,9 +495,9 @@ def test_missing_viewer_ip_is_persisted_as_null(public_form: PublicForm, remote_
 
 
 def test_form_read_without_ip_context_is_audited_as_null(public_form: PublicForm) -> None:
-    from services.human_input_v2.submission_service import HumanInputSubmissionService
+    from extensions.application_services.human_input_forms import build_submission_service
 
-    form = HumanInputSubmissionService(session_factory=public_form.sessions).get_public_form(form_token=_TOKEN)
+    form = build_submission_service(session_factory=public_form.sessions).get_public_form(form_token=_TOKEN)
     assert form.id == public_form.form.id
     with public_form.sessions() as session:
         audit = session.scalars(sa.select(HumanInputAuditEvent)).one()

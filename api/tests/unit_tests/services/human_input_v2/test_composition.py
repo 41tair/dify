@@ -13,12 +13,13 @@ from core.db.session_factory import session_factory
 from core.helper import encrypter
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
 from core.workflow.system_variables import SystemVariableKey, system_variable_selector
+from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.values import AccountId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.application_services.human_input_forms import build_submission_service
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.engine_events import GraphRunPausedEvent, GraphRunSucceededEvent, NodeRunSucceededEvent
@@ -30,7 +31,6 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputForm
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -200,7 +200,7 @@ def test_container_approvals_resume_from_checkpoints_with_independent_forms(
     pool.add(system_variable_selector(SystemVariableKey.WORKFLOW_EXECUTION_ID), workflow.run_id)
     pool.add(["start", "items"], ["first", "second"])
     state = RuntimeState(workflow_id="workflow", variable_pool=pool, start_at=0)
-    submissions = HumanInputSubmissionService(session_factory=sqlite_session_factory)
+    submissions = build_submission_service(session_factory=sqlite_session_factory)
     accepted_form_ids: set[str] = set()
     completed_answers: list[str] = []
     pending_tokens: dict[str, str] = {}

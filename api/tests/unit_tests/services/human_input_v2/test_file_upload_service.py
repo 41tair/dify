@@ -17,12 +17,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from controllers.web import human_input_form_access_request as token_controller
 from controllers.web import human_input_v2_file_upload as controller
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import FileInput, ResolvedForm, UserAction
 from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
+from domain.human_input.enums import ButtonStyle
+from domain.human_input_v2.delivery import DeliveryCreateParams, EmailTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.resolved_form import FileInput, ResolvedForm, UserAction
 from domain.human_input_v2.values import AccountId, NormalizedEmail, RecipientId, TenantId
 from enums.creator import CreatorUserRole
 from extensions.application_services.files import build_remote_file_service
+from extensions.application_services.human_input_forms import build_submission_service
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.enums import FileTransferMethod, FileType
@@ -34,11 +36,6 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import HumanInputAuditEvent, HumanInputDelivery, HumanInputForm
 from models.model import UploadFile
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryCreateParams,
-    EmailTargetSnapshot,
-    SubmissionAuthType,
-)
 from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.recipient_repository import (
     EmailRecipientSubject,
@@ -51,7 +48,6 @@ from services.file_adapters import build_file_service
 from services.human_input_file_upload_service import HumanInputUploadToken, InvalidUploadTokenError
 from services.human_input_v2.file_upload_service import V2_UPLOAD_TOKEN_PREFIX, HumanInputV2FileUploadService
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from tests.helpers.unit.model_factories import make_account, make_app, make_end_user, make_tenant
 
 
@@ -286,8 +282,9 @@ def test_public_uploaded_file_can_be_submitted_and_restored(
     monkeypatch.setattr(
         "tasks.app_generate.workflow_execute_task.resume_app_execution.apply_async", lambda **_kwargs: None
     )
-    service = HumanInputSubmissionService(session_factory=approval.sessions)
-    from services.human_input_v2.email_otp_service import EmailOtpService, EmailSubject, VerifiedEmail
+    service = build_submission_service(session_factory=approval.sessions)
+    from services.human_input_v2.email_otp_service import EmailOtpService
+    from services.human_input_v2.otp_contracts import EmailSubject, VerifiedEmail
 
     with approval.sessions() as session:
         delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(

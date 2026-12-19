@@ -17,15 +17,7 @@ from slack_sdk.socket_mode.request import SocketModeRequest
 from slack_sdk.web import WebClient
 
 from adapters.human_input_v2.im_provider import slack as slack_adapter_module
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import (
-    FileInput,
-    MarkdownFragment,
-    ParagraphInput,
-    ResolvedForm,
-    SelectInput,
-    UserAction,
-)
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -50,6 +42,14 @@ from domain.human_input_v2.im_provider import (
     ReplacementErrorKind,
     StaticCardIntent,
     WebhookRequest,
+)
+from domain.human_input_v2.resolved_form import (
+    FileInput,
+    MarkdownFragment,
+    ParagraphInput,
+    ResolvedForm,
+    SelectInput,
+    UserAction,
 )
 from tests.helpers.unit.core.human_input_v2.slack import (
     SIGNING_SECRET as _SIGNING_SECRET,

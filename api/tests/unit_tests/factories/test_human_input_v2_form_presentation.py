@@ -5,7 +5,9 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import pytest
 
 from adapters.files.signature import sign_tool_file
-from core.human_input_v2.resolved_form import (
+from core.workflow.nodes.human_input.entities import ParagraphInputConfig
+from domain.human_input.enums import ValueSourceType
+from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
     FormPart,
@@ -14,8 +16,6 @@ from core.human_input_v2.resolved_form import (
     ResolvedForm,
     SelectInput,
 )
-from core.workflow.nodes.human_input.entities import ParagraphInputConfig
-from core.workflow.nodes.human_input.enums import ValueSourceType
 from factories.human_input_v2_form_presentation import (
     build_form_presentation,
     refresh_form_file_urls,

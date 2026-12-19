@@ -1,7 +1,7 @@
 import dataclasses
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import cast
 from unittest.mock import MagicMock
@@ -12,7 +12,6 @@ from pytest_mock import MockerFixture
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import services.human_input_service as human_input_service_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
@@ -26,7 +25,8 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.submission import HumanInputSubmissionValidationError
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
@@ -39,9 +39,9 @@ from services.human_input_service import (
     Form,
     FormSubmittedError,
     HumanInputService,
-    InvalidFormDataError,
 )
-from services.human_input_v2.form_errors import FormStateError
+from services.human_input_v2.form_commands import FormSubmissionV1
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormErrorCode, WebAppDeliveryNotEnabledError
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -98,12 +98,8 @@ def sample_form_record() -> HumanInputFormRecord:
 @pytest.fixture
 def form_repository(
     sqlite_session_factory: sessionmaker[Session],
-    monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
 ) -> Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository]:
-    monkeypatch.setattr(
-        "core.repositories.human_input_repository.session_factory.create_session", sqlite_session_factory
-    )
 
     def build(record: HumanInputFormRecord | None) -> HumanInputFormSubmissionRepository:
         """Persist the form and recipient; None leaves the database empty for missing-token tests."""
@@ -147,7 +143,7 @@ def form_repository(
             )
             with sqlite_session_factory.begin() as session:
                 session.add_all([form, delivery, recipient])
-        repository = HumanInputFormSubmissionRepository()
+        repository = HumanInputFormSubmissionRepository(sqlite_session_factory)
         mocker.spy(repository, "get_by_token")
         mocker.spy(repository, "mark_submitted")
         return repository
@@ -338,8 +334,60 @@ def test_constant_select_rejects_unlisted_submission(
     )
     service = HumanInputService(unbound_session_factory)
 
-    with pytest.raises(InvalidFormDataError, match="Invalid value for select input 'decision': forged"):
-        service._validate_submission(Form(record), selected_action_id="submit", form_data={"decision": "forged"})
+    with pytest.raises(HumanInputSubmissionValidationError, match="Invalid value for select input 'decision': forged"):
+        service.normalize_form(Form(record), selected_action_id="submit", form_data={"decision": "forged"})
+
+
+def _commands(service: HumanInputService, repo: HumanInputFormSubmissionRepository) -> FormSubmissionV1[Form]:
+    return FormSubmissionV1(
+        service.get_form_by_token, service.ensure_form_active, service.normalize_form, repo, service.enqueue_resume
+    )
+
+
+@pytest.mark.parametrize(
+    "winner", [HumanInputFormStatus.SUBMITTED, HumanInputFormStatus.TIMEOUT, HumanInputFormStatus.EXPIRED]
+)
+def test_submit_losing_a_race_after_validation_never_overwrites_or_resumes(
+    form_repository: Callable[[HumanInputFormRecord | None], HumanInputFormSubmissionRepository],
+    sample_form_record: HumanInputFormRecord,
+    sqlite_session_factory: sessionmaker[Session],
+    winner: HumanInputFormStatus,
+) -> None:
+    """Interleave a separate commit after the detached read but before the submission lock."""
+    repo = form_repository(sample_form_record)
+    service = HumanInputService(sqlite_session_factory, form_repository=repo)
+    resumed: list[str] = []
+
+    def validate(form: Form, action: str, data: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+        normalized = service.normalize_form(form, action, data)
+        if winner == HumanInputFormStatus.SUBMITTED:
+            repo.mark_submitted(
+                form_id=form.id,
+                recipient_id=form.recipient_id,
+                selected_action_id=action,
+                form_data={"winner": "first"},
+                submission_user_id="first",
+                submission_end_user_id=None,
+            )
+        else:
+            repo.mark_timeout(form_id=form.id, timeout_status=winner)
+        return normalized
+
+    command = dataclasses.replace(_commands(service, repo), normalize=validate, enqueue_resume=resumed.append)
+    with pytest.raises(FormStateError) as error:
+        command.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "submit", {"winner": "second"})
+    stored = repo.get_by_form_id(sample_form_record.form_id)
+    assert stored is not None
+    assert stored.status == winner
+    if winner == HumanInputFormStatus.SUBMITTED:
+        assert stored.submitted_data == {"winner": "first"}
+        assert stored.submission_user_id == "first"
+        assert error.value.code is HumanInputFormErrorCode.ALREADY_SUBMITTED
+    else:
+        assert stored.submitted_data is None
+        assert error.value.code is HumanInputFormErrorCode.EXPIRED
+    assert error.value.form_id == stored.form_id
+    assert resumed == []
 
 
 def test_submit_form_by_token_calls_repository_and_enqueue(
@@ -352,7 +400,7 @@ def test_submit_form_by_token_calls_repository_and_enqueue(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
     enqueue_spy = mocker.patch.object(service, "enqueue_resume")
 
-    service.submit_form_by_token(
+    _commands(service, repo).submit_form_by_token(
         recipient_type=RecipientType.STANDALONE_WEB_APP,
         form_token="token",
         selected_action_id="submit",
@@ -391,7 +439,7 @@ def test_submit_form_by_token_skips_enqueue_for_delivery_test(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
     enqueue_spy = mocker.patch.object(service, "enqueue_resume")
 
-    service.submit_form_by_token(
+    _commands(service, repo).submit_form_by_token(
         recipient_type=RecipientType.STANDALONE_WEB_APP,
         form_token="token",
         selected_action_id="submit",
@@ -411,7 +459,7 @@ def test_submit_form_by_token_passes_submission_user_id(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
     enqueue_spy = mocker.patch.object(service, "enqueue_resume")
 
-    service.submit_form_by_token(
+    _commands(service, repo).submit_form_by_token(
         recipient_type=RecipientType.STANDALONE_WEB_APP,
         form_token="token",
         selected_action_id="submit",
@@ -433,8 +481,8 @@ def test_submit_form_by_token_invalid_action(
     repo = form_repository(dataclasses.replace(sample_form_record))
     service = HumanInputService(unbound_session_factory, form_repository=repo)
 
-    with pytest.raises(InvalidFormDataError) as exc_info:
-        service.submit_form_by_token(
+    with pytest.raises(HumanInputSubmissionValidationError) as exc_info:
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="invalid",
@@ -461,8 +509,8 @@ def test_submit_form_by_token_missing_inputs(
     repo = form_repository(form_with_input)
     service = HumanInputService(unbound_session_factory, form_repository=repo)
 
-    with pytest.raises(InvalidFormDataError) as exc_info:
-        service.submit_form_by_token(
+    with pytest.raises(HumanInputSubmissionValidationError) as exc_info:
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="submit",
@@ -545,8 +593,8 @@ def test_validate_human_input_submission_rejects_invalid_input_payloads(
     repo = form_repository(dataclasses.replace(sample_form_record, definition=definition))
     service = HumanInputService(unbound_session_factory, form_repository=repo)
 
-    with pytest.raises(InvalidFormDataError) as exc_info:
-        service.submit_form_by_token(
+    with pytest.raises(HumanInputSubmissionValidationError) as exc_info:
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="submit",
@@ -601,8 +649,8 @@ def test_submit_form_by_token_delivery_not_enabled(
     repo = form_repository(None)
 
     service = HumanInputService(unbound_session_factory, form_repository=repo)
-    with pytest.raises(human_input_service_module.WebAppDeliveryNotEnabledError):
-        service.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "action", {})
+    with pytest.raises(WebAppDeliveryNotEnabledError):
+        _commands(service, repo).submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "action", {})
 
 
 def test_submit_form_by_token_no_workflow_run_id(
@@ -617,7 +665,7 @@ def test_submit_form_by_token_no_workflow_run_id(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
     enqueue_spy = mocker.patch.object(service, "enqueue_resume")
 
-    service.submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "submit", {})
+    _commands(service, repo).submit_form_by_token(RecipientType.STANDALONE_WEB_APP, "token", "submit", {})
     enqueue_spy.assert_not_called()
 
 
@@ -762,7 +810,7 @@ def test_submit_form_by_token_normalizes_select_and_files(
     mocker.patch("services.human_input_service.build_from_mappings", return_value=list_files)
     enqueue_spy = mocker.patch.object(service, "enqueue_resume")
 
-    service.submit_form_by_token(
+    _commands(service, repo).submit_form_by_token(
         recipient_type=RecipientType.STANDALONE_WEB_APP,
         form_token="token",
         selected_action_id="submit",
@@ -805,8 +853,8 @@ def test_submit_form_by_token_invalid_select_value(
     repo = form_repository(dataclasses.replace(sample_form_record, definition=definition))
     service = HumanInputService(unbound_session_factory, form_repository=repo)
 
-    with pytest.raises(InvalidFormDataError, match="Invalid value for select input 'decision'"):
-        service.submit_form_by_token(
+    with pytest.raises(HumanInputSubmissionValidationError, match="Invalid value for select input 'decision'"):
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="submit",
@@ -830,10 +878,9 @@ def test_submit_form_by_token_invalid_file_list_item(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
 
     with pytest.raises(
-        InvalidFormDataError,
         match="Invalid value for file list input 'attachments'",
     ):
-        service.submit_form_by_token(
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="submit",
@@ -858,8 +905,8 @@ def test_submit_form_by_token_rejects_cross_tenant_file(
     service = HumanInputService(unbound_session_factory, form_repository=repo)
     mocker.patch("services.human_input_service.build_from_mapping", side_effect=ValueError("Invalid upload file"))
 
-    with pytest.raises(InvalidFormDataError, match="Invalid value for file input 'attachment'"):
-        service.submit_form_by_token(
+    with pytest.raises(HumanInputSubmissionValidationError, match="Invalid value for file input 'attachment'"):
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="submit",
@@ -893,10 +940,9 @@ def test_submit_form_by_token_rejects_cross_tenant_file_list(
     mocker.patch("services.human_input_service.build_from_mappings", side_effect=ValueError("Invalid upload file"))
 
     with pytest.raises(
-        InvalidFormDataError,
         match="Invalid value for file list input 'attachments'",
     ):
-        service.submit_form_by_token(
+        _commands(service, repo).submit_form_by_token(
             recipient_type=RecipientType.STANDALONE_WEB_APP,
             form_token="token",
             selected_action_id="submit",

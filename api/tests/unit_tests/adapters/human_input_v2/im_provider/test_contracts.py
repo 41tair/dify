@@ -10,7 +10,6 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from adapters.human_input_v2.im_provider import IMCardEventDecoder, IMDynamicCardMessaging, IMEventStream
-from core.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2 import im_provider as im_adapters
 from domain.human_input_v2.credential_test import CredentialTestSuccess
 from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
@@ -29,6 +28,7 @@ from domain.human_input_v2.im_provider import (
     MessageLocator,
     UnrecognizedIMEvent,
 )
+from domain.human_input_v2.resolved_form import ResolvedForm
 
 
 def _credentials() -> SlackCredentials:

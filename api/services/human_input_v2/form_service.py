@@ -22,7 +22,6 @@ from configs import dify_config
 from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
 from core.workflow.human_input_adapter import EmailDeliveryConfig
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
 from core.workflow.nodes.human_input_v2.entities import (
     AllWorkspaceContacts,
     Contact,
@@ -35,7 +34,10 @@ from core.workflow.nodes.human_input_v2.entities import (
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, TimeoutUnit
+from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType, TargetSnapshot
 from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.form import Form
 from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, TenantId
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
@@ -46,13 +48,7 @@ from graphon.variables.template_resolution import convert_template
 from libs.datetime_utils import naive_utc_now
 from models.workflow import WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryCreateParams,
-    InitiatorSnapshot,
-    SubmissionAuthType,
-    TargetSnapshot,
-)
-from repositories.human_input_v2.form_repository import Form, FormCreateParams
+from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.recipient_repository import (
     ContactRecipientSubject,
     EmailRecipientSubject,

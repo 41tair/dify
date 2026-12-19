@@ -10,24 +10,22 @@ import logging
 from typing import Annotated, NoReturn, assert_never
 
 from flask import Response, request
-from flask_restx import Api, Resource
+from flask_restx import Resource
 from pydantic import WithJsonSchema
 from werkzeug.exceptions import BadRequest, NotFound
 
 from controllers.common.human_input import HumanInputFormSubmitPayload
-from controllers.common.human_input_reads import serialize_form_v1
+from controllers.common.human_input_reads import serialize_form_v1, submission_errors
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from controllers.service_api import service_api_ns
+from controllers.service_api.flask_admission import service_api_end_user_admission
 from controllers.service_api.schema import expect_with_user
 from controllers.service_api.wraps import (
     FetchUserArg,
     WhereisUserArg,
     service_api_resource_admission,
-    validate_app_token,
 )
-from core.db.session_factory import session_factory
-from core.human_input_v2.resolved_form import ResolvedForm
 from core.workflow.nodes.human_input.entities import (
     FileInputConfig,
     FileListInputConfig,
@@ -35,7 +33,7 @@ from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     SelectInputConfig,
 )
-from domain.human_input_v2.values import TenantId
+from domain.human_input_v2.resolved_form import ResolvedForm
 from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_service_api_form_presentation
 from fields.base import ResponseModel
@@ -51,19 +49,14 @@ from fields.human_input_v2 import (
 )
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
-from machinery.context import AppRequestContext
-from models.model import App, EndUser
+from machinery.context import AppRequestContext, ServiceApiEndUserContext
 from services.human_input_service import (
     FormExpiredError,
-    FormNotFoundError,
     FormSubmittedError,
     InvalidFormDataError,
-    ServiceAPIHumanInputService,
 )
-from services.human_input_v2.form_contracts import FormDefinitionV1, ServiceAPIFormActor
+from services.human_input_v2.form_contracts import FormDefinitionV1
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
-from services.human_input_v2.form_queries import require_service_form
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 logger = logging.getLogger(__name__)
 
@@ -172,15 +165,6 @@ def _raise_form_error(error: HumanInputFormError) -> NoReturn:
 
 @service_api_ns.route("/form/human_input/<string:form_token>")
 class WorkflowHumanInputFormApi(Resource):
-    def __init__(
-        self,
-        api: Api | None = None,
-        *,
-        service: ServiceAPIHumanInputService | None = None,
-    ) -> None:
-        super().__init__(api=api)
-        self._service = service
-
     @error_responses(FormExpiredError, FormSubmittedError)
     @service_api_ns.doc(
         summary="Get Human Input Form",
@@ -269,44 +253,16 @@ class WorkflowHumanInputFormApi(Resource):
         "Form submitted successfully",
         service_api_ns.models[HumanInputFormSubmitResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
+    @service_api_end_user_admission(
+        fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True), document_app_errors=False
+    )
     @model_validate(HumanInputFormSubmitPayload)
-    def post(self, payload: HumanInputFormSubmitPayload, app_model: App, end_user: EndUser, form_token: str):
-        service = self._service or ServiceAPIHumanInputService(session_factory.get_session_maker())
-        form = service.get_form_by_token(form_token)
-        if form is None:
-            v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
-            try:
-                v2_service.submit_service_api_form(
-                    actor=ServiceAPIFormActor(tenant_id=TenantId(app_model.tenant_id), app_id=app_model.id),
-                    end_user_id=end_user.id,
-                    form_token=form_token,
-                    action=payload.action,
-                    inputs=payload.inputs,
-                )
-            except HumanInputFormError as error:
-                _raise_form_error(error)
-            return {}, 200
-
+    def post(self, payload: HumanInputFormSubmitPayload, context: ServiceApiEndUserContext, form_token: str):
         try:
-            require_service_form(form, AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.id))
+            with submission_errors():
+                application_services().human_input_commands.service_api(
+                    context, form_token, payload.action, payload.inputs
+                )
         except HumanInputFormError as error:
             _raise_form_error(error)
-
-        recipient_type = form.recipient_type
-        if recipient_type is None:
-            logger.warning("Recipient type is None for form, form_id=%s", form.id)
-            raise BadRequest("Form recipient type is invalid")
-
-        try:
-            service.submit_form_by_token(
-                recipient_type=recipient_type,
-                form_token=form_token,
-                selected_action_id=payload.action,
-                form_data=payload.inputs,
-                submission_end_user_id=end_user.id,
-            )
-        except FormNotFoundError as caught_error:
-            raise NotFound("Form not found") from caught_error
-
         return {}, 200

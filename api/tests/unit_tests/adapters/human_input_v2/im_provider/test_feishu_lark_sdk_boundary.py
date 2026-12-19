@@ -32,8 +32,7 @@ from controllers.console.human_input_v2.providers import (
     FeishuCredentialsInput as FeishuCredentialRequest,
 )
 from controllers.console.human_input_v2.providers import LarkCredentialsInput as LarkCredentialRequest
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -60,6 +59,7 @@ from domain.human_input_v2.im_provider import (
     StaticCardIntent,
     WebhookRequest,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, UserAction
 
 
 @dataclass(slots=True)

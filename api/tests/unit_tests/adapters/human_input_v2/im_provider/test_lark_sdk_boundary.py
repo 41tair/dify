@@ -21,8 +21,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
 from adapters.human_input_v2.im_provider import feishu_lark as adapter_module
 from adapters.human_input_v2.im_provider.feishu_lark import FeishuIMProviderAdapter, LarkIMProviderAdapter
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -47,6 +46,7 @@ from domain.human_input_v2.im_provider import (
     StaticCardIntent,
     WebhookRequest,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
 
 _FIXTURE_PATH = Path(__file__).with_name("fixtures") / "lark" / "sanitized_protocol.json"
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])

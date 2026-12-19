@@ -46,15 +46,7 @@ from adapters.human_input_v2.im_provider.protocols import (
     IMMessaging,
     IMWebhookHandler,
 )
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import (
-    FileInput,
-    FileListInput,
-    MarkdownFragment,
-    ParagraphInput,
-    ResolvedForm,
-    SelectInput,
-)
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -93,6 +85,14 @@ from domain.human_input_v2.im_provider import (
     UnrecognizedIMEvent,
     WebhookRequest,
     WebhookResponse,
+)
+from domain.human_input_v2.resolved_form import (
+    FileInput,
+    FileListInput,
+    MarkdownFragment,
+    ParagraphInput,
+    ResolvedForm,
+    SelectInput,
 )
 
 logger = logging.getLogger(__name__)

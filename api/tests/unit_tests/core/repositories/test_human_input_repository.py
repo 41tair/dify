@@ -38,7 +38,7 @@ from core.workflow.nodes.human_input.entities import (
     HumanInputNodeData,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now
 from models import Account as _human_input_form_repository_impl_Account
 from models import TenantAccountJoin as _human_input_form_repository_impl_TenantAccountJoin
