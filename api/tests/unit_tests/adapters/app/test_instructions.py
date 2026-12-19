@@ -39,6 +39,7 @@ from runtime_contracts.instructions import (
     RuleGeneratePayload,
     RuleStructuredOutputPayload,
 )
+from services.app.instructions import InstructionTargetMissingError
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.helpers.unit.model_factories import make_dataset
 
@@ -107,7 +108,7 @@ def _persist_workflow(database: Session, app: App, *, node_type: str | None) -> 
         app_id=app.id,
         type="workflow",
         version=Workflow.VERSION_DRAFT,
-        graph=json.dumps({"graph": {"nodes": nodes}}),
+        graph=json.dumps({"nodes": nodes}),
         features="{}",
         created_by=str(uuid4()),
         environment_variables=[],
@@ -491,7 +492,7 @@ class TestLlmGeneratorCases:
             model_config_entity: ModelConfig,
         ) -> None:
 
-            with pytest.raises(ValueError, match="App not found"):
+            with pytest.raises(InstructionTargetMissingError, match="App not found"):
                 build_instructions(sessionmaker(bind=database.get_bind())).instruction(
                     RequestContext("req", None, "user", str(uuid4())),
                     InstructionGeneratePayload(
@@ -511,7 +512,7 @@ class TestLlmGeneratorCases:
         ) -> None:
             app = _persist_app(database)
 
-            with pytest.raises(ValueError, match="App not found"):
+            with pytest.raises(InstructionTargetMissingError, match="App not found"):
                 build_instructions(sessionmaker(bind=database.get_bind())).instruction(
                     RequestContext("req", None, "user", str(uuid4())),
                     InstructionGeneratePayload(
@@ -531,7 +532,7 @@ class TestLlmGeneratorCases:
         ) -> None:
             app = _persist_app(database)
 
-            with pytest.raises(ValueError, match="Workflow not found"):
+            with pytest.raises(InstructionTargetMissingError, match="Workflow not found"):
                 build_instructions(sessionmaker(bind=database.get_bind())).instruction(
                     RequestContext("req", None, "user", app.tenant_id),
                     InstructionGeneratePayload(
@@ -634,6 +635,12 @@ class TestLlmGeneratorCases:
             )
 
             assert result == {"modified": "fallback"}
+            expected = (
+                llm_generator_module.LLM_MODIFY_CODE_SYSTEM
+                if node_type == "code"
+                else llm_generator_module.LLM_MODIFY_PROMPT_SYSTEM
+            )
+            assert llm_invocation.call_args.kwargs["prompt_messages"][0].content == expected
 
         def test_instruction_modify_workflow_falls_back_for_unknown_node_type(
             self,
