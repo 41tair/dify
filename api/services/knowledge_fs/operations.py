@@ -11,7 +11,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
-from core.rbac.entities import RBACPermission
+from domain.rbac.permissions import RBACPermission
 
 
 class KnowledgeFSProductPermission(StrEnum):

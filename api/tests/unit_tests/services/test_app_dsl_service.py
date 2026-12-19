@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
-from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from enums import DeploymentEdition
 from models import Account, App, AppMode
 from models.agent import (

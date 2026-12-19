@@ -31,7 +31,7 @@ from controllers.openapi import app_dsl as openapi
 from controllers.openapi._errors import OpenApiErrorFormatter
 from controllers.openapi._models import AppDslImportPayload
 from core.plugin.entities.plugin import PluginDependency, PluginDependencyType
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from enums import DeploymentEdition
 from extensions.ext_redis import redis_client
 from libs.external_api import ExternalApi

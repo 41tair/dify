@@ -12,7 +12,7 @@ from socketio.exceptions import TimeoutError as SocketIOTimeoutError
 from socketio.packet import Packet
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_redis import RedisClientWrapper
 from graphon.file import helpers as file_helpers

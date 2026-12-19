@@ -27,7 +27,7 @@ from core.dify_builder.errors import (
     NotFoundError,
 )
 from core.dify_builder.models import Action, Actor, ConversationItem
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from extensions.application_services.dify_builder_cognition_policy import select_cognition_config
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db

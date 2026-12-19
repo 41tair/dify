@@ -2,11 +2,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, StrEnum, auto
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+
+from domain.rbac.permissions import RBACPermission, ResourceIdentity
+
+
+class AdmissionDecision(Enum):
+    ALLOWED = auto()
+    NO_TARGET = auto()
+    FORBIDDEN = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class LocatedCheck:
+    """A missing identity makes the check inapplicable. Ownership is read only for reached targets."""
+
+    scene: RBACPermission
+    identity: ResourceIdentity | None
+    owner_id: Callable[[str, ResourceIdentity], str | None]
 
 
 class _RBACModel(BaseModel):

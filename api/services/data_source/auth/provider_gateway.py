@@ -17,7 +17,7 @@ from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, PluginDat
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.exc import PluginDaemonError, PluginInvokeError
 from core.plugin.impl.oauth import OAuthHandler
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError

@@ -7,7 +7,6 @@ from typing import Concatenate
 from flask import Response, abort, request
 from werkzeug.exceptions import Forbidden, Unauthorized
 
-from configs import dify_config
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, enforce_rbac_checks
 from controllers.common.wraps import bearer_feature_required
 from controllers.console.admin import admin_required
@@ -23,6 +22,7 @@ from controllers.console.wraps import (
     setup_required,
 )
 from enums.account import AccountStatus, TenantAccountRole
+from extensions.application_services.rbac import rbac_admission
 from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
 from libs.login import (
     current_account_with_tenant,
@@ -149,7 +149,7 @@ def console_account_admission[T, **P, R](
                     raise AccountNotInitializedError()
                 account = signed_in
                 tenant_id = current_tenant_id or ""
-            if allowed_roles is not None and not dify_config.RBAC_ENABLED and account.role not in allowed_roles:
+            if allowed_roles is not None and not rbac_admission.enabled and account.role not in allowed_roles:
                 raise Forbidden()
             if rbac_checks is not None:
                 enforce_rbac_checks(

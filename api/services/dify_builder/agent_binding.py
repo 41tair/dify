@@ -138,7 +138,7 @@ class AgentBindingService:
         publication are checked again in prepare_node under caller ownership.
         """
         from configs import dify_config
-        from core.rbac import RBACPermission, RBACResourceScope
+        from domain.rbac.permissions import RBACPermission, RBACResourceScope
         from services.enterprise.rbac_service import RBACService
 
         if dify_config.RBAC_ENABLED:

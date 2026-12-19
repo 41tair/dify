@@ -21,7 +21,7 @@ from controllers.console.app.error import ProviderNotInitializeError
 from controllers.console.datasets import data_source as data_source_controller
 from controllers.console.datasets.error import IndexingEstimateError
 from core.entities.knowledge_entities import IndexingEstimate
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from enums import DeploymentEdition
 from libs.external_api import ExternalApi
 from libs.login import AccountWithTenant
@@ -396,7 +396,7 @@ def test_integration_management_enforces_workspace_credential_permission(
         calls.append({"tenant_id": tenant_id, "account_id": account_id, **requirement})
         return True
 
-    monkeypatch.setattr("controllers.common.rbac.checks.RBACService.CheckAccess.check", record_access)
+    monkeypatch.setattr("services.enterprise.rbac_service.RBACService.CheckAccess.check", record_access)
 
     list_response = collaborators.client.get("/console/api/data-source/integrates")
     mutation_response = collaborators.client.patch(f"/console/api/data-source/integrates/{BINDING_ID}/enable")

@@ -1,14 +1,12 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Protocol, override, runtime_checkable
 
 from flask import g
 from werkzeug.exceptions import NotFound
 
 from controllers.common.errors import InvalidArgumentError
-from core.rbac import RBACResourceScope
+from domain.rbac.permissions import AppAgentBinding, RBACResourceScope, ResourceIdentity, app_target
 from extensions.ext_application_services import application_services
-from services.entities.app_entities import AppAgentBinding
 
 __all__ = [
     "AgentBehindApp",
@@ -25,12 +23,6 @@ __all__ = [
 ]
 
 _AGENT_BINDING_CACHE_KEY = "_rbac_agent_bindings"
-
-
-@dataclass(frozen=True)
-class ResourceIdentity:
-    scope: RBACResourceScope
-    id: str
 
 
 @runtime_checkable
@@ -50,6 +42,7 @@ def _required(path_args: Mapping[str, object], param: str) -> str:
 
 
 def agent_binding(tenant_id: str, app_id: str) -> AppAgentBinding | None:
+    """Cache positive and negative binding snapshots per workspace and App for this request only."""
     cache: dict[tuple[str, str], AppAgentBinding | None] = g.setdefault(_AGENT_BINDING_CACHE_KEY, {})
     key = (tenant_id, app_id)
     if key not in cache:
@@ -92,29 +85,25 @@ class AgentId(_ParamLocator):
         return application_services().rbac.queries.get_agent_creator(tenant_id, identity.id)
 
 
-class PlainApp(_ParamLocator):
-    scope = RBACResourceScope.APP
+class _AppLocator(_ParamLocator):
     default_param = "app_id"
 
     def locate(self, tenant_id: str, path_args: Mapping[str, object]) -> ResourceIdentity | None:
+        """Read the required App path parameter and project the workspace binding onto the declared scope."""
         app_id = _required(path_args, self.param)
-        if agent_binding(tenant_id, app_id) is not None:
-            return None
-        return ResourceIdentity(self.scope, app_id)
+        return app_target(app_id, agent_binding(tenant_id, app_id), self.scope)
+
+
+class PlainApp(_AppLocator):
+    scope = RBACResourceScope.APP
 
     def owner_id(self, tenant_id: str, identity: ResourceIdentity) -> str | None:
+        """For a plain App return its normal maintainer in this workspace, if any."""
         return application_services().rbac.queries.get_app_maintainer(tenant_id, identity.id)
 
 
-class AgentBehindApp(_ParamLocator):
+class AgentBehindApp(_AppLocator):
     scope = RBACResourceScope.AGENT
-    default_param = "app_id"
-
-    def locate(self, tenant_id: str, path_args: Mapping[str, object]) -> ResourceIdentity | None:
-        binding = agent_binding(tenant_id, _required(path_args, self.param))
-        if binding is None or binding.workflow_only:
-            return None
-        return ResourceIdentity(self.scope, binding.id)
 
     def owner_id(self, tenant_id: str, identity: ResourceIdentity) -> str | None:
         """Return the active standalone Agent's creator in ``tenant_id``, or ``None``.

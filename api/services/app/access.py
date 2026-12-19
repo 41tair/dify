@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from configs import dify_config
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.entities.app_entities import AppListBaseParams
 from services.rbac.contracts import MyPermissionsResponse, ResourceWhitelistResources

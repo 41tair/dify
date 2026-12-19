@@ -53,6 +53,7 @@ from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from domain.plugins.permissions import PluginAction, TenantPluginInstallPermission
 from enums import CloudPlan
 from enums.creator import CreatorUserRole
+from extensions.application_services.rbac import rbac_admission
 from extensions.ext_application_services import application_services
 from models import AppMode
 from models.account import TenantAccountRole
@@ -205,7 +206,7 @@ class CheckRBACPermission(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
-        if not dify_config.RBAC_ENABLED:
+        if not rbac_admission.enabled:
             return
         enforce_rbac_checks(
             tenant_id=load_workspace(ctx).id,
@@ -321,7 +322,7 @@ class CheckWorkspaceRole(Requirement):
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         if subject.caller_role is not CreatorUserRole.ACCOUNT:
             return
-        if dify_config.RBAC_ENABLED:
+        if rbac_admission.enabled:
             return
         if load_workspace_role(ctx) not in self.allowed_roles:
             raise Forbidden("insufficient workspace role")
@@ -333,7 +334,7 @@ class CheckPluginInstallSetting(Requirement):
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
         """For workspace accounts, check the stored policy and load the role only for admins-only installs."""
-        if subject.caller_role is not CreatorUserRole.ACCOUNT or dify_config.RBAC_ENABLED:
+        if subject.caller_role is not CreatorUserRole.ACCOUNT or rbac_admission.enabled:
             return
         load_workspace(ctx)
         setting = application_services().workspaces.plugin_permissions.get_stored_permission(ctx.request_context)

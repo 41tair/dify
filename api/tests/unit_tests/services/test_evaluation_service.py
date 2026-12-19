@@ -32,7 +32,7 @@ from core.evaluation.entities.judgment_entity import JudgmentCondition, Judgment
 from core.evaluation.evaluation_manager import EvaluationManager
 from core.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError, WorkflowTargetError
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult

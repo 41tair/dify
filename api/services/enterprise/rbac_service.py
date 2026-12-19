@@ -6,7 +6,7 @@ from typing import Any, override
 
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.rbac.entities import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from services.enterprise.base import EnterpriseRequest
 from services.rbac.contracts import (
     AccessMatrixItem,

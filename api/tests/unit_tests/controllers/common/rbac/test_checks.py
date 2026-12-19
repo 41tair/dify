@@ -15,16 +15,31 @@ endpoints in ``controllers/console/workspace/rbac.py``), which no AST scan can s
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
+from flask import Flask, request
+from werkzeug.exceptions import Forbidden, NotFound
 
 import controllers.console  # noqa: F401  -- importing the package registers every console route
 import controllers.openapi  # noqa: F401  -- same for the user-scoped OpenAPI routes
-from controllers.common.rbac import RBAC_CHECKS_ATTR, DatasetId, RBACCheck, RBACPermission
+from controllers.common.errors import InvalidArgumentError
+from controllers.common.rbac import (
+    RBAC_CHECKS_ATTR,
+    AgentBehindApp,
+    AgentId,
+    DatasetId,
+    PlainApp,
+    RBACCheck,
+    RBACPermission,
+    Workspace,
+    enforce_rbac_checks,
+    locators,
+)
 from controllers.common.rbac.checks import InvalidRBACCheckError
 from controllers.console import console_ns
 from controllers.openapi import openapi_ns
+from tests.helpers.unit.rbac_fakes import RBACDomain
 
 NAMESPACES = (console_ns, openapi_ns)
 
@@ -142,3 +157,64 @@ def test_guard_reaches_the_generated_rbac_access_endpoints() -> None:
     missing = sorted(_rbac_access_urls() - scanned_urls)
 
     assert not missing, "generated RBAC access routes are not reachable by this guard:\n" + "\n".join(missing)
+
+
+@pytest.fixture
+def admission(
+    monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain, config_overrides: Callable[..., None]
+) -> RBACDomain:
+    """Use composed short-session resource reads and the recording Enterprise transport."""
+    config_overrides(RBAC_ENABLED=True)
+    monkeypatch.setattr(locators, "application_services", lambda: rbac_domain)
+    return rbac_domain
+
+
+# spec: workspace-rbac/legacy-workspace-roles-govern-access-when-rbac-is-disabled
+def test_disabled_rbac_never_resolves_missing_parameters(
+    admission: RBACDomain, config_overrides: Callable[..., None]
+) -> None:
+    """With RBAC off, a missing argument cannot trigger resolution or a remote check."""
+    config_overrides(RBAC_ENABLED=False)
+    enforce_rbac_checks(tenant_id="t", account_id="a", checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())])
+    assert not admission.transport.requests
+
+
+def test_all_targets_are_located_before_permission_checks(admission: RBACDomain) -> None:
+    """An invalid later path must be rejected before even a successful workspace check."""
+    admission.transport.response = {"allowed": True}
+    with pytest.raises(InvalidArgumentError, match="Missing source_id in request path"):
+        enforce_rbac_checks(
+            tenant_id="t",
+            account_id="a",
+            checks=[
+                RBACCheck(RBACPermission.APP_EDIT, Workspace()),
+                RBACCheck(RBACPermission.AGENT_EDIT, AgentId("source_id")),
+            ],
+        )
+    assert not admission.transport.requests
+
+
+def test_applicability_is_distinct_from_denial(app: Flask, admission: RBACDomain) -> None:
+    """An unbound app has no Agent target, while denied applicable checks are forbidden."""
+    admission.transport.response = {"allowed": False}
+    with app.test_request_context():
+        request.view_args = {"app_id": "wrong", "agent_id": "other"}
+        agent = RBACCheck(RBACPermission.AGENT_EDIT, AgentBehindApp())
+        with pytest.raises(NotFound):
+            enforce_rbac_checks(tenant_id="t", account_id="a", checks=[agent])
+        assert not admission.transport.requests
+        with pytest.raises(Forbidden):
+            enforce_rbac_checks(
+                tenant_id="t",
+                account_id="a",
+                path_args={"app_id": "explicit"},
+                checks=[
+                    agent,
+                    RBACCheck(RBACPermission.APP_EDIT, PlainApp()),
+                    RBACCheck(RBACPermission.AGENT_EDIT, AgentId()),
+                ],
+            )
+    assert [call.json for call in admission.transport.requests] == [
+        {"tenant_id": "t", "account_id": "a", "scene": "app_edit", "resource_type": "app", "resource_id": "explicit"},
+        {"tenant_id": "t", "account_id": "a", "scene": "agent_edit", "resource_type": "agent", "resource_id": "other"},
+    ]

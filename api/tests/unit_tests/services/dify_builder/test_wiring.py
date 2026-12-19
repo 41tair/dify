@@ -13,7 +13,7 @@ from werkzeug.exceptions import Forbidden
 from core.dify_builder.contract import RunStatus
 from core.dify_builder.errors import NotFoundError
 from core.dify_builder.models import Actor
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import AppAgentBinding, RBACPermission, RBACResourceScope
 from models import TenantAccountRole
 from models.account import TenantAccountJoin
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
@@ -22,7 +22,6 @@ from models.model import App, AppMode
 from services.dify_builder import wiring
 from services.dify_builder.service import AppAccess, SessionView
 from services.enterprise.rbac_service import RBACService
-from services.entities.app_entities import AppAgentBinding
 from services.rbac.resource_queries import ResourceQueryService
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.unit_tests.installed_spies import installed_mock

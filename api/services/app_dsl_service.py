@@ -25,7 +25,6 @@ from core.app.app_config.features.suggested_questions_after_answer.manager impor
 from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 from core.file import remote_fetcher
 from core.plugin.entities.plugin import PluginDependency
-from core.rbac import RBACPermission, RBACResourceScope
 from core.workflow.llm_environment_variable import (
     LLMEnvironmentVariable,
     parse_llm_model_selector,
@@ -34,6 +33,7 @@ from core.workflow.llm_environment_variable import (
 )
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents

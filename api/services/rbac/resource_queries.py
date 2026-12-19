@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from services.entities.app_entities import AppAgentBinding
+from domain.rbac.permissions import AppAgentBinding
 from services.rbac.ports import ResourceMaintainers
 
 

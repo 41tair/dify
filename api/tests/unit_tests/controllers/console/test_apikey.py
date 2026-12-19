@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from controllers.console import apikey, flask_admission, wraps
 from controllers.console.agent import roster
 from controllers.console.datasets import datasets
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from enums import DeploymentEdition
 from extensions.application_services.datasets import build_dataset_dependencies
 from extensions.application_services.knowledge import build_dataset_api_key_service
@@ -229,7 +229,8 @@ def test_rbac_admission_controls_service_access(
     permission: RBACPermission,
     allowed: bool,
 ) -> None:
-    from controllers.common.rbac import checks, locators
+    from controllers.common.rbac import locators
+    from services.enterprise.rbac_service import RBACService
 
     app, keys, account = keys_app
     account.role = TenantAccountRole.NORMAL
@@ -239,7 +240,7 @@ def test_rbac_admission_controls_service_access(
     monkeypatch.setattr(locators.DatasetId, "owner_id", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(locators.AgentId, "owner_id", lambda *_args, **_kwargs: None)
     check = Mock(return_value=allowed)
-    monkeypatch.setattr(checks.RBACService.CheckAccess, "check", check)
+    monkeypatch.setattr(RBACService.CheckAccess, "check", check)
 
     response = app.test_client().get(f"/{kind}/{RESOURCE_ID}")
 

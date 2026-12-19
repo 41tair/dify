@@ -19,7 +19,7 @@ from controllers.common.schema import (
 )
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
-from core.rbac import RBACPermission
+from domain.rbac.permissions import RBACPermission
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response

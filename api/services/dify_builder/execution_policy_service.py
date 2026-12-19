@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.dify_builder.models import Actor
-from core.rbac import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from runtime_contracts.builder.execution import (
     BuilderExecutionPolicyError,
 )

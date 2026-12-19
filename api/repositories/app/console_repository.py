@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.public_runtime import published_app_filter
+from domain.rbac.permissions import AppAgentBinding
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
@@ -81,7 +82,6 @@ from services.entities.app_entities import (
     RECENT_APP_MODES,
     SUPPORTED_APP_TYPES,
     AgentAppPublicationCounts,
-    AppAgentBinding,
     AppChange,
     AppCreationSettings,
     AppDeletion,

@@ -18,8 +18,8 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate, setup_required
 from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
-from core.rbac import RBACPermission
 from core.tools.entities.common_entities import I18nObject
+from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
