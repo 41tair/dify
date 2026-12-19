@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Never
 
 import pytest
-from sqlalchemy import event, Engine
+from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import sign_preview_query, verify_tool_file_signature

@@ -19,8 +19,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
 from adapters.files.tool_file_manager import ToolFileManager
-from repositories.file.tool_file_repository import create_tool_file
-from services.entities.file_access import StoredToolFile
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from extensions.storage.opendal_storage import OpenDALStorage
@@ -57,8 +55,10 @@ from models.skill import (
 )
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
+from repositories.file.tool_file_repository import create_tool_file
 from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
 from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError, validate_skill_name
+from services.entities.file_access import StoredToolFile
 from services.skill_management_service import (
     SkillAssistAttachmentPayload,
     SkillAssistDraftOperationPayload,
@@ -1734,7 +1734,7 @@ def test_publish_archive_contains_synced_skill_md() -> None:
             file_binary: bytes,
             mimetype: str,
             filename: str | None = None,
-        ) -> ToolFile:
+        ) -> StoredToolFile:
             captured["archive"] = file_binary
             return super().create_file_by_raw(
                 user_id=user_id,
@@ -1776,7 +1776,7 @@ def test_list_versions_includes_publisher_name_and_version_detail_files() -> Non
             file_binary: bytes,
             mimetype: str,
             filename: str | None = None,
-        ) -> ToolFile:
+        ) -> StoredToolFile:
             captured["archive"] = file_binary
             return super().create_file_by_raw(
                 user_id=user_id,
@@ -2602,7 +2602,7 @@ def test_duplicate_skill_copies_current_draft_without_history() -> None:
             file_binary: bytes,
             mimetype: str,
             filename: str | None = None,
-        ) -> ToolFile:
+        ) -> StoredToolFile:
             captured["archive"] = file_binary
             return super().create_file_by_raw(
                 user_id=user_id,
@@ -3026,7 +3026,7 @@ def test_publish_and_export_include_binary_tool_files() -> None:
             file_binary: bytes,
             mimetype: str,
             filename: str | None = None,
-        ) -> ToolFile:
+        ) -> StoredToolFile:
             captured["archive"] = file_binary
             return super().create_file_by_raw(
                 user_id=user_id,
@@ -3092,7 +3092,7 @@ def test_restore_version_replaces_draft_without_publishing() -> None:
             file_binary: bytes,
             mimetype: str,
             filename: str | None = None,
-        ) -> ToolFile:
+        ) -> StoredToolFile:
             captured.append(file_binary)
             return super().create_file_by_raw(
                 user_id=user_id,
@@ -4247,7 +4247,7 @@ def test_overwrite_failure_after_upload_keeps_reused_files(
     assert _draft_tool_file_ids(skill_id) == {"assets/logo.png": logo_id}
 
 
-def _stored_tool_file(manager: _FakeToolFileManager, payload: bytes, *, tenant_id: str = TENANT) -> ToolFile:
+def _stored_tool_file(manager: _FakeToolFileManager, payload: bytes, *, tenant_id: str = TENANT) -> StoredToolFile:
     return manager.create_file_by_raw(
         user_id=USER, tenant_id=tenant_id, conversation_id=None, file_binary=payload, mimetype="image/png"
     )
