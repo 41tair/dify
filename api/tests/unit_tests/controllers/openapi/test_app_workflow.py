@@ -5,6 +5,7 @@ from io import BytesIO
 from typing import Protocol, cast, runtime_checkable
 
 import pytest
+from blinker import Signal
 from flask import Flask
 from pydantic import ValidationError
 from sqlalchemy import event, select
@@ -13,6 +14,7 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, HTTPException, NotFound
 
 from adapters.workflow.authoring import WorkflowDraftOperations
+from constants import HIDDEN_VALUE
 from controllers.common.errors import PaidPlanRequiredError
 from controllers.openapi import app_release, app_workflow
 from controllers.openapi._errors import (
@@ -52,13 +54,14 @@ from controllers.openapi.app_workflow import (
 )
 from controllers.openapi.auth.admission import AppCallerContext
 from core.helper import encrypter
+from enums.account import TenantAccountRole
 from enums.creator import CreatorUserRole
 from events.app_event import app_draft_workflow_was_synced
 from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.variables import SecretVariable, StringVariable, VariableBase
 from machinery.context import RequestContext
-from models.account import Account
+from models.account import Account, TenantAccountJoin
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
@@ -76,6 +79,7 @@ from services.workflow_test_credentials import (
     TestCredentialState,
     TestCredentialStatus,
 )
+from tests.helpers.unit.model_factories import make_tenant
 from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec
 
 WORKSPACE_ID = "00000000-0000-4000-8000-000000000001"
@@ -128,7 +132,8 @@ def ctx(sqlite_session: Session) -> AppCallerContext:
     )
     actor = Account(name="tester", email="tester@example.com")
     actor.id = ACCOUNT_ID
-    sqlite_session.add_all([app, actor])
+    membership = TenantAccountJoin(tenant_id=WORKSPACE_ID, account_id=ACCOUNT_ID, role=TenantAccountRole.EDITOR)
+    sqlite_session.add_all([app, actor, make_tenant(tenant_id=WORKSPACE_ID), membership])
     sqlite_session.commit()
     return AppCallerContext(
         tenant_id=WORKSPACE_ID,
@@ -189,7 +194,9 @@ def test_run_list_hints_the_next_cursor() -> None:
     assert hint.input == {"app_id": "app-1", "limit": 1, "triggered_from": "debugging", "last_id": "run-1"}
 
 
+@pytest.mark.parametrize("mask", [encrypter.full_mask_token(), HIDDEN_VALUE])
 def test_set_env_rejects_mask_for_unknown_id(
+    mask: str,
     app: Flask,
     ctx: AppCallerContext,
     sqlite_session: Session,
@@ -198,7 +205,7 @@ def test_set_env_rejects_mask_for_unknown_id(
     literal mask into the draft (the bug: it silently succeeded, storing `[__HIDDEN__]`)."""
     draft = _add_draft(sqlite_session)
 
-    body = EnvVariableSetPayload(name="KEY", value_type="secret", value=encrypter.full_mask_token())
+    body = EnvVariableSetPayload(name="KEY", value_type="secret", value=mask)
     api = AppEnvItemApi()
     with app.test_request_context("/openapi/v1/apps/app-1/env/unknown-id", method="PUT"):
         with pytest.raises(SecretMaskUnknownId):
@@ -207,7 +214,9 @@ def test_set_env_rejects_mask_for_unknown_id(
     assert _env(sqlite_session, draft) == []
 
 
+@pytest.mark.parametrize("mask", [encrypter.full_mask_token(), HIDDEN_VALUE])
 def test_set_env_accepts_mask_for_a_stored_secret(
+    mask: str,
     app: Flask,
     ctx: AppCallerContext,
     sqlite_session: Session,
@@ -216,7 +225,7 @@ def test_set_env_accepts_mask_for_a_stored_secret(
     stored = SecretVariable(id="s-1", name="KEY", value="plain", selector=["env", "KEY"])
     draft = _add_draft(sqlite_session, environment_variables=[stored])
 
-    body = EnvVariableSetPayload(name="KEY", value_type="secret", value=encrypter.full_mask_token())
+    body = EnvVariableSetPayload(name="KEY", value_type="secret", value=mask)
     api = AppEnvItemApi()
     with app.test_request_context("/openapi/v1/apps/app-1/env/s-1", method="PUT"):
         cast(_EndpointView, api.put).__handler__(api, ctx, "app-1", "s-1", body=body)
@@ -280,7 +289,9 @@ def test_invalid_variable_rolls_back_without_replacing_the_existing_value(
     assert _env(sqlite_session, draft) == [("existing", "old", StringVariable)]
 
 
+@pytest.mark.parametrize("mask", [encrypter.full_mask_token(), HIDDEN_VALUE])
 def test_set_env_rejects_the_mask_as_a_plain_value(
+    mask: str,
     app: Flask,
     ctx: AppCallerContext,
     sqlite_session: Session,
@@ -290,7 +301,7 @@ def test_set_env_rejects_the_mask_as_a_plain_value(
     stored = SecretVariable(id="s-1", name="KEY", value="plain", selector=["env", "KEY"])
     draft = _add_draft(sqlite_session, environment_variables=[stored])
 
-    body = EnvVariableSetPayload(name="KEY", value_type="string", value=encrypter.full_mask_token())
+    body = EnvVariableSetPayload(name="KEY", value_type="string", value=mask)
     api = AppEnvItemApi()
     with app.test_request_context("/openapi/v1/apps/app-1/env/s-1", method="PUT"):
         with pytest.raises(SecretMaskNotSecret):
@@ -533,6 +544,22 @@ def test_node_run_payloads_take_files_as_multipart_parts() -> None:
     assert file_fields(AdvancedChatNodeRunPayload) == {"files"}
 
 
+def test_revoked_member_cannot_upload_node_files(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, ctx: AppCallerContext
+) -> None:
+    """Membership can disappear between app admission and preparation of the draft."""
+    _add_draft(sqlite_session, graph=_code_node_graph("n1"))
+    sqlite_session.delete(sqlite_session.scalars(select(TenantAccountJoin)).one())
+    sqlite_session.commit()
+
+    def unexpected_upload(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("file upload after membership was revoked")
+
+    monkeypatch.setattr(app_workflow, "merge_files", unexpected_upload)
+    with pytest.raises(NotFound, match="account not found"):
+        run_draft_node(ctx, "n1", inputs={}, query="", files={"doc": _upload_part()})
+
+
 @pytest.mark.parametrize("with_files", [True, False])
 def test_run_draft_node_closes_read_before_consuming_inputs(
     monkeypatch: pytest.MonkeyPatch,
@@ -608,6 +635,86 @@ def _branch_skipping_graph() -> str:
     )
 
 
+@pytest.fixture
+def publication(
+    sqlite_session: Session,
+    service: WorkflowService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> WorkflowService:
+    """Use a real publishable draft and isolate only the external receivers."""
+    graph: dict[str, object] = {
+        "nodes": [{"id": "end", "data": {"type": "end", "outputs": [{"variable": "score"}]}}],
+        "edges": [],
+    }
+    _add_draft(sqlite_session, graph=json.dumps(graph))
+    monkeypatch.setattr("services.workflow_service.app_published_workflow_was_updated", Signal())
+    return service
+
+
+def test_publish_preflight_closes_reads_before_credentials(
+    app: Flask,
+    ctx: AppCallerContext,
+    publication: WorkflowService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Return the ID and metadata of the version activated by this request."""
+    readers: list[Session] = []
+    checked: list[str] = []
+
+    def record_reader(session: Session, *_args: object) -> None:
+        readers.append(session)
+
+    def validate(draft: Workflow) -> None:
+        assert readers
+        assert not any(reader.in_transaction() for reader in readers)
+        checked.append(draft.app_id)
+
+    monkeypatch.setattr(publication, "_validate_publish_tool_credentials", validate)
+    event.listen(sqlite_session_factory, "after_begin", record_reader)
+    api = AppPublishApi()
+    try:
+        with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
+            body = PublishPayload(marked_name="v2", marked_comment="Note")
+            response = cast(PublishResponse, cast(_EndpointView, api.post).__handler__(api, ctx, APP_ID, body=body))
+    finally:
+        event.remove(sqlite_session_factory, "after_begin", record_reader)
+    assert checked == [APP_ID]
+    with sqlite_session_factory() as session:
+        owner = session.get(App, APP_ID)
+        version = session.get(Workflow, response.version_id)
+        assert owner is not None
+        assert version is not None
+        assert owner.workflow_id == version.id
+        assert (version.marked_name, version.marked_comment, version.created_by) == ("v2", "Note", ACCOUNT_ID)
+        assert version.version_number == 1
+
+
+def test_publish_rechecks_membership_after_credentials(
+    app: Flask,
+    ctx: AppCallerContext,
+    publication: WorkflowService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """A revocation committed during preflight must prevent both version creation and activation."""
+
+    def revoke(_draft: Workflow) -> None:
+        with sqlite_session_factory.begin() as writer:
+            writer.delete(writer.scalars(select(TenantAccountJoin)).one())
+
+    monkeypatch.setattr(publication, "_validate_publish_tool_credentials", revoke)
+    api = AppPublishApi()
+    with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
+        with pytest.raises(NotFound, match="account not found"):
+            cast(_EndpointView, api.post).__handler__(api, ctx, APP_ID, body=PublishPayload())
+    with sqlite_session_factory() as session:
+        owner = session.get(App, APP_ID)
+        assert owner is not None
+        assert owner.workflow_id is None
+        assert session.scalars(select(Workflow)).one().version == Workflow.VERSION_DRAFT
+
+
 def _published_version(graph: str) -> Workflow:
     version = _workflow(version=Workflow.version_from_datetime(datetime(2026, 10, 1, 12, 0, 0)), graph=graph)
     version.id = VERSION_ID
@@ -621,16 +728,16 @@ def test_publish_points_the_app_at_the_new_version(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     ctx: AppCallerContext,
-    service: WorkflowService,
+    publication: WorkflowService,
     graph: str,
 ) -> None:
     publishes: list[dict[str, object]] = []
 
-    def publish_workflow(**kwargs: object) -> Workflow:
+    def stage_publication(**kwargs: object) -> Workflow:
         publishes.append(kwargs)
         return _published_version(graph)
 
-    monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    monkeypatch.setattr(publication, "stage_publication", stage_publication)
 
     api = AppPublishApi()
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
@@ -649,9 +756,11 @@ def test_publish_warns_about_references_to_a_skipped_branch(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     ctx: AppCallerContext,
-    service: WorkflowService,
+    publication: WorkflowService,
 ) -> None:
-    monkeypatch.setattr(service, "publish_workflow", lambda **_kwargs: _published_version(_branch_skipping_graph()))
+    monkeypatch.setattr(
+        publication, "stage_publication", lambda **_kwargs: _published_version(_branch_skipping_graph())
+    )
 
     api = AppPublishApi()
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
@@ -668,13 +777,13 @@ def test_publish_refusal_is_a_bad_request(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     ctx: AppCallerContext,
-    service: WorkflowService,
+    publication: WorkflowService,
 ) -> None:
 
-    def publish_workflow(**_kwargs: object) -> Workflow:
+    def stage_publication(**_kwargs: object) -> Workflow:
         raise ValueError("Node l (llm): Missing provider or model configuration")
 
-    monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    monkeypatch.setattr(publication, "stage_publication", stage_publication)
 
     api = AppPublishApi()
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
@@ -697,16 +806,16 @@ def test_publish_refusal_names_the_end_user_auth_mutual_exclusion(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     ctx: AppCallerContext,
-    service: WorkflowService,
+    publication: WorkflowService,
     raised: ValueError,
     expected: type[OpenApiError],
 ) -> None:
     """Both publish-time EndUser restrictions answer with their own code and a way out."""
 
-    def publish_workflow(**_kwargs: object) -> Workflow:
+    def stage_publication(**_kwargs: object) -> Workflow:
         raise raised
 
-    monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    monkeypatch.setattr(publication, "stage_publication", stage_publication)
     api = AppPublishApi()
 
     endpoint_view: object = type(api).post
@@ -727,15 +836,15 @@ def test_publish_evaluator_maps_evaluation_denial(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     ctx: AppCallerContext,
-    service: WorkflowService,
+    publication: WorkflowService,
     service_error: type[Exception],
     http_error: type[HTTPException],
 ) -> None:
 
-    def publish_workflow(**_kwargs: object) -> Workflow:
+    def stage_publication(**_kwargs: object) -> Workflow:
         raise service_error()
 
-    monkeypatch.setattr(service, "publish_workflow", publish_workflow)
+    monkeypatch.setattr(publication, "stage_publication", stage_publication)
     api = AppPublishApi()
 
     endpoint_view: object = type(api).post

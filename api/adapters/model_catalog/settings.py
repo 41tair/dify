@@ -1,5 +1,6 @@
 """Resolve the tenant runtime before applying provider-specific changes."""
 
+import logging
 from collections.abc import Sequence
 
 from sqlalchemy.orm import Session, sessionmaker
@@ -9,9 +10,11 @@ from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider import ProviderType
 from repositories.model_provider.configuration import ProviderSettingsRepository
-from repositories.model_provider.defaults import ModelDefaultsRepository
+from repositories.model_provider.defaults import ModelDefaultsRepository, load_saved_default_model
 from runtime_contracts.provider_entities import DefaultModelSetting
 from services.errors.app_model_config import ProviderNotFoundError
+
+logger = logging.getLogger(__name__)
 
 
 class ProviderCommands:
@@ -283,6 +286,27 @@ class ProviderCommands:
         """
         provider_configuration = self._get_provider_configuration(tenant_id, provider)
         provider_configuration.delete_custom_model(model_type=ModelType(model_type), model=model)
+
+    def initialize_default_llm(self, tenant_id: str) -> None:
+        """Discover the first active LLM outside transactions only when onboarding needs a default."""
+        if load_saved_default_model(self._sessions, tenant_id, ModelType.LLM) is not None:
+            return
+        manager = self._get_provider_manager(tenant_id)
+        configurations = manager.get_configurations(tenant_id)
+        available_models = configurations.get_models(model_type=ModelType.LLM, only_active=True)
+        if not available_models:
+            logger.info("No active LLM available for default model initialization, tenant_id: %s", tenant_id)
+            return
+
+        model = available_models[0]
+        store = ModelDefaultsRepository(manager, self._sessions)
+        if store.initialize_default_llm(tenant_id, model.provider.provider, model.model):
+            logger.info(
+                "Initialized default LLM for tenant %s: provider=%s model=%s",
+                tenant_id,
+                model.provider.provider,
+                model.model,
+            )
 
     def update_default_model_of_model_type(self, tenant_id: str, model_type: str, provider: str, model: str):
         """

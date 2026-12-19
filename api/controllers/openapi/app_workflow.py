@@ -68,6 +68,7 @@ from services.workflow.authoring import (
     SecretMaskTypeError,
     UnknownMaskedSecretError,
 )
+from services.workflow.publication_contracts import PublishVersion
 from services.workflow.run_queries import WorkflowRunListArgs, WorkflowRunSnapshot
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
@@ -196,8 +197,10 @@ class AppPublishApi(Resource):
     )
     def post(self, ctx: AppCallerContext, app_id: str, *, body: PublishPayload):
         try:
-            version = application_services().workflow_authoring.publish(
-                ctx, ctx.caller_id, body.marked_name, body.marked_comment
+            version = application_services().workflow_publication.publish(
+                ctx,
+                ctx.caller_id,
+                PublishVersion(marked_name=body.marked_name, marked_comment=body.marked_comment, evaluation=False),
             )
         except ConsoleAppNotFoundError as exc:
             raise NotFound(str(exc)) from exc

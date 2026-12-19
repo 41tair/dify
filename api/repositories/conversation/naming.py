@@ -17,17 +17,21 @@ def _target_conversation(target: FirstMessageNameTarget) -> Select[tuple[Convers
             Conversation.app_id == target.app_id,
             App.tenant_id == target.tenant_id,
             Conversation.mode != AppMode.COMPLETION,
+            Conversation.is_deleted.is_(False),
         )
     )
 
 
-def can_name_conversation(session: Session, target: FirstMessageNameTarget) -> bool:
-    """Reject missing apps, foreign workspaces and completions before consulting the cache or a provider."""
-    return session.scalar(_target_conversation(target).with_only_columns(Conversation.id)) is not None
+def read_initial_name(session: Session, target: FirstMessageNameTarget) -> str | None:
+    """Snapshot a live conversation's title before consulting the cache or a provider."""
+    query = _target_conversation(target).with_only_columns(Conversation.name)
+    if target.web_end_user_id is not None:
+        query = query.where(Conversation.from_end_user_id == target.web_end_user_id)
+    return session.scalar(query)
 
 
-def save_initial_name(session: Session, target: FirstMessageNameTarget, name: str) -> None:
-    """Fence Web ownership before any snapshot reads and recheck app membership in the write transaction."""
+def save_initial_name(session: Session, target: FirstMessageNameTarget, name: str, *, expected_name: str) -> None:
+    """Fence Web ownership and preserve a title that changed during external calls."""
     if target.web_end_user_id is not None:
         require_web_message_access(
             session,
@@ -36,6 +40,6 @@ def save_initial_name(session: Session, target: FirstMessageNameTarget, name: st
             end_user_id=target.web_end_user_id,
             conversation_id=target.conversation_id,
         )
-    conversation = session.scalar(_target_conversation(target))
-    if conversation is not None:
+    conversation = session.scalar(_target_conversation(target).with_for_update(of=Conversation))
+    if conversation is not None and conversation.name == expected_name:
         conversation.name = name

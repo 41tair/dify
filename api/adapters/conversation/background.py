@@ -19,7 +19,7 @@ from core.app.entities.app_invoke_entities import (
 from enums.app import AppMode
 from extensions.ext_redis import redis_client
 from libs import session_factory
-from repositories.conversation.naming import can_name_conversation, save_initial_name
+from repositories.conversation.naming import read_initial_name, save_initial_name
 from repositories.conversation_access import ConversationAccessDeniedError
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.web_execution import EndUserBusyError
@@ -75,7 +75,8 @@ def name_first_message(
     """Release the initial read before external I/O and discard late titles after an ownership change."""
     with flask_app.app_context():
         with session_factory.create_session() as session:
-            if not can_name_conversation(session, target):
+            initial_name = read_initial_name(session, target)
+            if initial_name is None:
                 return
 
         query_hash = hashlib.md5(query.encode()).hexdigest()[:16]
@@ -99,7 +100,7 @@ def name_first_message(
                 name = query[:47] + "..." if len(query) > 50 else query
         try:
             with session_factory.create_session() as session, session.begin():
-                save_initial_name(session, target, name)
+                save_initial_name(session, target, name, expected_name=initial_name)
         except (ConversationAccessDeniedError, EndUserBusyError):
             logger.info(
                 "Discarded title after conversation ownership changed, conversation_id=%s", target.conversation_id

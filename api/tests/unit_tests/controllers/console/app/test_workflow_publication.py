@@ -19,9 +19,11 @@ from controllers.console.app.error import DraftWorkflowNotSync, TriggerNodeLimit
 from controllers.console.error import PaidPlanRequiredError
 from core.helper import encrypter
 from enums import CloudPlan, DeploymentEdition, WorkflowKind
+from enums.account import TenantAccountRole
 from enums.app import AppMode
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext, RequestContext
+from models.account import TenantAccountJoin
 from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.model import App, AppModelConfig
 from models.workflow import Workflow
@@ -31,7 +33,7 @@ from services.errors.billing import BillingError
 from services.feature_service import FeatureService
 from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
-from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
 _CONTEXT = RequestContext("request", None, "account-1", "tenant-1")
 _APP = AppRequestContext(tenant_id="tenant-1", app_id="app-1")
@@ -56,7 +58,15 @@ def publication(
     monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
     with sqlite_session_factory.begin() as session:
         session.add_all(
-            [make_account(), make_app(mode=AppMode.WORKFLOW), make_workflow(workflow_id="draft", graph=_GRAPH)]
+            [
+                make_account(),
+                make_tenant(),
+                TenantAccountJoin(
+                    tenant_id=_APP.tenant_id, account_id=_CONTEXT.account_id, role=TenantAccountRole.EDITOR
+                ),
+                make_app(mode=AppMode.WORKFLOW),
+                make_workflow(workflow_id="draft", graph=_GRAPH),
+            ]
         )
     return signal
 

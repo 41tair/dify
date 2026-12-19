@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Protocol
 
 from pydantic import BaseModel
@@ -49,13 +48,6 @@ class EnvironmentValue:
 
 
 @dataclass(frozen=True, slots=True)
-class PublishedDraft:
-    version_id: str
-    created_at: datetime
-    warning: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class PreparedNode:
     """Run exactly the draft inspected before local files are uploaded."""
 
@@ -89,7 +81,6 @@ class WorkflowAuthoring:
     schema_for: Callable[[str], tuple[str, type[BaseModel]] | None]
     defaults_for: Callable[[str], Mapping[str, object]]
     complete: Callable[[type[BaseModel], Mapping[str, Any]], dict[str, Any]]
-    publish: Callable[[AppRequestContext, str, str, str], PublishedDraft]
     secret_mask: str
     hidden_value: str
     value_type: Callable[[VariableBase], str]
@@ -129,14 +120,12 @@ class WorkflowAuthoring:
 
         def edit(current: Sequence[VariableBase]) -> list[VariableBase]:
             mapping = {**values, "id": env_id}
-            if mapping["value"] == self.secret_mask:
+            if mapping["value"] in (self.secret_mask, self.hidden_value):
                 if mapping["value_type"] != "secret":
                     raise SecretMaskTypeError()
                 mapping["value"] = self.hidden_value
-            if mapping["value"] == self.hidden_value and not any(
-                variable.id == env_id and isinstance(variable, SecretVariable) for variable in current
-            ):
-                raise UnknownMaskedSecretError()
+                if not any(variable.id == env_id and isinstance(variable, SecretVariable) for variable in current):
+                    raise UnknownMaskedSecretError()
             try:
                 variable = self.build_variable(mapping)
             except VariableError as exc:

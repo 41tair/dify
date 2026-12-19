@@ -25,12 +25,14 @@ class PublishVersion:
 class PublishedVersion:
     created_at: datetime
     graph: str
+    version_id: str
 
 
 @dataclass(frozen=True, slots=True)
 class PublishReceipt:
     created_at: datetime
     warning: str | None
+    version_id: str
 
 
 @dataclass(frozen=True, slots=True)

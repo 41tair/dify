@@ -1,5 +1,4 @@
 from collections.abc import Callable, Sequence
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -8,6 +7,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.model_catalog.settings import ProviderCommands
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     FetchFrom,
@@ -86,13 +86,25 @@ def _build_available_llm(model: str) -> ModelWithProviderEntity:
     )
 
 
+@pytest.fixture
+def onboarding(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> tuple[ProviderCommands, _RecordingProviderManager, _RecordingConfigurations]:
+    """Use the injected database for onboarding and keep model discovery local."""
+    commands = ProviderCommands(sqlite_session_factory)
+    configurations = _RecordingConfigurations()
+    manager = _RecordingProviderManager(configurations)
+    monkeypatch.setattr(commands, "_get_provider_manager", lambda _tenant_id: manager)
+    return commands, manager, configurations
+
+
 class TestModelProviderServiceCases:
     @staticmethod
     @pytest.mark.parametrize("has_active_models", [True, False])
     def test_initialize_default_llm_selects_first_active_model_once(
         sqlite_session: Session,
         has_active_models: bool,
-        monkeypatch: pytest.MonkeyPatch,
+        onboarding: tuple[ProviderCommands, _RecordingProviderManager, _RecordingConfigurations],
     ) -> None:
         sqlite_session.add_all(
             [
@@ -111,12 +123,12 @@ class TestModelProviderServiceCases:
             ]
         )
         sqlite_session.commit()
-        service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
+        commands, _manager, configurations = onboarding
         models = [_build_available_llm("gpt-4o-mini"), _build_available_llm("gpt-4o")] if has_active_models else []
         configurations.models = models
 
-        service.initialize_default_llm("tenant-1")
-        service.initialize_default_llm("tenant-1")
+        commands.initialize_default_llm("tenant-1")
+        commands.initialize_default_llm("tenant-1")
 
         expected_defaults = {
             ("other-tenant", ModelType.LLM, "other", "other-model"),
@@ -141,7 +153,8 @@ class TestModelProviderServiceCases:
 
     @staticmethod
     def test_initialize_default_llm_preserves_existing_selection(
-        sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+        sqlite_session: Session,
+        onboarding: tuple[ProviderCommands, _RecordingProviderManager, _RecordingConfigurations],
     ) -> None:
         saved_default = TenantDefaultModel(
             tenant_id="tenant-1",
@@ -151,9 +164,9 @@ class TestModelProviderServiceCases:
         )
         sqlite_session.add(saved_default)
         sqlite_session.commit()
-        service, manager, _configurations = _create_service_with_fake_manager(monkeypatch)
+        commands, manager, _configurations = onboarding
 
-        service.initialize_default_llm("tenant-1")
+        commands.initialize_default_llm("tenant-1")
 
         assert manager.get_configurations_calls == []
         sqlite_session.refresh(saved_default)
@@ -168,9 +181,9 @@ class TestModelProviderServiceCases:
         sqlite_session: Session,
         sqlite_engine: Engine,
         selection_time: str,
-        monkeypatch: pytest.MonkeyPatch,
+        onboarding: tuple[ProviderCommands, _RecordingProviderManager, _RecordingConfigurations],
     ) -> None:
-        service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
+        commands, _manager, configurations = onboarding
         selected = False
 
         def save_selection() -> None:
@@ -212,7 +225,7 @@ class TestModelProviderServiceCases:
 
         event.listen(sqlite_engine, "before_cursor_execute", select_before_insert)
         try:
-            service.initialize_default_llm("tenant-1")
+            commands.initialize_default_llm("tenant-1")
         finally:
             event.remove(sqlite_engine, "before_cursor_execute", select_before_insert)
 
@@ -226,9 +239,11 @@ class TestModelProviderServiceCases:
 
     @staticmethod
     def test_initialize_default_llm_propagates_database_failure(
-        sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+        sqlite_session: Session,
+        sqlite_engine: Engine,
+        onboarding: tuple[ProviderCommands, _RecordingProviderManager, _RecordingConfigurations],
     ) -> None:
-        service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
+        commands, _manager, configurations = onboarding
         configurations.models = [_build_available_llm("gpt-4o-mini")]
         with sqlite_engine.begin() as connection:
             connection.exec_driver_sql(
@@ -237,7 +252,7 @@ class TestModelProviderServiceCases:
             )
 
         with pytest.raises(IntegrityError, match="default model write rejected"):
-            service.initialize_default_llm("tenant-1")
+            commands.initialize_default_llm("tenant-1")
 
         assert sqlite_session.query(TenantDefaultModel).count() == 0
 
@@ -265,12 +280,7 @@ class TestModelProviderServiceCases:
             self, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
         ) -> None:
             service, _manager, configurations = _create_service_with_fake_manager(monkeypatch)
-            configurations.models = [
-                SimpleNamespace(
-                    model="gpt-4o",
-                    provider=SimpleNamespace(provider="langgenius/openai/openai"),
-                )
-            ]
+            configurations.models = [_build_available_llm("gpt-4o")]
 
             result = service.get_default_model_selection("tenant-1", ModelType.LLM, session=sqlite_session)
 
