@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,7 +22,7 @@ from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from events.app_event import app_draft_workflow_was_synced
 from extensions.ext_application_services import ApplicationServices
 from fields.workflow_version_fields import PipelineVariableResponse, WorkflowResponse, WorkflowResponseSource
-from graphon.variables import SecretVariable, StringVariable
+from graphon.variables import SecretVariable, StringVariable, VariableBase
 from graphon.variables.variables import RAGPipelineVariable
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account
@@ -33,8 +34,11 @@ from models.workflow import Workflow, WorkflowType
 def _identity_workflow_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep variable serialization focused on ORM behavior, not the external key provider."""
 
-    monkeypatch.setattr(encrypter, "encrypt_token", lambda *, tenant_id, token: token)
-    monkeypatch.setattr(encrypter, "decrypt_token", lambda *, tenant_id, token: token)
+    def identity(*, token: str, **_context: str) -> str:
+        return token
+
+    monkeypatch.setattr(encrypter, "encrypt_token", identity)
+    monkeypatch.setattr(encrypter, "decrypt_token", identity)
 
 
 class _AppGenerationBoundary:
@@ -74,12 +78,18 @@ def _app(*, app_id: str = "app", tenant_id: str = "t1") -> App:
     )
 
 
-def _make_workflow(**overrides) -> Workflow:
-    graph = overrides.pop("graph_dict", {"nodes": [], "edges": []})
-    features = overrides.pop("features_dict", {"file_upload": {"enabled": False}})
-    environment_variables = overrides.pop(
-        "environment_variables",
-        [
+def _make_workflow(
+    *,
+    id: str = "workflow-1",
+    tenant_id: str = "t1",
+    version: str = "1",
+    graph_dict: Mapping[str, object] | None = None,
+    environment_variables: Sequence[VariableBase] | None = None,
+) -> Workflow:
+    graph = graph_dict if graph_dict is not None else {"nodes": [], "edges": []}
+    features = {"file_upload": {"enabled": False}}
+    if environment_variables is None:
+        environment_variables = [
             SecretVariable(
                 id="env-1",
                 name="API_KEY",
@@ -87,49 +97,42 @@ def _make_workflow(**overrides) -> Workflow:
                 selector=["env", "API_KEY"],
                 description="API key",
             )
-        ],
-    )
-    conversation_variables = overrides.pop(
-        "conversation_variables",
-        [
-            StringVariable(
-                id="conv-1",
-                name="topic",
-                value="hello",
-                selector=["conversation", "topic"],
-                description="Topic",
-            )
-        ],
-    )
-    rag_pipeline_variables = overrides.pop(
-        "rag_pipeline_variables",
-        [
-            RAGPipelineVariable.model_validate(
-                {
-                    "variable": "query",
-                    "type": "text-input",
-                    "label": "Query",
-                    "belong_to_node_id": "shared",
-                    "max_length": 0,
-                    "required": False,
-                    "unit": "",
-                    "default_value": "",
-                    "options": [],
-                    "placeholder": "",
-                    "tooltips": "",
-                    "allowed_file_types": ["custom"],
-                    "allowed_file_extensions": [".pdf"],
-                    "allowed_file_upload_methods": ["local_file"],
-                }
-            )
-        ],
-    )
+        ]
+    conversation_variables = [
+        StringVariable(
+            id="conv-1",
+            name="topic",
+            value="hello",
+            selector=["conversation", "topic"],
+            description="Topic",
+        )
+    ]
+    rag_pipeline_variables = [
+        RAGPipelineVariable.model_validate(
+            {
+                "variable": "query",
+                "type": "text-input",
+                "label": "Query",
+                "belong_to_node_id": "shared",
+                "max_length": 0,
+                "required": False,
+                "unit": "",
+                "default_value": "",
+                "options": [],
+                "placeholder": "",
+                "tooltips": "",
+                "allowed_file_types": ["custom"],
+                "allowed_file_extensions": [".pdf"],
+                "allowed_file_upload_methods": ["local_file"],
+            }
+        )
+    ]
     workflow = Workflow(
-        id="workflow-1",
-        tenant_id="t1",
+        id=id,
+        tenant_id=tenant_id,
         app_id="app",
         type=WorkflowType.WORKFLOW,
-        version="1",
+        version=version,
         graph=json.dumps(graph),
         marked_name="Release 1",
         marked_comment="Initial release",
@@ -139,16 +142,9 @@ def _make_workflow(**overrides) -> Workflow:
     )
     workflow.created_at = datetime(2024, 1, 1, 12, 0, 0)
     workflow.updated_at = datetime(2024, 1, 1, 12, 1, 0)
-    if environment_variables and isinstance(environment_variables[0], dict):
-        workflow._environment_variables = json.dumps(
-            {str(index): value for index, value in enumerate(environment_variables)}
-        )
-    else:
-        workflow.environment_variables = environment_variables
+    workflow.environment_variables = environment_variables
     workflow.conversation_variables = conversation_variables
     workflow.rag_pipeline_variables = rag_pipeline_variables
-    for key, value in overrides.items():
-        setattr(workflow, key, value)
     return workflow
 
 
@@ -420,7 +416,8 @@ def test_workflow_response_preserves_llm_environment_variable_type(sqlite_sessio
 
 
 def test_workflow_response_rejects_invalid_environment_variable_dict(sqlite_session: Session) -> None:
-    workflow = _make_workflow(environment_variables=[{"value_type": "not-a-segment-type"}])
+    workflow = _make_workflow()
+    workflow._environment_variables = json.dumps({"0": {"value_type": "not-a-segment-type"}})
     sqlite_session.add_all([_account(), workflow])
     sqlite_session.commit()
 
@@ -463,7 +460,7 @@ def test_draft_workflow_get_projects_agent_node_job_to_graph(
     )
     sqlite_session.add_all([_account(), workflow])
     sqlite_session.commit()
-    projected_graph = {
+    projected_graph: dict[str, object] = {
         "nodes": [
             {
                 "id": "agent-node",
