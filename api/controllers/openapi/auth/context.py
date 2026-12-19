@@ -76,7 +76,10 @@ class Context:
     @property
     def request_context(self) -> RequestContext:
         """The caller identity acting in the loaded workspace."""
-        return self.caller_identity.in_workspace(str(self.workspace.id))
+        identity = self.caller_identity.in_workspace(str(self.workspace.id))
+        if isinstance(self._caller, Account):
+            return identity._replace(interface_language=self._caller.interface_language)
+        return identity
 
     @property
     def app(self) -> App:
