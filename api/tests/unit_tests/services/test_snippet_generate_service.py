@@ -6,9 +6,7 @@ import pytest
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.console.app.workflow import LoopNodeRunPayload
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import FileAccessControllerProtocol
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
@@ -24,6 +22,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from runtime_contracts.generation import InvokeFrom
 from services.snippet_generate_service import SnippetGenerateService, SnippetGraph, SnippetGraphNode, _SnippetAsApp
 from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
@@ -684,7 +683,7 @@ def test_generate_single_loop_delegates_to_workflow_generator(
         snippet=snippet,
         user=user,
         node_id="loop-1",
-        args=LoopNodeRunPayload(inputs={"items": [1]}),
+        args={"inputs": {"items": [1]}},
     )
 
     assert list(result) == ["event"]
@@ -694,6 +693,7 @@ def test_generate_single_loop_delegates_to_workflow_generator(
     assert app_model.id == "snippet-1"
     assert kwargs["workflow"] is workflow
     assert kwargs["node_id"] == "loop-1"
+    assert kwargs["args"] == {"inputs": {"items": [1]}}
     assert kwargs["user"] is user
     assert kwargs["streaming"] is True
     assert isinstance(kwargs["session"], Session)
@@ -711,5 +711,5 @@ def test_generate_single_loop_raises_when_draft_workflow_missing(
             snippet=_snippet(),
             user=_account(),
             node_id="loop-1",
-            args=LoopNodeRunPayload(inputs={}),
+            args={"inputs": {}},
         )

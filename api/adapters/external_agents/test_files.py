@@ -5,10 +5,10 @@ from email.message import Message
 from urllib.parse import unquote, urlsplit, urlunsplit
 from uuid import uuid4
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope
 from enums.creator import CreatorUserRole
 from machinery.context import RequestContext
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.upload_file import FileUploadActor
 from services.external_agents.file_profile import (
     FILE_EXTENSIONS,

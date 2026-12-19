@@ -22,7 +22,7 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
     MessageSnapshot,
     WorkflowSnapshot,
 )
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
     QueueAnnotationReplyEvent,
@@ -75,12 +75,14 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.runtime import RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
 from models.enums import CreatorUserRole, MessageStatus, WorkflowRunTriggeredFrom
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.execution_extra_content import HumanInputContent
 from models.model import AppMode, EndUser, Message, MessageFile
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from runtime_contracts.generation import InvokeFrom
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
 from tests.workflow_test_utils import build_test_variable_pool
@@ -171,7 +173,7 @@ def _message(*, status: MessageStatus, answer: str = "") -> Message:
         id="message-1",
         status=status,
         answer=answer,
-        invoke_from=InvokeFrom.WEB_APP,
+        invoke_from=ModelInvokeFrom.WEB_APP,
         from_end_user_id="user-1",
     )
 
@@ -527,7 +529,7 @@ def _persist_message(session: Session, *, message_id: str = "message-id") -> Mes
         provider_response_latency=0,
         total_price=0,
         currency="USD",
-        invoke_from=InvokeFrom.WEB_APP,
+        invoke_from=ModelInvokeFrom.WEB_APP,
         from_source="api",
         from_end_user_id="end-user",
         from_account_id=None,

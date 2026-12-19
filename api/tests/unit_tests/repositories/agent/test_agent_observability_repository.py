@@ -21,7 +21,6 @@ from sqlalchemy import Engine, Select, event, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom as _agent_observability_service_InvokeFrom
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from fields.agent_fields import AgentLogListResponse, AgentLogMessageListResponse
 from graphon.enums import WorkflowNodeExecutionStatus
@@ -57,6 +56,7 @@ from repositories.agent.agent_observability_repository import (
     AgentStatisticsQueryParams,
     SQLAlchemyAgentObservabilityRepository,
 )
+from runtime_contracts.generation import InvokeFrom as _agent_observability_service_InvokeFrom
 from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import (
     AgentLogExportCounts,

@@ -4,7 +4,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 from constants.end_user_connections import CredentialCheckStatus
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.tools.__base.tool import Tool
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
@@ -12,6 +12,7 @@ from core.workflow.node_runtime import _WorkflowToolRuntimeSpec
 from extensions import ext_application_services
 from extensions.ext_application_services import ApplicationServices
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.end_user_connection_runtime_adapters import get_tool_runtime
 from tests.helpers.end_user_api_key import plugin_provider
 from tests.helpers.workflow_test_credentials import SCOPE, BuilderCredentialHarness, tool_node

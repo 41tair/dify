@@ -8,8 +8,8 @@ import sqlalchemy as sa
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from libs.helper import convert_datetime_to_date
+from runtime_contracts.generation import InvokeFrom
 from services.app_statistic_query import (
     AppStatisticQuery,
     AverageResponseTimeStatisticRecord,

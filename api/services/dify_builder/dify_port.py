@@ -55,7 +55,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.dify_builder.changes import describe_changed_nodes
 from core.dify_builder.contract import CanvasEvent
@@ -87,6 +86,7 @@ from runtime_contracts.builder.execution import (
     BuilderExecutionRefusal,
     canonical_digest,
 )
+from runtime_contracts.generation import InvokeFrom
 from services.app_generate_service import AppGenerateService
 from services.dify_builder import graph_ops
 from services.dify_builder.application.handlers_fix import run_finished_without_output

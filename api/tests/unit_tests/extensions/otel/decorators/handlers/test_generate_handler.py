@@ -13,10 +13,10 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from extensions.otel.decorators.handlers.generate_handler import AppGenerateHandler
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
 from models import Account, App
+from runtime_contracts.generation import InvokeFrom
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.helpers.unit.config_override import config_overrides_context
 

@@ -56,8 +56,8 @@ class RemoteFileRequester:
 
 
 def _access_scope(scope: FileScope):
-    from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
     from core.app.file_access import FileAccessScope
+    from runtime_contracts.generation import InvokeFrom, UserFrom
 
     return FileAccessScope(
         tenant_id=scope.tenant_id,

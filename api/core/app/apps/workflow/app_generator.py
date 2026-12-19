@@ -27,7 +27,7 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.entities.task_entities import (
     WorkflowAppBlockingResponse,
     WorkflowAppPausedBlockingResponse,
@@ -54,25 +54,19 @@ from models.account import Account
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, EndUser
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom
-from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_execution import ContainerNodeRun, ContainerNodeRunArgs, WorkflowExecutionIdentity
 from services.app.file_input_defaults import grant_file_default_access
 from services.file_adapters import build_file_service
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_draft_variable_service import DraftVarLoader, WorkflowDraftVariableService
 
 if TYPE_CHECKING:
-    from controllers.console.app.workflow import LoopNodeRunPayload
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
-
-
-def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> dict[str, str]:
-    if isinstance(args, Mapping):
-        return extract_trace_session_id_from_args(args)
-    return extract_trace_session_id_from_args({"trace_session_id": getattr(args, "trace_session_id", None)})
 
 
 class WorkflowAppGenerator(BaseAppGenerator):
@@ -484,28 +478,18 @@ class WorkflowAppGenerator(BaseAppGenerator):
         workflow: Workflow,
         node_id: str,
         user: Account | EndUser,
-        args: Mapping[str, Any],
+        args: ContainerNodeRunArgs,
         streaming: bool = True,
         *,
         execution_identity: WorkflowExecutionIdentity,
         session: Session,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
+        """Start an admitted draft container run with the caller's session.
 
-        :param app_model: App
-        :param workflow: Workflow
-        :param node_id: the node id
-        :param user: account or end user
-        :param args: request args
-        :param streaming: is streamed
-        :param session: database session supplied by the caller
+        Reject missing node IDs or inputs before any runtime setup. Otherwise
+        prefill draft variables and return the requested blocking result or stream.
         """
-        if not node_id:
-            raise ValueError("node_id is required")
-
-        if args.get("inputs") is None:
-            raise ValueError("inputs is required")
+        run = ContainerNodeRun.from_args(node_id, args)
 
         # convert to app config
         app_config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
@@ -522,11 +506,9 @@ class WorkflowAppGenerator(BaseAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
                 "auto_generate_conversation_name": False,
-                **_extract_trace_session_id_from_debug_args(args),
+                **extract_trace_session_id_from_args(args),
             },
-            single_iteration_run=WorkflowAppGenerateEntity.SingleIterationRunEntity(
-                node_id=node_id, inputs=args["inputs"]
-            ),
+            single_iteration_run=run,
             workflow_execution_id=str(uuid.uuid4()),
         )
         contexts.plugin_tool_providers.set({})
@@ -581,28 +563,18 @@ class WorkflowAppGenerator(BaseAppGenerator):
         workflow: Workflow,
         node_id: str,
         user: Account | EndUser,
-        args: LoopNodeRunPayload,
+        args: ContainerNodeRunArgs,
         streaming: bool = True,
         *,
         execution_identity: WorkflowExecutionIdentity,
         session: Session,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
+        """Start an admitted draft container run with the caller's session.
 
-        :param app_model: App
-        :param workflow: Workflow
-        :param node_id: the node id
-        :param user: account or end user
-        :param args: request args
-        :param streaming: is streamed
-        :param session: database session supplied by the caller
+        Reject missing node IDs or inputs before any runtime setup. Otherwise
+        prefill draft variables and return the requested blocking result or stream.
         """
-        if not node_id:
-            raise ValueError("node_id is required")
-
-        if args.inputs is None:
-            raise ValueError("inputs is required")
+        run = ContainerNodeRun.from_args(node_id, args)
 
         # convert to app config
         app_config = WorkflowAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
@@ -619,9 +591,9 @@ class WorkflowAppGenerator(BaseAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
                 "auto_generate_conversation_name": False,
-                **_extract_trace_session_id_from_debug_args(args),
+                **extract_trace_session_id_from_args(args),
             },
-            single_loop_run=WorkflowAppGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args.inputs or {}),
+            single_loop_run=run,
             workflow_execution_id=str(uuid.uuid4()),
         )
         contexts.plugin_tool_providers.set({})

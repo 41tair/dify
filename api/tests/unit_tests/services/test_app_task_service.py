@@ -20,12 +20,7 @@ import core.app.apps.base_app_queue_manager as queue_module
 import core.app.apps.execution_coordinator as coordinator_module
 import services.app_task_service as task_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
-    WorkflowAppGenerateEntity,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _AdvancedChatAppGenerateEntityWrapper,
@@ -48,6 +43,7 @@ from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTri
 from models.workflow import WorkflowType as ModelWorkflowType
 from models.workflow import WorkflowType as _legacy_workflow_task_recovery_WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app_task_service import AppTaskControlService, AppTaskService, WorkflowStopOutcome
 from services.file_adapters import build_file_service
 

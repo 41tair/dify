@@ -2,9 +2,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.tool_entities import ToolInvokeFrom
+from runtime_contracts.generation import InvokeFrom
 
 
 class ToolRuntime(BaseModel):

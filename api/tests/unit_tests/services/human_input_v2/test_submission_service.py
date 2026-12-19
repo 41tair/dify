@@ -11,7 +11,6 @@ from flask.testing import FlaskClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access.controller import DatabaseFileAccessController
 from core.app.file_access.scope import FileAccessScope, bind_file_access_scope
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
@@ -29,6 +28,7 @@ from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_v2.email_otp_service import EmailOtpError
 from services.human_input_v2.form_service import AccountInitiator
 from services.human_input_v2.submission_service import (

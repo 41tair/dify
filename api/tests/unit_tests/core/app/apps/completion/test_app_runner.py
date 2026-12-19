@@ -21,7 +21,7 @@ from core.app.app_config.entities import (
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_runner import CompletionAppRunner
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.provider_configuration import ProviderModelBundle
 from core.entities.provider_entities import CustomProviderConfiguration
@@ -46,6 +46,7 @@ from models.dataset import Dataset
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, IconType, Message
+from runtime_contracts.generation import InvokeFrom
 from services.knowledge.entities.retrieval import KnowledgeRetrievalResult
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import RecordingKnowledgeRetriever

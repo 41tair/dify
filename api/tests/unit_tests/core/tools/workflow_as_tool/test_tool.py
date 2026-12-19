@@ -12,7 +12,6 @@ from flask import Flask
 from sqlalchemy import Engine, inspect, select
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
@@ -33,6 +32,7 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowRun, WorkflowType
+from runtime_contracts.generation import InvokeFrom
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_account

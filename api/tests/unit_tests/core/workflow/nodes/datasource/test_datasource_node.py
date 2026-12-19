@@ -9,7 +9,6 @@ from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.file_reference import build_file_reference
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.nodes.datasource.datasource_node import DatasourceNode
@@ -18,6 +17,7 @@ from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult, StreamChunkEvent, StreamCompletedEvent
 from graphon.runtime import RuntimeState, VariablePool
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_service import UploadFileCreator
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params

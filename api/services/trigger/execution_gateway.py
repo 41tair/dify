@@ -10,11 +10,11 @@ from typing import Protocol
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from models.account import Account
 from models.model import App, EndUser
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.trigger.execution_layer import TriggerPostLayer
 from services.trigger.execution_store import TriggerExecution, TriggerExecutionStore

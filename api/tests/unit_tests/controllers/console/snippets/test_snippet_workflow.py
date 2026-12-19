@@ -679,3 +679,46 @@ def test_workflow_task_stop_uses_snippet_owner_scope(app: Flask, monkeypatch: py
         app_mode=snippet_workflow_module.AppMode.WORKFLOW,
         owner=None,
     )
+
+
+@pytest.mark.parametrize(
+    ("resource", "model", "method"),
+    [
+        (
+            snippet_workflow_module.SnippetDraftRunLoopNodeApi,
+            snippet_workflow_module.SnippetLoopNodeRunPayload,
+            "generate_single_loop",
+        ),
+        (
+            snippet_workflow_module.SnippetDraftRunIterationNodeApi,
+            snippet_workflow_module.SnippetIterationNodeRunPayload,
+            "generate_single_iteration",
+        ),
+    ],
+)
+def test_snippet_container_forwards_only_admitted_inputs(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    resource: type,
+    model: type,
+    method: str,
+) -> None:
+    """Snippet execution receives plain inputs and returns its stream without adding request metadata."""
+    account = _account()
+    snippet = _snippet()
+    calls: list[dict[str, object]] = []
+
+    def generate(**kwargs: object) -> list[str]:
+        """Record the admitted execution and return a single server-sent event."""
+        calls.append(kwargs)
+        return ["data: ok\n\n"]
+
+    monkeypatch.setattr(snippet_workflow_module.application_services().snippet_generation, method, generate)
+    payload = model.model_validate({"inputs": {"items": [1]}, "trace_session_id": "untrusted"})
+    with app.test_request_context("/", method="POST"):
+        response = unwrap(resource.post)(resource(), payload, account, snippet, "node")
+        assert response.mimetype == "text/event-stream"
+        assert response.get_data(as_text=True) == "data: ok\n\n"
+    assert calls == [
+        {"snippet": snippet, "user": account, "node_id": "node", "args": {"inputs": {"items": [1]}}, "streaming": True}
+    ]

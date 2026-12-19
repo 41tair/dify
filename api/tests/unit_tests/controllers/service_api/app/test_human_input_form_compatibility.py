@@ -488,11 +488,12 @@ def test_paragraph_submission_resumes_the_node(approval: Approval, note: JsonVal
     response = approval.submit(inputs={"note": note, "choice": "Yes"})
     assert response.status_code == 200, response.json
     if approval.version == "2":
-        from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+        from core.app.entities.app_invoke_entities import DifyRunContext
         from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as V2NodeData
         from core.workflow.nodes.human_input_v2.node import HumanInputNode as V2Node
         from core.workflow.system_variables import SystemVariableKey, system_variable_selector
         from graphon.variables.segments import StringSegment
+        from runtime_contracts.generation import InvokeFrom, UserFrom
         from services.human_input_v2.composition import WorkflowHumanInputRuntime
 
         with approval.sessions() as session:

@@ -14,12 +14,7 @@ from context.connection_execution import ConnectionExecutionContext, ExecutionCo
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
-    WorkflowAppGenerateEntity,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.file_access import get_current_file_access_scope
 from core.workflow.file_reference import build_file_reference
 from graphon.enums import WorkflowExecutionStatus
@@ -32,6 +27,7 @@ from models.model import App, AppMode, EndUser, Site, UploadFile
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from repositories.entities.web_execution import WebExecutionResourcesChangedError
 from repositories.web_migration_repository import WebMigrationRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app.file_input_defaults import grant_file_default_access
 from services.web_migration_service import GuestMigrationNotReadyError
 from services.web_workflow_admission import WebWorkflowEntity, web_workflow_launch, web_workflow_worker

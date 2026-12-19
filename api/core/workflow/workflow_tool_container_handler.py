@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Protocol, final, runtime_checkable
 from configs import dify_config
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.file_access import DatabaseFileAccessController
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_execution_process_data import (
@@ -55,6 +55,7 @@ from graphon.runtime.container_state import (
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from runtime_contracts.generation import InvokeFrom
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 

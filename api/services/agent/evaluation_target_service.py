@@ -12,10 +12,11 @@ from core.app.apps.agent_app.runtime_request_builder import (
     AgentAppRuntimeRequest,
     AgentAppRuntimeRequestBuilder,
 )
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.credit_usage import CreditUsageAppType
 from models.agent import AgentConfigVersionKind, AgentWorkspaceOwnerType
 from models.agent_config_entities import AgentSoulConfig
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.agent.evaluation_target_store import AgentEvaluationTargetStore, ResolvedAgentEvaluationTarget
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding
 from services.agent.workspace_service import AgentWorkspaceService

@@ -14,7 +14,6 @@ from httpx import Response
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.custom_tool.tool import ApiTool, ParsedResponse
 from core.tools.entities.common_entities import I18nObject
@@ -27,6 +26,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from core.tools.utils.parser import ApiBasedToolSchemaParser
+from runtime_contracts.generation import InvokeFrom
 
 pytest_plugins = ("tests.helpers.unit.core.tools.custom_tool.api_tool_http_fixture",)
 

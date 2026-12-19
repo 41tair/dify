@@ -42,12 +42,7 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import (
-    AgentAppGenerateEntity,
-    DifyRunContext,
-    InvokeFrom,
-    UserFrom,
-)
+from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, DifyRunContext
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
 from extensions.ext_database import db
@@ -69,6 +64,7 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig
 from models.model import load_annotation_reply_config
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.conversation_service import ConversationService
 
 logger = logging.getLogger(__name__)

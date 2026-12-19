@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 from configs import dify_config
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.file_access import get_current_file_access_scope
 from core.db.session_factory import session_factory
 from graphon.enums import WorkflowExecutionStatus
@@ -15,6 +15,7 @@ from models.model import EndUser
 from models.workflow import Workflow, WorkflowRun
 from repositories.web_execution_file_access import execution_file_references
 from repositories.web_workflow_admission_repository import WebWorkflowAdmissionRepository
+from runtime_contracts.generation import InvokeFrom
 
 type WebWorkflowEntity = AdvancedChatAppGenerateEntity | WorkflowAppGenerateEntity
 

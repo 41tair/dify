@@ -39,7 +39,6 @@ from controllers.service_api.schema import (
 )
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
@@ -59,6 +58,7 @@ from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from models.model import App, AppMode, EndUser
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from runtime_contracts.generation import InvokeFrom
 from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.app_task_service import AppTaskService
 from services.errors.app import (

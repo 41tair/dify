@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 from pytest_mock import MockerFixture
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, ModelConfigWithCredentialsEntity, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext, ModelConfigWithCredentialsEntity
 from core.app.llm.model_access import (
     DifyCredentialsProvider,
     DifyModelFactory,
@@ -88,6 +88,7 @@ from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.template_rendering import TemplateRenderError
 from graphon.variables import ArrayAnySegment, ArrayFileSegment, NoneSegment
 from models.provider import ProviderType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

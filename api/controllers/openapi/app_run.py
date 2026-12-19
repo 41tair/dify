@@ -69,7 +69,6 @@ from controllers.service_api.app.error import (
     TriggerWorkflowServiceModeUnavailableError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import MessageEndStreamResponse, StreamEvent
 from core.errors.error import (
     AppInvokeQuotaExceededError,
@@ -80,6 +79,7 @@ from core.errors.error import (
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
+from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import WorkflowStopOutcome
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import (

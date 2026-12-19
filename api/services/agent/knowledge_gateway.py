@@ -23,11 +23,11 @@ from dify_agent.protocol.knowledge_investigation import KnowledgeInvestigationPa
 from pydantic import JsonValue
 
 from configs import dify_config
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
 from factories.file_factory.builders import build_from_mapping
 from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
 from services.agent.config_assets_store import AgentConfigReader
 from services.agent.knowledge_store import AgentKnowledgeContextError, AgentKnowledgeExecutionStore

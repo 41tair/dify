@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session, aliased, load_only, sessionmaker
 from sqlalchemy.sql import Subquery
 
 from configs import dify_config
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.workflow.node_execution_process_data import WORKFLOW_AGENT_BINDING_ID_KEY
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
@@ -46,6 +45,7 @@ from repositories.conversation.lifecycle import mark_conversation_read
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
 from repositories.message_projection import snapshot_agent_thought
+from runtime_contracts.generation import InvokeFrom
 from services.agent.observability_contracts import (
     AGENT_LOG_DEBUGGER_SOURCE,
     AgentLogExportCounts,

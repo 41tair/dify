@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 import controllers.console.explore.conversation as module
-from core.app.entities.app_invoke_entities import InvokeFrom
 from enums.creator import CreatorUserRole
 from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
@@ -21,6 +20,7 @@ from models.model import App, AppMode, Conversation, Message
 from models.utils.file_input_compat import restore_input_files
 from models.web import PinnedConversation
 from repositories.conversation_repository import ConversationRepository
+from runtime_contracts.generation import InvokeFrom
 from services.conversation_command_service import ConversationCommandService
 from services.conversation_name_service import ConversationNameService
 from services.conversation_query_service import ConversationQueryService

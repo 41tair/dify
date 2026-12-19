@@ -2,8 +2,8 @@
 
 from typing import TYPE_CHECKING
 
-from core.app.entities.app_invoke_entities import UserFrom
-from repositories.entities.workflow_execution import WorkflowExecutionIdentity
+from runtime_contracts.generation import UserFrom
+from runtime_contracts.workflow_execution import WorkflowExecutionIdentity
 
 if TYPE_CHECKING:
     from models.account import Account

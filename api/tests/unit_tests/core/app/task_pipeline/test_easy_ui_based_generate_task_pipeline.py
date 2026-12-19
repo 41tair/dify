@@ -29,7 +29,7 @@ from core.app.app_config.entities import (
 )
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, CompletionAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -73,8 +73,10 @@ from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChun
 from graphon.model_runtime.entities.llm_entities import LLMResult as RuntimeLLMResult
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, TextPromptMessageContent
 from models.enums import ConversationFromSource, CreatorUserRole
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from repositories.message_projection import snapshot_agent_thought
+from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_upload_file
 
@@ -637,7 +639,7 @@ def _make_conversation(app_mode: AppMode) -> Conversation:
         system_instruction="",
         system_instruction_tokens=0,
         status="normal",
-        invoke_from=InvokeFrom.WEB_APP,
+        invoke_from=ModelInvokeFrom.WEB_APP,
         from_source=ConversationFromSource.API,
         from_end_user_id="user",
         from_account_id=None,
@@ -664,7 +666,7 @@ def _make_message() -> Message:
         provider_response_latency=0,
         total_price=0,
         currency="USD",
-        invoke_from=InvokeFrom.WEB_APP,
+        invoke_from=ModelInvokeFrom.WEB_APP,
         from_source=ConversationFromSource.API,
         from_end_user_id="user",
         from_account_id=None,

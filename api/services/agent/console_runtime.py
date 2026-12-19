@@ -5,7 +5,6 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from machinery.context import RequestContext
 from models.account import Account
 from models.agent import AgentConfigDraftType
@@ -18,6 +17,7 @@ from repositories.agent.agent_debug_conversations import (
 )
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from repositories.app.console_repository import console_app_actor
+from runtime_contracts.generation import InvokeFrom
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 
 

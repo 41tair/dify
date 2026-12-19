@@ -22,7 +22,7 @@ from core.app.app_config.entities import DatasetRetrieveConfigEntity
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, CreditUsageCreatedBy, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, CreditUsageCreatedBy
 from core.app.entities.queue_entities import QueueMessageFileEvent
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.credit_usage import CreditUsageAppType
@@ -48,6 +48,7 @@ from graphon.model_runtime.entities.message_entities import (
 from libs.datetime_utils import naive_utc_now
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message, StorageType, UploadFile
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.tool_fixtures import make_runtime_tool

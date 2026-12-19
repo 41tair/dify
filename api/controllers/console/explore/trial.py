@@ -83,7 +83,6 @@ from controllers.console.remote_files import RemoteFileUploadPayload, upload_rem
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.apps.agent_app.errors import AgentAppGeneratorError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -108,6 +107,7 @@ from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
 from models.model import AppMode
 from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
+from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
 from services.app.audio.contracts import AudioAppRef, SpeechRequest

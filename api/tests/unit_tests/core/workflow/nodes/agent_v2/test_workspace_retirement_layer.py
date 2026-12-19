@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.workflow.nodes.agent_v2 import workspace_retirement_layer as layer_module
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import WorkflowAgentWorkspaceRetirementLayer
 from core.workflow.system_variables import build_system_variables
@@ -11,6 +11,7 @@ from graphon.engine_events import GraphRunSucceededEvent, NodeRunStartedEvent
 from graphon.enums import BuiltinNodeTypes
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
 from libs.datetime_utils import naive_utc_now
+from runtime_contracts.generation import InvokeFrom, UserFrom
 
 
 def _run_context() -> DifyRunContext:

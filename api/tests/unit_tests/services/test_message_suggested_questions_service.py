@@ -14,7 +14,6 @@ from flask import Flask
 from sqlalchemy import Connection, Engine, event, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope
 from core.memory.token_buffer_memory import PreparedHistory
 from extensions.ext_database import db
@@ -40,6 +39,7 @@ from models.enums import ConversationFromSource, CreatorUserRole, EndUserType
 from models.model import AppModelConfig, EndUser, MessageFile, UploadFile
 from models.workflow import Workflow, WorkflowType
 from repositories.message_repository import MessageRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount, MessageActor, MessageEndUser
 from services.errors.conversation import ConversationNotExistsError

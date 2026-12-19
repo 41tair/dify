@@ -1,6 +1,5 @@
 from collections.abc import Mapping, Sequence
-from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from dify_trace_sdk.emitter import TraceScope
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
@@ -21,49 +20,10 @@ from core.entities.provider_configuration import ProviderModelBundle
 from graphon.file import File, FileUploadConfig
 from graphon.model_runtime.entities.model_entities import AIModelEntity
 from models.model import AppMode
-from repositories.entities.workflow_execution import WorkflowExecutionTiming
+from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_execution import ContainerNodeRun, WorkflowExecutionTiming
 
 DIFY_RUN_CONTEXT_KEY = "_dify"
-
-
-class UserFrom(StrEnum):
-    ACCOUNT = "account"
-    END_USER = "end-user"
-
-
-class InvokeFrom(StrEnum):
-    SERVICE_API = "service-api"
-    OPENAPI = "openapi"
-    WEB_APP = "web-app"
-    TRIGGER = "trigger"
-    EXPLORE = "explore"
-    DEBUGGER = "debugger"
-    PUBLISHED_PIPELINE = "published"
-    VALIDATION = "validation"
-
-    @classmethod
-    def value_of(cls, value: str) -> "InvokeFrom":
-        return cls(value)
-
-    def to_source(self) -> str:
-        source_mapping = {
-            InvokeFrom.WEB_APP: "web_app",
-            InvokeFrom.DEBUGGER: "dev",
-            InvokeFrom.EXPLORE: "explore_app",
-            InvokeFrom.TRIGGER: "trigger",
-            InvokeFrom.SERVICE_API: "api",
-            InvokeFrom.OPENAPI: "openapi",
-        }
-        return source_mapping.get(self, "dev")
-
-    def runs_as_account(self) -> bool:
-        """Whether a run from this entry point is attributed to a workspace
-        Account rather than an end user. Console contexts (debugger/explore)
-        run as the signed-in Account; webapp/service-api/trigger run as an
-        EndUser by default. Explicit caller identity takes precedence: scheduled
-        workflows can use SERVICE_API with an Account. This inference is shared
-        by app runners without caller metadata and MCP identity forwarding."""
-        return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
 
 
 def get_credit_usage_app_type(app_mode: AppMode | str | None) -> CreditUsageAppType:
@@ -319,25 +279,9 @@ class AdvancedChatAppGenerateEntity(ConversationAppGenerateEntity):
     )
     query: str
 
-    class SingleIterationRunEntity(BaseModel):
-        """
-        Single Iteration Run Entity.
-        """
-
-        node_id: str
-        inputs: Mapping
-
-    single_iteration_run: SingleIterationRunEntity | None = None
-
-    class SingleLoopRunEntity(BaseModel):
-        """
-        Single Loop Run Entity.
-        """
-
-        node_id: str
-        inputs: Mapping
-
-    single_loop_run: SingleLoopRunEntity | None = None
+    # Absent for full runs. Debug runs populate only the selected container.
+    single_iteration_run: ContainerNodeRun | None = None
+    single_loop_run: ContainerNodeRun | None = None
 
 
 class WorkflowAppGenerateEntity(AppGenerateEntity):
@@ -358,29 +302,17 @@ class WorkflowAppGenerateEntity(AppGenerateEntity):
     # Legacy synchronous Tool callers cannot resume a paused execution.
     allow_human_input: bool = True
 
-    class SingleIterationRunEntity(BaseModel):
-        """
-        Single Iteration Run Entity.
-        """
-
-        node_id: str
-        inputs: dict
-
-    single_iteration_run: SingleIterationRunEntity | None = None
-
-    class SingleLoopRunEntity(BaseModel):
-        """
-        Single Loop Run Entity.
-        """
-
-        node_id: str
-        inputs: dict
-
-    single_loop_run: SingleLoopRunEntity | None = None
+    # Absent for full runs. Debug runs populate only the selected container.
+    single_iteration_run: ContainerNodeRun | None = None
+    single_loop_run: ContainerNodeRun | None = None
 
 
 class RagPipelineGenerateEntity(WorkflowAppGenerateEntity):
     """RAG Pipeline Application Generate Entity."""
+
+    # The dataset pipeline still constructs these records through its entity.
+    SingleIterationRunEntity: ClassVar[type[ContainerNodeRun]] = ContainerNodeRun
+    SingleLoopRunEntity: ClassVar[type[ContainerNodeRun]] = ContainerNodeRun
 
     # Older queue payloads have no evidence of interactive authorization.
     use_account_credentials: bool = False

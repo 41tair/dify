@@ -4,8 +4,8 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from core.app.entities.app_invoke_entities import UserFrom
 from models.model import EndUser
+from runtime_contracts.generation import UserFrom
 from services.workflow_execution_identity import build_workflow_execution_identity
 from tests.helpers.unit.model_factories import make_account
 

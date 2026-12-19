@@ -1,8 +1,9 @@
 import pytest
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.llm import model_access
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelFeature
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory
 
 

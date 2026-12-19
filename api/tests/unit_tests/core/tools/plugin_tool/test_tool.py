@@ -8,11 +8,11 @@ import pytest
 from sqlalchemy.orm import Session
 
 import core.plugin.impl.base as plugin_client_module
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolParameter
 from core.tools.plugin_tool.tool import PluginTool
+from runtime_contracts.generation import InvokeFrom
 
 
 def _build_plugin_tool(*, has_runtime_parameters: bool) -> PluginTool:

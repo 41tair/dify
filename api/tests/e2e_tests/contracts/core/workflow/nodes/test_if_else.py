@@ -3,7 +3,6 @@ import uuid
 
 import pytest
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.graph_config import WorkflowGraphConfigDict
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
@@ -18,6 +17,7 @@ from graphon.nodes.start.entities import StartNodeData
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.utils.condition.entities import Condition, SubCondition, SubVariableCondition
 from graphon.variables import ArrayFileSegment
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 from tests.workflow_test_utils import build_test_graph_init_params
 

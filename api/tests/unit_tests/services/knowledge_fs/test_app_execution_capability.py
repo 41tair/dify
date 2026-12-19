@@ -9,7 +9,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from enums import DeploymentEdition
 from models.knowledge_fs import (
     AppKnowledgeFSSpaceJoin,
@@ -23,6 +23,7 @@ from models.knowledge_fs import (
     KnowledgeFSExternalAccessPolicy,
     KnowledgeFSLifecycleOutbox,
 )
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.knowledge_fs import app_execution_capability
 from services.knowledge_fs.app_admission_service import (
     KnowledgeFSAppAdmissionError,

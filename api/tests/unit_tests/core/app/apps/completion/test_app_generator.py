@@ -19,7 +19,7 @@ from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelCon
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
 from core.entities.provider_entities import (
     CustomConfiguration,
@@ -44,6 +44,7 @@ from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

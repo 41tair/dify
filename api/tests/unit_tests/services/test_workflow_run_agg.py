@@ -13,7 +13,7 @@ from core.app.apps.pipeline.pipeline_runner import PipelineRunner
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfig
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueNodeStartedEvent,
@@ -61,6 +61,7 @@ from models.workflow import (
 )
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.human_input_v2.form_repository import Form
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_adapters import build_file_service
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.unit_tests.core.app.apps.pipeline.test_pipeline_runner import (
@@ -904,7 +905,7 @@ class TestWorkflowRunAggCases:
         from models.human_input import HumanInputForm
 
         clock = [100.0]
-        monkeypatch.setattr("repositories.entities.workflow_execution.perf_counter", lambda: clock[0])
+        monkeypatch.setattr("runtime_contracts.workflow_execution.perf_counter", lambda: clock[0])
         original, workflow_repository, node_repository = make_workflow_runner(sqlite_engine, human_input=True)
         graph = original._workflow.graph_dict
         graph["nodes"].append({"id": "second-approval", "data": graph["nodes"][1]["data"]})

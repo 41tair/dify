@@ -28,7 +28,7 @@ from clients.agent_backend import (
     DIFY_PLUGIN_TOOLS_LAYER_ID,
 )
 from clients.agent_backend.request_builder import DIFY_SHELL_LAYER_ID
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.tools.entities.tool_entities import EmojiIconDict
@@ -68,6 +68,7 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
 )
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.tracing.adapters import CeleryTraceEmitter
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides

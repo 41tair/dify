@@ -25,7 +25,7 @@ from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBasedAppRunner, _WorkflowGraphConfig
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueAgentLogEvent,
@@ -114,6 +114,8 @@ from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.external_agents.io_contracts import JsonObject
 from services.external_agents.traceability import TraceLimits
 from services.file_adapters import build_file_service
@@ -1231,13 +1233,13 @@ class TestWorkflowAppRunnerSingleNodeCases:
     @pytest.mark.parametrize(
         ("single_iteration_run", "single_loop_run"),
         [
-            (WorkflowAppGenerateEntity.SingleIterationRunEntity(node_id="iter", inputs={}), None),
-            (None, WorkflowAppGenerateEntity.SingleLoopRunEntity(node_id="loop", inputs={})),
+            (ContainerNodeRun(node_id="iter", inputs={}), None),
+            (None, ContainerNodeRun(node_id="loop", inputs={})),
         ],
     )
     def test_run_uses_single_node_execution_branch(
-        single_iteration_run: WorkflowAppGenerateEntity.SingleIterationRunEntity | None,
-        single_loop_run: WorkflowAppGenerateEntity.SingleLoopRunEntity | None,
+        single_iteration_run: ContainerNodeRun | None,
+        single_loop_run: ContainerNodeRun | None,
         queue_manager: WorkflowAppQueueManager,
     ) -> None:
         app_generate_entity = WorkflowAppGenerateEntity(

@@ -17,7 +17,6 @@ from core.app.apps.execution_coordinator import (
     AppExecutionState,
     set_app_task_stop_flag,
 )
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -28,6 +27,7 @@ from core.app.entities.queue_entities import (
 )
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from graphon.runtime import RuntimeState
+from runtime_contracts.generation import InvokeFrom
 
 logger = logging.getLogger(__name__)
 

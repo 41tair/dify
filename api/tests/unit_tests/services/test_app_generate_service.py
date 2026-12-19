@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 import services.app_generate_service as ags_module
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_generator import MessageGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import rate_limit as rate_limit_module
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.errors.error import AppInvokeQuotaExceededError
@@ -28,6 +27,7 @@ from models.account import Account
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
+from runtime_contracts.generation import InvokeFrom
 from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
@@ -1234,7 +1234,7 @@ class TestAppGenerateServiceCases:
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
-                args={"k": "v"},
+                args={"inputs": {}},
                 session=session,
             )
             iter_spy.assert_called_once()
@@ -1263,7 +1263,7 @@ class TestAppGenerateServiceCases:
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
-                args={"k": "v"},
+                args={"inputs": {}},
                 session=session,
             )
             iter_spy.assert_called_once()
@@ -1303,7 +1303,7 @@ class TestAppGenerateServiceCases:
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
-                args=MagicMock(),
+                args={"inputs": {}},
                 session=session,
             )
             loop_spy.assert_called_once()
@@ -1332,7 +1332,7 @@ class TestAppGenerateServiceCases:
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
-                args=MagicMock(),
+                args={"inputs": {}},
                 session=session,
             )
             loop_spy.assert_called_once()
@@ -1344,7 +1344,7 @@ class TestAppGenerateServiceCases:
             app = _make_app(AppMode.COMPLETION)
             with pytest.raises(ValueError, match="Invalid app mode"):
                 AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
-                    app_model=app, user=_make_user(), node_id="n1", args=MagicMock(), session=self.session
+                    app_model=app, user=_make_user(), node_id="n1", args={"inputs": {}}, session=self.session
                 )
 
     # ---------------------------------------------------------------------------

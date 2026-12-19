@@ -39,7 +39,6 @@ from controllers.web.error import (
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from controllers.web.wraps import WebApiResource
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
@@ -52,6 +51,7 @@ from libs.external_api import error_responses
 from libs.helper import uuid_value
 from models.model import App, AppMode, EndUser
 from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
+from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import AppTaskService
 from services.conversation_service import ConversationService
 from services.end_user_connections.errors import ConnectionError

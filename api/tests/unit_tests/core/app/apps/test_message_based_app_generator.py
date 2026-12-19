@@ -21,7 +21,6 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
-    InvokeFrom,
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import AppQueueEvent
@@ -33,6 +32,7 @@ from repositories.file.upload_file_repository import (
     UploadFileRepository,
     lock_and_validate_owned_upload_files_in_session,
 )
+from runtime_contracts.generation import InvokeFrom
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer

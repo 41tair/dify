@@ -8,7 +8,6 @@ import pytest
 from httpx import Response
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import (
     DatabaseFileAccessController,
     FileAccessScope,
@@ -33,6 +32,7 @@ from graphon.nodes.llm import llm_utils
 from graphon.nodes.llm.entities import LLMNodeChatModelMessage
 from graphon.runtime import VariablePool
 from models import ToolFile, UploadFile
+from runtime_contracts.generation import InvokeFrom, UserFrom
 
 # Test Data
 TEST_TENANT_ID = "test_tenant_id"

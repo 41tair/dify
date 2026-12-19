@@ -10,7 +10,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole
@@ -40,6 +40,7 @@ from repositories.file.upload_file_repository import (
 )
 from repositories.workflow import upload_file_references as workflow_upload_file_references
 from repositories.workflow.upload_file_references import get_referenced_upload_file_ids
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.upload_file import UploadFileReferenceCandidate
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_upload_file_reclaimer

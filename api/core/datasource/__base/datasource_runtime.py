@@ -2,8 +2,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.datasource.entities.datasource_entities import DatasourceInvokeFrom
+from runtime_contracts.generation import InvokeFrom
 
 
 class DatasourceRuntime(BaseModel):

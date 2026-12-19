@@ -8,12 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
-    WorkflowAppGenerateEntity,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _AdvancedChatAppGenerateEntityWrapper,
@@ -22,6 +17,7 @@ from core.app.layers.pause_state_persist_layer import (
 from graphon.entities.pause_reason import ExternalWait
 from graphon.runtime import RuntimeState, VariablePool
 from models.model import AppMode
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 
 

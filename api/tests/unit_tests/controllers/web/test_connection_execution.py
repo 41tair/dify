@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.plugin.auth_entities import CredentialCheckResult
 from controllers.common import session as controller_session
 from controllers.web import bp, wraps
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl.oauth import OAuthHandler
 from enums import DeploymentEdition
 from extensions import ext_application_services
@@ -21,6 +20,7 @@ from models.end_user_connection import AppConnection, SessionConnection
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import WorkflowRun
+from runtime_contracts.generation import InvokeFrom
 from services.app_generate_service import AppGenerateService
 from services.end_user_connection_oauth_adapters import PluginConnectionOAuthGateway
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements

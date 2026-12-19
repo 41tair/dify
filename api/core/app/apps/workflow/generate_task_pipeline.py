@@ -8,7 +8,7 @@ from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.common.graph_runtime_state_support import GraphRuntimeStateSupport
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
-from core.app.entities.app_invoke_entities import InvokeFrom, WorkflowAppGenerateEntity, get_credit_usage_app_type
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity, get_credit_usage_app_type
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -66,6 +66,7 @@ from graphon.runtime import RuntimeState
 from models import Account
 from models.model import EndUser
 from models.workflow import Workflow, WorkflowAppLog, WorkflowAppLogCreatedFrom
+from runtime_contracts.generation import InvokeFrom
 
 logger = logging.getLogger(__name__)
 

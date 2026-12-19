@@ -1,6 +1,6 @@
 import pytest
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.nodes.list_operator.entities import (
@@ -16,6 +16,7 @@ from graphon.nodes.list_operator.exc import InvalidKeyError
 from graphon.nodes.list_operator.node import ListOperatorNode, _get_file_extract_string_func
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables import ArrayFileSegment
+from runtime_contracts.generation import InvokeFrom, UserFrom
 
 SOURCE_NODE_ID = "test_source_node"
 SOURCE_VARIABLE_NAME = "test_variable"

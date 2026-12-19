@@ -44,7 +44,6 @@ from controllers.console.app import preview_admission as _trial_preview_details_
 from controllers.console.explore import trial
 from core.agent.entities import AgentToolEntity
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -106,6 +105,7 @@ from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from repositories.trial_app_repository import TrialAppRepository
+from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer import redact_published_agent_composer
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest

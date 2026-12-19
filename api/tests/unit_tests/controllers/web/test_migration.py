@@ -31,7 +31,6 @@ from core.app.app_config.entities import (
     PromptTemplateEntity,
 )
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
-from core.app.entities.app_invoke_entities import InvokeFrom as AppInvokeFrom
 from enums import WebAppAccessMode
 from extensions.ext_application_services import build_webapp_access
 from extensions.ext_redis import RedisClientWrapper, redis_client
@@ -50,6 +49,7 @@ from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.web_migration_repository import WebMigrationRepository
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from runtime_contracts.generation import InvokeFrom as AppInvokeFrom
 from services.app_task_service import AppTaskControlService
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionConflictError
@@ -1526,12 +1526,12 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
 @pytest.mark.parametrize("granted", [False, True])
 def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: ClaimHarness, granted: bool) -> None:
     from core.app.apps.chat.app_generator import ChatAppGenerator
-    from core.app.entities.app_invoke_entities import UserFrom
     from core.app.file_access import FileAccessScope, bind_file_access_scope
     from core.workflow.file_reference import build_file_reference
     from graphon.file import File, FileTransferMethod, FileType
     from models.enums import CreatorUserRole
     from repositories.entities.web_execution import WebExecutionResourcesChangedError
+    from runtime_contracts.generation import UserFrom
     from tests.helpers.unit.model_factories import make_upload_file
 
     base = harness.oauth.base
@@ -1906,12 +1906,12 @@ def test_claim_stops_unfinished_runs_and_transfers_all_conversations(
 
 
 def test_claim_transfers_persistent_file_ownership(harness: ClaimHarness) -> None:
-    from core.app.entities.app_invoke_entities import InvokeFrom as AppInvokeFrom
-    from core.app.entities.app_invoke_entities import UserFrom
     from core.app.file_access import DatabaseFileAccessController, FileAccessScope
     from models.enums import CreatorUserRole
     from models.model import UploadFile
     from models.tools import ToolFile
+    from runtime_contracts.generation import InvokeFrom as AppInvokeFrom
+    from runtime_contracts.generation import UserFrom
     from tests.helpers.unit.model_factories import make_upload_file
 
     base = harness.oauth.base

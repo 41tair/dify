@@ -161,7 +161,6 @@ ignore_imports =
     core.app.apps.base_app_generator -> services.app.file_input_defaults
     core.app.apps.advanced_chat.app_generator -> services.app.file_input_defaults
     core.app.apps.workflow.app_generator -> services.app.file_input_defaults
-    core.app.apps.advanced_chat.app_generator -> controllers.console.app.workflow
     core.app.apps.advanced_chat.app_generator -> services.conversation_service
     core.app.apps.advanced_chat.app_generator -> services.errors.conversation
     core.app.apps.advanced_chat.app_generator -> services.workflow_draft_variable_service
@@ -180,7 +179,6 @@ ignore_imports =
     core.app.apps.message_based_app_generator -> services.errors.conversation
     core.app.apps.message_based_app_generator -> services.errors.message
     core.app.apps.pipeline.pipeline_generator -> services.workflow_draft_variable_service
-    core.app.apps.workflow.app_generator -> controllers.console.app.workflow
     core.app.apps.workflow.app_generator -> services.snippet_generate_service
     core.app.apps.workflow.app_generator -> services.workflow_draft_variable_service
     # Legacy debug callers delegate input hydration to the application owner during core migration.
@@ -235,7 +233,6 @@ ignore_imports =
     libs.login -> extensions.ext_login
     libs.rsa -> extensions.ext_storage
     libs.workspace_permission -> services.enterprise.enterprise_service
-    services.app_generate_service -> controllers.console.app.workflow
 
 [importlinter:contract:legacy-core-transport-boundary]
 name = Legacy Core does not depend on transport controllers
@@ -245,10 +242,47 @@ source_modules =
 forbidden_modules =
     controllers
 allow_indirect_imports = True
-unmatched_ignore_imports_alerting = error
-ignore_imports =
-    core.app.apps.advanced_chat.app_generator -> controllers.console.app.workflow
-    core.app.apps.workflow.app_generator -> controllers.console.app.workflow
+
+[importlinter:contract:generation-contracts]
+name = Generation and workflow execution values are independent of runtime adapters and transport
+type = forbidden
+source_modules =
+    runtime_contracts.generation
+    runtime_contracts.workflow_execution
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:generation-controller-contracts]
+name = Generation controllers consume shared execution values outside the kernel and repositories
+type = forbidden
+source_modules =
+    controllers.console.app.completion
+    controllers.console.app.workflow
+    controllers.console.explore.completion
+    controllers.console.explore.trial
+    controllers.console.snippets.snippet_workflow
+    controllers.mcp.mcp
+    controllers.openapi.app_run
+    controllers.service_api.app.completion
+    controllers.service_api.app.workflow
+    controllers.web.completion
+    controllers.web.workflow
+forbidden_modules =
+    core.app.entities.app_invoke_entities
+    repositories.entities.workflow_execution
+allow_indirect_imports = True
 
 [importlinter:contract:core-knowledge-implementation-boundary]
 name = Core consumes knowledge contracts rather than private service implementations

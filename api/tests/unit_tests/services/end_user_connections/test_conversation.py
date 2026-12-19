@@ -11,12 +11,13 @@ from clients.plugin.auth_entities import CredentialCheckResult
 from constants.end_user_connections import ConnectionCredentialStatus
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from extensions import ext_application_services
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import EndUserConnection, SessionConnection
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom
 from services.end_user_connections.errors import (
     ConnectionConfigurationError,
     ConnectionConflictError,

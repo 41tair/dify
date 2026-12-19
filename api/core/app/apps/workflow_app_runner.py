@@ -11,8 +11,6 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.entities.agent_strategy import AgentStrategyInfo
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
     WorkflowAppGenerateEntity,
     build_dify_run_context,
 )
@@ -113,6 +111,8 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
 from graphon.variables.factory import build_segment
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 from services.workflow.persistence import WorkflowExecutionRepository, WorkflowNodeExecutionRepository
 from services.workflow_node_variables import load_additional_node_variables
@@ -312,8 +312,8 @@ class WorkflowBasedAppRunner:
     def _prepare_single_node_execution(
         self,
         workflow: Workflow,
-        single_iteration_run: Any | None = None,
-        single_loop_run: Any | None = None,
+        single_iteration_run: ContainerNodeRun | None = None,
+        single_loop_run: ContainerNodeRun | None = None,
         *,
         user_id: str,
         app_type: CreditUsageAppType | None = None,
@@ -325,8 +325,8 @@ class WorkflowBasedAppRunner:
 
         Args:
             workflow: The workflow instance
-            single_iteration_run: SingleIterationRunEntity if running single iteration, None otherwise
-            single_loop_run: SingleLoopRunEntity if running single loop, None otherwise
+            single_iteration_run: ContainerNodeRun if running single iteration, None otherwise
+            single_loop_run: ContainerNodeRun if running single loop, None otherwise
 
         Returns:
             A tuple containing (graph, variable_pool, graph_runtime_state)

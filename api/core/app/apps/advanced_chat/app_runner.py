@@ -18,7 +18,6 @@ from core.app.apps.workflow_app_runner import PreparedWorkflowRun, WorkflowBased
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
     AppGenerateEntity,
-    InvokeFrom,
     get_credit_usage_app_type,
 )
 from core.app.entities.queue_entities import (
@@ -50,6 +49,7 @@ from models import Workflow
 from models.model import App, Conversation, Message, MessageAnnotation
 from models.workflow import ConversationVariable
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from runtime_contracts.generation import InvokeFrom
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever

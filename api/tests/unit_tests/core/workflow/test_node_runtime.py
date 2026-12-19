@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
@@ -103,6 +103,7 @@ from models.dataset import SegmentAttachmentBinding
 from models.enums import CreatorUserRole
 from models.model import StorageType, UploadFile
 from models.tools import ToolFile
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_service import UploadFileCreator
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,

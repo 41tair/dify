@@ -28,7 +28,6 @@ from sqlalchemy.orm import Session, make_transient, sessionmaker
 
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
 from factories import file_factory
@@ -39,6 +38,8 @@ from models import Account
 from models.model import App, AppMode, EndUser
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowNodeExecutionModel
+from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.workflow_execution import ContainerNodeRunArgs
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.snippet_service import SnippetService
 from services.workflow_execution_identity import build_workflow_execution_identity
@@ -450,7 +451,7 @@ class SnippetGenerateService:
         snippet: CustomizedSnippet,
         user: Account | EndUser,
         node_id: str,
-        args: Mapping[str, Any],
+        args: ContainerNodeRunArgs,
         streaming: bool = True,
     ) -> Mapping[str, Any] | Generator[str]:
         """
@@ -463,7 +464,7 @@ class SnippetGenerateService:
         :param snippet: CustomizedSnippet instance
         :param user: Account or EndUser initiating the run
         :param node_id: ID of the iteration node to run
-        :param args: Dict containing 'inputs' key with iteration input data
+        :param args: Container inputs validated at execution after draft resolution.
         :param streaming: Whether to stream the response (should be True)
         :return: SSE streaming generator
         :raises ValueError: If the snippet has no draft workflow
@@ -495,7 +496,7 @@ class SnippetGenerateService:
         snippet: CustomizedSnippet,
         user: Account | EndUser,
         node_id: str,
-        args: Any,
+        args: ContainerNodeRunArgs,
         streaming: bool = True,
     ) -> Mapping[str, Any] | Generator[str]:
         """
@@ -508,7 +509,7 @@ class SnippetGenerateService:
         :param snippet: CustomizedSnippet instance
         :param user: Account or EndUser initiating the run
         :param node_id: ID of the loop node to run
-        :param args: Pydantic model with 'inputs' attribute containing loop input data
+        :param args: Container inputs validated at execution after draft resolution.
         :param streaming: Whether to stream the response (should be True)
         :return: SSE streaming generator
         :raises ValueError: If the snippet has no draft workflow
@@ -529,7 +530,7 @@ class SnippetGenerateService:
                     node_id=node_id,
                     user=user,
                     execution_identity=build_workflow_execution_identity(user),
-                    args=args,  # type: ignore[arg-type]
+                    args=args,
                     streaming=streaming,
                     session=session,
                 )
