@@ -60,7 +60,7 @@ def test_plan_history_pages_preserve_snapshots_and_cursors(monkeypatch: pytest.M
         )
     repo.create_session(session, DifyBuilderContext(), items)
     service = DifyBuilderService(repo, FakeSessionLock(), lambda *_args: None)
-    monkeypatch.setattr(controller, "build_service", lambda: service)
+    monkeypatch.setattr(controller, "_sessions", lambda: service)
     actor = Actor(account_id=session.owner_account_id, tenant_id=session.tenant_id)
 
     combined = controller._conversation(session.id, {"limit": 2}, actor)
