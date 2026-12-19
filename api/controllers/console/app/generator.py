@@ -306,7 +306,7 @@ class RuleGenerateApi(Resource):
     @console_account_admission()
     @model_validate(RuleGeneratePayload)
     def post(self, req_data: RuleGeneratePayload, context: RequestContext):
-        """Generate a prompt for the admitted workspace and validate its response fields."""
+        # Generate a prompt for the admitted workspace and validate its response fields.
         with _model_errors():
             rules = application_services().instructions.rule(context, req_data)
         return dump_response(RuleGenerateResponse, rules)
@@ -328,7 +328,7 @@ class RuleCodeGenerateApi(Resource):
     @console_account_admission()
     @model_validate(RuleCodeGeneratePayload)
     def post(self, req_data: RuleCodeGeneratePayload, context: RequestContext):
-        """Return the generated rule or the Console provider error."""
+        # Return the generated rule or the Console provider error.
         with _model_errors():
             return application_services().instructions.rule(context, req_data)
 
@@ -353,7 +353,7 @@ class RuleStructuredOutputGenerateApi(Resource):
     @console_account_admission()
     @model_validate(RuleStructuredOutputPayload)
     def post(self, req_data: RuleStructuredOutputPayload, context: RequestContext):
-        """Return the generated rule or the Console provider error."""
+        # Return the generated rule or the Console provider error.
         with _model_errors():
             return application_services().instructions.rule(context, req_data)
 
@@ -378,7 +378,7 @@ class InstructionGenerateApi(Resource):
     @console_account_admission()
     @model_validate(InstructionGeneratePayload)
     def post(self, req_data: InstructionGeneratePayload, context: RequestContext):
-        """Generate editor instructions and preserve target lookup errors as HTTP 400."""
+        # Generate editor instructions and preserve target lookup errors as HTTP 400.
         with _model_errors():
             try:
                 return application_services().instructions.instruction(context, req_data)
@@ -396,7 +396,7 @@ class InstructionGenerationTemplateApi(Resource):
     @console_account_admission()
     @model_validate(InstructionTemplatePayload)
     def post(self, req_data: InstructionTemplatePayload, context: RequestContext):
-        """Return the requested template to the admitted member."""
+        # Return the requested template to the admitted member.
         return {"data": application_services().instructions.template(req_data.type)}
 
 
@@ -429,7 +429,7 @@ class WorkflowGenerateApi(Resource):
     @console_account_admission()
     @model_validate(WorkflowGeneratePayload)
     def post(self, req_data: WorkflowGeneratePayload, context: RequestContext):
-        """Serialize a blocking result or return the editor's validation envelope."""
+        # Serialize a blocking result or return the editor's validation envelope.
         with _model_errors():
             try:
                 result = application_services().instructions.workflow(context, _workflow_options(req_data))
@@ -460,7 +460,7 @@ class WorkflowInstructionSuggestionsApi(Resource):
     @console_account_admission()
     @model_validate(WorkflowInstructionSuggestionsPayload)
     def post(self, req_data: WorkflowInstructionSuggestionsPayload, context: RequestContext):
-        """An empty suggestions list is a valid response."""
+        # An empty suggestions list is a valid response.
         suggestions = application_services().instructions.suggestions(
             context, mode=req_data.mode, language=req_data.language, count=req_data.count
         )
@@ -490,7 +490,7 @@ class WorkflowInstructionImproveApi(Resource):
     @console_account_admission()
     @model_validate(WorkflowInstructionImprovePayload)
     def post(self, req_data: WorkflowInstructionImprovePayload, context: RequestContext):
-        """Serialize the model rewrite or its unchanged fallback, preserving validation failures."""
+        # Serialize the model rewrite or its unchanged fallback, preserving validation failures.
         try:
             instruction, changed = application_services().instructions.improve(
                 context, instruction=req_data.instruction, mode=req_data.mode, language=req_data.language
@@ -526,7 +526,7 @@ class WorkflowGenerateStreamApi(Resource):
     @console_account_admission()
     @model_validate(WorkflowGeneratePayload)
     def post(self, req_data: WorkflowGeneratePayload, context: RequestContext):
-        """Reject invalid input before SSE, then serialize the plan, result or terminal provider failure."""
+        # Reject invalid input before SSE, then serialize the plan, result or terminal provider failure.
         try:
             events = application_services().instructions.workflow_stream(context, _workflow_options(req_data))
         except InvalidInstructionError as exc:

@@ -134,9 +134,9 @@ class TestLoadWorkspaceRole:
         the workspace has to be there already — loading the caller first would
         leave the account mounted with no current tenant, silently.
         """
-        persist(
-            sqlite_session, make_app(), make_tenant(), make_account(interface_language="zh-Hans"), make_membership()
-        )
+        account = make_account()
+        account.interface_language = "zh-Hans"
+        persist(sqlite_session, make_app(), make_tenant(), account, make_membership())
         ctx = Admission(account_subject(), {"app_id": APP_ID}, grant_scopes=frozenset())
 
         load_workspace_role(ctx)

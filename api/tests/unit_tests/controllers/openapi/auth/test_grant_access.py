@@ -300,7 +300,7 @@ def secret_ops(
     assert exported is not None
     exported.app_model_config_id = config.id
     sqlite_session.commit()
-    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs"):
+    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs", "human_input_form", "workflow_events"):
         monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
     return member_of_two
 

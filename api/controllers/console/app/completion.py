@@ -154,7 +154,7 @@ class CompletionMessageApi(Resource):
     @console_app_admission(modes=COMPLETION_MODES)
     @model_validate(CompletionMessagePayload)
     def post(self, req_data: CompletionMessagePayload, context: RequestContext, app: AppRequestContext):
-        """Dispatch after App admission and preserve completion-specific error translation."""
+        # Dispatch after App admission and preserve completion-specific error translation.
         args = req_data.model_dump(exclude_none=True, by_alias=True)
         try:
             response = (
@@ -197,7 +197,7 @@ class CompletionMessageStopApi(Resource):
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
     def post(self, context: RequestContext, app_id: UUID, task_id: str):
-        """Acknowledge the stop signal only after checking visibility and the permitted App modes."""
+        # Acknowledge the stop signal only after checking visibility and the permitted App modes.
         try:
             application_services().console_generation.stop_app(context, str(app_id), task_id, modes=COMPLETION_MODES)
         except ConsoleAppNotFoundError as exc:
@@ -326,7 +326,7 @@ class ChatMessageStopApi(Resource):
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
     @console_account_admission()
     def post(self, context: RequestContext, app_id: UUID, task_id: str):
-        """Acknowledge the stop signal only after checking visibility and the permitted App modes."""
+        # Acknowledge the stop signal only after checking visibility and the permitted App modes.
         try:
             application_services().console_generation.stop_app(
                 context, str(app_id), task_id, modes=(*CHAT_MODES, AppMode.ADVANCED_CHAT)

@@ -408,9 +408,9 @@ def record_sql(engine: Engine) -> list[str]:
 
 def forbid_secret_and_business_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Record (and fail) any call into a secret, OAuth, invoke, validate or install owner."""
+    from clients.plugin.installer import PluginLifecycleClient
     from clients.plugin.oauth import OAuthHandler
     from core.helper import provider_encryption
-    from core.plugin.impl.plugin import PluginInstaller
     from core.plugin.impl.tool import PluginToolManager
     from core.tools.tool_manager import ToolManager
     from services.tools.builtin_credentials import BuiltinToolCredentials
@@ -431,7 +431,7 @@ def forbid_secret_and_business_calls(monkeypatch: pytest.MonkeyPatch) -> list[st
         (PluginToolManager, "invoke"),
         (PluginToolManager, "validate_provider_credentials"),
         (PluginToolManager, "get_runtime_parameters"),
-        (PluginInstaller, "install_from_identifiers"),
+        (PluginLifecycleClient, "install_from_identifiers"),
         (BuiltinToolCredentials, "get_builtin_tool_provider_credentials"),
         (ToolManager, "get_tool_runtime"),
     ]

@@ -18,7 +18,6 @@ from controllers.console import console_ns
 from controllers.console.app.error import (
     AppNotFoundError,
 )
-from controllers.console.app.wraps import get_app_model
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -31,8 +30,6 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
-from models import App
-from models.model import AppMode
 from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.log_identity import ConsoleLogIdentitySource
 from services.workflow_app_log_contracts import WorkflowLogScope
@@ -177,15 +174,15 @@ class WorkflowAppLogApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_LOG_AND_ANNOTATION, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.WORKFLOW])
     def get(
         self,
-        _request_context: RequestContext,
-        app_model: App,
+        request_context: RequestContext,
+        app_id: UUID,
     ):
         """
         Get workflow app logs
         """
+        scope = get_workflow_log_scope(request_context, app_id)
         try:
             req_data = query_params_from_request(WorkflowAppLogQuery, list_fields=("end_user_ids", "account_ids"))
         except ValidationError as exc:
@@ -193,8 +190,8 @@ class WorkflowAppLogApi(Resource):
                 exc.json(include_url=False, include_input=False, include_context=False)
             ) from None
         result = application_services().workflow_app_logs.list_logs(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
             keyword=req_data.keyword,
             status=req_data.status,
             created_at_before=req_data.created_at__before,

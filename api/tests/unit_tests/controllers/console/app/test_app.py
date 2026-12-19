@@ -537,19 +537,22 @@ class TestAppApisCases:
             services = MagicMock(workflow_app_logs=workflow_app_logs)
             monkeypatch.setattr(workflow_app_log_module, "application_services", lambda: services)
             context = RequestContext("request-1", None, USER_ID, _APP_APIS_TENANT_ID)
-            app_model = _make_app("app-1")
+            app_id = uuid.uuid4()
+            workflow_app_logs.get_log_scope.return_value = workflow_app_log_module.WorkflowLogScope(
+                tenant_id=context.active_workspace_id, app_id=str(app_id)
+            )
 
             first_id = "b6a88710-e7b2-4e19-8162-cd7432c1102c"
             second_id = "bc53aff8-b9ab-4492-a754-eca9ba1bd8a9"
             with database_app.test_request_context(
                 f"/?page=1&limit=20&end_user_ids={first_id}&end_user_ids={second_id}"
             ):
-                result = method(api, context, app_model=app_model)
+                result = method(api, context, app_id=app_id)
 
             assert result == {"page": 1, "limit": 20, "total": 0, "has_more": False, "data": []}
             workflow_app_logs.list_logs.assert_called_once_with(
-                tenant_id=app_model.tenant_id,
-                app_id=app_model.id,
+                tenant_id=context.active_workspace_id,
+                app_id=str(app_id),
                 keyword=None,
                 status=None,
                 created_at_before=None,
