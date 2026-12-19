@@ -100,7 +100,7 @@ class AppSiteApi(WebApiResource):
     )
     @web_ns.response(200, "Success", web_ns.models[WebAppSiteResponse.__name__])
     def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
-        """Load the admitted tenant and App site, attaching only the current browser actor."""
+        """Retrieve app site info."""
         try:
             bootstrap = application_services().web_app_runtime.get_bootstrap(
                 app_model.id, tenant_id=app_model.tenant_id
