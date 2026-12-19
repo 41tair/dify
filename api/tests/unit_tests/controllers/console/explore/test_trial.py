@@ -1762,7 +1762,7 @@ class _TrialGenerationRuntime:
 
 @dataclass
 class _Tasks:
-    calls: list[str] = field(default_factory=list)
+    calls: list[tuple[str, str]] = field(default_factory=list)
     chat_calls: list[tuple[str, str]] = field(default_factory=list)
 
     def stop_task(self, *, task_id: str, invoke_from: InvokeFrom, user_id: str) -> bool:
@@ -1786,9 +1786,10 @@ class _Tasks:
             assert owner[0] == CreatorUserRole.ACCOUNT
             self.chat_calls.append((task_id, owner[1]))
         else:
-            assert owner is None
+            assert owner is not None
+            assert owner[0] == CreatorUserRole.ACCOUNT
             assert app_mode == _trial_generation_AppMode.WORKFLOW
-            self.calls.append(task_id)
+            self.calls.append((task_id, owner[1]))
         return True
 
 
@@ -2259,7 +2260,7 @@ class TestTrialGenerationCases:
         response = harness.post("workflows/tasks/task-123/stop")
         assert response.status_code == 200
         assert response.get_json() == {"result": "success"}
-        assert harness.services.app_tasks.calls == ["task-123"]
+        assert harness.services.app_tasks.calls == [("task-123", harness.account.id)]
         blocked = harness.post("workflows/run", payload={"inputs": {}})
         _trial_generation_assert_error(blocked, 403, "trial_app_limit_exceeded")
         assert harness.usage() == 3

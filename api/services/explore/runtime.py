@@ -57,9 +57,9 @@ class ExploreTaskControl(Protocol):
         ...
 
     def stop_workflow_task(
-        self, *, tenant_id: str, app_id: str, task_id: str, app_mode: AppMode, owner: tuple[CreatorUserRole, str] | None
+        self, *, tenant_id: str, app_id: str, task_id: str, app_mode: AppMode, owner: tuple[CreatorUserRole, str]
     ) -> bool:
-        """Stop within the app owner's workspace, checking the actor when owner is supplied."""
+        """Stop within the app owner's workspace, checking the initiating account."""
         ...
 
 
@@ -82,12 +82,12 @@ class ExploreTasks:
         else:
             self.tasks.stop_task(task_id=task_id, invoke_from=InvokeFrom.EXPLORE, user_id=account_id)
 
-    def stop_workflow(self, app: ExploreApp, *, task_id: str) -> None:
-        """Preserve the existing app-scoped workflow stop after installation or trial admission."""
+    def stop_workflow(self, app: ExploreApp, *, account_id: str, task_id: str) -> None:
+        """Stop only the initiating account’s workflow after installation or trial admission."""
         require_workflow(app)
-        self._stop_workflow(app, task_id=task_id, owner=None)
+        self._stop_workflow(app, task_id=task_id, owner=(CreatorUserRole.ACCOUNT, account_id))
 
-    def _stop_workflow(self, app: ExploreApp, *, task_id: str, owner: tuple[CreatorUserRole, str] | None) -> None:
+    def _stop_workflow(self, app: ExploreApp, *, task_id: str, owner: tuple[CreatorUserRole, str]) -> None:
         """Scope the durable stop to the target app's workspace even for cross-workspace installations."""
         self.tasks.stop_workflow_task(
             tenant_id=app.app_owner_tenant_id,
