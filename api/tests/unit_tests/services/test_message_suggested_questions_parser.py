@@ -4,8 +4,10 @@ import json
 
 import pytest
 
-from core.llm_generator.prompts import DEFAULT_SUGGESTED_QUESTIONS_AFTER_ANSWER_INSTRUCTION_PROMPT
-from services.message_suggested_questions_parser import SuggestedQuestionsAfterAnswerOutputParser
+from services.message_suggested_questions_parser import (
+    DEFAULT_SUGGESTED_QUESTIONS_AFTER_ANSWER_INSTRUCTION_PROMPT,
+    SuggestedQuestionsAfterAnswerOutputParser,
+)
 
 
 @pytest.mark.parametrize(

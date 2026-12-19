@@ -15,8 +15,8 @@ from models.enums import (
 from models.model import App, AppMode, Conversation, Message, MessageFeedback
 from models.web import SavedMessage
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
+from services.entities.message_entities import SavedMessageActor
 from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
-from services.saved_message_service import SavedMessageActor
 
 _APP_ID = "11111111-1111-4111-8111-111111111111"
 _OTHER_APP_ID = "22222222-2222-4222-8222-222222222222"

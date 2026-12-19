@@ -5,7 +5,7 @@ from collections.abc import Callable, Generator, Mapping
 from datetime import timedelta
 from typing import Any
 
-from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
+from domain.model_runtime.errors import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 from extensions.ext_redis import redis_client
 
 logger = logging.getLogger(__name__)

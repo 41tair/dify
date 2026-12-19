@@ -24,7 +24,10 @@ from controllers.web.error import (
     ProviderQuotaExceededError,
 )
 from controllers.web.wraps import WebApiResource
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.conversation.modes import supports_completion_messages, supports_conversation_history
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from enums.app import AppMode
+from enums.invocation import FeedbackRating
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
 from fields.message_fields import SuggestedQuestionsResponse, WebMessageInfiniteScrollPagination
@@ -32,8 +35,6 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
-from models.enums import FeedbackRating
-from models.model import AppMode
 from services.agent.errors import AgentVersionNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageEndUser
@@ -46,11 +47,9 @@ from services.errors.message import (
     FirstMessageNotExistsError,
     MessageActorNotFoundError,
     MessageNotExistsError,
-    SuggestedQuestionsAfterAnswerDisabledError,
-)
-from services.message_more_like_this_service import (
     MoreLikeThisConfigNotFoundError,
     MoreLikeThisNotCompletionError,
+    SuggestedQuestionsAfterAnswerDisabledError,
 )
 
 logger = logging.getLogger(__name__)
@@ -93,7 +92,7 @@ class MessageListApi(WebApiResource):
         self, query: MessageListQuery, app_model: WebPassportApp, end_user: WebPassportEndUser
     ) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         try:
@@ -208,7 +207,7 @@ class MessageMoreLikeThisApi(WebApiResource):
         end_user: WebPassportEndUser,
         message_id: UUID,
     ) -> Response:
-        if app_model.mode != AppMode.COMPLETION:
+        if not supports_completion_messages(app_model.mode):
             raise NotCompletionAppError()
 
         message_id_str = str(message_id)
@@ -290,7 +289,7 @@ class MessageSuggestedQuestionApi(WebApiResource):
     )
     def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, message_id: UUID) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         message_id_str = str(message_id)

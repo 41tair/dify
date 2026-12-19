@@ -27,7 +27,7 @@ from controllers.console.explore.installed_app_admission import get_installed_ap
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.errors.error import (
+from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,

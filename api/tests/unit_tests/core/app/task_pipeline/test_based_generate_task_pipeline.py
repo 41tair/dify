@@ -22,7 +22,7 @@ from core.app.entities.app_invoke_entities import AppGenerateEntity, CompletionA
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.entities.task_entities import ChatbotAppStreamResponse, CompletionAppStreamResponse
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
-from core.errors.error import QuotaExceededError
+from domain.model_runtime.errors import QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError, InvokeRateLimitError
 from models.enums import ConversationFromSource, MessageStatus
 from models.enums import InvokeFrom as ModelsInvokeFrom

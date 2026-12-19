@@ -1,3 +1,5 @@
+"""Validate and interpret the published follow-up question feature."""
+
 from typing import Any
 
 CUSTOM_FOLLOW_UP_PROMPT_MAX_LENGTH = 1000
@@ -6,6 +8,7 @@ CUSTOM_FOLLOW_UP_PROMPT_MAX_LENGTH = 1000
 class SuggestedQuestionsAfterAnswerConfigManager:
     @staticmethod
     def validate_optional_fields(config: dict[str, Any]) -> None:
+        """Allow omitted settings. Reject non-text or oversized prompts before saving the configuration."""
         feature = config.get("suggested_questions_after_answer")
         if feature is None:
             return
@@ -23,11 +26,7 @@ class SuggestedQuestionsAfterAnswerConfigManager:
 
     @classmethod
     def convert(cls, config: dict[str, Any]) -> bool:
-        """
-        Convert model config to model config
-
-        :param config: model config args
-        """
+        """Read the follow-up flag from admitted features. A missing setting leaves suggestions disabled."""
         suggested_questions_after_answer = False
         suggested_questions_after_answer_dict = config.get("suggested_questions_after_answer")
         if suggested_questions_after_answer_dict:

@@ -35,7 +35,7 @@ from controllers.console.explore.error import (
 from controllers.console.explore.installed_app_admission import get_installed_app
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
 from fields.message_fields import ExploreMessageInfiniteScrollPagination, SuggestedQuestionsResponse
@@ -57,13 +57,11 @@ from services.errors.message import (
     FirstMessageNotExistsError,
     MessageActorNotFoundError,
     MessageNotExistsError,
+    MoreLikeThisConfigNotFoundError,
+    MoreLikeThisNotCompletionError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
-from services.message_more_like_this_service import (
-    MoreLikeThisConfigNotFoundError,
-    MoreLikeThisNotCompletionError,
-)
 from services.message_query_service import MessageNotChatAppError
 
 logger = logging.getLogger(__name__)

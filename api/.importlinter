@@ -945,6 +945,73 @@ forbidden_modules =
     sqlalchemy
     werkzeug
 
+[importlinter:contract:end-user-conversation-services]
+name = End-user conversation, history and feedback policies are independent of persistence and transport
+type = forbidden
+source_modules =
+    domain.conversation
+    domain.model_runtime
+    services.conversation_command_service
+    services.conversation_name_service
+    services.conversation_query_service
+    services.conversation_variable_command_service
+    services.conversation_variable_query
+    services.entities.conversation_entities
+    services.entities.message_entities
+    services.message_feedback_service
+    services.message_more_like_this_service
+    services.message_query_service
+    services.message_suggested_questions_service
+    services.saved_message_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.conversation_name_generator
+    services.message_more_like_this_generator
+    services.message_query_adapters
+    services.message_suggested_questions_generator
+    services.message_suggested_questions_queries
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:end-user-conversation-controllers]
+name = Web and Service API conversation handlers use admitted identities and composed operations
+type = forbidden
+source_modules =
+    controllers.service_api.app.conversation
+    controllers.service_api.app.message
+    controllers.web.conversation
+    controllers.web.message
+    controllers.web.saved_message
+forbidden_modules =
+    adapters
+    celery
+    configs
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.conversation_name_generator
+    services.conversation_service
+    services.message_feedback_service
+    services.message_more_like_this_generator
+    services.message_more_like_this_service
+    services.message_query_adapters
+    services.message_suggested_questions_generator
+    services.message_suggested_questions_queries
+    services.saved_message_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:message-query-boundary]
 name = Message query service is framework and persistence neutral
 type = forbidden

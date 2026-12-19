@@ -20,8 +20,8 @@ from controllers.console.app.generator import (
     WorkflowInstructionImprovePayload,
     WorkflowInstructionSuggestionsPayload,
 )
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.workflow.generator.types import WorkflowGraphMode
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import App, AppMode
 from models.workflow import Workflow
@@ -400,7 +400,7 @@ def test_workflow_generate_maps_provider_token_error(app: Flask, monkeypatch: py
 
 def test_workflow_generate_maps_quota_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     from controllers.console.app.error import ProviderQuotaExceededError
-    from core.errors.error import QuotaExceededError
+    from domain.model_runtime.errors import QuotaExceededError
 
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)
@@ -418,7 +418,7 @@ def test_workflow_generate_maps_quota_error(app: Flask, monkeypatch: pytest.Monk
 
 def test_workflow_generate_maps_model_not_support_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     from controllers.console.app.error import ProviderModelCurrentlyNotSupportError
-    from core.errors.error import ModelCurrentlyNotSupportError
+    from domain.model_runtime.errors import ModelCurrentlyNotSupportError
 
     api = generator_module.WorkflowGenerateApi()
     method = _generator_api_unwrap(api.post)

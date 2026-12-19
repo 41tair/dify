@@ -16,7 +16,7 @@ from werkzeug.test import TestResponse
 
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.conversation import ConversationRenameApi
-from core.errors.error import ProviderTokenNotInitError
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from extensions.application_services.app import ServiceApiServices, build_service_api_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_database import db

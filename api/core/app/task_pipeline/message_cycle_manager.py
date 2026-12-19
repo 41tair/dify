@@ -30,7 +30,6 @@ from core.app.entities.task_entities import (
     WorkflowTaskState,
 )
 from core.db.session_factory import session_factory
-from core.llm_generator.llm_generator import LLMGenerator
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
 from models.enums import MessageFileBelongsTo
@@ -38,6 +37,7 @@ from models.model import App, AppMode, Conversation, MessageAnnotation, MessageF
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.web_execution import EndUserBusyError
+from services import conversation_name_generator
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,7 @@ class MessageCycleManager:
                 app_model = session.get(App, conversation.app_id)
                 if not app_model:
                     return
-                tenant_id, app_id = app_model.tenant_id, app_model.id
+                tenant_id = app_model.tenant_id
 
             query_hash = hashlib.md5(query.encode()).hexdigest()[:16]
             cache_key = f"conv_name:{conversation_id}:{query_hash}"
@@ -154,11 +154,10 @@ class MessageCycleManager:
                 name = cached_name.decode("utf-8")
             else:
                 try:
-                    name = LLMGenerator.generate_conversation_name(
+                    name = conversation_name_generator.generate_conversation_name(
                         tenant_id,
                         query,
                         conversation_id,
-                        app_id,
                         message_id=message_id,
                         trace_scope=entity.trace_scope,
                     )

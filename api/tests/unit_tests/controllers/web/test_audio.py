@@ -27,7 +27,7 @@ from controllers.web.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.enums import ConversationFromSource, CustomizeTokenStrategy

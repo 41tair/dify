@@ -79,19 +79,6 @@ class PromptGenerationPayload(TypedDict):
     ended_at: datetime
 
 
-class FeedbackCreatedPayload(TypedDict):
-    """``payload`` shape for ``TelemetryCase.FEEDBACK_CREATED``."""
-
-    message_id: str
-    app_id: str | None
-    conversation_id: NotRequired[str | None]
-    from_end_user_id: NotRequired[str | None]
-    from_account_id: NotRequired[str | None]
-    rating: NotRequired[str | None]
-    from_source: NotRequired[str | None]
-    content: NotRequired[str | None]
-
-
 # ---------------------------------------------------------------------------
 # Shared context dataclass
 # ---------------------------------------------------------------------------
@@ -207,14 +194,5 @@ class AppDeletedEvent:
     context: TelemetryContext
     payload: AppDeletedPayload
     case: TelemetryCase = TelemetryCase.APP_DELETED
-    signal_type: SignalType = SignalType.METRIC_LOG
-    ce_eligible: bool = False
-
-
-@dataclass(frozen=True)
-class FeedbackCreatedEvent:
-    context: TelemetryContext
-    payload: FeedbackCreatedPayload
-    case: TelemetryCase = TelemetryCase.FEEDBACK_CREATED
     signal_type: SignalType = SignalType.METRIC_LOG
     ce_eligible: bool = False

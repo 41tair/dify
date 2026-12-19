@@ -4,7 +4,14 @@ import json
 import logging
 from collections.abc import Sequence
 
-from core.llm_generator.prompts import DEFAULT_SUGGESTED_QUESTIONS_AFTER_ANSWER_INSTRUCTION_PROMPT
+# Default prompt and model parameters for suggested questions.
+DEFAULT_SUGGESTED_QUESTIONS_AFTER_ANSWER_INSTRUCTION_PROMPT = (
+    "Please help me predict the three most likely questions that human would ask, "
+    "and keep each question under 20 characters.\n"
+    "MAKE SURE your output is the SAME language as the Assistant's latest response. "
+    "The output must be an array in JSON format following the specified schema:\n"
+    '["question1","question2","question3"]\n'
+)
 
 logger = logging.getLogger(__name__)
 

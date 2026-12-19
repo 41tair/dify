@@ -33,11 +33,11 @@ from core.entities.provider_entities import (
     RestrictModel,
     SystemConfiguration,
 )
-from core.errors.error import ModelCurrentlyNotSupportError, QuotaExceededError
 from core.hosting_configuration import HostingConfiguration
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.provider_manager import ProviderManager
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, QuotaExceededError
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType

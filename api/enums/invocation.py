@@ -21,3 +21,10 @@ class MessageStatus(StrEnum):
     NORMAL = "normal"
     PAUSED = "paused"
     ERROR = "error"
+
+
+class FeedbackRating(StrEnum):
+    """MessageFeedback rating"""
+
+    LIKE = "like"
+    DISLIKE = "dislike"

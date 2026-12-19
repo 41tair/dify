@@ -41,7 +41,13 @@ from models.workflow import Workflow, WorkflowType
 from repositories.message_repository import MessageRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app.definition_contracts import AppDefinitionUnavailableError
-from services.entities.message_entities import MessageAccount, MessageActor, MessageEndUser
+from services.entities.message_entities import (
+    MessageAccount,
+    MessageActor,
+    MessageEndUser,
+    SuggestedQuestionsContext,
+    SuggestedQuestionsInvokeFrom,
+)
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import (
     MessageActorNotFoundError,
@@ -50,11 +56,7 @@ from services.errors.message import (
 )
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
-from services.message_suggested_questions_service import (
-    MessageSuggestedQuestionsService,
-    SuggestedQuestionsContext,
-    SuggestedQuestionsInvokeFrom,
-)
+from services.message_suggested_questions_service import MessageSuggestedQuestionsService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.helpers.unit.services.tracing_ports import untraced_scopes
 

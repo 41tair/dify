@@ -1,8 +1,10 @@
 """Caller identities and detached projections shared by message operations."""
 
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal, NamedTuple, Protocol
 
 from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import JsonValue
@@ -169,3 +171,128 @@ class ConsoleMessageRecord(MessageRecord):
     workflow_run_id: str | None
     annotation: MessageAnnotationRecord | None
     annotation_hit_history: MessageAnnotationHitRecord | None
+
+
+type SavedMessageActorRole = Literal["account", "end_user"]
+
+
+@dataclass(frozen=True, slots=True)
+class SavedMessageActor:
+    id: str
+    role: SavedMessageActorRole
+
+    @classmethod
+    def account(cls, account_id: str) -> "SavedMessageActor":
+        return cls(id=account_id, role="account")
+
+    @classmethod
+    def end_user(cls, end_user_id: str) -> "SavedMessageActor":
+        return cls(id=end_user_id, role="end_user")
+
+
+class SavedMessageFeedback(NamedTuple):
+    rating: str | None
+
+
+class SavedMessageFileRecord(NamedTuple):
+    id: str
+    filename: str
+    type: str
+    url: str | None
+    mime_type: str | None
+    size: int | None
+    transfer_method: str
+    belongs_to: str | None
+    upload_file_id: str | None
+
+
+class SavedMessageRecord(NamedTuple):
+    id: str
+    inputs: dict[str, MessageInputValue]
+    query: str
+    answer: str
+    message_files: list[SavedMessageFileRecord]
+    user_feedback: SavedMessageFeedback | None
+    created_at: datetime | None
+
+
+class SavedMessagePage(NamedTuple):
+    limit: int
+    has_more: bool
+    data: tuple[SavedMessageRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MessageFeedbackRecord:
+    id: str
+    app_id: str
+    conversation_id: str
+    message_id: str
+    rating: str
+    content: str | None
+    from_source: str
+    from_end_user_id: str | None
+    from_account_id: str | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class MoreLikeThisFile:
+    """Persisted attachment reference, without metadata or content I/O.
+
+    ``url`` is absent for local uploads; ``upload_file_id`` is absent for remote
+    URLs and some historical tool files whose identifier is encoded in the URL.
+    """
+
+    id: str
+    type: str
+    transfer_method: str
+    url: str | None
+    upload_file_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class MoreLikeThisSource:
+    """Authorized source data detached from its database session.
+
+    A null current feature configuration means the feature is disabled. A null
+    historical model configuration id means the original configuration is no
+    longer available, including when its conversation is missing or out of scope.
+    """
+
+    app_id: str
+    tenant_id: str
+    query: str
+    inputs: dict[str, JsonValue]
+    files: tuple[MoreLikeThisFile, ...]
+    current_feature_config: str | None
+    historical_model_config_id: str | None
+
+
+class MoreLikeThisStream(Protocol):
+    def __iter__(self) -> Iterator[str]: ...
+
+    def __next__(self) -> str: ...
+
+    def close(self) -> None: ...
+
+
+type MoreLikeThisResponse = Mapping[str, object] | MoreLikeThisStream
+
+
+type SuggestedQuestionsInvokeFrom = Literal["explore", "debugger", "web-app", "service-api"]
+
+
+@dataclass(frozen=True, slots=True)
+class SuggestedQuestionsContext:
+    """An authorized message and its selected configuration, without ORM state."""
+
+    app_id: str
+    tenant_id: str
+    app_mode: str
+    message_id: str
+    conversation_id: str
+    actor: MessageActor
+    invoke_from: SuggestedQuestionsInvokeFrom
+    config: Mapping[str, object]

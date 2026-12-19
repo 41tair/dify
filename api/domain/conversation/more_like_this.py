@@ -1,3 +1,5 @@
+"""Validation of published more-like-this settings, independent of generation and storage."""
+
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -16,16 +18,13 @@ class AppConfigModel(BaseModel):
 class MoreLikeThisConfigManager:
     @classmethod
     def convert(cls, config: dict[str, Any]) -> bool:
-        """
-        Convert model config to model config
-
-        :param config: model config args
-        """
+        """Return the published feature flag after applying the same validation as configuration writes."""
         validated_config, _ = cls.validate_and_set_defaults(config)
         return AppConfigModel.model_validate(validated_config).more_like_this.enabled
 
     @classmethod
     def validate_and_set_defaults(cls, config: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+        """Preserve unrelated settings, default a missing flag to disabled and reject malformed values."""
         try:
             return AppConfigModel.model_validate(config).model_dump(), ["more_like_this"]
         except ValidationError as caught_error:

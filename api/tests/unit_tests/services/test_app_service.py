@@ -14,7 +14,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.model_template import default_app_templates
-from core.errors.error import ProviderTokenNotInitError
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType

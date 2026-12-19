@@ -12,7 +12,6 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.credit_usage import CreditUsageCreatedBy
-from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelManager
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
@@ -20,6 +19,7 @@ from core.rag.index_processor.index_processor_base import SummaryIndexSettingDic
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.models.document import ChildDocument
 from core.rag.models.document import Document as IndexDocument
+from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage

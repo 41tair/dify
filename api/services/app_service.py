@@ -16,8 +16,8 @@ from configs import dify_config
 from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from core.agent.tool_configuration import mask_agent_tool_parameters
-from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
+from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_deleted, app_was_updated
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents

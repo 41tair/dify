@@ -8,16 +8,16 @@ from enums.creator import CreatorUserRole
 from models.model import Conversation, Message
 from models.web import SavedMessage
 from repositories.conversation_access import message_actor_scope
-from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
-from services.saved_message_service import (
+from services.entities.message_entities import (
+    MessageInputValue,
     SavedMessageActor,
     SavedMessageFeedback,
     SavedMessageFileRecord,
-    SavedMessageInputValue,
     SavedMessagePage,
     SavedMessageRecord,
-    SavedMessageStore,
 )
+from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
+from services.saved_message_service import SavedMessageStore
 
 
 class SQLAlchemySavedMessageRepository(SavedMessageStore):
@@ -164,7 +164,7 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
 
     @staticmethod
     def _to_record(*, message: Message, session: Session) -> SavedMessageRecord:
-        inputs = cast(dict[str, SavedMessageInputValue], message.inputs_with_session(session=session))
+        inputs = cast(dict[str, MessageInputValue], message.inputs_with_session(session=session))
         message_files = SQLAlchemySavedMessageRepository._message_files(message=message, session=session)
         feedback = message.user_feedback_with_session(session=session)
         return SavedMessageRecord(

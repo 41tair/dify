@@ -8,10 +8,10 @@ from core.app.app_config.common.sensitive_word_avoidance.manager import Sensitiv
 from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
 from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
 from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.suggested_questions_after_answer.manager import (
+from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
+from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 
 
 class AgentAppFeatureValidator:

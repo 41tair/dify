@@ -5,24 +5,32 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from dify_trace_sdk.events import ConversationNamed, TraceEvent
+from dify_trace_sdk.emitter import TraceScope
+from dify_trace_sdk.events import ConversationNamed, TraceCorrelation, TraceEvent
 from flask import Flask
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
-from core.errors.error import ProviderTokenNotInitError
-from core.llm_generator.prompts import CONVERSATION_TITLE_PROMPT
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
+from core.model_manager import ModelInstance
 from core.plugin.impl import base as plugin_http
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from extensions.ext_database import db
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeServerUnavailableError
 from models import App, AppMode, Tenant
 from models.provider import Provider, TenantDefaultModel
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
-from services.conversation_name_generator import DefaultModelConversationNameGenerator
+from services.conversation_name_generator import (
+    CONVERSATION_TITLE_PROMPT,
+    DefaultModelConversationNameGenerator,
+    generate_conversation_name,
+)
 from services.tracing.scopes import TraceScopes
+from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.helpers.unit.services.conversation_name_fixtures import _MODEL, _PROVIDER, NamingPlugin
 from tests.helpers.unit.services.tracing_ports import untraced_scopes
 
@@ -286,3 +294,84 @@ def test_naming_reports_the_generated_name_to_a_traced_apps_trace(
     assert (event.tenant_id, event.app_id) == (tenant.id, target.id)
     assert isinstance(event.payload, ConversationNamed)
     assert (event.payload.conversation_id, event.payload.name) == (conversation_id, name)
+
+
+def _title_model(monkeypatch: pytest.MonkeyPatch, answer: str) -> ModelInstance:
+    """Keep the real model contract and supply only the provider response locally."""
+    model = make_model_instance(provider="openai", model="gpt-4")
+
+    def invoke(**_kwargs: object) -> LLMResult:
+        return LLMResult(model="gpt-4", message=AssistantPromptMessage(content=answer), usage=LLMUsage.empty_usage())
+
+    monkeypatch.setattr(model, "invoke_llm", invoke)
+    return model
+
+
+def test_generated_title_preserves_trace_correlation(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = _title_model(monkeypatch, json.dumps({"Your Output": "Test Conversation Name"}))
+    recorder = _TraceRecorder()
+    scope = TraceScope(
+        emitter=recorder,
+        tenant_id="tenant_id",
+        app_id="app-1",
+        user_id=None,
+        correlation=TraceCorrelation(
+            external_trace_id="caller-trace",
+            session_id=None,
+            parent_workflow_run_id=None,
+            parent_node_execution_id=None,
+        ),
+    )
+
+    name = generate_conversation_name(
+        "tenant_id", "test query", "conversation-1", model_instance=model, message_id="message-1", trace_scope=scope
+    )
+
+    assert name == "Test Conversation Name"
+    [event] = recorder.events
+    assert event.correlation.external_trace_id == "caller-trace"
+    payload = event.payload
+    assert isinstance(payload, ConversationNamed)
+    assert payload == ConversationNamed(
+        conversation_id="conversation-1",
+        message_id="message-1",
+        inputs=CONVERSATION_TITLE_PROMPT + "test query\n",
+        name="Test Conversation Name",
+        started_at=payload.started_at,
+        ended_at=payload.ended_at,
+    )
+    assert payload.ended_at >= payload.started_at
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("", "test query"),
+        ("{'Your Output': 'Repaired Name'}", "Repaired Name"),
+        ('["not a dict"]', "test query"),
+        ('{"something":"else"}', "test query"),
+        (json.dumps({"Your Output": "a" * 100}), "a" * 75 + "..."),
+    ],
+)
+def test_generated_title_fallback_repair_and_limit(monkeypatch: pytest.MonkeyPatch, answer: str, expected: str) -> None:
+    model = _title_model(monkeypatch, answer)
+    assert generate_conversation_name("tenant", "test\nquery", model_instance=model, trace_scope=None) == expected
+
+
+def test_long_title_query_preserves_both_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = _title_model(monkeypatch, "")
+    query = "a" * 1800 + "b" * 300
+    recorder = _TraceRecorder()
+    scope = TraceScope(
+        emitter=recorder,
+        tenant_id="tenant",
+        app_id="app-1",
+        user_id=None,
+        correlation=TraceCorrelation(
+            external_trace_id=None, session_id=None, parent_workflow_run_id=None, parent_node_execution_id=None
+        ),
+    )
+    assert generate_conversation_name("tenant", query, model_instance=model, trace_scope=scope) == "a" * 75 + "..."
+    [event] = recorder.events
+    assert isinstance(event.payload, ConversationNamed)
+    assert event.payload.inputs == CONVERSATION_TITLE_PROMPT + "a" * 300 + "...[TRUNCATED]..." + "b" * 300 + "\n"

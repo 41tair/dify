@@ -20,11 +20,11 @@ from sqlalchemy.pool import QueuePool
 
 from controllers.inner_api import bp as inner_api_bp
 from core.entities.provider_configuration import ProviderModelBundle
-from core.errors.error import QuotaExceededError
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.plugin_service import PluginService
+from domain.model_runtime.errors import QuotaExceededError
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
 from extensions.ext_redis import RedisClientWrapper

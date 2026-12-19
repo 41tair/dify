@@ -16,7 +16,7 @@ from controllers.web.error import (
     TriggerWorkflowServiceModeUnavailableError,
 )
 from controllers.web.workflow import WorkflowRunApi, WorkflowTaskStopApi
-from core.errors.error import ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ProviderTokenNotInitError, QuotaExceededError
 from models.model import AppMode
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (

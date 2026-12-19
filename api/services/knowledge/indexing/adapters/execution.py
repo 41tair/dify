@@ -12,14 +12,6 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.local import LocalProxy
 
 from configs import dify_config
-from core.errors.error import (
-    AppInvokeQuotaExceededError,
-    InvokeRateLimitError,
-    LLMError,
-    ModelCurrentlyNotSupportError,
-    ProviderTokenNotInitError,
-    QuotaExceededError,
-)
 from core.model_manager import ModelManager
 from core.plugin.impl.exc import PluginDaemonError
 from core.rag.datasource.keyword.jieba.jieba import Jieba
@@ -29,6 +21,14 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
 from core.rag.models.document import Document
+from domain.model_runtime.errors import (
+    AppInvokeQuotaExceededError,
+    InvokeRateLimitError,
+    LLMError,
+    ModelCurrentlyNotSupportError,
+    ProviderTokenNotInitError,
+    QuotaExceededError,
+)
 from extensions.application_services.data_sources import (
     build_data_source_credentials,
     build_website_pages_for_worker,

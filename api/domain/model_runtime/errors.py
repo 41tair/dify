@@ -1,3 +1,6 @@
+"""Failures shared by model providers, app invocation, and transport error mapping."""
+
+
 class LLMError(ValueError):
     """Base class for all LLM exceptions."""
 

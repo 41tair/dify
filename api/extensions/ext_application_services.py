@@ -51,6 +51,7 @@ from extensions.application_services.authorization_server import (
     build_authorization_server_services,
 )
 from extensions.application_services.consumer import build_consumer_service
+from extensions.application_services.conversation import build_conversation_variable_commands, build_message_feedback
 from extensions.application_services.credentials import build_runtime_credentials
 from extensions.application_services.data_sources import (
     DataSourceServices,
@@ -1020,7 +1021,7 @@ def build_application_services(
             sites=AppSiteCommandRepository(session_factory=database_client),
         ),
         conversation_variables=conversation_variables,
-        conversation_variable_commands=ConversationVariableCommandService(variables=conversation_variables),
+        conversation_variable_commands=build_conversation_variable_commands(variables=conversation_variables),
         app_api_keys=build_app_api_key_service(database_client=database_client),
         dataset_api_keys=build_dataset_api_key_service(
             database_client=database_client,
@@ -1120,7 +1121,7 @@ def build_application_services(
             files=file_service,
             remote_files=remote_file_service,
         ),
-        message_feedbacks=MessageFeedbackService(repository=messages),
+        message_feedbacks=build_message_feedback(repository=messages),
         message_queries=MessageQueryService(
             messages=messages,
             files=message_files,

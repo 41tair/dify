@@ -17,7 +17,7 @@ from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from controllers.web.conversation import ConversationRenameApi
-from core.errors.error import ProviderTokenNotInitError
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from graphon.file import File, FileTransferMethod, FileType

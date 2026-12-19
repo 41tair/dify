@@ -5,8 +5,6 @@ from collections.abc import Sequence
 from typing import Any, Literal, Protocol, TypedDict, cast
 
 import json_repair
-from dify_trace_sdk.emitter import TraceScope
-from dify_trace_sdk.events import ConversationNamed
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,7 +13,6 @@ from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
 from core.llm_generator.output_parser.rule_config_generator import RuleConfigGeneratorOutputParser
 from core.llm_generator.prompts import (
-    CONVERSATION_TITLE_PROMPT,
     GENERATOR_QA_PROMPT,
     JAVASCRIPT_CODE_GENERATOR_PROMPT_TEMPLATE,
     LLM_MODIFY_CODE_SYSTEM,
@@ -25,11 +22,12 @@ from core.llm_generator.prompts import (
     WORKFLOW_RULE_CONFIG_PROMPT_GENERATE_TEMPLATE,
 )
 from core.model_context import with_credit_usage_created_by
-from core.model_manager import ModelInstance, ModelManager
+from core.model_manager import ModelManager
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.telemetry import PromptGenerationEvent, TelemetryContext
 from core.telemetry import emit as telemetry_emit
 from core.workflow.generator.types import WorkflowGraphMode
+from domain.model_runtime.parameters import normalize_completion_params
 from extensions.ext_database import db
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowNodeExecutionMetadataKey
@@ -42,27 +40,6 @@ from models import App, Message, WorkflowNodeExecutionModel
 from models.workflow import Workflow
 
 logger = logging.getLogger(__name__)
-
-
-def _normalize_completion_params(completion_params: dict[str, object]) -> tuple[dict[str, object], list[str]]:
-    """
-    Normalize raw completion params into invocation parameters and stop sequences.
-
-    This mirrors the app-model access path by separating ``stop`` from provider
-    parameters before invocation, then drops non-positive token limits because
-    some plugin-backed models reject ``0`` after mapping ``max_tokens`` to their
-    provider-specific output-token field.
-    """
-    normalized_parameters = dict(completion_params)
-    stop_value = normalized_parameters.pop("stop", [])
-    stop = stop_value if isinstance(stop_value, list) and all(isinstance(item, str) for item in stop_value) else []
-
-    for token_limit_key in ("max_tokens", "max_output_tokens"):
-        token_limit = normalized_parameters.get(token_limit_key)
-        if isinstance(token_limit, int | float) and token_limit <= 0:
-            normalized_parameters.pop(token_limit_key, None)
-
-    return normalized_parameters, stop
 
 
 # ── Workflow instruction-suggestion tuning ────────────────────────────────
@@ -216,79 +193,6 @@ class LLMGenerator:
             )
         except Exception:
             logger.debug("Failed to emit prompt_generation telemetry", exc_info=True)
-
-    @classmethod
-    @with_credit_usage_created_by(CreditUsageCreatedBy.CONVERSATION_NAME)
-    def generate_conversation_name(
-        cls,
-        tenant_id: str,
-        query: str,
-        conversation_id: str | None = None,
-        app_id: str | None = None,
-        message_id: str | None = None,
-        *,
-        model_instance: ModelInstance | None = None,
-        trace_scope: TraceScope | None,
-    ) -> str:
-        """Generate with a resolved model, or resolve it for legacy background callers.
-
-        Passing a model lets the caller close its preparation session before invocation.
-        ``None`` retains inline resolution for the first-message naming worker.
-        """
-        prompt = CONVERSATION_TITLE_PROMPT
-
-        if len(query) > 2000:
-            query = query[:300] + "...[TRUNCATED]..." + query[-300:]
-
-        query = query.replace("\n", " ")
-
-        prompt += query + "\n"
-
-        if model_instance is None:
-            model_manager = ModelManager.for_tenant(tenant_id=tenant_id)
-            model_instance = model_manager.get_default_model_instance(
-                tenant_id=tenant_id,
-                model_type=ModelType.LLM,
-            )
-        prompts: list[PromptMessage] = [UserPromptMessage(content=prompt)]
-
-        with measure_time() as timer:
-            response: LLMResult = model_instance.invoke_llm(
-                prompt_messages=list(prompts), model_parameters={"max_tokens": 500, "temperature": 1}, stream=False
-            )
-        answer = response.message.get_text_content()
-        if not answer.strip():
-            answer = query
-        else:
-            try:
-                result_dict = json.loads(answer)
-            except json.JSONDecodeError:
-                result_dict = json_repair.loads(answer)
-
-            if not isinstance(result_dict, dict):
-                answer = query
-            else:
-                output = result_dict.get("Your Output")
-                answer = output.strip() if isinstance(output, str) and output.strip() else query
-
-        name = answer.strip()
-
-        if len(name) > 75:
-            name = name[:75] + "..."
-
-        if trace_scope is not None:
-            trace_scope.emit(
-                ConversationNamed(
-                    conversation_id=conversation_id,
-                    message_id=message_id,
-                    inputs=prompt,
-                    name=name,
-                    started_at=timer.started_at,
-                    ended_at=timer.ended_at,
-                )
-            )
-
-        return name
 
     @classmethod
     @with_credit_usage_created_by(CreditUsageCreatedBy.WORKFLOW_INSTRUCTION_SUGGESTIONS)
@@ -966,7 +870,7 @@ class LLMGenerator:
                 )
             ),
         ]
-        model_parameters, stop = _normalize_completion_params(model_config.completion_params)
+        model_parameters, stop = normalize_completion_params(model_config.completion_params)
 
         response: LLMResult | None = None
         error: str | None = None

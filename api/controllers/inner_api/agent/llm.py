@@ -21,7 +21,7 @@ from controllers.inner_api.agent.errors import (
     InvalidAgentRequestError,
 )
 from controllers.inner_api.wraps import agent_inner_api_only
-from core.errors.error import QuotaExceededError
+from domain.model_runtime.errors import QuotaExceededError
 from extensions.ext_application_services import application_services
 from services.entities.agent_llm_inner import AgentLLMInvokeRequest
 from services.errors.agent_inner import (
