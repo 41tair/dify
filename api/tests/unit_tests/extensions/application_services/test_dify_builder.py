@@ -316,14 +316,17 @@ def test_actual_enabled_rbac_checks_run_after_all_locator_sql_ends(
     ],
     ids=["unbound-agent-mode", "roster", "archived-roster", "workflow-only", "archived-workflow-only"],
 )
-def test_actual_enabled_rbac_preserves_plain_app_agent_distinction(
+@pytest.mark.parametrize("rbac", [True, False], ids=["rbac", "workspace-editor"])
+def test_builder_rejects_bound_agent_apps_before_external_permissions(
     monkeypatch: pytest.MonkeyPatch,
     authorizer_db: _AuthorizerDb,
     scope: AgentScope | None,
     status: AgentStatus,
     eligible: bool,
+    rbac: bool,
 ) -> None:
-    _seed_app(authorizer_db, role=TenantAccountRole.NORMAL)
+    """Both authorization modes hide bound Agent apps, including archived runtime backing apps."""
+    _seed_app(authorizer_db, role=TenantAccountRole.NORMAL if rbac else TenantAccountRole.EDITOR)
     with authorizer_db.factory.begin() as session:
         app = session.get(App, "app-1")
         assert app is not None
@@ -342,7 +345,7 @@ def test_actual_enabled_rbac_preserves_plain_app_agent_distinction(
                     backing_app_id="app-1" if scope is AgentScope.WORKFLOW_ONLY else None,
                 )
             )
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=rbac)
     checked: list[RBACPermission] = []
 
     def check(*_args: object, scene: RBACPermission, **_kwargs: object) -> bool:
@@ -352,7 +355,7 @@ def test_actual_enabled_rbac_preserves_plain_app_agent_distinction(
     monkeypatch.setattr(RBACService.CheckAccess, "check", check)
     if eligible:
         wiring.authorize_builder_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.EDIT)
-        assert checked == [RBACPermission.APP_EDIT]
+        assert checked == ([RBACPermission.APP_EDIT] if rbac else [])
     else:
         with pytest.raises(NotFoundError, match="app not found"):
             wiring.authorize_builder_app(Actor(account_id="acc-1", tenant_id="ten-1"), "app-1", AppAccess.EDIT)

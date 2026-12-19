@@ -191,11 +191,12 @@ def _public_execution(execution: object) -> dict[str, object] | None:
 
 
 def _progress_event(raw: bytes) -> tuple[str, object] | None:
+    """Project a broadcast into a public event, skipping ignored events and reporting invalid kinds in-band."""
     try:
         data = json.loads(raw)
     except (UnicodeDecodeError, ValueError, TypeError):
         return "error", _error_event({}, "invalid Builder progress event")
-    if not isinstance(data, dict) or data.get("kind") not in _PROGRESS_KINDS:
+    if not isinstance(data, dict) or not isinstance(data.get("kind"), str) or data["kind"] not in _PROGRESS_KINDS:
         return "error", _error_event({}, "invalid Builder progress event")
 
     kind = data["kind"]
@@ -213,7 +214,10 @@ def _progress_event(raw: bytes) -> tuple[str, object] | None:
         }
     if kind == "workflow":
         payload = data.get("payload")
-        if isinstance(payload, dict) and payload.get("event") in _IGNORED_WORKFLOW_EVENTS:
+        event_name = payload.get("event") if isinstance(payload, dict) else None
+        if not isinstance(event_name, str):
+            return "error", _error_event(data, "invalid Builder workflow event")
+        if event_name in _IGNORED_WORKFLOW_EVENTS:
             return None
         try:
             public_payload = _WORKFLOW_PAYLOAD_ADAPTER.validate_python(payload).model_dump(

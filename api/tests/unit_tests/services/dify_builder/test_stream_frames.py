@@ -135,6 +135,8 @@ def test_stream_advance_frames_relays_typed_envelopes_until_command_finished() -
     [
         b"not-json",
         json.dumps([]).encode(),
+        json.dumps({"kind": []}).encode(),
+        json.dumps({"kind": {"event": "progress"}}).encode(),
         json.dumps({"kind": "notice", "text": "unsupported"}).encode(),
     ],
 )
@@ -147,6 +149,15 @@ def test_stream_advance_frames_turns_invalid_progress_into_typed_terminal_error(
         "event": "error",
         "data": {"message": "invalid Builder progress event"},
     }
+    assert subscription.closed is True
+
+
+def test_invalid_workflow_discriminant_returns_a_typed_error_and_releases_the_subscription() -> None:
+    """A malformed workflow event cannot interrupt the stream with a raw decoding exception."""
+    raw = json.dumps({"kind": "workflow", "payload": {"event": []}}).encode()
+    subscription = _FakeSubscription([raw])
+    frames = list(builder_stream.stream_advance_frames(_view(), subscription, expect_advance=True))
+    assert _event(frames[-1]) == {"event": "error", "data": {"message": "invalid Builder workflow event"}}
     assert subscription.closed is True
 
 
