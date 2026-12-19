@@ -19,6 +19,7 @@ ProviderQuotaType = _ProviderQuotaType
 FeedbackRating = invocation.FeedbackRating
 TagType = _TagType
 MessageStatus = invocation.MessageStatus
+FeedbackRating = invocation.FeedbackRating
 WorkflowRunTriggeredFrom = invocation.WorkflowRunTriggeredFrom
 
 

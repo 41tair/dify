@@ -51,9 +51,9 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.conversation_entities import ConsoleConversationFilters
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.app import ConsoleAppNotFoundError
 from services.errors.base import NoPermissionError
 from services.errors.conversation import ConversationNotExistsError
 
@@ -220,21 +220,18 @@ class CompletionConversationDetailApi(Resource):
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
     def get(self, request_context: RequestContext, app_id: UUID, conversation_id: UUID) -> dict[str, object]:
-        services = application_services()
         try:
-            detail = services.conversation_queries.get_console_detail(
-                request_context, str(app_id), str(conversation_id), kind="completion"
-            )
-            response = dump_response(ConversationMessageDetailResponse, detail)
-            # Preserve the Console read receipt only after rendering succeeds.
-            services.conversation_commands.mark_console_read(
-                request_context, str(app_id), str(conversation_id), kind="completion"
+            return application_services().conversation_queries.render_console_detail(
+                request_context,
+                str(app_id),
+                str(conversation_id),
+                kind="completion",
+                render=lambda detail: dump_response(ConversationMessageDetailResponse, detail),
             )
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
-        return response
 
     @error_responses(AppNotFoundError, ConversationNotFoundHTTPError)
     @console_ns.doc("delete_completion_conversation")
@@ -348,21 +345,18 @@ class ChatConversationDetailApi(Resource):
         rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),),
     )
     def get(self, request_context: RequestContext, app_id: UUID, conversation_id: UUID) -> dict[str, object]:
-        services = application_services()
         try:
-            detail = services.conversation_queries.get_console_detail(
-                request_context, str(app_id), str(conversation_id), kind="chat"
-            )
-            response = dump_response(ConversationDetailResponse, detail)
-            # Preserve the Console read receipt only after rendering succeeds.
-            services.conversation_commands.mark_console_read(
-                request_context, str(app_id), str(conversation_id), kind="chat"
+            return application_services().conversation_queries.render_console_detail(
+                request_context,
+                str(app_id),
+                str(conversation_id),
+                kind="chat",
+                render=lambda detail: dump_response(ConversationDetailResponse, detail),
             )
         except ConsoleAppNotFoundError as exc:
             raise AppNotFoundError(str(exc)) from exc
         except ConversationNotExistsError as exc:
             raise ConversationNotFoundHTTPError() from exc
-        return response
 
     @error_responses(AppNotFoundError, ConversationNotFoundHTTPError)
     @console_ns.doc("delete_chat_conversation")

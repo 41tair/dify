@@ -7,6 +7,7 @@ exercise the real identity and app queries without substituting query services.
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from http import HTTPStatus
 from uuid import uuid4
 
@@ -23,6 +24,7 @@ from constants import HEADER_NAME_CSRF_TOKEN
 from controllers.console.app import statistic, workflow_statistic
 from controllers.console.wraps import _is_setup_completed
 from enums import DeploymentEdition
+from enums.invocation import WorkflowRunTriggeredFrom
 from extensions.ext_application_services import build_application_services
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
@@ -220,7 +222,7 @@ def test_statistics_reject_inaccessible_apps(harness: _Harness, endpoint: _Endpo
                     )
                 )
 
-    response = harness.get(endpoint, app_id)
+    response = harness.get(endpoint, app_id, query={"start": "invalid"})
 
     assert response.status_code == HTTPStatus.NOT_FOUND
     body = response.get_json()
@@ -261,7 +263,7 @@ def test_statistics_preserve_app_mode_restrictions(
 ) -> None:
     app_id = harness.create_app(unsupported_mode)
 
-    response = harness.get(endpoint, app_id)
+    response = harness.get(endpoint, app_id, query={"start": "invalid"})
 
     assert response.status_code == HTTPStatus.NOT_FOUND
     body = response.get_json()
@@ -317,3 +319,55 @@ def test_statistics_treat_blank_date_bounds_as_absent(
     query = query_type(start="", end="")
     assert query.start is None
     assert query.end is None
+
+
+@pytest.mark.parametrize(
+    ("index", "operation", "row"),
+    [
+        (0, "get_daily_messages", {"date": "2024-01-01", "message_count": 3}),
+        (1, "get_daily_conversations", {"date": "2024-01-01", "conversation_count": 3}),
+        (2, "get_daily_terminals", {"date": "2024-01-01", "terminal_count": 3}),
+        (
+            3,
+            "get_daily_token_costs",
+            {"date": "2024-01-01", "token_count": 1, "total_price": "1.25", "currency": "USD"},
+        ),
+        (4, "get_average_session_interactions", {"date": "2024-01-01", "interactions": 2.5}),
+        (5, "get_user_satisfaction_rates", {"date": "2024-01-01", "rate": 1.0}),
+        (6, "get_average_response_times", {"date": "2024-01-01", "latency": 30.0}),
+        (7, "get_tokens_per_second", {"date": "2024-01-01", "tps": 100.0}),
+        (8, "get_daily_runs_statistics", {"date": "2024-01-01", "runs": 2}),
+        (9, "get_daily_terminals_statistics", {"date": "2024-01-01", "terminal_count": 3}),
+        (10, "get_daily_token_cost_statistics", {"date": "2024-01-01", "token_count": 4}),
+        (11, "get_average_app_interaction_statistics", {"date": "2024-01-01", "interactions": 2.5}),
+    ],
+)
+def test_statistics_use_admitted_scope_and_account_timezone(
+    harness: _Harness, monkeypatch: pytest.MonkeyPatch, index: int, operation: str, row: dict[str, object]
+) -> None:
+    """Only the dialect-specific aggregation is substituted. Admission and local date conversion run normally."""
+    endpoint = _ENDPOINTS[index]
+    app_id = harness.create_app(endpoint.mode)
+    services = harness.client.application.extensions["application_services"]
+    statistics = services.app_statistics
+    calls = []
+
+    def aggregate(**params: object) -> list[dict[str, object]]:
+        calls.append(params)
+        return [row]
+
+    workflow = endpoint.path.startswith("workflow/")
+    monkeypatch.setattr(statistics.workflows if workflow else statistics.messages, operation, aggregate)
+    response = harness.get(endpoint, app_id, query={"start": "2024-01-01 00:00", "end": "2024-07-01 00:00"})
+    assert response.status_code == HTTPStatus.OK
+    assert response.get_json() == {"data": [row]}
+    assert calls == [
+        {
+            "tenant_id": harness.tenant_id,
+            "app_id": app_id,
+            "start_date": datetime(2024, 1, 1, 5, tzinfo=UTC),
+            "end_date": datetime(2024, 7, 1, 4, tzinfo=UTC),
+            "timezone": "America/New_York",
+            **({"triggered_from": WorkflowRunTriggeredFrom.APP_RUN} if workflow else {}),
+        }
+    ]

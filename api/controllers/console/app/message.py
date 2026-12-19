@@ -13,12 +13,14 @@ from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
+    MESSAGE_MODEL_ERRORS,
     AppNotFoundError,
     AppUnavailableError,
     CompletionRequestError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
+    message_model_error,
 )
 from controllers.console.explore.error import AppSuggestedQuestionsAfterAnswerDisabledError
 from controllers.console.flask_admission import console_account_admission
@@ -26,26 +28,25 @@ from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
-from core.entities.execution_extra_content import ExecutionExtraContentDomainModel
-from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.account import TenantAccountRole
+from enums.app import AppMode
+from enums.invocation import FeedbackRating
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.conversation_fields import (
     MessageDetail as BaseMessageDetailResponse,
 )
 from fields.message_fields import SuggestedQuestionsResponse
-from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
 from machinery.context import RequestContext
-from models.enums import FeedbackRating
-from models.model import AppMode
+from runtime_contracts.execution_extra_content import ExecutionExtraContentDomainModel
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.errors import AgentNotFoundError, AgentVersionNotFoundError
-from services.app.console_service import ConsoleAppNotFoundError
+from services.app.console_admission import ChatOperation, ConsoleMessageApp
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageAccount
+from services.errors.app import ConsoleAppNotFoundError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import (
     FeedbackRatingRequiredError,
@@ -125,13 +126,8 @@ class ChatMessageListApi(Resource):
     )
     @model_validate(ChatMessagesQuery)
     def get(self, req_data: ChatMessagesQuery, context: RequestContext, app_id: UUID) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(context, str(app_id))
-        except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
-        if app.mode not in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT):
-            raise AppNotFoundError("App mode does not support chat messages")
-        return _list_chat_messages(args=req_data, context=context, app_id=app.id)
+        app = _message_app(context, app_id, chat=ChatOperation.MESSAGES)
+        return _list_chat_messages(args=req_data, context=context, app_id=app.app_id)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
@@ -149,10 +145,7 @@ class AgentChatMessageListApi(Resource):
     )
     @model_validate(ChatMessagesQuery)
     def get(self, req_data: ChatMessagesQuery, context: RequestContext, agent_id: UUID) -> dict[str, object]:
-        try:
-            app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
-        except AgentAppNotFoundError as exc:
-            raise AgentNotFoundError() from exc
+        app_id = _agent_app_id(context, agent_id)
         return _list_chat_messages(args=req_data, context=context, app_id=app_id)
 
 
@@ -171,11 +164,8 @@ class MessageFeedbackApi(Resource):
     @console_account_admission()
     @model_validate(AppMessageFeedbackPayload)
     def post(self, req_data: AppMessageFeedbackPayload, context: RequestContext, app_id: UUID) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(context, str(app_id))
-        except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
-        return _update_message_feedback(args=req_data, context=context, app_id=app.id)
+        app = _message_app(context, app_id, chat=None)
+        return _update_message_feedback(args=req_data, context=context, app_id=app.app_id)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/feedbacks")
@@ -192,10 +182,7 @@ class AgentMessageFeedbackApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
     @model_validate(AppMessageFeedbackPayload)
     def post(self, req_data: AppMessageFeedbackPayload, context: RequestContext, agent_id: UUID) -> dict[str, object]:
-        try:
-            app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
-        except AgentAppNotFoundError as exc:
-            raise AgentNotFoundError() from exc
+        app_id = _agent_app_id(context, agent_id)
         return _update_message_feedback(args=req_data, context=context, app_id=app_id)
 
 
@@ -226,14 +213,9 @@ class MessageSuggestedQuestionApi(Resource):
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Unexpected server error")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
     def get(self, context: RequestContext, app_id: UUID, message_id: UUID) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(context, str(app_id))
-        except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
-        if app.mode not in (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT):
-            raise AppNotFoundError("App mode does not support suggested questions")
+        app = _message_app(context, app_id, chat=ChatOperation.SUGGESTIONS)
         return _get_message_suggested_questions(
-            context=context, app_id=app.id, app_mode=app.mode, message_id=message_id
+            context=context, app_id=app.app_id, app_mode=app.mode, message_id=message_id
         )
 
 
@@ -264,10 +246,7 @@ class AgentMessageSuggestedQuestionApi(Resource):
     @console_ns.response(HTTPStatus.INTERNAL_SERVER_ERROR, "Unexpected server error")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID) -> dict[str, object]:
-        try:
-            app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
-        except AgentAppNotFoundError as exc:
-            raise AgentNotFoundError() from exc
+        app_id = _agent_app_id(context, agent_id)
         return _get_message_suggested_questions(
             context=context, app_id=app_id, app_mode=AppMode.AGENT, message_id=message_id
         )
@@ -285,11 +264,8 @@ class MessageApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "Message not found")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()),))
     def get(self, context: RequestContext, app_id: UUID, message_id: UUID) -> dict[str, object]:
-        try:
-            app = application_services().apps.console.get_reference(context, str(app_id))
-        except ConsoleAppNotFoundError as exc:
-            raise AppNotFoundError() from exc
-        return _get_message_detail(context=context, app_id=app.id, message_id=message_id)
+        app = _message_app(context, app_id, chat=None)
+        return _get_message_detail(context=context, app_id=app.app_id, message_id=message_id)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/messages/<uuid:message_id>")
@@ -304,11 +280,24 @@ class AgentMessageApi(Resource):
     @console_ns.response(HTTPStatus.NOT_FOUND, "Agent or message not found")
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.AGENT_TEST_AND_RUN, AgentId()),))
     def get(self, context: RequestContext, agent_id: UUID, message_id: UUID) -> dict[str, object]:
-        try:
-            app_id = application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
-        except AgentAppNotFoundError as exc:
-            raise AgentNotFoundError() from exc
+        app_id = _agent_app_id(context, agent_id)
         return _get_message_detail(context=context, app_id=app_id, message_id=message_id)
+
+
+def _message_app(context: RequestContext, app_id: UUID, *, chat: ChatOperation | None) -> ConsoleMessageApp:
+    """Map admission failures after the endpoint's payload validation, preserving mode-specific errors."""
+    try:
+        return application_services().apps.admission.require_message_app(context, str(app_id), chat=chat)
+    except ConsoleAppNotFoundError as exc:
+        raise AppNotFoundError(str(exc)) from exc
+
+
+def _agent_app_id(context: RequestContext, agent_id: UUID) -> str:
+    """Use the agent's bound runtime app without creating one or exposing a missing binding."""
+    try:
+        return application_services().agent_apps.access.resolve_existing_runtime_app_id(context, str(agent_id))
+    except AgentAppNotFoundError as exc:
+        raise AgentNotFoundError() from exc
 
 
 def _list_chat_messages(*, args: ChatMessagesQuery, context: RequestContext, app_id: str) -> dict[str, object]:
@@ -375,14 +364,8 @@ def _get_message_suggested_questions(
         raise NotFoundError("Message not found") from caught_error
     except ConversationNotExistsError as caught_error:
         raise NotFoundError("Conversation not found") from caught_error
-    except ProviderTokenNotInitError as ex:
-        raise ProviderNotInitializeError(ex.description) from ex
-    except QuotaExceededError as caught_error:
-        raise ProviderQuotaExceededError() from caught_error
-    except ModelCurrentlyNotSupportError as caught_error:
-        raise ProviderModelCurrentlyNotSupportError() from caught_error
-    except InvokeError as e:
-        raise CompletionRequestError(e.description) from e
+    except MESSAGE_MODEL_ERRORS as error:
+        raise message_model_error(error) from error
     except SuggestedQuestionsAfterAnswerDisabledError as caught_error:
         raise AppSuggestedQuestionsAfterAnswerDisabledError() from caught_error
     except AgentVersionNotFoundError:

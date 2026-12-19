@@ -1,8 +1,10 @@
 from http import HTTPStatus
 
+from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from enums.app import AppMode
 from fields.base import ResponseModel
+from graphon.model_runtime.errors.invoke import InvokeError
 from libs.exception import BaseHTTPException
-from models.model import AppMode
 from services.entities.app_list_entities import AppListMode
 from services.errors.app import AppImportListModeMismatchError
 
@@ -309,3 +311,19 @@ class TriggerNodeLimitExceededError(BaseHTTPException):
         super().__init__()
         assert self.data is not None
         self.data["details"] = TriggerNodeLimitDetails(count=count, limit=limit).model_dump(mode="json")
+
+
+MESSAGE_MODEL_ERRORS = (ProviderTokenNotInitError, QuotaExceededError, ModelCurrentlyNotSupportError, InvokeError)
+
+
+def message_model_error(
+    error: ProviderTokenNotInitError | QuotaExceededError | ModelCurrentlyNotSupportError | InvokeError,
+) -> BaseHTTPException:
+    """Translate known model errors for Console and installed-app messages without leaking quota details."""
+    if isinstance(error, ProviderTokenNotInitError):
+        return ProviderNotInitializeError(error.description)
+    if isinstance(error, QuotaExceededError):
+        return ProviderQuotaExceededError()
+    if isinstance(error, ModelCurrentlyNotSupportError):
+        return ProviderModelCurrentlyNotSupportError()
+    return CompletionRequestError(error.description)

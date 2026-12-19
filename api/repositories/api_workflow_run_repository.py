@@ -49,13 +49,13 @@ from libs.infinite_scroll_pagination import InfiniteScrollPagination
 from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowAppLog, WorkflowArchiveLog, WorkflowPause, WorkflowPauseReason, WorkflowRun
 from repositories.entities.workflow_pause import WorkflowPauseEntity
-from repositories.types import (
+from services.entities.app_invocation_stats import AppWorkflowRunStats
+from services.entities.app_statistics import (
     AverageInteractionStats,
     DailyRunsStats,
     DailyTerminalsStats,
     DailyTokenCostStats,
 )
-from services.entities.app_invocation_stats import AppWorkflowRunStats
 
 
 class RunsWithRelatedCountsDict(TypedDict):

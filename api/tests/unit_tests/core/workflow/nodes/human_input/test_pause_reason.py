@@ -7,10 +7,6 @@ from pydantic import TypeAdapter
 
 from adapters.human_input_runtime import enrich_human_input_pause_reasons
 from core.app.entities.task_entities import HumanInputRequiredResponse
-from core.entities.execution_extra_content import (
-    HumanInputContent,
-    HumanInputFormDefinition,
-)
 from core.workflow.nodes.human_input.boundary import build_human_input_pause_reason, human_input_container_selector
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
@@ -33,6 +29,7 @@ from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprec
 from graphon.runtime import RuntimeState, VariablePool
 from models.human_input import HumanInputForm
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord
+from runtime_contracts.execution_extra_content import HumanInputContent, HumanInputFormDefinition
 
 _HUMAN_INPUT_REASON = {"TYPE": DifyHITLEventType.HUMAN_INPUT_REQUIRED, "form_id": "f1"}
 

@@ -698,3 +698,36 @@ def test_detail_signs_answer_urls_without_rewriting_stored_answer(
     assert verify_tool_file_signature(file_id, query["timestamp"][0], query["nonce"][0], query["sign"][0])
     with sqlite_session_factory() as session:
         assert session.get_one(Message, detail_data.message_id).answer == original
+
+
+def test_console_detail_receipt_requires_successful_render(
+    sqlite_session_factory: sessionmaker[Session], detail_data: DetailData
+) -> None:
+    """Rendering runs after the read and before the independently committed receipt."""
+    service = ConversationQueryService(
+        conversations=ConversationRepository(session_factory=sqlite_session_factory),
+        restore_inputs=restore_input_files,
+        files=MessageFileResolver(),
+    )
+
+    def reject_render(detail: object) -> str:
+        assert isinstance(detail, ConsoleCompletionConversationDetail)
+        raise ValueError("cannot render")
+
+    args = detail_data.context, detail_data.app_id, detail_data.conversation_id
+    with pytest.raises(ValueError, match="cannot render"):
+        service.render_console_detail(*args, kind="completion", render=reject_render)
+    with sqlite_session_factory() as session:
+        assert session.get_one(Conversation, detail_data.conversation_id).read_at is None
+
+    def render(detail: object) -> str:
+        assert isinstance(detail, ConsoleCompletionConversationDetail)
+        with sqlite_session_factory() as session:
+            assert session.get_one(Conversation, detail_data.conversation_id).read_at is None
+        return detail.id
+
+    assert service.render_console_detail(*args, kind="completion", render=render) == detail_data.conversation_id
+    with sqlite_session_factory() as session:
+        row = session.get_one(Conversation, detail_data.conversation_id)
+        assert row.read_at is not None
+        assert row.read_account_id == detail_data.context.account_id

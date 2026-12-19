@@ -8,11 +8,11 @@ from uuid import uuid4
 from dify_agent.protocol.knowledge_fs import KnowledgeFsCitation
 from pydantic import Field, WithJsonSchema, computed_field, field_validator
 
-from core.entities.execution_extra_content import ExecutionExtraContentDomainModel
 from fields.base import ResponseModel
 from fields.conversation_fields import AgentThought, AnyJSONValue, MessageFile
 from graphon.file import File
 from libs.helper import to_timestamp
+from runtime_contracts.execution_extra_content import ExecutionExtraContentDomainModel
 
 type JSONValueType = AnyJSONValue
 UUIDString = Annotated[str, WithJsonSchema({"format": "uuid", "type": "string"})]

@@ -16,12 +16,14 @@ from controllers.common.errors import InternalServerError, MessageFeedbackRating
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.error import (
+    MESSAGE_MODEL_ERRORS,
     AppMoreLikeThisDisabledError,
     AppUnavailableError,
     CompletionRequestError,
     ProviderModelCurrentlyNotSupportError,
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
+    message_model_error,
 )
 from controllers.console.explore.error import (
     AppSuggestedQuestionsAfterAnswerDisabledError,
@@ -35,11 +37,9 @@ from controllers.console.explore.error import (
 from controllers.console.explore.installed_app_admission import get_installed_app
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
 from fields.message_fields import ExploreMessageInfiniteScrollPagination, SuggestedQuestionsResponse
-from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
@@ -107,14 +107,8 @@ def _message_errors[**P, R](view: Callable[P, R]) -> Callable[P, R]:
             raise AppMoreLikeThisDisabledError() from error
         except SuggestedQuestionsAfterAnswerDisabledError as error:
             raise AppSuggestedQuestionsAfterAnswerDisabledError() from error
-        except ProviderTokenNotInitError as error:
-            raise ProviderNotInitializeError(error.description) from error
-        except QuotaExceededError as error:
-            raise ProviderQuotaExceededError() from error
-        except ModelCurrentlyNotSupportError as error:
-            raise ProviderModelCurrentlyNotSupportError() from error
-        except InvokeError as error:
-            raise CompletionRequestError(error.description) from error
+        except MESSAGE_MODEL_ERRORS as error:
+            raise message_model_error(error) from error
         except (BaseHTTPException, ValueError):
             raise
         except Exception as error:
@@ -263,10 +257,7 @@ class MessageSuggestedQuestionApi(Resource):
         except (
             BaseServiceError,
             AppDefinitionUnavailableError,
-            ProviderTokenNotInitError,
-            QuotaExceededError,
-            ModelCurrentlyNotSupportError,
-            InvokeError,
+            *MESSAGE_MODEL_ERRORS,
         ):
             raise
         except ValueError as error:

@@ -30,6 +30,7 @@ from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.message_repository import MessageRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -62,6 +63,7 @@ from services.app_package_service import AppPackageService
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_service import AppService
+from services.app_statistic_query import StatisticQueryService, WorkflowStatisticQuery
 from services.app_tracing_config_service import AppTracingConfigService
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
@@ -301,4 +303,20 @@ def build_web_app_runtime(
         require_copyright_entitlement=SystemFeatureService.requires_webapp_copyright_entitlement(
             deployment_edition=deployment_edition
         ),
+    )
+
+
+def build_app_statistics(
+    *,
+    database_client: sessionmaker[Session],
+    admission: ConsoleAppAdmission,
+    accounts: SQLAlchemyAccountRepository,
+    workflows: WorkflowStatisticQuery,
+) -> StatisticQueryService:
+    """Reuse the admitted App and account readers and the configured SQL or logstore workflow backend."""
+    return StatisticQueryService(
+        admission=admission,
+        get_account=accounts.get,
+        messages=AppStatisticQueryRepository(session_factory=database_client),
+        workflows=workflows,
     )

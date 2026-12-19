@@ -28,3 +28,7 @@ class FeedbackRating(StrEnum):
 
     LIKE = "like"
     DISLIKE = "dislike"
+
+
+class ExecutionContentType(StrEnum):
+    HUMAN_INPUT = "human_input"

@@ -1,57 +1,76 @@
-"""Application boundary for app monitoring statistics."""
+"""Admit Console monitoring reads and interpret request dates in the account timezone."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
-from typing import NamedTuple, Protocol
+from enum import StrEnum, auto
+from typing import Protocol, TypedDict
+
+from enums.app import AppMode
+from enums.invocation import WorkflowRunTriggeredFrom
+from libs.datetime_utils import parse_time_range
+from machinery.context import RequestContext
+from services.app.console_admission import CHAT_MODES, ConsoleAppAdmission
+from services.entities.account_entities import AccountSnapshot
+from services.entities.app_statistics import (
+    AverageInteractionStats,
+    AverageResponseTimeStatisticRecord,
+    AverageSessionInteractionStatisticRecord,
+    DailyConversationStatisticRecord,
+    DailyMessageStatisticRecord,
+    DailyRunsStats,
+    DailyTerminalsStats,
+    DailyTerminalStatisticRecord,
+    DailyTokenCostStatisticRecord,
+    DailyTokenCostStats,
+    TokensPerSecondStatisticRecord,
+    UserSatisfactionRateStatisticRecord,
+)
 
 
-class DailyMessageStatisticRecord(NamedTuple):
-    date: str
-    message_count: int
+class Statistic(StrEnum):
+    """Console metrics. Workflow traffic is distinct from application messages."""
+
+    DAILY_MESSAGES = auto()
+    DAILY_CONVERSATIONS = auto()
+    DAILY_TERMINALS = auto()
+    DAILY_TOKEN_COSTS = auto()
+    AVERAGE_SESSION_INTERACTIONS = auto()
+    USER_SATISFACTION_RATES = auto()
+    AVERAGE_RESPONSE_TIMES = auto()
+    TOKENS_PER_SECOND = auto()
+    WORKFLOW_DAILY_RUNS = auto()
+    WORKFLOW_DAILY_TERMINALS = auto()
+    WORKFLOW_DAILY_TOKEN_COSTS = auto()
+    WORKFLOW_AVERAGE_APP_INTERACTIONS = auto()
 
 
-class DailyConversationStatisticRecord(NamedTuple):
-    date: str
-    conversation_count: int
+class InvalidStatisticRangeError(ValueError):
+    """A local date bound is invalid or the requested interval is reversed."""
 
 
-class DailyTerminalStatisticRecord(NamedTuple):
-    date: str
-    terminal_count: int
+_MODES = {
+    Statistic.AVERAGE_SESSION_INTERACTIONS: CHAT_MODES,
+    Statistic.AVERAGE_RESPONSE_TIMES: (AppMode.COMPLETION,),
+    Statistic.WORKFLOW_AVERAGE_APP_INTERACTIONS: (AppMode.WORKFLOW,),
+}
 
 
-class DailyTokenCostStatisticRecord(NamedTuple):
-    date: str
-    token_count: int | None
-    total_price: Decimal | None
-    currency: str | None
-
-
-class AverageSessionInteractionStatisticRecord(NamedTuple):
-    date: str
-    interactions: float
-
-
-class UserSatisfactionRateStatisticRecord(NamedTuple):
-    date: str
-    rate: float
-
-
-class AverageResponseTimeStatisticRecord(NamedTuple):
-    date: str
-    latency: float
-
-
-class TokensPerSecondStatisticRecord(NamedTuple):
-    date: str
-    tps: float
+class _Bounds(TypedDict):
+    tenant_id: str
+    app_id: str
+    start_date: datetime | None
+    end_date: datetime | None
+    timezone: str
 
 
 class AppStatisticQuery(Protocol):
+    """Read detached rows for one admitted app, excluding debugger traffic and foreign workspaces."""
+
     def get_daily_messages(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -61,6 +80,7 @@ class AppStatisticQuery(Protocol):
     def get_daily_conversations(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -70,6 +90,7 @@ class AppStatisticQuery(Protocol):
     def get_daily_terminals(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -79,6 +100,7 @@ class AppStatisticQuery(Protocol):
     def get_daily_token_costs(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -88,6 +110,7 @@ class AppStatisticQuery(Protocol):
     def get_average_session_interactions(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -97,6 +120,7 @@ class AppStatisticQuery(Protocol):
     def get_user_satisfaction_rates(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -106,6 +130,7 @@ class AppStatisticQuery(Protocol):
     def get_average_response_times(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -115,8 +140,121 @@ class AppStatisticQuery(Protocol):
     def get_tokens_per_second(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
         timezone: str,
     ) -> Sequence[TokensPerSecondStatisticRecord]: ...
+
+
+class WorkflowStatisticQuery(Protocol):
+    """Aggregate only the selected trigger source within the admitted tenant and app."""
+
+    def get_daily_runs_statistics(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        triggered_from: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> list[DailyRunsStats]: ...
+
+    def get_daily_terminals_statistics(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        triggered_from: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> list[DailyTerminalsStats]: ...
+
+    def get_daily_token_cost_statistics(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        triggered_from: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> list[DailyTokenCostStats]: ...
+
+    def get_average_app_interaction_statistics(
+        self,
+        *,
+        tenant_id: str,
+        app_id: str,
+        triggered_from: str,
+        start_date: datetime | None,
+        end_date: datetime | None,
+        timezone: str,
+    ) -> list[AverageInteractionStats]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class StatisticQueryService:
+    admission: ConsoleAppAdmission
+    get_account: Callable[[str], AccountSnapshot | None]
+    messages: AppStatisticQuery
+    workflows: WorkflowStatisticQuery
+
+    def query(
+        self, context: RequestContext, app_id: str, *, metric: Statistic, start: str | None, end: str | None
+    ) -> Sequence[object]:
+        """After route authorization, hide unavailable apps and unsupported modes before parsing dates.
+
+        Return detached daily rows in account-local time. Invalid bounds fail before any aggregation.
+        """
+        app = self.admission.require_app(context, app_id, modes=_MODES.get(metric))
+        account = self.get_account(context.account_id)
+        assert account is not None
+        assert account.timezone is not None
+        try:
+            start_date, end_date = parse_time_range(start, end, account.timezone)
+        except ValueError as error:
+            raise InvalidStatisticRangeError(str(error)) from error
+        bounds = _Bounds(
+            tenant_id=app.tenant_id,
+            app_id=app.app_id,
+            start_date=start_date,
+            end_date=end_date,
+            timezone=account.timezone,
+        )
+        match metric:
+            case Statistic.DAILY_MESSAGES:
+                return self.messages.get_daily_messages(**bounds)
+            case Statistic.DAILY_CONVERSATIONS:
+                return self.messages.get_daily_conversations(**bounds)
+            case Statistic.DAILY_TERMINALS:
+                return self.messages.get_daily_terminals(**bounds)
+            case Statistic.DAILY_TOKEN_COSTS:
+                return self.messages.get_daily_token_costs(**bounds)
+            case Statistic.AVERAGE_SESSION_INTERACTIONS:
+                return self.messages.get_average_session_interactions(**bounds)
+            case Statistic.USER_SATISFACTION_RATES:
+                return self.messages.get_user_satisfaction_rates(**bounds)
+            case Statistic.AVERAGE_RESPONSE_TIMES:
+                return self.messages.get_average_response_times(**bounds)
+            case Statistic.TOKENS_PER_SECOND:
+                return self.messages.get_tokens_per_second(**bounds)
+            case Statistic.WORKFLOW_DAILY_RUNS:
+                return self.workflows.get_daily_runs_statistics(
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN, **bounds
+                )
+            case Statistic.WORKFLOW_DAILY_TERMINALS:
+                return self.workflows.get_daily_terminals_statistics(
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN, **bounds
+                )
+            case Statistic.WORKFLOW_DAILY_TOKEN_COSTS:
+                return self.workflows.get_daily_token_cost_statistics(
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN, **bounds
+                )
+            case Statistic.WORKFLOW_AVERAGE_APP_INTERACTIONS:
+                return self.workflows.get_average_app_interaction_statistics(
+                    triggered_from=WorkflowRunTriggeredFrom.APP_RUN, **bounds
+                )

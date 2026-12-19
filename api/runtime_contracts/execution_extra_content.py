@@ -6,7 +6,7 @@ from typing import Any, Literal, TypeAlias
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
-from models.execution_extra_content import ExecutionContentType
+from enums.invocation import ExecutionContentType
 
 
 class HumanInputFormDefinition(BaseModel):

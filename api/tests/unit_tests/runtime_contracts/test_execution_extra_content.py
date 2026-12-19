@@ -1,11 +1,11 @@
-from core.entities.execution_extra_content import (
+from core.workflow.nodes.human_input.entities import ParagraphInputConfig, UserActionConfig
+from enums.invocation import ExecutionContentType
+from runtime_contracts.execution_extra_content import (
     ExecutionExtraContentDomainModel,
     HumanInputContent,
     HumanInputFormDefinition,
     HumanInputFormSubmissionData,
 )
-from core.workflow.nodes.human_input.entities import ParagraphInputConfig, UserActionConfig
-from models.execution_extra_content import ExecutionContentType
 
 
 def test_human_input_content_defaults_and_domain_alias() -> None:

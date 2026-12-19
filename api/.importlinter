@@ -5528,3 +5528,53 @@ forbidden_modules =
     services.skill_management_service
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:console-monitoring-services]
+name = Statistics and Console message reads and receipts use admitted identities and detached records
+type = forbidden
+source_modules =
+    services.app_statistic_query
+    services.entities.app_statistics
+    services.conversation_query_service
+    services.conversation_command_service
+    services.message_query_service
+    services.message_feedback_service
+    services.message_suggested_questions_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:console-monitoring-controllers]
+name = Console statistics and message endpoints never access persistence or the current user
+type = forbidden
+source_modules =
+    controllers.console.app.statistic
+    controllers.console.app.workflow_statistic
+    controllers.console.app.message
+    controllers.console.app.conversation
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    libs.login
+    models
+    repositories
+    services.app.console_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True

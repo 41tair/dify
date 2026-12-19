@@ -6,18 +6,18 @@ from collections.abc import Sequence
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.execution_extra_content import (
-    ExecutionExtraContentDomainModel,
-    HumanInputContent,
-    HumanInputFormDefinition,
-    HumanInputFormSubmissionData,
-)
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from factories.human_input_v2_form_presentation import build_form_presentation, render_filled_content
 from libs.datetime_utils import to_utc_timestamp
 from repositories.execution_extra_content_repository import ExecutionExtraContentRepository, HumanInputFormReference
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
+)
+from runtime_contracts.execution_extra_content import (
+    ExecutionExtraContentDomainModel,
+    HumanInputContent,
+    HumanInputFormDefinition,
+    HumanInputFormSubmissionData,
 )
 from services.human_input_v2.form_service import load_prepared_forms
 

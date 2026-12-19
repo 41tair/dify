@@ -12,10 +12,6 @@ from services.entities.conversation_entities import (
 
 
 class ConversationCommandStore(Protocol):
-    def mark_console_read(
-        self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
-    ) -> None: ...
-
     def delete_console(
         self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
     ) -> ConversationDeletion:
@@ -63,12 +59,6 @@ class ConversationCommandService:
         self._conversations: ConversationCommandStore = conversations
         self._enqueue_delete_cleanup: ConversationCleanup = enqueue_delete_cleanup
         self._collect_agent_workspaces: AgentWorkspaceCollection = collect_agent_workspaces
-
-    def mark_console_read(
-        self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
-    ) -> None:
-        """Record the legacy Console read receipt after detail rendering succeeds."""
-        self._conversations.mark_console_read(context, app_id, conversation_id, kind=kind)
 
     def delete_console(
         self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind

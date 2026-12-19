@@ -2,7 +2,6 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import override
 
 import sqlalchemy as sa
 from sqlalchemy.engine import RowMapping
@@ -10,8 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from libs.helper import convert_datetime_to_date
 from runtime_contracts.generation import InvokeFrom
-from services.app_statistic_query import (
-    AppStatisticQuery,
+from services.entities.app_statistics import (
     AverageResponseTimeStatisticRecord,
     AverageSessionInteractionStatisticRecord,
     DailyConversationStatisticRecord,
@@ -23,7 +21,7 @@ from services.app_statistic_query import (
 )
 
 
-def _append_time_range(
+def _scope_statistics(
     sql_query: str,
     parameters: dict[str, object],
     *,
@@ -31,6 +29,8 @@ def _append_time_range(
     start_date: datetime | None,
     end_date: datetime | None,
 ) -> str:
+    """Recheck workspace ownership in the aggregation itself, with inclusive start and exclusive end."""
+    sql_query += " AND EXISTS (SELECT 1 FROM apps WHERE id = :app_id AND tenant_id = :tenant_id)"
     if start_date is not None:
         sql_query += f" AND {column} >= :start_date"
         parameters["start_date"] = start_date
@@ -42,7 +42,9 @@ def _append_time_range(
     return sql_query
 
 
-class AppStatisticQueryRepository(AppStatisticQuery):
+class AppStatisticQueryRepository:
+    """Read non-debug traffic only while the admitted App still belongs to the workspace."""
+
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
@@ -53,19 +55,21 @@ class AppStatisticQueryRepository(AppStatisticQuery):
     @staticmethod
     def _parameters(
         *,
+        tenant_id: str,
         app_id: str,
         timezone: str,
     ) -> dict[str, object]:
         return {
             "tz": timezone,
             "app_id": app_id,
+            "tenant_id": tenant_id,
             "excluded_invoke_from": InvokeFrom.DEBUGGER,
         }
 
-    @override
     def get_daily_messages(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -81,10 +85,11 @@ WHERE
     app_id = :app_id
     AND invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="created_at",
@@ -98,10 +103,10 @@ WHERE
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_daily_conversations(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -117,10 +122,11 @@ WHERE
     app_id = :app_id
     AND invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="created_at",
@@ -137,10 +143,10 @@ WHERE
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_daily_terminals(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -156,10 +162,11 @@ WHERE
     app_id = :app_id
     AND invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="created_at",
@@ -173,10 +180,10 @@ WHERE
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_daily_token_costs(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -193,10 +200,11 @@ WHERE
     app_id = :app_id
     AND invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="created_at",
@@ -215,10 +223,10 @@ WHERE
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_average_session_interactions(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -242,10 +250,11 @@ FROM
             c.app_id = :app_id
             AND m.invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="c.created_at",
@@ -271,10 +280,10 @@ ORDER BY
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_user_satisfaction_rates(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -294,10 +303,11 @@ WHERE
     m.app_id = :app_id
     AND m.invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="m.created_at",
@@ -319,10 +329,10 @@ WHERE
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_average_response_times(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -338,10 +348,11 @@ WHERE
     app_id = :app_id
     AND invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="created_at",
@@ -358,10 +369,10 @@ WHERE
             for row in self._execute(sql_query, parameters)
         )
 
-    @override
     def get_tokens_per_second(
         self,
         *,
+        tenant_id: str,
         app_id: str,
         start_date: datetime | None,
         end_date: datetime | None,
@@ -380,10 +391,11 @@ WHERE
     app_id = :app_id
     AND invoke_from != :excluded_invoke_from"""
         parameters = self._parameters(
+            tenant_id=tenant_id,
             app_id=app_id,
             timezone=timezone,
         )
-        sql_query = _append_time_range(
+        sql_query = _scope_statistics(
             sql_query,
             parameters,
             column="created_at",

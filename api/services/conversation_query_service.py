@@ -27,6 +27,12 @@ from services.message_query_service import MessageFiles
 
 
 class ConversationQueryStore(Protocol):
+    def mark_console_read(
+        self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
+    ) -> None:
+        """Recheck workspace, mode and conversation. Atomically record only the first reader."""
+        ...
+
     def get_console_detail(
         self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
     ) -> ConsoleConversationDetailSource: ...
@@ -83,6 +89,25 @@ class ConversationQueryService:
         self._conversations = conversations
         self._restore_inputs = restore_inputs
         self._files = files
+
+    def render_console_detail[T](
+        self,
+        context: RequestContext,
+        app_id: str,
+        conversation_id: str,
+        *,
+        kind: ConsoleConversationKind,
+        render: Callable[[ConsoleCompletionConversationDetail | ConsoleChatConversationDetail], T],
+    ) -> T:
+        """Load an admitted detail and render detached values before attempting the first-read receipt.
+
+        No read transaction spans file restoration or rendering. A failed render leaves the receipt unchanged.
+        Return only after the store has rechecked the same app, conversation and account and committed.
+        """
+        detail = self.get_console_detail(context, app_id, conversation_id, kind=kind)
+        response = render(detail)
+        self._conversations.mark_console_read(context, app_id, conversation_id, kind=kind)
+        return response
 
     def get_console_detail(
         self, context: RequestContext, app_id: str, conversation_id: str, *, kind: ConsoleConversationKind
