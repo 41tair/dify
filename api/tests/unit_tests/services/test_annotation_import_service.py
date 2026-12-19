@@ -1,14 +1,19 @@
 """Exercise annotation CSV validation with real streams and the production parser."""
 
+from collections.abc import Callable
 from io import BytesIO
 
 import pytest
 
+from extensions.ext_application_services import ApplicationServices
 from services.annotation_import_service import (
     AnnotationImportQuota,
     AnnotationImportValidationError,
+    AnnotationUploadError,
+    AnnotationUploadTooLargeError,
     parse_annotation_csv,
 )
+from services.annotation_query import AnnotationAppNotFoundError
 
 
 def test_preserves_literal_na_and_other_non_nan_text() -> None:
@@ -133,3 +138,31 @@ def test_quota_accepts_available_capacity_and_nonpositive_unlimited_limits(
 def test_quota_rejects_positive_limit_overflow(size: int, record_count: int) -> None:
     with pytest.raises(AnnotationImportValidationError, match="exceeds the limit of your subscription"):
         AnnotationImportQuota(limit=5, size=size).validate(record_count=record_count)
+
+
+@pytest.mark.parametrize(
+    ("filename", "size", "error"),
+    [
+        (None, 0, AnnotationUploadError),
+        ("data.xls", 0, AnnotationUploadError),
+        ("empty.csv", 0, AnnotationUploadError),
+        ("data.csv", 1024 * 1024 + 1, AnnotationUploadTooLargeError),
+        ("data.CSV", 1024 * 1024, AnnotationAppNotFoundError),
+    ],
+)
+def test_upload_validation_precedes_app_lookup(
+    application_service_graph: ApplicationServices,
+    config_overrides: Callable[..., None],
+    filename: str | None,
+    size: int,
+    error: type[Exception],
+) -> None:
+    """Only a valid upload within the active byte limit may reach the missing app."""
+    config_overrides(ANNOTATION_IMPORT_FILE_SIZE_LIMIT=1)
+    stream = BytesIO(b"x" * size)
+    with pytest.raises(error) as caught:
+        application_service_graph.annotation_imports.import_csv(
+            tenant_id="workspace", app_id="missing", account_id="author", filename=filename, stream=stream
+        )
+    assert type(caught.value) is error
+    assert stream.tell() == 0

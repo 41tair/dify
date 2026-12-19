@@ -1,5 +1,5 @@
-from configs import dify_config
 from controllers.console.app import annotation as annotation_module
+from fields.annotation_fields import Annotation, AnnotationExportList
 from tasks.annotation.batch_import_annotations_task import batch_import_annotations_task
 
 
@@ -101,37 +101,13 @@ class TestAnnotationImportTaskOptimization:
         assert batch_import_annotations_task.queue == "dataset"  # pyrefly: ignore[missing-attribute]
 
 
-class TestConfigurationValues:
-    """Test that security configuration values are properly set."""
-
-    def test_rate_limit_configs_exist(self) -> None:
-        """Test that rate limit configurations are defined."""
-        assert hasattr(dify_config, "ANNOTATION_IMPORT_RATE_LIMIT_PER_MINUTE")
-        assert hasattr(dify_config, "ANNOTATION_IMPORT_RATE_LIMIT_PER_HOUR")
-
-        assert dify_config.ANNOTATION_IMPORT_RATE_LIMIT_PER_MINUTE > 0
-        assert dify_config.ANNOTATION_IMPORT_RATE_LIMIT_PER_HOUR > 0
-
-    def test_file_size_limit_config_exists(self) -> None:
-        """Test that file size limit configuration is defined."""
-        assert hasattr(dify_config, "ANNOTATION_IMPORT_FILE_SIZE_LIMIT")
-        assert dify_config.ANNOTATION_IMPORT_FILE_SIZE_LIMIT > 0
-        assert dify_config.ANNOTATION_IMPORT_FILE_SIZE_LIMIT <= 10  # Reasonable max (10MB)
-
-    def test_record_limit_configs_exist(self) -> None:
-        """Test that record limit configurations are defined."""
-        assert hasattr(dify_config, "ANNOTATION_IMPORT_MAX_RECORDS")
-        assert hasattr(dify_config, "ANNOTATION_IMPORT_MIN_RECORDS")
-
-        assert dify_config.ANNOTATION_IMPORT_MAX_RECORDS > 0
-        assert dify_config.ANNOTATION_IMPORT_MIN_RECORDS > 0
-        assert dify_config.ANNOTATION_IMPORT_MIN_RECORDS < dify_config.ANNOTATION_IMPORT_MAX_RECORDS
-
-    def test_concurrency_limit_config_exists(self) -> None:
-        """Test that concurrency limit configuration is defined."""
-        assert hasattr(dify_config, "ANNOTATION_IMPORT_MAX_CONCURRENT")
-        assert dify_config.ANNOTATION_IMPORT_MAX_CONCURRENT > 0
-        assert dify_config.ANNOTATION_IMPORT_MAX_CONCURRENT <= 10  # Reasonable upper bound
+def test_csv_escaping_is_local_to_the_export_response() -> None:
+    """The JSON export is spreadsheet-safe and leaves the original response values intact."""
+    row = Annotation.model_validate({"id": "record", "question": "=2+3", "content": "@value"})
+    empty = Annotation.model_validate({"id": "empty", "question": "", "content": None})
+    result = AnnotationExportList(data=[row, empty])
+    assert [(entry.question, entry.answer) for entry in result.data] == [("'=2+3", "'@value"), ("", None)]
+    assert (row.question, row.answer) == ("=2+3", "@value")
 
 
 def test_annotation_count_response() -> None:

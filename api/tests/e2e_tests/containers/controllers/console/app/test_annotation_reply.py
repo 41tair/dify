@@ -303,17 +303,15 @@ def test_concurrent_caller_can_poll_publication_failure_and_retry(
         assert resume_publication.wait(timeout=10)
 
     def start_job() -> None:
-        if action == "enable":
-            harness.service.enable(
-                tenant_id=harness.target.tenant_id,
-                app_id=harness.target.id,
-                account_id=harness.account.id,
-                score_threshold=0.75,
-                embedding_provider_name="openai",
-                embedding_model_name="text-embedding-3-small",
-            )
-        else:
-            harness.service.disable(tenant_id=harness.target.tenant_id, app_id=harness.target.id)
+        harness.service.configure(
+            action=action,
+            tenant_id=harness.target.tenant_id,
+            app_id=harness.target.id,
+            account_id=harness.account.id,
+            score_threshold=0.75,
+            embedding_provider_name="openai",
+            embedding_model_name="text-embedding-3-small",
+        )
 
     # Pause the real publisher after reservation, then let its serializer fail.
     before_task_publish.connect(pause_publication, sender=task.name, weak=True)
@@ -368,17 +366,15 @@ def test_concurrent_requests_publish_only_one_reply_task(harness: _Harness, acti
 
     def request() -> str:
         barrier.wait(timeout=10)
-        if action == "enable":
-            result = harness.service.enable(
-                tenant_id=harness.target.tenant_id,
-                app_id=harness.target.id,
-                account_id=harness.account.id,
-                score_threshold=0.75,
-                embedding_provider_name="openai",
-                embedding_model_name="text-embedding-3-small",
-            )
-        else:
-            result = harness.service.disable(tenant_id=harness.target.tenant_id, app_id=harness.target.id)
+        result = harness.service.configure(
+            action=action,
+            tenant_id=harness.target.tenant_id,
+            app_id=harness.target.id,
+            account_id=harness.account.id,
+            score_threshold=0.75,
+            embedding_provider_name="openai",
+            embedding_model_name="text-embedding-3-small",
+        )
         return result.job_id
 
     with ThreadPoolExecutor(max_workers=8) as executor:

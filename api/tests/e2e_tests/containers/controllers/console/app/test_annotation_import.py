@@ -129,6 +129,7 @@ def harness(flask_app_with_containers: Flask) -> Iterator[_Harness]:
         jobs=RedisAnnotationImportJobRepository(redis=redis),
         publish=task.delay,
         quota=_get_annotation_import_quota,
+        file_size_limit_mb=lambda: 2,
         limits=AnnotationImportLimits(
             min_records=1, max_records=2, requests_per_minute=5, requests_per_hour=20, max_concurrent=3
         ),

@@ -34,15 +34,16 @@ from fields.annotation_fields import (
     AnnotationList,
 )
 from fields.base import ResponseModel
-from libs.csv_sanitizer import CSVSanitizer
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
 from machinery.context import RequestContext
-from services.annotation_command_service import AnnotationSettingNotFoundError
+from services.annotation_command_service import AnnotationSettingNotFoundError, InvalidAnnotationIdsError
 from services.annotation_import_service import (
     AnnotationImportJobNotFoundError,
     AnnotationImportLimitError,
     AnnotationImportValidationError,
+    AnnotationUploadError,
+    AnnotationUploadTooLargeError,
 )
 from services.annotation_query import AnnotationAppNotFoundError, AnnotationNotFoundError
 from services.annotation_reply_service import AnnotationReplyJobNotFoundError
@@ -210,19 +211,16 @@ class AnnotationReplyActionApi(Resource):
         self, req_data: AnnotationReplyPayload, context: RequestContext, app_id: UUID, action: str
     ) -> tuple[dict[str, object], HTTPStatus]:
         validated_action = AnnotationReplyStatusQuery.model_validate({"action": action}).action
-        service = application_services().annotation_reply
         try:
-            if validated_action == "enable":
-                result = service.enable(
-                    tenant_id=context.active_workspace_id,
-                    app_id=str(app_id),
-                    account_id=context.account_id,
-                    score_threshold=req_data.score_threshold,
-                    embedding_provider_name=req_data.embedding_provider_name,
-                    embedding_model_name=req_data.embedding_model_name,
-                )
-            else:
-                result = service.disable(tenant_id=context.active_workspace_id, app_id=str(app_id))
+            result = application_services().annotation_reply.configure(
+                action=validated_action,
+                tenant_id=context.active_workspace_id,
+                app_id=str(app_id),
+                account_id=context.account_id,
+                score_threshold=req_data.score_threshold,
+                embedding_provider_name=req_data.embedding_provider_name,
+                embedding_model_name=req_data.embedding_model_name,
+            )
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
         return dump_response(AnnotationJobStatusResponse, result), HTTPStatus.OK
@@ -395,17 +393,15 @@ class AnnotationApi(Resource):
     @console_ns.doc(params=query_params_from_model(AnnotationBatchDeleteQuery))
     @console_ns.response(HTTPStatus.NO_CONTENT, "Annotations deleted successfully")
     def delete(self, context: RequestContext, app_id: UUID) -> tuple[str, HTTPStatus]:
-        annotation_ids = request.args.getlist("annotation_id")
-        if not all(annotation_id.strip() for annotation_id in annotation_ids if annotation_id):
-            raise AnnotationIdsRequiredError()
+        # An omitted query parameter differs from a supplied empty string.
         try:
-            commands = application_services().annotation_commands
-            if annotation_ids:
-                commands.delete_many(
-                    tenant_id=context.active_workspace_id, app_id=str(app_id), annotation_ids=annotation_ids
-                )
-            else:
-                commands.clear(tenant_id=context.active_workspace_id, app_id=str(app_id))
+            application_services().annotation_commands.delete_many(
+                tenant_id=context.active_workspace_id,
+                app_id=str(app_id),
+                annotation_ids=request.args.getlist("annotation_id") or None,
+            )
+        except InvalidAnnotationIdsError as exc:
+            raise AnnotationIdsRequiredError() from exc
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
         return "", HTTPStatus.NO_CONTENT
@@ -433,15 +429,8 @@ class AnnotationExportApi(Resource):
             )
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
-        result = AnnotationExportList.model_validate({"data": annotations})
-        # The client turns this JSON into CSV; escape only the detached response.
-        for annotation in result.data:
-            if annotation.question:
-                annotation.question = CSVSanitizer.sanitize_value(annotation.question)
-            if annotation.answer:
-                annotation.answer = CSVSanitizer.sanitize_value(annotation.answer)
         return (
-            dump_response(AnnotationExportList, result),
+            dump_response(AnnotationExportList, {"data": annotations}),
             HTTPStatus.OK,
             {
                 "Content-Type": "application/json; charset=utf-8",
@@ -526,32 +515,23 @@ class AnnotationBatchImportApi(Resource):
         rbac_checks=(RBACCheck(RBACPermission.APP_EDIT, PlainApp()),),
     )
     def post(self, context: RequestContext, app_id: UUID) -> tuple[dict[str, object], HTTPStatus]:
-        from configs import dify_config
-
         if "file" not in request.files:
             raise NoFileUploadedError()
         if len(list(request.files.items(multi=True))) > 1:
             raise TooManyFilesError()
         file = request.files["file"]
-        if not file.filename or not file.filename.lower().endswith(".csv"):
-            raise ValueError("Invalid file type. Only CSV files are allowed")
-        file.stream.seek(0, 2)
-        file_size = file.stream.tell()
-        file.stream.seek(0)
-        if file_size > dify_config.ANNOTATION_IMPORT_FILE_SIZE_LIMIT * 1024 * 1024:
-            raise FileTooLargeError(
-                f"File size exceeds maximum limit of {dify_config.ANNOTATION_IMPORT_FILE_SIZE_LIMIT}MB. "
-                "Please reduce the file size and try again."
-            )
-        if file_size == 0:
-            raise ValueError("The uploaded file is empty")
         try:
             result = application_services().annotation_imports.import_csv(
                 tenant_id=context.active_workspace_id,
                 app_id=str(app_id),
                 account_id=context.account_id,
+                filename=file.filename,
                 stream=file.stream,
             )
+        except AnnotationUploadTooLargeError as exc:
+            raise FileTooLargeError(str(exc)) from exc
+        except AnnotationUploadError as exc:
+            raise ValueError(str(exc)) from exc
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
         except AnnotationImportLimitError as exc:

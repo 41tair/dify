@@ -11,12 +11,12 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.rag.entities.processing_entities import Rule, Segmentation
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
 from domain.rag_pipeline.dsl import PipelineIcon, PipelineWorkflowDsl, require_chunk_structure_kept
 from domain.rag_pipeline.errors import InvalidPipelineDslError, PipelineDslWorkflowError
+from domain.rag_pipeline.processing import Rule, Segmentation
 from enums.knowledge import ProcessRuleMode
 from factories import variable_factory
 from graphon.variables.exc import VariableError

@@ -11,11 +11,11 @@ from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from configs import dify_config
-from core.rag.entities import PreProcessingRuleKey
 from core.rag.index_processor.constant.built_in_field import BuiltInField, MetadataDataSource
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from domain.rag_pipeline.processing import PreProcessingRuleKey
 from enums.creator import CreatorUserRole
+from enums.knowledge import RetrievalMethod
 from libs.datetime_utils import ensure_naive_utc
 from libs.uuid_utils import uuidv7
 from models.base import TypeBase

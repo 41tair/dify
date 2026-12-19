@@ -43,8 +43,8 @@ from controllers.service_api.dataset.error import (
     InvalidMetadataError,
 )
 from controllers.service_api.flask_admission import DatasetApiResource, dataset_admission
-from core.rag.entities import PreProcessingRule, Rule, Segmentation
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from domain.rag_pipeline.processing import PreProcessingRule, Rule, Segmentation
+from enums.knowledge import RetrievalMethod
 from extensions.ext_application_services import application_services
 from fields.document_fields import (
     DocumentListResponse,

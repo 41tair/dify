@@ -38,7 +38,7 @@ from controllers.console.wraps import (
     model_validate,
 )
 from core.entities.knowledge_entities import IndexingEstimate
-from core.rag.entities import Rule
+from domain.rag_pipeline.processing import Rule
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.document_fields import (

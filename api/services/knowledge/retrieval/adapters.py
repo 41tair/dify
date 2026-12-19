@@ -9,7 +9,7 @@ from core.rag.data_post_processor.data_post_processor import DataPostProcessor
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.query_type import QueryType
 from core.rag.models.document import Document
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import RetrievalMethod
 from models.dataset import Dataset
 from models.model import App
 from services.errors.knowledge_retrieval import (

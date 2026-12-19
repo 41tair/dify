@@ -2,6 +2,7 @@
 
 import logging
 import time
+from collections.abc import Callable
 from csv import Error as CSVError
 from dataclasses import dataclass
 from typing import IO, Literal, Protocol, TypedDict
@@ -12,6 +13,14 @@ import pandas as pd
 from services.annotation_query import AnnotationAppQuery
 
 logger = logging.getLogger(__name__)
+
+
+class AnnotationUploadError(ValueError):
+    """Invalid upload metadata or empty file, rejected before app lookup and quota accounting."""
+
+
+class AnnotationUploadTooLargeError(AnnotationUploadError):
+    """The raw upload exceeds the configured byte budget."""
 
 
 class AnnotationImportValidationError(Exception):
@@ -159,14 +168,32 @@ class AnnotationImportService:
         publish: PublishAnnotationImport,
         quota: AnnotationImportQuotaQuery,
         limits: AnnotationImportLimits,
+        file_size_limit_mb: Callable[[], int],
     ) -> None:
         self._apps = apps
         self._jobs = jobs
         self._publish = publish
         self._quota = quota
         self._limits = limits
+        self._file_size_limit_mb = file_size_limit_mb
 
-    def import_csv(self, *, tenant_id: str, app_id: str, account_id: str, stream: IO[bytes]) -> AnnotationImportResult:
+    def import_csv(
+        self, *, tenant_id: str, app_id: str, account_id: str, filename: str | None, stream: IO[bytes]
+    ) -> AnnotationImportResult:
+        """Check the raw upload before app admission, then charge request limits before parsing CSV rows."""
+        if not filename or not filename.lower().endswith(".csv"):
+            raise AnnotationUploadError("Invalid file type. Only CSV files are allowed")
+        stream.seek(0, 2)
+        size = stream.tell()
+        stream.seek(0)
+        limit_mb = self._file_size_limit_mb()
+        if size > limit_mb * 1024 * 1024:
+            raise AnnotationUploadTooLargeError(
+                f"File size exceeds maximum limit of {limit_mb}MB. Please reduce the file size and try again."
+            )
+        if not size:
+            raise AnnotationUploadError("The uploaded file is empty")
+
         self._apps.require_app(tenant_id=tenant_id, app_id=app_id)
         self._check_limits(tenant_id=tenant_id)
         records = parse_annotation_csv(

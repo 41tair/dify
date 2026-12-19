@@ -34,8 +34,11 @@ from controllers.console.wraps import (
     RBACPermission,
     validate_request,
 )
-from core.rag.entities import PreProcessingRule, Rule, Segmentation
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from domain.rag_pipeline.processing import PreProcessingRule, Rule, Segmentation
+from enums import IconType
+from enums.account import TenantAccountRole
+from enums.credentials import PermissionEnum
+from enums.knowledge import RetrievalMethod
 from extensions.ext_application_services import application_services
 from fields.app_fields import (
     AppDetail,
@@ -57,9 +60,6 @@ from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models import DatasetPermissionEnum
-from models.account import TenantAccountRole
-from models.model import IconType
 from services.agent.agent_app_contracts import AgentAppAccessNotReadyError, AgentAppNameConflictError
 from services.agent.errors import AgentAccessNotReadyError, AgentNameConflictError, RosterAgentPackageExportFailedError
 from services.app.console_service import (
@@ -238,7 +238,7 @@ class AppApiStatusPayload(BaseModel):
     enable_api: bool = Field(..., description="Enable or disable API")
 
 
-register_enum_models(console_ns, RetrievalMethod, WorkflowExecutionStatus, DatasetPermissionEnum)
+register_enum_models(console_ns, RetrievalMethod, WorkflowExecutionStatus, PermissionEnum)
 register_response_schema_models(
     console_ns,
     RedirectUrlResponse,
@@ -277,7 +277,6 @@ register_schema_models(
     WebsiteInfo,
     NotionPage,
     NotionIcon,
-    RerankingModel,
     DataSource,
     LoadBalancingPayload,
 )
@@ -432,15 +431,7 @@ class AppApi(AppResource):
     )
     def put(self, context: RequestContext, app_id: uuid.UUID):
         payload = validate_request(UpdateAppPayload)
-        params = UpdateAppParams(
-            name=payload.name,
-            description=payload.description or "",
-            icon_type=payload.icon_type,
-            icon=payload.icon or "",
-            icon_background=payload.icon_background or "",
-            use_icon_as_answer_icon=payload.use_icon_as_answer_icon or False,
-            max_active_requests=payload.max_active_requests or 0,
-        )
+        params = UpdateAppParams.model_validate(payload.model_dump(exclude_none=True))
         response = app_detail_response(application_services().apps.console.update(context, str(app_id), params))
         return dump_response(AppDetailWithSite, response)
 

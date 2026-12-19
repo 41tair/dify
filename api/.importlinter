@@ -3341,6 +3341,28 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:console-app-and-annotation-handlers]
+name = Console apps and annotations delegate operations through admitted services
+type = forbidden
+source_modules =
+    controllers.console.app.app
+    controllers.console.app.annotation
+    controllers.service_api.app.annotation
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    libs.login
+    models
+    repositories
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:annotation-application-boundary]
 name = Annotation application services and contracts are framework and persistence neutral
 type = forbidden
@@ -3350,7 +3372,10 @@ source_modules =
     services.annotation_import_service
     services.annotation_reply_service
 forbidden_modules =
+    adapters
+    configs
     controllers
+    core
     extensions
     flask
     models

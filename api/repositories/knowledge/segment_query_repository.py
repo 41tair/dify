@@ -7,7 +7,8 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from adapters.files.access import DatabaseFileAccessController
-from core.rag.entities import ParentMode, Rule
+from core.rag.entities import ParentMode
+from domain.rag_pipeline.processing import Rule
 from models.dataset import ChildChunk, Dataset, Document, DocumentSegment, SegmentAttachmentBinding
 from models.model import UploadFile
 from models.tools import ToolFile

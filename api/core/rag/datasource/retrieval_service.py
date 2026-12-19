@@ -19,8 +19,7 @@ from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.rag.index_processor.constant.query_type import QueryType
 from core.rag.models.document import Document
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.knowledge import RerankMode
+from enums.knowledge import RerankMode, RetrievalMethod
 from extensions.ext_database import db
 from extensions.otel import propagate_context, trace_span
 from graphon.model_runtime.entities.model_entities import ModelType

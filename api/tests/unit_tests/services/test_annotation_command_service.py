@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from models.model import App, AppAnnotationSetting, MessageAnnotation
 from repositories.annotation_repository import AnnotationRepository
-from services.annotation_command_service import AnnotationCommandService
+from services.annotation_command_service import AnnotationCommandService, InvalidAnnotationIdsError
 from services.annotation_query import AnnotationNotFoundError, AnnotationRecord
 from tasks.annotation.add_annotation_to_index_task import add_annotation_to_index_task
 from tasks.annotation.delete_annotation_index_task import delete_annotation_index_task
@@ -77,7 +77,7 @@ class _Harness:
                 tenant_id=self.app.tenant_id, app_id=self.app.id, annotation_ids=[self.annotation.id]
             )
         else:
-            self.service.clear(tenant_id=self.app.tenant_id, app_id=self.app.id)
+            self.service.delete_many(tenant_id=self.app.tenant_id, app_id=self.app.id, annotation_ids=None)
         return self.annotation.id
 
 
@@ -269,7 +269,7 @@ def test_bulk_deletion_publishes_once_per_matched_annotation_after_every_row_is_
             annotation_ids=[harness.annotation.id, second.id, harness.annotation.id, foreign.id, str(uuid4())],
         )
     else:
-        harness.service.clear(tenant_id=harness.app.tenant_id, app_id=harness.app.id)
+        harness.service.delete_many(tenant_id=harness.app.tenant_id, app_id=harness.app.id, annotation_ids=None)
 
     assert harness.publications == [(True, ()), (True, ())]
     assert [row.id for row in harness.repository.get_all(tenant_id=other_app.tenant_id, app_id=other_app.id)] == [
@@ -306,7 +306,7 @@ def test_bulk_deletion_without_matches_does_not_publish(harness: _Harness, opera
         with harness.factory.begin() as session:
             annotation = session.get_one(MessageAnnotation, harness.annotation.id)
             session.delete(annotation)
-        harness.service.clear(tenant_id=harness.app.tenant_id, app_id=harness.app.id)
+        harness.service.delete_many(tenant_id=harness.app.tenant_id, app_id=harness.app.id, annotation_ids=None)
     assert harness.publications == []
     with harness.celery.connection_for_read() as connection, SimpleQueue(connection, harness.queue) as messages:
         with pytest.raises(Empty):
@@ -336,3 +336,22 @@ def test_failed_bulk_transaction_does_not_publish_index_deletions(harness: _Harn
     finally:
         with harness.factory.begin() as session:
             session.execute(text("DROP TRIGGER reject_annotation_delete"))
+
+
+@pytest.mark.parametrize("ids", [[], [""], ["", ""]])
+def test_explicit_empty_ids_never_clear_the_app(harness: _Harness, ids: list[str]) -> None:
+    """An omitted selection is the only request that clears an app."""
+    harness.service.delete_many(tenant_id=harness.app.tenant_id, app_id=harness.app.id, annotation_ids=ids)
+    rows = harness.repository.get_all(tenant_id=harness.app.tenant_id, app_id=harness.app.id)
+    assert [row.id for row in rows] == [harness.annotation.id]
+    assert harness.publications == []
+
+
+def test_whitespace_rejects_the_whole_selection_before_writing(harness: _Harness) -> None:
+    """Reject whitespace even when a valid ID in the same request would otherwise match."""
+    with pytest.raises(InvalidAnnotationIdsError):
+        harness.service.delete_many(
+            tenant_id=harness.app.tenant_id, app_id=harness.app.id, annotation_ids=[harness.annotation.id, "  "]
+        )
+    assert harness.repository.count(tenant_id=harness.app.tenant_id, app_id=harness.app.id) == 1
+    assert harness.publications == []

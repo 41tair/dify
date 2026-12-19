@@ -1,7 +1,7 @@
 """Supported dataset retrieval methods for each vector store."""
 
 from core.rag.datasource.vdb.vector_type import VectorType
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import RetrievalMethod
 
 
 def retrieval_methods(

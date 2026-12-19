@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from core.rag.entities import Rule
+from domain.rag_pipeline.processing import Rule
 from services.data_source.entities.notion_import import NotionPageType
 
 

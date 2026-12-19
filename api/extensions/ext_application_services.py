@@ -972,6 +972,7 @@ def build_application_services(
             jobs=RedisAnnotationImportJobRepository(redis=redis),
             publish=batch_import_annotations_task.delay,
             quota=_get_annotation_import_quota,
+            file_size_limit_mb=lambda: dify_config.ANNOTATION_IMPORT_FILE_SIZE_LIMIT,
             limits=AnnotationImportLimits(
                 min_records=dify_config.ANNOTATION_IMPORT_MIN_RECORDS,
                 max_records=dify_config.ANNOTATION_IMPORT_MAX_RECORDS,

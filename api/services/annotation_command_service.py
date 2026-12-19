@@ -7,6 +7,10 @@ from typing import Protocol
 from services.annotation_query import AnnotationRecord, AnnotationSettingRecord
 
 
+class InvalidAnnotationIdsError(ValueError):
+    """A nonempty ID containing only whitespace cannot identify an annotation."""
+
+
 class AnnotationSettingNotFoundError(Exception):
     """The requested annotation setting does not belong to the admitted app."""
 
@@ -188,12 +192,14 @@ class AnnotationCommandService:
                 collection_binding_id=binding_id,
             )
 
-    def delete_many(self, *, tenant_id: str, app_id: str, annotation_ids: Sequence[str]) -> None:
-        result = self._annotations.delete_many(tenant_id=tenant_id, app_id=app_id, annotation_ids=annotation_ids)
-        self._delete_indexes(tenant_id=tenant_id, app_id=app_id, result=result)
-
-    def clear(self, *, tenant_id: str, app_id: str) -> None:
-        result = self._annotations.clear(tenant_id=tenant_id, app_id=app_id)
+    def delete_many(self, *, tenant_id: str, app_id: str, annotation_ids: Sequence[str] | None) -> None:
+        """Only an omitted selection clears the app. Explicit empty or unmatched IDs never clear other rows."""
+        if annotation_ids is None:
+            result = self._annotations.clear(tenant_id=tenant_id, app_id=app_id)
+        else:
+            if any(value and not value.strip() for value in annotation_ids):
+                raise InvalidAnnotationIdsError()
+            result = self._annotations.delete_many(tenant_id=tenant_id, app_id=app_id, annotation_ids=annotation_ids)
         self._delete_indexes(tenant_id=tenant_id, app_id=app_id, result=result)
 
     def update_setting(

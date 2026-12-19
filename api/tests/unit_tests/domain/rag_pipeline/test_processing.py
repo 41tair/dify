@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from core.rag.entities.processing_entities import Rule
+from domain.rag_pipeline.processing import Rule
 
 
 @pytest.mark.parametrize("field", ["segmentation", "subchunk_segmentation"])

@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import Field, WithJsonSchema, field_validator
 
 from fields.base import ResponseModel
+from libs.csv_sanitizer import CSVSanitizer
 from libs.helper import to_timestamp
 
 UUIDString = Annotated[str, WithJsonSchema({"format": "uuid", "type": "string"})]
@@ -44,6 +45,20 @@ class AnnotationJobStatusDetailResponse(AnnotationJobStatusResponse):
 
 class AnnotationExportList(ResponseModel):
     data: list[Annotation]
+
+    @field_validator("data")
+    @classmethod
+    def escape_spreadsheet_cells(cls, rows: list[Annotation]) -> list[Annotation]:
+        """Escape only exported text. Keep nulls and the original annotations intact."""
+        return [
+            row.model_copy(
+                update={
+                    "question": CSVSanitizer.sanitize_value(row.question) if row.question else row.question,
+                    "answer": CSVSanitizer.sanitize_value(row.answer) if row.answer else row.answer,
+                }
+            )
+            for row in rows
+        ]
 
 
 class AnnotationHitHistory(ResponseModel):

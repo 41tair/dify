@@ -105,19 +105,16 @@ class AnnotationReplyActionApi(Resource):
     ) -> tuple[dict[str, object], HTTPStatus]:
         """Enable or disable annotation reply feature."""
         validated_action = TypeAdapter(AnnotationReplyAction).validate_python(action)
-        service = application_services().annotation_reply
         try:
-            if validated_action == "enable":
-                result = service.enable(
-                    tenant_id=context.tenant_id,
-                    app_id=context.app_id,
-                    account_id=context.account_id,
-                    score_threshold=payload.score_threshold,
-                    embedding_provider_name=payload.embedding_provider_name,
-                    embedding_model_name=payload.embedding_model_name,
-                )
-            else:
-                result = service.disable(tenant_id=context.tenant_id, app_id=context.app_id)
+            result = application_services().annotation_reply.configure(
+                action=validated_action,
+                tenant_id=context.tenant_id,
+                app_id=context.app_id,
+                account_id=context.account_id,
+                score_threshold=payload.score_threshold,
+                embedding_provider_name=payload.embedding_provider_name,
+                embedding_model_name=payload.embedding_model_name,
+            )
         except AnnotationAppNotFoundError as exc:
             raise NotFoundError("App not found") from exc
         return dump_response(AnnotationJobStatusResponse, result), HTTPStatus.OK

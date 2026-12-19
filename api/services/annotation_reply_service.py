@@ -71,9 +71,10 @@ class AnnotationReplyService:
         self._enable_task = enable_task
         self._disable_task = disable_task
 
-    def enable(
+    def configure(
         self,
         *,
+        action: AnnotationReplyAction,
         tenant_id: str,
         app_id: str,
         account_id: str,
@@ -81,39 +82,28 @@ class AnnotationReplyService:
         embedding_provider_name: str,
         embedding_model_name: str,
     ) -> AnnotationReplyJob:
+        """Admit the app before reserving one job per action. Only a fresh reservation publishes a task."""
         self._apps.require_app(tenant_id=tenant_id, app_id=app_id)
         job_id = str(uuid4())
         try:
-            pending = self._jobs.reserve(tenant_id=tenant_id, app_id=app_id, action="enable", job_id=job_id)
+            pending = self._jobs.reserve(tenant_id=tenant_id, app_id=app_id, action=action, job_id=job_id)
             if pending != job_id:
                 return AnnotationReplyJob(job_id=pending, job_status="processing")
-            self._enable_task(
-                job_id=job_id,
-                app_id=app_id,
-                user_id=account_id,
-                tenant_id=tenant_id,
-                score_threshold=score_threshold,
-                embedding_provider_name=embedding_provider_name,
-                embedding_model_name=embedding_model_name,
-            )
+            if action == "enable":
+                self._enable_task(
+                    job_id=job_id,
+                    app_id=app_id,
+                    user_id=account_id,
+                    tenant_id=tenant_id,
+                    score_threshold=score_threshold,
+                    embedding_provider_name=embedding_provider_name,
+                    embedding_model_name=embedding_model_name,
+                )
+            else:
+                self._disable_task(job_id=job_id, app_id=app_id, tenant_id=tenant_id)
         except Exception as exc:
             self._record_failed_job(
-                tenant_id=tenant_id, app_id=app_id, action="enable", job_id=job_id, error_msg=str(exc)
-            )
-            raise
-        return AnnotationReplyJob(job_id=job_id, job_status="waiting")
-
-    def disable(self, *, tenant_id: str, app_id: str) -> AnnotationReplyJob:
-        self._apps.require_app(tenant_id=tenant_id, app_id=app_id)
-        job_id = str(uuid4())
-        try:
-            pending = self._jobs.reserve(tenant_id=tenant_id, app_id=app_id, action="disable", job_id=job_id)
-            if pending != job_id:
-                return AnnotationReplyJob(job_id=pending, job_status="processing")
-            self._disable_task(job_id=job_id, app_id=app_id, tenant_id=tenant_id)
-        except Exception as exc:
-            self._record_failed_job(
-                tenant_id=tenant_id, app_id=app_id, action="disable", job_id=job_id, error_msg=str(exc)
+                tenant_id=tenant_id, app_id=app_id, action=action, job_id=job_id, error_msg=str(exc)
             )
             raise
         return AnnotationReplyJob(job_id=job_id, job_status="waiting")

@@ -6,8 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal, Protocol
 
-from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.knowledge import ProcessRuleMode
+from enums.knowledge import ProcessRuleMode, RetrievalMethod
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration, EmbeddingModelConfiguration
 from services.knowledge.entities.resource_scope import DatasetRef
 
