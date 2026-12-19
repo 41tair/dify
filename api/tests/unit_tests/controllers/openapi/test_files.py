@@ -22,7 +22,7 @@ from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedF
 from tests.unit_tests.controllers.openapi.conftest import RecordingFiles
 
 _UPLOADER = AppCallerContext(
-    app_id="app-1", caller_id="account-1", caller_role=CreatorUserRole.ACCOUNT, tenant_id="tenant-1"
+    mode="workflow", app_id="app-1", caller_id="account-1", caller_role=CreatorUserRole.ACCOUNT, tenant_id="tenant-1"
 )
 
 

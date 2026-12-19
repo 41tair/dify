@@ -16,7 +16,7 @@ from werkzeug.exceptions import Forbidden, NotFound
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.session import with_session
-from controllers.openapi.auth.admission import Admission, RouteContractError
+from controllers.openapi.auth.admission import Admission, AppCallerContext, RouteContractError
 from controllers.openapi.auth.login import Caller
 from controllers.openapi.auth.subjects import ResourceAccessSubject, Subject
 from machinery.context import CallerIdentity, RequestContext
@@ -27,7 +27,6 @@ from models.enums import AppStatus
 from models.model import App, EndUser
 from services.app_service import AppService
 from services.entities.upload_file import FileUploadActor, FileUploadContext
-from services.run_job import RunPlan
 
 
 class Workspace(Protocol):
@@ -49,8 +48,6 @@ class Context:
     resource_app_ids: frozenset[str] | None = field(default=None, init=False)
     personal_workspace_ids: IdScope = field(default=UNRESTRICTED, init=False)
     personal_app_ids: IdScope = field(default=UNRESTRICTED, init=False)
-    # Set by the job layer when it starts a graph run as a job; None in stream mode.
-    run_plan: RunPlan | None = field(default=None, init=False)
     _app: App | None = field(default=None, init=False)
     _workspace: Workspace | None = field(default=None, init=False)
     _workspace_role: TenantAccountRole | None = field(default=None, init=False)
@@ -99,6 +96,22 @@ class Context:
     @property
     def end_user(self) -> EndUser:
         return _narrowed(self.caller, EndUser)
+
+
+def prepare_stream_job(ctx: Context | AppCallerContext) -> tuple[AppCallerContext, Callable[[], None] | None]:
+    """Release any legacy reconnect read transaction before launch and again before waiting."""
+    if isinstance(ctx, AppCallerContext):
+        return ctx, None
+    caller = AppCallerContext(
+        tenant_id=ctx.app.tenant_id,
+        app_id=ctx.app.id,
+        mode=ctx.app.mode,
+        caller_id=ctx.caller.id,
+        caller_role=ctx.subject.caller_role,
+        resource_access=isinstance(ctx.subject, ResourceAccessSubject),
+    )
+    end_read_transaction(ctx)
+    return caller, lambda: end_read_transaction(ctx)
 
 
 def file_upload_context(ctx: Context) -> FileUploadContext:

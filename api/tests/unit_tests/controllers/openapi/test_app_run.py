@@ -12,11 +12,11 @@ import pytest
 from flask import Flask
 from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import event
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, NotFound, TooManyRequests
 
+from adapters.openapi_runs import emit_app_run
 from constants.oauth_bearer import TokenType
 from controllers.openapi import app_run
 from controllers.openapi._errors import AppModeMismatch, AppNotPublished, TestCredentialsNotReady
@@ -34,6 +34,7 @@ from controllers.openapi.app_run import (
     CompletionRunApi,
     _translate_service_errors,
 )
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import Subject, subject_from_auth
 from controllers.service_api.app.error import TriggerWorkflowServiceModeUnavailableError
@@ -41,9 +42,8 @@ from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpErr
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import FileType
-from models import Account
 from models.enums import CreatorUserRole
-from models.model import App, AppMode, EndUser, UploadFile
+from models.model import AppMode, UploadFile
 from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import AppTaskControlService
 from services.entities.upload_file import FileUploadActor
@@ -52,6 +52,7 @@ from services.errors.app import (
 )
 from services.errors.app import WorkflowNotPublishedError
 from services.errors.llm import InvokeRateLimitError
+from services.run_job.generation import OpenApiRunService
 from services.workflow_test_credentials import (
     TestCredentialNotReadyError,
     TestCredentialReadiness,
@@ -147,23 +148,6 @@ _TEST_TENANT_ID = str(uuid.uuid4())
 _TEST_ACCOUNT_ID = str(uuid.uuid4())
 
 
-def _make_app() -> App:
-    app = App()
-    app.id = _TEST_APP_ID
-    app.tenant_id = _TEST_TENANT_ID
-    app.name = "Streaming app"
-    app.mode = AppMode.CHAT
-    app.enable_site = False
-    app.enable_api = True
-    return app
-
-
-def _make_account() -> Account:
-    account = Account(name="OpenAPI caller", email="caller@example.com")
-    account.id = _TEST_ACCOUNT_ID
-    return account
-
-
 def _post_handler(api: Resource) -> Callable[..., Iterable[str]]:
     # The per-mode run resources are created dynamically, so pyrefly only sees `Resource`.
     return unwrap(api.post)  # pyrefly: ignore[missing-attribute]
@@ -215,28 +199,26 @@ def test_stop_task_enforces_resolved_caller_ownership(
     app: Flask,
     account_application_services: ApplicationServices,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     token_type: TokenType,
     mode: AppMode,
     owns_task: bool,
 ) -> None:
-    import services.app_task_service as task_module
-
     subject = _subject(token_type)
-    caller = _make_account() if subject.caller_role == CreatorUserRole.ACCOUNT else EndUser(id="user-1")
-    owner_id = caller.id if owns_task else "another-user"
+    caller_id = _TEST_ACCOUNT_ID if subject.caller_role == CreatorUserRole.ACCOUNT else "user-1"
+    owner_id = caller_id if owns_task else "another-user"
     task_id = str(uuid.uuid4())
     redis = _StopRedis(values={f"generate_task_belong:{task_id}": f"end-user-{owner_id}".encode()})
-    monkeypatch.setattr(type(task_module.db), "engine", property(lambda _: sqlite_session.get_bind()))
     monkeypatch.setattr(
         sys.modules["controllers.openapi.app_run"],
         "application_services",
         lambda: replace(account_application_services, app_tasks=AppTaskControlService(redis_client=redis)),
     )
-    ctx = _SealableContext(
-        subject=subject,
-        caller=caller,
-        app=App(id="app-1", tenant_id="tenant-1", mode=mode),
+    ctx = AppCallerContext(
+        caller_role=subject.caller_role,
+        caller_id=caller_id,
+        app_id="app-1",
+        tenant_id="tenant-1",
+        mode=mode,
     )
     api = AppTaskStopApi()
     allowed = owns_task or subject.caller_role == CreatorUserRole.ACCOUNT
@@ -253,26 +235,6 @@ def test_stop_task_enforces_resolved_caller_ownership(
     assert redis.commands == {}
 
 
-class _SealableContext:
-    """A `Context` stand-in that refuses reads once `seal()` is called.
-
-    The router's session closes when the handler returns, so anything the SSE
-    body still needs off `ctx` would be read through a closed session.
-    """
-
-    def __init__(self, **values: object) -> None:
-        self._values = values
-        self._sealed = False
-
-    def seal(self) -> None:
-        self._sealed = True
-
-    def __getattr__(self, name: str) -> object:
-        if self._sealed:
-            raise AssertionError(f"ctx.{name} was read after the handler returned")
-        return self._values[name]
-
-
 @dataclass
 class _GenerationRecorder:
     chunks: list[str]
@@ -285,12 +247,7 @@ class _GenerationRecorder:
 
 @dataclass(frozen=True)
 class _GenerationServices:
-    app_generation: _GenerationRecorder
-
-
-@dataclass(frozen=True)
-class _WorkspaceRef:
-    id: str
+    openapi_runs: OpenApiRunService
 
 
 @dataclass
@@ -326,43 +283,34 @@ class _FileServices:
 
 def _generate_stub(monkeypatch: pytest.MonkeyPatch, chunks: list[str]) -> _GenerationRecorder:
     generation = _GenerationRecorder(chunks)
-    services = _GenerationServices(app_generation=generation)
+    services = _GenerationServices(openapi_runs=OpenApiRunService(runtime=generation, audit=emit_app_run))
     monkeypatch.setattr(sys.modules["controllers.openapi.app_run"], "application_services", lambda: services)
     return generation
 
 
-def _ctx(mode: AppMode, session: Session | None = None) -> _SealableContext:
-    app_model = _make_app()
-    app_model.mode = mode
-    return _SealableContext(
-        app=app_model,
-        caller=_make_account(),
-        session=session or Session(),
-        subject=_subject(),
-        workspace=_WorkspaceRef(id=_TEST_TENANT_ID),
-        run_plan=None,
+def _ctx(mode: AppMode) -> AppCallerContext:
+    return AppCallerContext(
+        app_id=_TEST_APP_ID,
+        tenant_id=_TEST_TENANT_ID,
+        mode=mode,
+        caller_role=CreatorUserRole.ACCOUNT,
+        caller_id=_TEST_ACCOUNT_ID,
     )
 
 
-def test_run_reads_everything_off_the_context_before_streaming(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, unbound_session: Session
-) -> None:
+def test_run_passes_only_admitted_values_to_generation(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     generation = _generate_stub(monkeypatch, ["event: a\n\n", "event: b\n\n"])
-    commits: list[Session] = []
-    event.listen(unbound_session, "after_commit", commits.append)
-    transaction = unbound_session.begin()
-    ctx = _ctx(AppMode.ADVANCED_CHAT, unbound_session)
+    ctx = _ctx(AppMode.ADVANCED_CHAT)
     api = AdvancedChatRunApi()
     body = AdvancedChatRunPayload(inputs={}, query="hi")
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/advanced-chat:run", method="POST"):
         response = _post_handler(api)(api, ctx, app_id=_TEST_APP_ID, body=body)
-        ctx.seal()
         body = "".join(response)
 
     assert body == "event: a\n\nevent: b\n\n"
-    assert generation.calls[0]["streaming"] is True
-    assert commits == []
-    assert unbound_session.get_transaction() is transaction
+    assert generation.calls[0]["plan"] is None
+    assert generation.calls[0]["owner"] == app_run.job_owner(ctx)
+    assert "session" not in generation.calls[0]
 
 
 def test_per_mode_route_refuses_an_app_of_another_mode(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -380,8 +328,6 @@ def test_run_hands_the_generator_file_mappings_for_inputs_and_attachments(
 ) -> None:
     generation = _generate_stub(monkeypatch, [])
     operations: list[str] = []
-    sqlite_session.begin()
-    event.listen(sqlite_session, "after_commit", lambda _session: operations.append("commit"))
     upload_service = _UploadFileRecorder(session=sqlite_session, operations=operations)
     monkeypatch.setattr(
         sys.modules["controllers.openapi._files"], "application_services", lambda: _FileServices(files=upload_service)
@@ -393,10 +339,9 @@ def test_run_hands_the_generator_file_mappings_for_inputs_and_attachments(
     )
     api = CompletionRunApi()
     with app.test_request_context(f"/openapi/v1/apps/{_TEST_APP_ID}/completion:run", method="POST"):
-        _post_handler(api)(api, _ctx(AppMode.COMPLETION, sqlite_session), app_id=_TEST_APP_ID, body=body)
+        _post_handler(api)(api, _ctx(AppMode.COMPLETION), app_id=_TEST_APP_ID, body=body)
 
-    # The read transaction ends before the first object-storage write (api/AGENTS.md).
-    assert operations == ["commit", "upload", "upload"]
+    assert operations == ["upload", "upload"]
     args = generation.calls[0]["args"]
     assert isinstance(args, dict)
     assert args["inputs"]["doc"] == {

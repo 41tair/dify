@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from flask_restx import Resource
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import (
     BadRequest,
+    Forbidden,
     HTTPException,
     InternalServerError,
     NotFound,
     TooManyRequests,
+    Unauthorized,
 )
 
 import services
@@ -24,7 +25,6 @@ from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import EventStreamResponse
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
-from controllers.openapi._audit import emit_app_run
 from controllers.openapi._contract import Effect, Example, Kind, endpoint
 from controllers.openapi._errors import (
     AppModeMismatch,
@@ -46,7 +46,7 @@ from controllers.openapi._models import (
     TaskStopResponse,
     WorkflowRunPayload,
 )
-from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.requirements import (
     EDITOR_ROLES,
     CheckAppAccess,
@@ -69,18 +69,16 @@ from controllers.service_api.app.error import (
     TriggerWorkflowServiceModeUnavailableError,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.entities.task_entities import MessageEndStreamResponse, StreamEvent
 from domain.model_runtime.errors import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from enums.app import GRAPH_MODES, MESSAGE_MODES, AppMode, WorkflowStopOutcome
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
-from models.model import App, AppMode
 from runtime_contracts.generation import InvokeFrom
-from services.app_task_service import WorkflowStopOutcome
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -91,8 +89,9 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from services.errors.llm import InvokeRateLimitError
-from services.run_job import RunPlan
-from services.workflow.graph_check import GRAPH_MODES, MESSAGE_MODES
+from services.run_job import JobOwner, RunPlan
+from services.run_job.frames import MESSAGE_END_EVENT, reply_conversation_id
+from services.run_job.generation import RunAppUnavailableError, RunCallerMissingError
 from services.workflow_test_credentials import TestCredentialNotReadyError
 
 logger = logging.getLogger(__name__)
@@ -103,9 +102,17 @@ _INVALID_RUN_INPUT: Final = "invalid run input"
 
 
 @contextmanager
-def _translate_service_errors() -> Generator[None]:
+def _translate_service_errors(*, resource_access: bool = False) -> Generator[None]:
     try:
         yield
+    except RunAppUnavailableError as ex:
+        if resource_access:
+            raise Forbidden("resource_not_authorized") from ex
+        raise NotFound("app not found") from ex
+    except RunCallerMissingError as ex:
+        if resource_access:
+            raise Forbidden("resource_not_authorized") from ex
+        raise Unauthorized("caller not found") from ex
     except WorkflowNotFoundError as ex:
         raise NotFound(str(ex)) from ex
     except (IsDraftWorkflowError, WorkflowIdFormatError) as ex:
@@ -166,65 +173,33 @@ REPLY_HINT_SUMMARY: Final = "Reply in this conversation"
 _CONVERSATION_FIELD: Final = "conversation_id"
 
 
-def _generate(
-    app: App, caller: Any, args: dict[str, Any], session: Session, invoke_from: InvokeFrom, plan: RunPlan | None
-):
-    """Start a streamed run: the one place every run route reaches core.
+def job_owner(ctx: AppCallerContext) -> JobOwner:
+    """Name the caller that owns the jobs of this request.
 
-    Postcondition: the run's frames. With a plan (a graph run started as a job) the run takes its run id and its
-    stream the plan's idle timeout; without one, the service's own.
+    Precondition: the guards admitted the caller for the app.
+    Postcondition: an owner matching only this caller in this app.
     """
-    if plan is None:
-        return application_services().app_generation.generate(
-            session=session, app_model=app, user=caller, args=args, invoke_from=invoke_from, streaming=True
-        )
-    return application_services().app_generation.generate(
-        session=session,
-        app_model=app,
-        user=caller,
-        args=args,
-        invoke_from=invoke_from,
-        streaming=True,
-        streamed_run_id=plan.run_id,
-        stream_idle_timeout=plan.idle_timeout_seconds,
+    return JobOwner(
+        tenant_id=ctx.tenant_id,
+        app_id=ctx.app_id,
+        caller_role=ctx.caller_role,
+        caller_id=ctx.caller_id,
     )
 
 
-def generate_args(ctx: Context, payload: RunPayloadBase, *, exclude: Collection[str] = ()) -> dict[str, Any]:
+def generate_args(ctx: AppCallerContext, payload: RunPayloadBase, *, exclude: Collection[str] = ()) -> dict[str, Any]:
     args = payload.model_dump(exclude={"files", "attachments", *exclude}, exclude_none=True)
-    uploader = file_upload_context(ctx)
-    if payload.files or payload.attachments:
-        end_read_transaction(ctx)
+    uploader = ctx.uploader
     args["inputs"] = merge_files(payload.inputs, payload.files, uploader=uploader)
     if payload.attachments:
         args["files"] = materialize(payload.attachments, uploader=uploader)
     return args
 
 
-def run_stream(ctx: Context, args: dict[str, Any], invoke_from: InvokeFrom):
-    with _translate_service_errors():
-        return _generate(ctx.app, ctx.caller, args, ctx.session, invoke_from, ctx.run_plan)
-
-
-def require_mode(app: App, *modes: AppMode) -> None:
+def require_mode(mode: str, *modes: AppMode) -> None:
     """In the handler, not a guard: an external caller the access check refuses must not learn the app's mode."""
-    if app.mode not in modes:
+    if mode not in modes:
         raise AppModeMismatch()
-
-
-def emit_run_audit(ctx: Context) -> None:
-    """Postcondition: the app run audit event for ctx's app and caller is emitted."""
-    emit_app_run(
-        app_id=ctx.app.id,
-        tenant_id=ctx.app.tenant_id,
-        caller_kind=ctx.subject.caller_role,
-        mode=str(ctx.app.mode),
-        surface="apps",
-    )
-
-
-class _ChatMessageEnd(MessageEndStreamResponse):
-    conversation_id: str
 
 
 def reply_hint(*, op: str, app_id: str, conversation_id: str) -> Hint:
@@ -242,10 +217,9 @@ def reply_hint(*, op: str, app_id: str, conversation_id: str) -> Hint:
 
 def with_reply_hints(events: Iterable[str], *, op: str, app_id: str) -> Generator[str]:
     def build(event: Mapping[str, Any]) -> list[Hint]:
-        end = _ChatMessageEnd.model_validate(event)
-        return [reply_hint(op=op, app_id=app_id, conversation_id=end.conversation_id)]
+        return [reply_hint(op=op, app_id=app_id, conversation_id=reply_conversation_id(event))]
 
-    return attach_stream_hints(events, event=StreamEvent.MESSAGE_END.value, build=build)
+    return attach_stream_hints(events, event=MESSAGE_END_EVENT, build=build)
 
 
 HintLayer = Callable[[Iterable[str], str, str], Generator[str]]
@@ -460,6 +434,7 @@ def draft_test_hint(mode: AppMode, *, app_id: str, summary: str) -> Hint:
 def _run_api(route: _RunRoute) -> type[Resource]:
     @endpoint(
         op=route.op,
+        context="app_caller",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         mcp=route.mcp,
         kind=Kind.SSE,
@@ -469,7 +444,9 @@ def _run_api(route: _RunRoute) -> type[Resource]:
         examples=route.examples,
         returns=_STREAM_RESULT,
     )
-    def post(self: Resource, ctx: Context, app_id: str, *, body: RunPayloadBase) -> Iterable[str]:
+    def post(
+        self: Resource, ctx: AppCallerContext, app_id: str, *, body: RunPayloadBase, plan: RunPlan | None = None
+    ) -> Iterable[str]:
         """Run the app and hand back its frames.
 
         Precondition: the route's guards admitted the caller for the app.
@@ -477,11 +454,23 @@ def _run_api(route: _RunRoute) -> type[Resource]:
         the service's errors are raised as HTTP errors and nothing is audited.
         """
         if not route.draft:
-            require_mode(ctx.app, *route.modes)
-        stream = run_stream(ctx, generate_args(ctx, body), route.invoke_from)
+            require_mode(ctx.mode, *route.modes)
+        args = generate_args(ctx, body)
+        with _translate_service_errors(resource_access=ctx.resource_access):
+            stream = application_services().openapi_runs.generate(
+                owner=job_owner(ctx),
+                mode=AppMode.value_of(ctx.mode),
+                resource_access=ctx.resource_access,
+                args=args,
+                invoke_from=route.invoke_from,
+                plan=plan,
+            )
+        # Jobs build their own hints from the final state. Keep ownership of the raw stream so a failure
+        # before the first read can close the generator and release its concurrency slot.
+        if plan is not None:
+            return stream
         for layer in route.hints:
-            stream = layer(stream, route.op, ctx.app.id)
-        emit_run_audit(ctx)
+            stream = layer(stream, route.op, ctx.app_id)
         return stream
 
     resource = type(route.resource, (Resource,), {"post": post, "__module__": __name__})
@@ -502,6 +491,7 @@ def _run_api(route: _RunRoute) -> type[Resource]:
 class AppRunStopApi(Resource):
     @endpoint(
         op="stop.run",
+        context="app_caller",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
@@ -510,15 +500,15 @@ class AppRunStopApi(Resource):
         requirements=RUN_GUARDS,
         returns=(200, TaskStopResponse, "Run stopped"),
     )
-    def post(self, ctx: Context, app_id: str, run_id: str):
-        require_mode(ctx.app, *GRAPH_MODES)
+    def post(self, ctx: AppCallerContext, app_id: str, run_id: str):
+        require_mode(ctx.mode, *GRAPH_MODES)
         outcome = application_services().app_tasks.stop_workflow_run(
-            tenant_id=ctx.app.tenant_id,
-            app_id=ctx.app.id,
+            tenant_id=ctx.tenant_id,
+            app_id=ctx.app_id,
             run_id=require_uuid(run_id, not_found=RunNotFound),
-            app_mode=AppMode.value_of(ctx.app.mode),
-            caller_role=ctx.subject.caller_role,
-            caller_id=ctx.caller.id,
+            app_mode=AppMode.value_of(ctx.mode),
+            caller_role=ctx.caller_role,
+            caller_id=ctx.caller_id,
         )
         if outcome == WorkflowStopOutcome.NOT_FOUND:
             raise RunNotFound()
@@ -531,6 +521,7 @@ class AppRunStopApi(Resource):
 class AppTaskStopApi(Resource):
     @endpoint(
         op="stop.task",
+        context="app_caller",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
@@ -542,10 +533,10 @@ class AppTaskStopApi(Resource):
         requirements=RUN_GUARDS,
         returns=(200, TaskStopResponse, "Task stopped"),
     )
-    def post(self, ctx: Context, app_id: str, task_id: str):
-        require_mode(ctx.app, *MESSAGE_MODES)
+    def post(self, ctx: AppCallerContext, app_id: str, task_id: str):
+        require_mode(ctx.mode, *MESSAGE_MODES)
         if not application_services().app_tasks.stop_message_task(
-            task_id=task_id, caller_role=ctx.subject.caller_role, caller_id=ctx.caller.id
+            task_id=task_id, caller_role=ctx.caller_role, caller_id=ctx.caller_id
         ):
             raise NotFound("Task not found")
         return TaskStopResponse(result="success")

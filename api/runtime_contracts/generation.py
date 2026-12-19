@@ -46,3 +46,14 @@ class InvokeFrom(StrEnum):
         workflows can use SERVICE_API with an Account. This inference is shared
         by app runners without caller metadata and MCP identity forwarding."""
         return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
+
+
+def task_owner_key(task_id: str) -> str:
+    """Key shared by queue registration and owner-checked cancellation."""
+    return f"generate_task_belong:{task_id}"
+
+
+def task_owner_value(invoke_from: InvokeFrom, user_id: str) -> str:
+    """Encode a queue owner with the namespace used at registration."""
+    namespace = UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER
+    return f"{namespace}-{user_id}"

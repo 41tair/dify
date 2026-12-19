@@ -16,7 +16,6 @@ from sqlalchemy import event, select
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.app.apps.base_app_queue_manager as queue_module
 import core.app.apps.execution_coordinator as coordinator_module
 import services.app_task_service as task_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
@@ -29,6 +28,7 @@ from core.app.layers.pause_state_persist_layer import (
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.workflow.nodes.agent_v2.session_store import WorkflowAgentWorkspaceStore
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from enums.app import AppMode, WorkflowStopOutcome
 from extensions.ext_redis import RedisClientWrapper
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from graphon.engine.command import AbortCommand
@@ -38,13 +38,12 @@ from libs.broadcast_channel.redis.pubsub_channel import Topic
 from models import EndUser
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm
-from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowPause, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from models.workflow import WorkflowType as _legacy_workflow_task_recovery_WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.app_task_service import AppTaskControlService, AppTaskService, WorkflowStopOutcome
+from services.app_task_service import AppTaskControlService, AppTaskService
 from services.file_adapters import build_file_service
 
 """Injected workflow cancellation preserves both transport mechanisms."""
@@ -191,7 +190,6 @@ class TestAppTaskServiceCases:
             flag_error=AssertionError("Must use the injected Redis for stop flags"),
             command_error=AssertionError("Must use the injected Redis for GraphEngine commands"),
         )
-        monkeypatch.setattr(queue_module, "redis_client", redis)
         monkeypatch.setattr(coordinator_module, "redis_client", redis)
         monkeypatch.setattr(task_module, "redis_client", redis)
         yield redis

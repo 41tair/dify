@@ -46,13 +46,6 @@ class TestBaseAppQueueManager:
 
         assert isinstance(manager.published[0][0], QueueErrorEvent)
 
-    def test_set_stop_flag_checks_user(self) -> None:
-        with patch("core.app.apps.base_app_queue_manager.redis_client") as mock_redis:
-            mock_redis.get.return_value = b"end-user-u1"
-            AppQueueManager.set_stop_flag(task_id="t1", invoke_from=InvokeFrom.SERVICE_API, user_id="u1")
-
-        mock_redis.setex.assert_called_once()
-
     def test_set_stop_flag_no_user_check(self) -> None:
         with patch("core.app.apps.execution_coordinator.redis_client") as mock_redis:
             AppQueueManager.set_stop_flag_no_user_check(task_id="t1")

@@ -7,8 +7,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
-from models.enums import CreatorUserRole
-from models.model import AppMode
+from enums.app import AppMode
+from enums.creator import CreatorUserRole
 
 
 class JobStatus(StrEnum):

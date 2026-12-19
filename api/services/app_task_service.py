@@ -7,26 +7,24 @@ new Engine command channel mechanism.
 
 import json
 import logging
-from enum import StrEnum
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
+from enums.app import AppMode, WorkflowStopOutcome
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus, WorkflowType
 from libs.datetime_utils import to_utc_timestamp
 from models import Account, EndUser, WorkflowRun
-from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.entities.workflow_execution import WorkflowExecution
@@ -36,17 +34,11 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     WorkflowTaskOwnerMismatchError,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import InvokeFrom, task_owner_key, task_owner_value
 from services.entities.web_migration import GuestMigrationSource
 from services.file_adapters import build_file_service
 
 logger = logging.getLogger(__name__)
-
-
-class WorkflowStopOutcome(StrEnum):
-    STOPPED = "stopped"
-    NOT_FOUND = "not_found"
-    NOT_STOPPABLE = "not_stoppable"
 
 
 class AppTaskControlService:
@@ -71,7 +63,11 @@ class AppTaskControlService:
             invoke_from: The source of the invoke (e.g., DEBUGGER, WEB_APP, SERVICE_API)
             user_id: The user ID requesting the stop
         """
-        return AppQueueManager.set_stop_flag(task_id, invoke_from, user_id, redis=self._redis_client)
+        owner = self._redis_client.get(task_owner_key(task_id))
+        if owner is None or owner.decode("utf-8") != task_owner_value(invoke_from, user_id):
+            return False
+        set_app_task_stop_flag(task_id, redis=self._redis_client)
+        return True
 
     def stop_message_task(self, *, task_id: str, caller_role: CreatorUserRole, caller_id: str) -> bool:
         """Stop a chat, agent-chat or completion task, restricting end users to their own tasks."""

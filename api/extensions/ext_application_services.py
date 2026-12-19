@@ -10,6 +10,7 @@ from typing import cast
 from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.openapi_runs import OpenApiGenerationRuntime, emit_app_run
 from adapters.trigger.client import PluginTriggerClient
 from adapters.webapp.parameters import app_parameter_limits
 from configs import dify_config
@@ -327,6 +328,7 @@ from services.retention.workflow_run.archive_download_task_cache import Workflow
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
 from services.run_job import RunJobService
+from services.run_job.generation import OpenApiRunService
 from services.saved_message_service import SavedMessageService
 from services.schema_definition_service import SchemaDefinitionService
 from services.setup_service import SetupService
@@ -493,6 +495,7 @@ class ApplicationServices:
     remote_files: RemoteFileService
     saved_messages: SavedMessageService
     app_tasks: AppTaskControlService
+    openapi_runs: OpenApiRunService
     run_jobs: RunJobService
     file_transfers: FileTransferService
     trial_apps: TrialAppServices
@@ -1173,6 +1176,12 @@ def build_application_services(
             saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
         ),
         app_tasks=app_tasks,
+        openapi_runs=OpenApiRunService(
+            runtime=OpenApiGenerationRuntime(
+                sessions=database_client, accounts=account_services.identity, generation=app_generation
+            ),
+            audit=emit_app_run,
+        ),
         run_jobs=RunJobService(
             store=RedisRunJobStore(redis_client=redis, job_ttl_seconds=dify_config.RUN_JOB_TTL_SECONDS),
             results=SQLAlchemyRunResultReader(session_factory=database_client),

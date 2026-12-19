@@ -57,14 +57,14 @@ class SQLAlchemyRunResultReader:
         self._session_factory = session_factory
         self._runs = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_factory)
 
-    def run(self, *, tenant_id: str, run_id: str) -> RunResult | None:
+    def run(self, *, tenant_id: str, app_id: str, run_id: str) -> RunResult | None:
         """Read the stored result of a run from its row alone.
 
         Postcondition: the run's job status, outputs and error; for a running run its created_at (core writes the row
         when the run starts); for a final run its finished_at (core writes it with the final status). None when the
-        run is not stored for the tenant or its stored status has no job status. One query.
+        run is not stored for the tenant and app or its stored status has no job status. One query.
         """
-        row = self._runs.get_workflow_run_by_id_and_tenant_id(tenant_id=tenant_id, run_id=run_id)
+        row = self._runs.get_workflow_run_by_id(tenant_id=tenant_id, app_id=app_id, run_id=run_id)
         if row is None:
             return None
         status = STORED_STATUS_TO_JOB_STATUS.get(row.status)
@@ -136,7 +136,7 @@ class SQLAlchemyRunResultReader:
         Postcondition: the last human_input_required event of the run's snapshot, or None when the run is absent or
         no longer paused, or no form is pending. The snapshot stream is closed.
         """
-        row = self._runs.get_workflow_run_by_id_and_tenant_id(tenant_id=tenant_id, run_id=run_id)
+        row = self._runs.get_workflow_run_by_id(tenant_id=tenant_id, app_id=app_id, run_id=run_id)
         if row is None:
             return None
         if row.status is not WorkflowExecutionStatus.PAUSED:
