@@ -13,10 +13,10 @@ import pytest
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from domain.human_input.delivery import DeliveryMethodType
 from domain.human_input.enums import FormInputType, HumanInputFormStatus
 from domain.human_input.node import FormDefinition, ParagraphInputConfig, UserActionConfig
+from domain.human_input.pause_reason import HumanInputRequired
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.entities import WorkflowExecution

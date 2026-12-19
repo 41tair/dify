@@ -41,7 +41,7 @@ from typing import Protocol, TypedDict
 
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
+from domain.human_input.pause_reason import PauseReason as DifyPauseReason
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import PauseReason as GraphonPauseReason
 from graphon.enums import WorkflowType

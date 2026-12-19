@@ -48,7 +48,6 @@ from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, ge
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, PauseReason
 from core.workflow.nodes.human_input_v2.events import (
     NodeRunHumanInputV2FormFilledEvent,
     NodeRunHumanInputV2FormTimeoutEvent,
@@ -65,6 +64,7 @@ from core.workflow.variable_pool_initializer import add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
 from core.workflow.workflow_run_outputs import project_node_outputs_for_workflow_run
 from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input.pause_reason import HumanInputRequired, PauseReason
 from domain.workflow.agent_execution import recover_agent_input_text_truncations
 from graphon.engine.layer import Layer
 from graphon.engine_events import (

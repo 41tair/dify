@@ -33,9 +33,9 @@ from core.app.layers.pause_state_persist_layer import (
     _AdvancedChatAppGenerateEntityWrapper,
     _WorkflowGenerateEntityWrapper,
 )
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from domain.human_input.node import FormDefinition, FormInputConfig, SelectInputConfig, StringListSource
+from domain.human_input.pause_reason import HumanInputRequired
 from domain.human_input.recipients import FormDisposition, HumanInputSurface, RecipientType
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import ExternalWait

@@ -44,7 +44,6 @@ from core.app.entities.queue_entities import (
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import SessionBinding
 from core.workflow.system_variables import build_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
@@ -71,6 +70,7 @@ from domain.human_input.node import (
     StringSource,
     UserActionConfig,
 )
+from domain.human_input.pause_reason import HumanInputRequired
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.engine.filter import EngineEventFilterContext, filter_engine_events

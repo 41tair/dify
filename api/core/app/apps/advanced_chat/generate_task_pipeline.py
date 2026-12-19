@@ -54,9 +54,9 @@ from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTas
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.base.tts import AppGeneratorTTSPublisher
 from core.db.session_factory import session_factory
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from domain.app.errors import AppGenerateError
+from domain.human_input.pause_reason import HumanInputRequired
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FileTransferMethod

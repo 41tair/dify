@@ -1,5 +1,4 @@
 """Short-lived workflow run reads over the existing SQL and configurable node repositories."""
-
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
@@ -29,6 +28,7 @@ from services.workflow.run_queries import (
     RunPage,
     SentExternalCancellation,
     WorkflowNodeExecutionSnapshot,
+    WorkflowNodeExecutionTrace,
     WorkflowRunSnapshot,
 )
 from services.workflow.version_contracts import VersionAuthor
@@ -78,8 +78,8 @@ def end_user_record(user: EndUser | None) -> dict[str, Any] | None:
 
 def detach_trace_owners(trace: WorkflowNodeExecutionTrace) -> WorkflowNodeExecutionTrace:
     """Project the same owner fields for both single-node debugging and run histories."""
-    trace.created_by_account = _account(trace.created_by_account)
-    trace.created_by_end_user = _user(trace.created_by_end_user)
+    trace.created_by_account = creator_record(trace.created_by_account)
+    trace.created_by_end_user = end_user_record(trace.created_by_end_user)
     return trace
 
 

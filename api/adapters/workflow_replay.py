@@ -21,11 +21,11 @@ from adapters.workflow_payloads import human_input_v2_required_data, workflow_fi
 from adapters.workflow_topics import WorkflowTopics
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-from core.workflow.nodes.human_input.pause_reason import (
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input.pause_reason import (
     HumanInputRequired,
     serialize_workflow_pause_reason,
 )
-from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input.recipients import HumanInputSurface
 from enums.app import AppMode
 from graphon.entities import WorkflowStartReason

@@ -4,6 +4,7 @@ from collections.abc import Iterable
 
 from adapters.human_input_runtime import resolve_variable_select_input_options
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.human_input.pause_reason import HumanInputRequired
 from graphon.engine.filter import EngineEventFilterContext
 from graphon.engine_events import (
     EngineEvent,
@@ -19,7 +20,6 @@ from graphon.variables.segments import StringSegment
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
 
 from .constants import OUTPUT_FIELD_ACTION_ID, OUTPUT_FIELD_ACTION_VALUE, OUTPUT_FIELD_RENDERED_CONTENT, TIMEOUT_HANDLE
-from .pause_reason import HumanInputRequired
 from .session_binding import default_session_binding
 
 

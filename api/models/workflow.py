@@ -26,16 +26,16 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from adapters.workflow.environment_variables import dump_environment_variable, load_environment_variables
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, is_trigger_node_type
-from core.workflow.nodes.human_input.pause_reason import (
-    HumanInputRequired,
-)
-from core.workflow.nodes.human_input.pause_reason import (
-    PauseReason as DifyPauseReason,
-)
 from core.workflow.nodes.human_input.session_binding import default_session_binding
 from core.workflow.variable_prefixes import (
     CONVERSATION_VARIABLE_NODE_ID,
     SYSTEM_VARIABLE_NODE_ID,
+)
+from domain.human_input.pause_reason import (
+    HumanInputRequired,
+)
+from domain.human_input.pause_reason import (
+    PauseReason as DifyPauseReason,
 )
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from domain.workflow.node_payload import adapt_node_config_for_graph

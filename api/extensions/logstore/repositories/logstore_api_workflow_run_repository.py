@@ -22,7 +22,7 @@ from typing import Any, cast, override
 
 from sqlalchemy.orm import sessionmaker
 
-from core.workflow.nodes.human_input.pause_reason import PauseReason as DifyPauseReason
+from domain.human_input.pause_reason import PauseReason as DifyPauseReason
 from enums.creator import CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories import safe_float, safe_int

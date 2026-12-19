@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.workflow import run_history as service_module
 from adapters.workflow.run_history import WorkflowRunHistory
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.pause_reason import HumanInputRequired
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from graphon.entities.pause_reason import SchedulingPause
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus

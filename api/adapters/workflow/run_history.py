@@ -4,10 +4,10 @@ import threading
 from contextvars import copy_context
 
 import contexts
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.pause_reason import HumanInputRequired
 from graphon.enums import WorkflowExecutionStatus
 from machinery.context import AppRequestContext
-from repositories.workflow.run_queries import WorkflowRunQueries, creator_record, end_user_record
+from repositories.workflow.run_queries import WorkflowRunQueries, detach_trace_owners
 from services.workflow.run_queries import WorkflowNodeExecutionTrace, WorkflowRunPauseDetails, WorkflowRunPausedNode
 from services.workflow_node_execution_trace_service import assemble_workflow_node_execution_traces
 from services.workflow_pause_service import load_workflow_pause_snapshot
@@ -39,8 +39,7 @@ class WorkflowRunHistory(WorkflowRunQueries):
         with self._session_factory() as session:
             traces = assemble_workflow_node_execution_traces(rows, self._node_executions, session=session)
             for trace in traces:
-                trace.created_by_account = creator_record(trace.created_by_account)
-                trace.created_by_end_user = end_user_record(trace.created_by_end_user)
+                detach_trace_owners(trace)
         return traces
 
     def pause(self, workspace_id: str, run_id: str) -> WorkflowRunPauseDetails | None:

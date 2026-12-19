@@ -15,7 +15,6 @@ from core.workflow.nodes.human_input.callback import (
     render_form_content_before_submission,
     resolve_default_values,
 )
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import (
     build_bootstrap_variables,
     default_system_variables,
@@ -29,6 +28,7 @@ from domain.human_input.delivery import (
 )
 from domain.human_input.enums import HumanInputFormKind
 from domain.human_input.node import HumanInputNodeData
+from domain.human_input.pause_reason import HumanInputRequired
 from graphon.entities.graph_config import NodeConfigDict
 from graphon.nodes import BuiltinNodeTypes
 from graphon.runtime import VariablePool

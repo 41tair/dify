@@ -1818,9 +1818,9 @@ def test_pause_snapshot_resolves_mixed_versions_in_checkpoint_order(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-    from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from domain.human_input.node import FormDefinition
+    from domain.human_input.pause_reason import HumanInputRequired
     from graphon.entities.pause_reason import HitlRequired, SchedulingPause  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as FormV1
@@ -1901,8 +1901,8 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     context: Context, monkeypatch: pytest.MonkeyPatch, initiator: bool
 ) -> None:
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
-    from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
     from domain.human_input.node import FormDefinition
+    from domain.human_input.pause_reason import HumanInputRequired
     from domain.human_input.recipients import RecipientType
     from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
@@ -2038,7 +2038,7 @@ def test_console_pause_details_do_not_fall_back_when_checkpoint_is_invalid(
 
 
 def test_missing_v1_pause_form_does_not_fall_back_to_v2(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+    from domain.human_input.pause_reason import HumanInputRequired
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 
     created = context.prepare(_node(OnetimeEmail(email="person@example.com")))

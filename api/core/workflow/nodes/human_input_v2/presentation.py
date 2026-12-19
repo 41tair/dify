@@ -2,8 +2,8 @@
 
 from collections.abc import Mapping
 
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import default_session_binding
+from domain.human_input.pause_reason import HumanInputRequired
 from domain.human_input_v2.resolved_form import ResolvedForm
 from factories.human_input_v2_form_presentation import build_form_presentation
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.

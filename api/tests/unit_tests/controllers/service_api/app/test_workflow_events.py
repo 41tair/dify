@@ -31,10 +31,10 @@ from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from domain.human_input.enums import DifyHITLEventType, FormInputType, HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.node import FormDefinition, ParagraphInputConfig, UserActionConfig
+from domain.human_input.pause_reason import HumanInputRequired
 from domain.human_input.recipients import FormDisposition, HumanInputSurface
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole

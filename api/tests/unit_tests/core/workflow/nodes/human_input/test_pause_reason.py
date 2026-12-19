@@ -7,7 +7,6 @@ from pydantic import TypeAdapter
 
 from adapters.human_input_runtime import enrich_human_input_pause_reasons
 from core.workflow.nodes.human_input.boundary import build_human_input_pause_reason, human_input_container_selector
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import SessionBinding
 from domain.human_input.enums import (
     ButtonStyle,
@@ -24,6 +23,7 @@ from domain.human_input.node import (
     SelectInputConfig,
     StringListSource,
 )
+from domain.human_input.pause_reason import HumanInputRequired
 from domain.human_input.recipients import ApprovalChannel, FormDisposition
 from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.runtime import RuntimeState, VariablePool

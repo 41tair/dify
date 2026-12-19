@@ -26,8 +26,8 @@ from core.app.layers.trigger_post_layer import TriggerPostLayer
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from domain.human_input.node import HumanInputNodeData, ParagraphInputConfig, UserActionConfig
+from domain.human_input.pause_reason import HumanInputRequired
 from domain.human_input_v2.form import Form
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
