@@ -400,6 +400,26 @@ def test_validate_upload_token_rejects_unknown_upload_token(upload_repository: U
         _create_service(uploads=uploads).validate_upload_token("missing-upload-token")
 
 
+@pytest.mark.parametrize("invalid", ["recipient", "private", "tenant", "app"])
+def test_validate_upload_token_requires_current_public_grant(
+    upload_repository: UploadRepositoryFactory, sqlite_session_factory: sessionmaker[Session], invalid: str
+) -> None:
+    uploads = upload_repository(_active_form(workflow_run_id=None, form_kind=HumanInputFormKind.DELIVERY_TEST))
+    with sqlite_session_factory.begin() as session:
+        token = session.get_one(HumanInputFormUploadToken, "token-1")
+        if invalid == "recipient":
+            token.recipient_id = "unknown"
+        elif invalid == "private":
+            session.get_one(HumanInputFormRecipient, token.recipient_id).recipient_type = RecipientType.CONSOLE
+        elif invalid == "tenant":
+            token.tenant_id = "other"
+        else:
+            token.app_id = "other"
+
+    with pytest.raises(InvalidUploadTokenError):
+        _create_service(uploads=uploads).validate_upload_token("upload-token-1")
+
+
 def test_validate_upload_token_rejects_submitted_form(upload_repository: UploadRepositoryFactory) -> None:
     form = _active_form(status=HumanInputFormStatus.SUBMITTED)
     uploads = upload_repository(form)

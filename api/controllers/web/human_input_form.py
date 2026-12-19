@@ -20,8 +20,9 @@ from controllers.web.site import WebAppSiteResponse
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
+from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
-from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
+from libs.helper import RateLimiter, dump_response, extract_remote_ip
 from services.human_input_service import (
     FormExpiredError,
     FormSubmittedError,
@@ -117,7 +118,7 @@ class HumanInputFormUploadTokenApi(Resource):
             raise NotFoundError("Form not found") from caught_error
 
         return HumanInputUploadTokenResponse(
-            upload_token=token.upload_token, expires_at=to_timestamp(token.expires_at)
+            upload_token=token.upload_token, expires_at=to_utc_timestamp(token.expires_at)
         ).model_dump(mode="json"), 200
 
 

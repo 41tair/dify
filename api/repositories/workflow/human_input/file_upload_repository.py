@@ -63,16 +63,24 @@ class SQLAlchemyHumanInputFileUploadRepository(SQLAlchemyFileUploadRepository, H
     @override
     def get_upload_grant(self, upload_token: str) -> HumanInputUploadGrantRecord | None:
         stmt = (
-            select(HumanInputFormUploadToken, HumanInputForm)
+            select(HumanInputFormUploadToken, HumanInputForm, HumanInputFormRecipient.recipient_type)
             .join(HumanInputForm, HumanInputForm.id == HumanInputFormUploadToken.form_id)
-            .where(HumanInputFormUploadToken.token == upload_token)
+            .join(HumanInputFormRecipient, HumanInputFormRecipient.id == HumanInputFormUploadToken.recipient_id)
+            .where(
+                HumanInputFormUploadToken.token == upload_token,
+                HumanInputFormUploadToken.tenant_id == HumanInputForm.tenant_id,
+                HumanInputFormUploadToken.app_id == HumanInputForm.app_id,
+                HumanInputFormRecipient.form_id == HumanInputForm.id,
+            )
             .limit(1)
         )
         with self._session_factory() as session:
             row = session.execute(stmt).one_or_none()
             if row is None:
                 return None
-            token, form = row
+            token, form, recipient_type = row
+            if not allows_public_link(recipient_type):
+                return None
             return HumanInputUploadGrantRecord(
                 upload_token_id=token.id,
                 form=self._to_form_record(form=form, recipient_id=token.recipient_id),
@@ -164,7 +172,7 @@ class SQLAlchemyHumanInputFileUploadRepository(SQLAlchemyFileUploadRepository, H
             .with_for_update(read=True)
             .execution_options(populate_existing=True)
         )
-        if recipient is None:
+        if recipient is None or not allows_public_link(recipient.recipient_type):
             raise InvalidUploadTokenError()
 
         upload_token = session.scalar(
