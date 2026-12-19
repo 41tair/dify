@@ -41,12 +41,17 @@ def test_latest_keeps_cached_metadata_when_offline_and_only_fetches_misses(
         deprecated_reason="retired",
         alternative_plugin_id="org/other",
     )
-    with patch("services.plugin.catalog_marketplace.batch_fetch_plugin_manifests", return_value=[manifest]) as fetch:
-        result = MarketplaceVersions(redis).latest(["org/cache", "org/new", "org/missing"])
+    unrelated = manifest.model_copy(update={"plugin_id": "org/unrelated"})
+    with patch(
+        "services.plugin.catalog_marketplace.batch_fetch_plugin_manifests", return_value=[unrelated, manifest]
+    ) as fetch:
+        result = MarketplaceVersions(redis).latest(["org/cache", "org/new", "org/missing", "org/new"])
+    assert set(result) == {"org/cache", "org/new", "org/missing"}
     assert result["org/cache"] == CACHED
     assert result["org/missing"] is None
     if enabled:
         fetch.assert_called_once_with(["org/new", "org/missing"])
+        assert commands.call_count == 4
         latest = result["org/new"]
         assert latest is not None
         assert latest.status == "deleted"

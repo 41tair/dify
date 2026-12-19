@@ -60,20 +60,27 @@ class MarketplaceVersions:
         self._redis = redis
 
     def latest(self, plugin_ids: Sequence[str]) -> Mapping[str, LatestPluginCache | None]:
-        """Read cached versions even when offline, retaining partial results on cache or marketplace failure."""
+        """Look up each requested ID once, keeping cache hits offline and ignoring unsolicited manifests."""
         result: dict[str, LatestPluginCache | None] = {}
         missing: list[str] = []
         try:
-            for plugin_id in plugin_ids:
+            for plugin_id in dict.fromkeys(plugin_ids):
                 cached = self._redis.get(f"{_VERSION_PREFIX}{plugin_id}")
                 if cached:
                     result[plugin_id] = LatestPluginCache.model_validate_json(cached)
                 else:
                     missing.append(plugin_id)
 
-            if missing and dify_config.MARKETPLACE_ENABLED:
-                manifests = {item.plugin_id: item for item in batch_fetch_plugin_manifests(missing.copy())}
-                for plugin_id, manifest in manifests.items():
+            manifests = (
+                {item.plugin_id: item for item in batch_fetch_plugin_manifests(missing)}
+                if missing and dify_config.MARKETPLACE_ENABLED
+                else {}
+            )
+            for plugin_id in missing:
+                manifest = manifests.get(plugin_id)
+                if manifest is None:
+                    result[plugin_id] = None
+                else:
                     latest = LatestPluginCache(
                         plugin_id=plugin_id,
                         version=manifest.latest_version,
@@ -84,9 +91,6 @@ class MarketplaceVersions:
                     )
                     self._redis.setex(f"{_VERSION_PREFIX}{plugin_id}", 300, latest.model_dump_json())
                     result[plugin_id] = latest
-                    missing.remove(plugin_id)
-            for plugin_id in missing:
-                result[plugin_id] = None
         except Exception:
             logger.exception("failed to fetch latest plugin version")
         return result
