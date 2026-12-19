@@ -219,6 +219,33 @@ class TestAppGeneratorTTSPublisher:
 
         assert audio_runtime.tts_calls == [{"content_text": "Hello. World.", "voice": "voice1"}]
 
+    @pytest.mark.parametrize("cancel", [False, True])
+    def test_runtime_closes_peeked_stream_on_rejection_or_cancellation(
+        self, monkeypatch: pytest.MonkeyPatch, cancel: bool
+    ) -> None:
+        publisher = AppGeneratorTTSPublisher("tenant", "voice1")
+        closed = False
+
+        def provider() -> Iterator[bytes]:
+            nonlocal closed
+            try:
+                if cancel:
+                    publisher.cancel()
+                yield TTSAudioChunk(b"x" * 32, "audio/mpeg" if cancel else "audio/wav")
+                pytest.fail("The publisher must not read past the inspected prefix")
+            finally:
+                closed = True
+
+        stream = provider()
+        monkeypatch.setattr(publisher.model_instance, "invoke_tts", lambda **_kwargs: stream)
+
+        _run(publisher, _text_event("First. Second. tail"))
+
+        assert closed
+        if not cancel:
+            assert isinstance(publisher._audio_queue.get_nowait().error, InvokeBadRequestError)
+        assert publisher._audio_queue.empty()
+
     def test_runtime_rejects_a_non_mp3_incremental_response_before_emitting_audio(
         self, audio_runtime: AudioRuntimeObservations
     ) -> None:
