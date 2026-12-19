@@ -19,8 +19,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import QueuePool
 
 from adapters.files.tool_file_manager import ToolFileManager
+from adapters.skills import skill_archive_codec
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
+from domain.skills import SkillIdentity, SkillVersionManifest
+from extensions.application_services.agent import build_workspace_skill_reader
+from extensions.application_services.skills import build_skill_reads
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.account import Account
 from models.agent import (
@@ -45,18 +49,11 @@ from models.agent_config_entities import (
 )
 from models.enums import TagType
 from models.model import App, AppMode, IconType, Tag, TagBinding
-from models.skill import (
-    AgentSkillBinding,
-    AgentSkillBindingSnapshot,
-    Skill,
-    SkillDraftFile,
-    SkillVersion,
-    SkillVersionManifest,
-)
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillDraftFile, SkillVersion
 from models.tools import ToolFile
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.tool_file_repository import create_tool_file
-from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
+from services.agent.config_assets_store import WorkspaceSkillSelection
 from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError, validate_skill_name
 from services.entities.file_access import StoredToolFile
 from services.skill_management_service import (
@@ -70,19 +67,23 @@ from services.skill_management_service import (
     SkillDraftFileOperationPayload,
     SkillDraftTreeItemPayload,
     SkillDraftTreePayload,
-    SkillErrorDetail,
     SkillImportPayload,
     SkillManagementService,
-    SkillManagementServiceError,
     SkillMetadataPayload,
     SkillOverwritePayload,
     SkillPublishPayload,
     SkillRestorePayload,
-    SkillServiceErrorCode,
     SkillVersionUpdatePayload,
-    normalize_skill_file_path,
     validate_skill_description,
 )
+from services.skills.archives import display_name_from_frontmatter, parse_frontmatter
+from services.skills.contracts import (
+    SkillErrorDetail,
+    SkillManagementServiceError,
+    SkillServiceErrorCode,
+    normalize_skill_file_path,
+)
+from services.skills.reads import SkillReads
 from tests.helpers.unit.agent_model_factories import add_bound_workspace_skill
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -108,7 +109,8 @@ class _FakeToolFileManager(ToolFileManager):
         mimetype: str,
         filename: str | None = None,
     ) -> StoredToolFile:
-        tool_file = create_tool_file(session_factory.create_session,
+        tool_file = create_tool_file(
+            session_factory.create_session,
             user_id=user_id,
             tenant_id=tenant_id,
             conversation_id=conversation_id,
@@ -162,6 +164,10 @@ def _tables() -> Generator[None]:
         session.execute(delete(App))
         session.execute(delete(Account))
         session.commit()
+
+
+def _reads() -> SkillReads:
+    return build_skill_reads(database_client=session_factory.create_session)
 
 
 def _seed_agent() -> None:
@@ -343,7 +349,7 @@ def test_create_skill_without_name_initializes_untitled_draft() -> None:
     assert skill_md["kind"] == "file"
     assert skill_md["storage"] == "text"
     assert skill_md["content"] == "<!-- dify-skill-empty-draft -->\n"
-    assert service.list_versions(tenant_id=TENANT, skill_id=created["id"]) == {"data": []}
+    assert _reads().list_versions(tenant_id=TENANT, skill_id=created["id"]) == {"data": []}
 
 
 def test_list_tags_returns_distinct_tags_with_counts() -> None:
@@ -374,7 +380,7 @@ def test_list_tags_returns_distinct_tags_with_counts() -> None:
         )
         session.commit()
 
-    result = service.list_tags(tenant_id=TENANT)
+    result = _reads().list_tags(tenant_id=TENANT)
 
     assert result == {
         "data": [
@@ -385,7 +391,7 @@ def test_list_tags_returns_distinct_tags_with_counts() -> None:
         ]
     }
 
-    filtered = service.list_skills(tenant_id=TENANT, tags=["finance"])
+    filtered = _reads().list_skills(tenant_id=TENANT, tags=["finance"])
     assert [item["name"] for item in filtered["data"]] == ["legal-sop", "finance-sop"]
 
 
@@ -401,7 +407,7 @@ def test_list_skills_keyword_matches_display_name() -> None:
         ),
     )
 
-    result = service.list_skills(tenant_id=TENANT, keyword="onboarding")
+    result = _reads().list_skills(tenant_id=TENANT, keyword="onboarding")
 
     assert [item["name"] for item in result["data"]] == ["employee-onboarding"]
 
@@ -429,7 +435,7 @@ def test_list_skills_keyword_matches_literal_substrings(
             payload=SkillCreatePayload.model_validate({"name": name, field: value}),
         )
 
-    result = service.list_skills(tenant_id=TENANT, keyword=keyword, limit=1)
+    result = _reads().list_skills(tenant_id=TENANT, keyword=keyword, limit=1)
 
     assert [item["name"] for item in result["data"]] == ["matching-skill"]
     assert result["total"] == 1
@@ -441,8 +447,8 @@ def test_list_skills_returns_pagination_metadata() -> None:
     for name in ["alpha-skill", "beta-skill", "gamma-skill"]:
         service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload(name=name))
 
-    first_page = service.list_skills(tenant_id=TENANT, page=1, limit=2)
-    second_page = service.list_skills(tenant_id=TENANT, page=2, limit=2)
+    first_page = _reads().list_skills(tenant_id=TENANT, page=1, limit=2)
+    second_page = _reads().list_skills(tenant_id=TENANT, page=2, limit=2)
 
     assert first_page["page"] == 1
     assert first_page["limit"] == 2
@@ -483,7 +489,7 @@ def test_create_assistant_stream_uses_default_model_and_keeps_draft_read_only() 
         request_metadata={"created_by": CreditUsageCreatedBy.SKILL_BUILDER},
     )
     assert response == ["# Draft"]
-    draft = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    draft = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
     assert draft["files"][0]["content"] == created["files"][0]["content"]
 
 
@@ -546,7 +552,7 @@ def test_create_assistant_action_stream_applies_file_operations_and_returns_deta
     assert events[6]["operations"] == [{"operation": "upsert_text", "path": "references/refund-policy.md"}]
     assert any(file["path"] == "references/refund-policy.md" for file in events[6]["detail"]["files"])
 
-    draft = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    draft = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
     reference = next(file for file in draft["files"] if file["path"] == "references/refund-policy.md")
     assert reference["content"] == "# Refund Policy\n"
 
@@ -707,7 +713,7 @@ def test_create_assistant_action_stream_strips_skill_frontmatter_from_reference_
             )
         )
 
-    draft = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    draft = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
     reference = next(file for file in draft["files"] if file["path"] == "references/refund-policy.md")
     assert reference["content"] == "# Refund Policy\n"
 
@@ -961,7 +967,7 @@ def test_sync_assistant_model_config_updates_draft_without_active_snapshot() -> 
 def test_update_display_name_syncs_draft_and_keeps_name() -> None:
     service = SkillManagementService(tool_file_manager=_FakeToolFileManager())
     created = service.create_skill(tenant_id=TENANT, user_id=USER, payload=SkillCreatePayload())
-    original_skill_md = next(item for item in service.get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
+    original_skill_md = next(item for item in _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
 
     updated = service.update_metadata(
         tenant_id=TENANT,
@@ -973,7 +979,7 @@ def test_update_display_name_syncs_draft_and_keeps_name() -> None:
     assert updated["display_name"] == "Finance Audit"
     assert updated["name"] == created["name"]
     assert updated["name_manually_edited"] is False
-    skill_md = next(item for item in service.get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
+    skill_md = next(item for item in _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
     assert "display-name: Finance Audit" in skill_md["content"]
     assert skill_md["content"].endswith(original_skill_md["content"])
 
@@ -1010,15 +1016,15 @@ def test_update_display_name_preserves_manually_edited_name_after_publish(displa
 
     assert updated["name"] == "manual-name"
     assert updated["display_name"] == display_name
-    skill_md = next(item for item in service.get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
+    skill_md = next(item for item in _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["files"])
     assert "name: manual-name" in skill_md["content"]
-    frontmatter = service._parse_frontmatter(skill_md["content"])
+    frontmatter = parse_frontmatter(skill_md["content"])
     assert frontmatter["metadata"] == {"display-name": display_name, "author": "Alice"}
     assert frontmatter["license"] == "MIT"
     assert skill_md["content"].endswith("# Body")
 
     service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"], payload=SkillPublishPayload())
-    refreshed = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    refreshed = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
     assert refreshed["display_name"] == display_name
     assert refreshed["name"] == "manual-name"
 
@@ -1030,7 +1036,7 @@ def test_delete_unreferenced_placeholder_skill_deletes_initial_draft() -> None:
     deleted = service.delete_skill(tenant_id=TENANT, skill_id=created["id"])
 
     assert deleted == {"id": created["id"], "deleted": True}
-    assert service.list_skills(tenant_id=TENANT)["data"] == []
+    assert _reads().list_skills(tenant_id=TENANT)["data"] == []
 
 
 def test_delete_unreferenced_modified_placeholder_skill() -> None:
@@ -1050,7 +1056,7 @@ def test_delete_unreferenced_modified_placeholder_skill() -> None:
     deleted = service.delete_skill(tenant_id=TENANT, skill_id=created["id"])
 
     assert deleted == {"id": created["id"], "deleted": True}
-    assert service.list_skills(tenant_id=TENANT)["data"] == []
+    assert _reads().list_skills(tenant_id=TENANT)["data"] == []
 
 
 def test_create_update_publish_and_bind_skill() -> None:
@@ -1097,7 +1103,7 @@ def test_create_update_publish_and_bind_skill() -> None:
     assert version["version_number"] == 1
 
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
-    bindings = service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)
+    bindings = _reads().list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)
     assert bindings["agent_id"] == AGENT
     assert bindings["skill_ids"] == [created["id"]]
     assert bindings["data"][0] == {
@@ -1115,7 +1121,7 @@ def test_create_update_publish_and_bind_skill() -> None:
         "updated_at": bindings["data"][0]["updated_at"],
     }
 
-    skills = service.list_skills(tenant_id=TENANT)["data"]
+    skills = _reads().list_skills(tenant_id=TENANT)["data"]
     assert skills[0]["reference_count"] == 1
 
 
@@ -1125,7 +1131,7 @@ def test_get_skill_includes_agent_binding_reference_count() -> None:
 
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
 
-    detail = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    detail = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
     assert detail["reference_count"] == 1
 
 
@@ -1135,7 +1141,7 @@ def test_list_agent_bindings_returns_draft_skill_card_data() -> None:
 
     service.replace_agent_bindings(tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]])
 
-    bindings = service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)
+    bindings = _reads().list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)
     assert bindings["skill_ids"] == [created["id"]]
     assert bindings["data"][0]["id"] == created["id"]
     assert bindings["data"][0]["priority"] == 0
@@ -1205,7 +1211,7 @@ def test_list_agent_bindings_uses_latest_published_metadata_when_draft_changes()
         ),
     )
 
-    binding = service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["data"][0]
+    binding = _reads().list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["data"][0]
     assert binding["name"] == "finance-sop"
     assert binding["display_name"] == "Finance SOP"
     assert binding["description"] == "Published finance workflow."
@@ -1316,7 +1322,7 @@ def test_replace_agent_bindings_checks_editable_config(
             tenant_id=TENANT, user_id=USER, agent_id=AGENT, skill_ids=[created["id"]]
         )
         assert result["skill_ids"] == [created["id"]]
-        assert service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["data"][0]["id"] == created["id"]
+        assert _reads().list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["data"][0]["id"] == created["id"]
 
 
 def test_replace_agent_bindings_allows_existing_bound_workspace_skill_name_in_agent_config() -> None:
@@ -1421,7 +1427,7 @@ def test_list_skill_references_resolves_agent_apps_and_inline_workflow_nodes() -
         skill_ids=[created["id"]],
     )
 
-    references = service.list_skill_references(tenant_id=TENANT, skill_id=created["id"])["data"]
+    references = _reads().list_skill_references(tenant_id=TENANT, skill_id=created["id"])["data"]
 
     assert len(references) == 2
     assert references == [
@@ -1485,7 +1491,7 @@ def test_list_skill_references_includes_roster_agent_nodes_after_workflow_app() 
         skill_ids=[created["id"]],
     )
 
-    references = service.list_skill_references(tenant_id=TENANT, skill_id=created["id"])["data"]
+    references = _reads().list_skill_references(tenant_id=TENANT, skill_id=created["id"])["data"]
 
     assert references == [
         {
@@ -1812,9 +1818,9 @@ def test_list_versions_includes_publisher_name_and_version_detail_files() -> Non
         payload=SkillPublishPayload(publish_note="Updated approval threshold"),
     )
 
-    versions = service.list_versions(tenant_id=TENANT, skill_id=created["id"])
+    versions = _reads().list_versions(tenant_id=TENANT, skill_id=created["id"])
     with patch("services.skill_management_service.storage.load_once", return_value=captured["archive"]):
-        detail = service.get_version(tenant_id=TENANT, skill_id=created["id"], version_id=version["id"])
+        detail = _reads().get_version(tenant_id=TENANT, skill_id=created["id"], version_id=version["id"])
 
     assert versions["data"][0]["published_by_name"] == "Li Wei"
     assert versions["data"][0]["version_name"] == ""
@@ -1898,7 +1904,7 @@ def test_delete_latest_version_promotes_next_latest_then_clears_when_empty() -> 
         skill_id=created["id"],
         version_id=second["id"],
     )
-    versions_after_latest_delete = service.list_versions(tenant_id=TENANT, skill_id=created["id"])
+    versions_after_latest_delete = _reads().list_versions(tenant_id=TENANT, skill_id=created["id"])
 
     assert deleted_latest == {"id": second["id"], "deleted": True, "latest_published_version_id": first["id"]}
     assert versions_after_latest_delete["data"] == [
@@ -1917,7 +1923,7 @@ def test_delete_latest_version_promotes_next_latest_then_clears_when_empty() -> 
     )
 
     assert deleted_last == {"id": first["id"], "deleted": True, "latest_published_version_id": None}
-    assert service.get_skill(tenant_id=TENANT, skill_id=created["id"])["latest_published_version_id"] is None
+    assert _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["latest_published_version_id"] is None
 
 
 def test_delete_latest_version_does_not_write_referenced_agent_config_skills() -> None:
@@ -2295,7 +2301,7 @@ def test_publish_syncs_frontmatter_display_name_from_existing_draft() -> None:
 
     service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"], payload=SkillPublishPayload())
 
-    detail = service.get_skill(tenant_id=TENANT, skill_id=created["id"])
+    detail = _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])
     assert detail["name"] == "refund-approval"
     assert detail["display_name"] == "Refund Approval"
     assert detail["description"] == "Handle refund approvals."
@@ -2664,7 +2670,7 @@ def test_duplicate_skill_copies_current_draft_without_history() -> None:
     assert references["kind"] == "directory"
     assert any(file["path"] == "references/draft.md" for file in duplicated["files"])
     assert not any(file["path"] == "references/policy.md" for file in duplicated["files"])
-    assert service.list_versions(tenant_id=TENANT, skill_id=duplicated["id"]) == {"data": []}
+    assert _reads().list_versions(tenant_id=TENANT, skill_id=duplicated["id"]) == {"data": []}
 
 
 @pytest.mark.parametrize("published", [False, True])
@@ -2686,7 +2692,7 @@ def test_export_skill_uses_current_draft(published: bool) -> None:
         ),
     )
 
-    result = service.export_draft_archive(tenant_id=TENANT, skill_id=created["id"])
+    result = _reads().export_archive(tenant_id=TENANT, skill_id=created["id"])
 
     assert result.filename == "finance-sop.zip"
     assert result.mime_type == "application/zip"
@@ -2694,7 +2700,7 @@ def test_export_skill_uses_current_draft(published: bool) -> None:
         assert set(archive.namelist()) == {"SKILL.md", "references/", "references/draft.md"}
         assert "# Latest draft body" in archive.read("SKILL.md").decode()
         assert archive.read("references/draft.md") == b"Draft policy."
-    assert len(service.list_versions(tenant_id=TENANT, skill_id=created["id"])["data"]) == int(published)
+    assert len(_reads().list_versions(tenant_id=TENANT, skill_id=created["id"])["data"]) == int(published)
 
 
 def test_duplicate_skill_does_not_copy_agent_references() -> None:
@@ -2709,9 +2715,9 @@ def test_duplicate_skill_does_not_copy_agent_references() -> None:
     duplicated = service.duplicate_skill(tenant_id=TENANT, user_id=USER, skill_id=created["id"])
 
     assert duplicated["reference_count"] == 0
-    assert service.list_skill_references(tenant_id=TENANT, skill_id=duplicated["id"]) == {"data": []}
-    assert service.list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["skill_ids"] == [created["id"]]
-    listed = service.list_skills(tenant_id=TENANT, keyword=None, tags=[], page=1, limit=10)
+    assert _reads().list_skill_references(tenant_id=TENANT, skill_id=duplicated["id"]) == {"data": []}
+    assert _reads().list_agent_bindings(tenant_id=TENANT, agent_id=AGENT)["skill_ids"] == [created["id"]]
+    listed = _reads().list_skills(tenant_id=TENANT, keyword=None, tags=[], page=1, limit=10)
     ref_counts_by_name = {skill["name"]: skill["reference_count"] for skill in listed["data"]}
     assert ref_counts_by_name == {
         "finance-sop": 1,
@@ -2751,7 +2757,7 @@ def test_delete_skill_requires_confirmation_when_referenced() -> None:
         confirmation_name=created["display_name"],
     )
     assert deleted == {"id": created["id"], "deleted": True}
-    assert service.list_skills(tenant_id=TENANT)["data"] == []
+    assert _reads().list_skills(tenant_id=TENANT)["data"] == []
 
 
 def test_delete_skill_removes_bindings_without_writing_agent_config_skill_refs() -> None:
@@ -3162,7 +3168,7 @@ def test_restore_version_replaces_draft_without_publishing() -> None:
     assert restored["name"] == "finance-sop-v1"
     assert restored["description"] == "Finance SOP version one"
 
-    versions = service.list_versions(tenant_id=TENANT, skill_id=created["id"])
+    versions = _reads().list_versions(tenant_id=TENANT, skill_id=created["id"])
     assert [version["version_number"] for version in versions["data"]] == [2, 1]
 
 
@@ -3611,6 +3617,16 @@ def test_assistant_error_message_exposes_provider_description_without_prefix() -
     )
 
 
+def _runtime_skills(
+    *, tenant_id: str, agent_id: str, include_draft: bool = False, config_snapshot_id: str | None = None
+) -> list[dict[str, object]]:
+    selection = WorkspaceSkillSelection(
+        tenant_id=tenant_id, agent_id=agent_id, include_draft=include_draft, config_snapshot_id=config_snapshot_id
+    )
+    reader = build_workspace_skill_reader(database_client=session_factory.create_session)
+    return [skill.as_config_item() for skill in reader.list_skills(selection)]
+
+
 def test_runtime_agent_skills_use_published_identity_when_draft_metadata_changed() -> None:
     skill_id, version_id, file_id, snapshot_id = (str(uuid4()) for _ in range(4))
     skill = Skill(
@@ -3655,7 +3671,7 @@ def test_runtime_agent_skills_use_published_identity_when_draft_metadata_changed
         session.add_all([skill, version, binding, tool_file])
         session.commit()
 
-    result = SkillManagementService().list_runtime_agent_skills(tenant_id=TENANT, agent_id=AGENT)
+    result = _runtime_skills(tenant_id=TENANT, agent_id=AGENT)
 
     assert result == [
         {
@@ -3675,7 +3691,7 @@ def test_runtime_agent_skills_use_published_identity_when_draft_metadata_changed
         stored_file.tenant_id = str(uuid4())
         session.commit()
 
-    assert SkillManagementService().list_runtime_agent_skills(tenant_id=TENANT, agent_id=AGENT) == []
+    assert _runtime_skills(tenant_id=TENANT, agent_id=AGENT) == []
 
 
 def test_agent_skill_binding_changes_require_agent_publish_before_runtime_load() -> None:
@@ -3714,7 +3730,7 @@ def test_agent_skill_binding_changes_require_agent_publish_before_runtime_load()
         assert agent is not None
         assert agent.active_config_is_published is False
 
-    assert service.list_runtime_agent_skills(tenant_id=TENANT, agent_id=AGENT) == []
+    assert _runtime_skills(tenant_id=TENANT, agent_id=AGENT) == []
 
     with session_factory.create_session() as session:
         agent = session.get(Agent, AGENT)
@@ -3731,7 +3747,7 @@ def test_agent_skill_binding_changes_require_agent_publish_before_runtime_load()
         user_id=USER,
     )
 
-    assert service.list_runtime_agent_skills(tenant_id=TENANT, agent_id=AGENT)[0]["name"] == "finance-sop"
+    assert _runtime_skills(tenant_id=TENANT, agent_id=AGENT)[0]["name"] == "finance-sop"
 
     with session_factory.create_session() as session:
         agent = session.get(Agent, AGENT)
@@ -3748,12 +3764,10 @@ def test_agent_skill_binding_changes_require_agent_publish_before_runtime_load()
         agent.active_config_snapshot_id = next_snapshot.id
         session.commit()
 
-    assert service.list_runtime_agent_skills(tenant_id=TENANT, agent_id=AGENT) == []
-    historical_skills = service.list_runtime_agent_skills(
-        tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id
-    )
+    assert _runtime_skills(tenant_id=TENANT, agent_id=AGENT) == []
+    historical_skills = _runtime_skills(tenant_id=TENANT, agent_id=AGENT, config_snapshot_id=snapshot_id)
     assert [skill["name"] for skill in historical_skills] == ["finance-sop"]
-    draft_skills = service.list_runtime_agent_skills(tenant_id=TENANT, agent_id=AGENT, include_draft=True)
+    draft_skills = _runtime_skills(tenant_id=TENANT, agent_id=AGENT, include_draft=True)
     assert [skill["name"] for skill in draft_skills] == ["finance-sop"]
 
 
@@ -3763,7 +3777,7 @@ def test_runtime_agent_skill_pull_normalizes_archive_identity_to_published_metad
         archive.writestr("SKILL.md", _skill_md(name="draft-name", description="Draft description"))
         archive.writestr("references/example.md", "Example")
 
-    normalized = SkillManagementService.normalize_published_archive(
+    normalized = skill_archive_codec().normalize_published_archive(
         archive_buffer.getvalue(),
         SkillIdentity(name="published-name", display_name="Published Name", description="Published description"),
     )
@@ -3842,7 +3856,7 @@ def test_runtime_agent_skill_list_and_pull_read_legacy_archive_after_releasing_d
     reader = WorkspaceSkillReader(
         store=AgentConfigRepository(session_factory=session_factory.create_session),
         load_archive=local_storage.load_once,
-        codec=SkillManagementService,
+        codec=skill_archive_codec(),
     )
     selection = WorkspaceSkillSelection(tenant_id=TENANT, agent_id=AGENT, include_draft=False, config_snapshot_id=None)
     archives = list(reader.list_skills(selection))
@@ -3891,10 +3905,10 @@ def test_archive_limits_accept_high_compression_ratio_within_size_budget(monkeyp
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("data.bin", b"x" * (1024 * 1024))
     with zipfile.ZipFile(io.BytesIO(output.getvalue())) as archive:
-        assert SkillManagementService._validate_archive_limits(archive)[0].file_size == 1024 * 1024
+        assert skill_archive_codec().validate_archive_limits(archive)[0].file_size == 1024 * 1024
         apply_config_overrides(monkeypatch, SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES=1024)
         with pytest.raises(SkillManagementServiceError, match="^skill is over 1024 bytes uncompressed$"):
-            SkillManagementService._validate_archive_limits(archive)
+            skill_archive_codec().validate_archive_limits(archive)
 
 
 def test_archive_limits_name_the_file_count_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3902,7 +3916,7 @@ def test_archive_limits_name_the_file_count_limit(monkeypatch: pytest.MonkeyPatc
     content = _zip_payload({"SKILL.md": _skill_md(), "a.md": "a", "b.md": "b"})
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         with pytest.raises(SkillManagementServiceError) as exc_info:
-            SkillManagementService._validate_archive_limits(archive)
+            skill_archive_codec().validate_archive_limits(archive)
 
     assert (exc_info.value.code, exc_info.value.message) == ("too_many_files", "skill has more than 2 files")
 
@@ -4001,6 +4015,81 @@ def _skill_with_logo(service: SkillManagementService) -> tuple[str, str]:
     return skill_id, _draft_tool_file_ids(skill_id)["assets/logo.png"]
 
 
+def test_draft_binary_reads_release_sql_before_storage(
+    service: SkillManagementService, tool_files: _FakeToolFileManager, sqlite_engine: Engine
+) -> None:
+    """Verify both single-file and ZIP reads release their catalog and ToolFile sessions."""
+    skill_id, _ = _skill_with_logo(service)
+    pool = sqlite_engine.pool
+    assert isinstance(pool, QueuePool)
+
+    def load(key: str) -> bytes:
+        assert pool.checkedout() == 0
+        return tool_files.stored[key]
+
+    with patch("extensions.ext_storage.storage.load_once", load):
+        reads = _reads()
+        assert reads.pull_file(tenant_id=TENANT, skill_id=skill_id, path="assets/logo.png").payload == _LOGO
+        payload = reads.export_archive(tenant_id=TENANT, skill_id=skill_id).payload
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            assert archive.read("assets/logo.png") == _LOGO
+
+
+def test_download_selects_latest_publication_without_exposing_the_draft(
+    service: SkillManagementService, tool_files: _FakeToolFileManager
+) -> None:
+    skill_id = _import_package(service, _package({}, body="# Published"))
+    reads = _reads()
+    target = {"tenant_id": TENANT, "skill_id": skill_id}
+    assert reads.describe_skill(**target)["latest_version"] is None
+    unpublished = _service_error(lambda: reads.pull_published_archive(**target))
+    assert (unpublished.code, unpublished.status_code) == ("skill_not_published", 404)
+    published = service.publish_skill(**target, user_id=USER, payload=SkillPublishPayload())
+    original = next(iter(tool_files.stored.values()))
+    _overwrite_package(service, skill_id, _package({}, body="# Unpublished"))
+    detail = reads.describe_skill(**target)
+    assert "files" not in detail
+    assert detail["latest_version"]["id"] == published["id"]
+    assert detail["latest_version"]["published_by_name"] == "Li Wei"
+    archive = reads.pull_published_archive(**target)
+    assert (archive.filename, archive.mime_type, archive.payload) == ("expense-sop.zip", "application/zip", original)
+    with zipfile.ZipFile(io.BytesIO(reads.export_archive(**target).payload)) as draft:
+        assert b"# Unpublished" in draft.read("SKILL.md")
+    newer = service.publish_skill(**target, user_id=USER, payload=SkillPublishPayload())
+    assert (
+        reads.pull_published_archive(**target).payload == reads.export_archive(**target, version_id=newer["id"]).payload
+    )
+    assert reads.export_archive(**target, version_id=published["id"]).payload == original
+
+
+@pytest.mark.parametrize(
+    ("case", "code"),
+    [
+        ("foreign-version", "skill_not_published"),
+        ("foreign-workspace", "skill_not_found"),
+        ("foreign-file", "skill_archive_missing"),
+        ("missing-version", "skill_not_published"),
+    ],
+)
+def test_internal_pull_rejects_incomplete_ownership_before_storage(
+    service: SkillManagementService, case: str, code: str
+) -> None:
+    skill_id = _import_package(service, _package({}))
+    published = service.publish_skill(tenant_id=TENANT, skill_id=skill_id, user_id=USER, payload=SkillPublishPayload())
+    if case == "foreign-version":
+        skill_id = _import_package(service, _package({}, name="another-skill"))
+    with session_factory.create_session() as session, session.begin():
+        if case == "foreign-file":
+            session.execute(update(ToolFile).values(tenant_id=OTHER_TENANT))
+        if case in {"foreign-version", "missing-version"}:
+            version_id = published["id"] if case == "foreign-version" else str(uuid4())
+            session.execute(update(Skill).where(Skill.id == skill_id).values(latest_published_version_id=version_id))
+    tenant_id = OTHER_TENANT if case == "foreign-workspace" else TENANT
+    with patch("extensions.ext_storage.storage.load_once", side_effect=AssertionError("unexpected storage read")):
+        error = _service_error(lambda: _reads().pull_published_archive(tenant_id=tenant_id, skill_id=skill_id))
+    assert (error.code, error.status_code) == (code, 404)
+
+
 def test_export_version_archive_serves_only_the_skills_own_version(
     service: SkillManagementService, tool_files: _FakeToolFileManager
 ) -> None:
@@ -4011,12 +4100,12 @@ def test_export_version_archive_serves_only_the_skills_own_version(
     other_version = service.publish_skill(tenant_id=TENANT, user_id=USER, skill_id=other_id, payload=publish)
     skill_zip, _other_zip = tool_files.stored.values()
 
-    archive = service.export_version_archive(tenant_id=TENANT, skill_id=skill_id, version_id=version["id"])
+    archive = _reads().export_archive(tenant_id=TENANT, skill_id=skill_id, version_id=version["id"])
     other_skills_version = _service_error(
-        lambda: service.export_version_archive(tenant_id=TENANT, skill_id=skill_id, version_id=other_version["id"])
+        lambda: _reads().export_archive(tenant_id=TENANT, skill_id=skill_id, version_id=other_version["id"])
     )
     other_workspace = _service_error(
-        lambda: service.export_version_archive(tenant_id=OTHER_TENANT, skill_id=skill_id, version_id=version["id"])
+        lambda: _reads().export_archive(tenant_id=OTHER_TENANT, skill_id=skill_id, version_id=version["id"])
     )
 
     assert archive.payload == skill_zip
@@ -4036,7 +4125,7 @@ def test_export_version_archive_serves_only_the_skills_own_version(
 )
 def test_import_drops_os_junk_only(service: SkillManagementService, extra: dict[str, str], paths: list[str]) -> None:
     skill_id = _import_package(service, _zip_payload({"SKILL.md": _skill_md(name="expense-sop"), **extra}))
-    assert [item["path"] for item in service.get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]] == paths
+    assert [item["path"] for item in _reads().get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]] == paths
 
 
 def test_import_refused_for_a_taken_name_or_a_full_workspace_stores_no_files(
@@ -4118,9 +4207,9 @@ def test_overwrite_without_a_display_name_takes_the_one_derived_from_the_name(se
     result = _overwrite_package(service, created["id"], _package({}))
 
     assert created["display_name"] == "Console Title"
-    expected = SkillManagementService._display_name_from_frontmatter(metadata={}, name="expense-sop")
+    expected = display_name_from_frontmatter(metadata={}, name="expense-sop")
     assert result["display_name"] == expected == "Expense Sop"
-    assert service.get_skill(tenant_id=TENANT, skill_id=created["id"])["display_name"] == expected
+    assert _reads().get_skill(tenant_id=TENANT, skill_id=created["id"])["display_name"] == expected
 
 
 def _import_into(service: SkillManagementService, _skill_id: str, content: bytes) -> None:
@@ -4164,7 +4253,7 @@ def test_a_rejected_package_leaves_the_draft_and_storage_unchanged(
 
     assert (error.code, error.status_code, error.details) == (code, 400, details)
     assert _draft_paths(skill_id) == paths_before
-    assert service.get_skill(tenant_id=TENANT, skill_id=skill_id)["name"] == "expense-sop"
+    assert _reads().get_skill(tenant_id=TENANT, skill_id=skill_id)["name"] == "expense-sop"
     assert (_tool_file_ids(), tool_files.stored) == (set(), {})
 
 
@@ -4203,7 +4292,7 @@ def test_overwrite_and_restore_reuse_a_matching_binary_at_any_path_loading_it_on
     assert _draft_tool_file_ids(skill_id) == {"assets/logo.png": logo_id, "images/logo.png": logo_id}
     assert loaded == [_tool_file_key(logo_id)]
     assert any(
-        "# New" in (file["content"] or "") for file in service.get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]
+        "# New" in (file["content"] or "") for file in _reads().get_skill(tenant_id=TENANT, skill_id=skill_id)["files"]
     )
 
     restore = SkillRestorePayload(version_id=version["id"])

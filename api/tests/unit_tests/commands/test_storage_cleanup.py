@@ -10,10 +10,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from commands import storage as storage_commands
+from domain.skills import SkillVersionManifest
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import ExecutionOffLoadType
 from models.model import UploadFile
-from models.skill import AgentSkillBinding, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBinding, Skill, SkillVersion
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowNodeExecutionOffload, WorkflowType
 from runtime_contracts.file_reference import build_file_reference

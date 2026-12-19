@@ -11,13 +11,12 @@ import io
 from flask import request, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.orm import Session
 
-from controllers.common.session import with_session
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import plugin_inner_api_only
-from services.skill_management_service import SkillManagementService, SkillManagementServiceError
+from extensions.ext_application_services import application_services
+from services.skills.contracts import SkillManagementServiceError
 
 
 class _SkillTargetQuery(BaseModel):
@@ -37,11 +36,10 @@ class PublishedSkillPullApi(Resource):
     @setup_required
     @plugin_inner_api_only
     @inner_api_ns.doc("published_skill_pull")
-    @with_session(write=False)
-    def get(self, session: Session, skill_id: str):
+    def get(self, skill_id: str):
         try:
             query = _target_query_from_request()
-            result = SkillManagementService(session=session).pull_published_archive(
+            result = application_services().skill_reads.pull_published_archive(
                 tenant_id=query.tenant_id, skill_id=skill_id
             )
             return send_file(

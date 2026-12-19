@@ -67,6 +67,7 @@ from controllers.openapi.auth.requirements import (
     Requirement,
     workspace_write_guards,
 )
+from extensions.ext_application_services import application_services
 from libs.archive_writer import (
     ArchiveEmptyError,
     ArchiveError,
@@ -80,16 +81,10 @@ from libs.archive_writer import (
     write_archive,
 )
 from machinery.context import RequestContext
-from services.skill_management_service import (
-    SkillErrorDetail,
-    SkillManagementService,
-    SkillManagementServiceError,
-    SkillOverwritePayload,
-    SkillServiceErrorCode,
-    max_skill_archive_bytes,
-)
 from services.skill_management_service import SkillImportPayload as ServiceSkillImportPayload
+from services.skill_management_service import SkillManagementService, SkillOverwritePayload, max_skill_archive_bytes
 from services.skill_management_service import SkillPublishPayload as ServiceSkillPublishPayload
+from services.skills.contracts import SkillErrorDetail, SkillManagementServiceError, SkillServiceErrorCode
 
 
 class ServiceRejection(StrEnum):
@@ -259,7 +254,7 @@ class SkillListApi(Resource):
     )
     def get(self, ctx: RequestContext, workspace_id: str, *, query: SkillListQuery):
         with _relaying_service_errors():
-            result = SkillManagementService().list_skills(
+            result = application_services().skill_reads.list_skills(
                 tenant_id=ctx.active_workspace_id,
                 keyword=query.keyword,
                 tags=query.tag,
@@ -288,16 +283,14 @@ class SkillDescribeApi(Resource):
     )
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
-        service = SkillManagementService()
         with _relaying_service_errors():
-            record = service.get_skill(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
-            versions = service.list_versions(tenant_id=ctx.active_workspace_id, skill_id=skill_id)["data"]
-        latest = next((version for version in versions if version["is_latest"]), None)
+            record = application_services().skill_reads.describe_skill(
+                tenant_id=ctx.active_workspace_id, skill_id=skill_id
+            )
         return SkillDescribeResponse.model_validate(
             {
                 **record,
                 "draft_hash": _draft_hash(record["updated_at"]),
-                "latest_version": SkillVersionRow.model_validate(latest) if latest else None,
             }
         )
 
@@ -318,7 +311,9 @@ class SkillVersionListApi(Resource):
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, query: SkillVersionListQuery):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
         with _relaying_service_errors():
-            records = SkillManagementService().list_versions(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
+            records = application_services().skill_reads.list_versions(
+                tenant_id=ctx.active_workspace_id, skill_id=skill_id
+            )
         rows = [SkillVersionRow.model_validate(record) for record in records["data"]]
         return SkillVersionListResponse.page_of(rows, query=query)
 
@@ -341,14 +336,10 @@ class SkillExportApi(Resource):
     )
     def get(self, ctx: RequestContext, workspace_id: str, skill_id: str, *, query: SkillExportQuery):
         skill_id = require_uuid(skill_id, not_found=SkillNotFound)
-        service = SkillManagementService()
         with _relaying_service_errors():
-            if query.version_id is None:
-                archive = service.export_draft_archive(tenant_id=ctx.active_workspace_id, skill_id=skill_id)
-            else:
-                archive = service.export_version_archive(
-                    tenant_id=ctx.active_workspace_id, skill_id=skill_id, version_id=query.version_id
-                )
+            archive = application_services().skill_reads.export_archive(
+                tenant_id=ctx.active_workspace_id, skill_id=skill_id, version_id=query.version_id
+            )
         return send_file(
             BytesIO(archive.payload), mimetype=archive.mime_type, as_attachment=True, download_name=archive.filename
         )

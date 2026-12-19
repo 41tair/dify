@@ -6,51 +6,13 @@ assets; they may consume a published Skill snapshot but do not own the Skill's
 draft, metadata, version history, or Agent binding priority.
 """
 
-from enum import StrEnum
-
 import sqlalchemy as sa
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from domain.skills import SkillFileKind, SkillFileStorage, SkillVersionManifest
 from models.base import Base, DefaultFieldsMixin
 from models.types import EnumText, JSONModelColumn, LongText, StringUUID
-
-
-class SkillFileKind(StrEnum):
-    """Draft file entry kind."""
-
-    FILE = "file"
-    DIRECTORY = "directory"
-
-
-class SkillFileStorage(StrEnum):
-    """How a draft file's content is stored."""
-
-    TEXT = "text"
-    TOOL_FILE = "tool_file"
-
-
-class SkillVersionManifestFile(BaseModel):
-    """One file entry captured in a published Skill snapshot manifest."""
-
-    path: str
-    mime_type: str | None = None
-    size: int
-    hash: str
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class SkillVersionManifest(BaseModel):
-    """Published Skill snapshot file index."""
-
-    files: list[SkillVersionManifestFile]
-    name: str | None = None
-    display_name: str | None = None
-    description: str | None = None
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class Skill(DefaultFieldsMixin, Base):
@@ -189,9 +151,5 @@ __all__ = [
     "AgentSkillBindingSnapshot",
     "Skill",
     "SkillDraftFile",
-    "SkillFileKind",
-    "SkillFileStorage",
     "SkillVersion",
-    "SkillVersionManifest",
-    "SkillVersionManifestFile",
 ]

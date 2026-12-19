@@ -19,7 +19,8 @@ from controllers.openapi._errors import OpenApiErrorCode, UploadTooLarge
 from controllers.openapi._transfer import FileResult, answers_file_as_transfer
 from controllers.openapi.auth.data import AuthContext
 from models import Account
-from services.skill_management_service import PublishedSkillArchive, SkillManagementService
+from services.skills.contracts import SkillArchive
+from services.skills.reads import SkillReads
 from tests.unit_tests.controllers.openapi.test_transfers import (
     _HOST,
     _LIMITS,
@@ -69,10 +70,10 @@ def export_skill(
 ) -> Callable[[dict[str, str]], TestResponse]:
     config_overrides(ENABLE_SKILL=True)
 
-    def export_draft_archive(_service: SkillManagementService, **_kwargs: object) -> PublishedSkillArchive:
-        return PublishedSkillArchive(filename="skill.zip", mime_type="application/zip", payload=_ZIP)
+    def export_archive(_service: SkillReads, **_kwargs: object) -> SkillArchive:
+        return SkillArchive(filename="skill.zip", mime_type="application/zip", payload=_ZIP)
 
-    monkeypatch.setattr(SkillManagementService, "export_draft_archive", export_draft_archive)
+    monkeypatch.setattr(SkillReads, "export_archive", export_archive)
     url = f"/openapi/v1/workspaces/{world.caller.workspace_id}/skills/{_SKILL_ID}/archive"
 
     def export(extra: dict[str, str]) -> TestResponse:
@@ -168,10 +169,10 @@ def test_with_transfers_off_the_header_answers_503_and_the_operation_does_not_ru
 ) -> None:
     config_overrides(OPENAPI_MCP_ENABLED=False)
 
-    def must_not_run(_service: SkillManagementService, **_kwargs: object) -> PublishedSkillArchive:
+    def must_not_run(_service: SkillReads, **_kwargs: object) -> SkillArchive:
         raise AssertionError("the operation must not run while file transfers are off")
 
-    monkeypatch.setattr(SkillManagementService, "export_draft_archive", must_not_run)
+    monkeypatch.setattr(SkillReads, "export_archive", must_not_run)
 
     response = export_skill(_ASK_FOR_TRANSFER)
 

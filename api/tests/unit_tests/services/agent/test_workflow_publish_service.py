@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
+from domain.skills import SkillVersionManifest
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models.agent import (
@@ -33,7 +34,7 @@ from models.agent_config_entities import (
 )
 from models.enums import AppStatus
 from models.model import App, AppMode, UploadFile
-from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from models.workflow import Workflow
 from services.agent.composer_validator import ComposerConfigValidator

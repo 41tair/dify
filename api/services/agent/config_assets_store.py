@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from domain.skills import SkillIdentity
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
 from services.entities.file_grant_entities import FileContentRecord, FileKind
@@ -114,24 +115,6 @@ class WorkspaceSkillSelection:
             include_draft=not published,
             config_snapshot_id=target.version_id if published else None,
         )
-
-
-@dataclass(frozen=True, slots=True)
-class SkillIdentity:
-    """The public identity used for a Skill in both its manifest and SKILL.md."""
-
-    name: str
-    display_name: str
-    description: str
-
-    @classmethod
-    def from_manifest(
-        cls, *, name: str | None, display_name: str | None, description: str | None
-    ) -> "SkillIdentity | None":
-        """Use only the published metadata. A missing name selects legacy archive resolution."""
-        if name is None:
-            return None
-        return cls(name, display_name or " ".join(part.capitalize() for part in name.split("-")), description or "")
 
 
 @dataclass(frozen=True, slots=True)

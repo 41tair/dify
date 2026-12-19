@@ -4,12 +4,13 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
+from domain.skills import SkillVersionManifest
 from models.account import Account
 from models.agent import Agent, AgentConfigSnapshot, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource, ConversationStatus
 from models.model import App, AppMode, Conversation
-from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion, SkillVersionManifest
+from models.skill import AgentSkillBinding, AgentSkillBindingSnapshot, Skill, SkillVersion
 from models.tools import ToolFile
 from models.workflow import Workflow
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_workflow

@@ -40,8 +40,8 @@ from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 from dify_agent.protocol.snapshot import SessionSnapshot
 from dify_agent.protocol.tool_call_limits import ToolCallLimitSnapshot
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.exc import OperationalError
 
+from adapters import skill_runtime
 from clients.agent_backend import (
     AgentBackendModelConfig,
     AgentBackendOutputConfig,
@@ -256,7 +256,7 @@ class WorkflowAgentRuntimeRequestBuilder:
                 "cli_tool_count": len(agent_soul.tools.cli_tools),
             }
 
-        runtime_config_skills = load_runtime_agent_skill_configs(
+        runtime_config_skills = skill_runtime.load_runtime_agent_skill_configs(
             tenant_id=context.dify_context.tenant_id,
             agent_id=context.agent.id,
             config_snapshot_id=context.snapshot.id,
@@ -1135,34 +1135,6 @@ def build_config_aware_soul_mention_resolver(
         return base_resolver(cast(Any, mention))
 
     return _resolve
-
-
-def load_runtime_agent_skill_configs(
-    *, tenant_id: str, agent_id: str, config_snapshot_id: str | None
-) -> list[DifyConfigSkillConfig]:
-    """Describe Skills for the selected snapshot. Pass None for shared and personal Build Draft runs."""
-    from services.skill_management_service import SkillManagementService
-
-    try:
-        runtime_skills = SkillManagementService().list_runtime_agent_skills(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            include_draft=config_snapshot_id is None,
-            config_snapshot_id=config_snapshot_id,
-        )
-    except OperationalError as exc:
-        if "no such table: agent_skill_bindings" not in str(exc.orig):
-            raise
-        runtime_skills = []
-    return [
-        DifyConfigSkillConfig(
-            name=str(item["name"]),
-            description=str(item.get("description") or ""),
-            size=cast(int | None, item.get("size")),
-            mime_type=cast(str | None, item.get("mime_type")),
-        )
-        for item in runtime_skills
-    ]
 
 
 def build_config_layer_config(

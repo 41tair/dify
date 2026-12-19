@@ -7,6 +7,7 @@ from functools import partial
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import get_signed_file_uri_for_plugin
+from adapters.skills import skill_archive_codec
 from clients.agent_backend.factory import create_home_snapshot_client, create_workspace_client
 from clients.agent_backend.resource_cleanup import AgentResourceCleanupGateway
 from configs import dify_config
@@ -95,7 +96,6 @@ from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
 from services.rbac.agent_list_visibility import AgentAccess
 from services.rbac.members import MemberService
-from services.skill_management_service import SkillManagementService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
@@ -223,7 +223,7 @@ def build_workspace_skill_reader(*, database_client: Callable[[], Session]) -> W
     return WorkspaceSkillReader(
         store=AgentConfigRepository(session_factory=database_client),
         load_archive=storage.load_once,
-        codec=SkillManagementService,
+        codec=skill_archive_codec(),
     )
 
 

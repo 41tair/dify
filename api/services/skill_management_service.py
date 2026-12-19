@@ -15,7 +15,6 @@ import hashlib
 import io
 import json
 import logging
-import mimetypes
 import posixpath
 import re
 import xml.etree.ElementTree as ET
@@ -24,7 +23,6 @@ from base64 import b64encode
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import uuid4
@@ -34,17 +32,18 @@ import pypdfium2
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import delete, func, select
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session
-from yaml.error import MarkedYAMLError
 
 from adapters.files.tool_file_manager import ToolFileManager
+from adapters.skills import SkillFiles, skill_archive_codec
 from configs import dify_config
 from constants import BYTES_PER_MIB
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.model_manager import ModelManager
 from domain.model_runtime.errors import ProviderTokenNotInitError
+from domain.skills import SkillFileKind, SkillFileStorage
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,
@@ -58,8 +57,6 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from graphon.nodes.llm.reasoning import split_reasoning
 from libs.archive_writer import is_os_junk
 from libs.datetime_utils import naive_utc_now
-from libs.helper import escape_like_pattern
-from models.account import Account
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -69,8 +66,6 @@ from models.agent import (
     AgentScope,
     AgentSource,
     AgentStatus,
-    WorkflowAgentBindingType,
-    WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
     AgentSoulConfig,
@@ -82,38 +77,55 @@ from models.agent_soul_state import agent_soul_has_model
 from models.enums import TagType
 from models.model import App, Tag, TagBinding
 from models.provider_ids import ModelProviderID
-from models.skill import (
-    AgentSkillBinding,
-    Skill,
-    SkillDraftFile,
-    SkillFileKind,
-    SkillFileStorage,
-    SkillVersion,
-    SkillVersionManifest,
-    SkillVersionManifestFile,
-)
+from models.skill import AgentSkillBinding, Skill, SkillDraftFile, SkillVersion
 from models.tools import ToolFile
 from repositories.agent.agent_runtime_app import create_hidden_backing_app
 from repositories.agent.agent_skill_bindings import (
     copy_agent_bindings,
     publish_agent_bindings,
-    read_workspace_skill_sources,
+    reference_counts,
 )
-from repositories.tag_repository import replace_skill_tag_bindings
-from services.agent.config_assets_store import SkillIdentity, WorkspaceSkillSelection
-from services.agent.workspace_skills import resolve_workspace_skills, validate_skill_name
+from repositories.skills.catalog import (
+    accounts_by_id,
+    draft_snapshot,
+    require_skill,
+    require_version,
+    serialize_file,
+    serialize_version,
+    skill_accounts,
+    skill_record,
+    skill_with_files,
+)
+from repositories.tag_repository import replace_skill_tag_bindings, skill_tags_by_id
+from services.agent.workspace_skills import validate_skill_name
 from services.entities.file_access import StoredToolFile
 from services.file_upload_policy import is_file_size_within_limit
+from services.skills.archives import FRONTMATTER_RE as _FRONTMATTER_RE
+from services.skills.archives import SKILL_MD as _SKILL_MD
+from services.skills.archives import ZIP_MIME_TYPE as _ZIP_MIME_TYPE
+from services.skills.archives import (
+    build_skill_md,
+    decode_text_payload,
+    display_name_from_frontmatter,
+    guess_mime_type,
+    normalize_newlines,
+    parse_frontmatter,
+    size_text,
+    sync_skill_md_text,
+)
+from services.skills.contracts import (
+    SkillErrorDetail,
+    SkillManagementServiceError,
+    SkillServiceErrorCode,
+    normalize_skill_file_path,
+    normalize_tags,
+)
 
 logger = logging.getLogger(__name__)
 
-_SKILL_MD = "SKILL.md"
-_ZIP_MIME_TYPE = "application/zip"
 _MAX_FILE_CHECK_ITEMS = 100
 _MAX_SKILLS_PER_WORKSPACE = 500
 _MAX_AGENT_SKILLS = 20
-_MAX_TAGS = 5
-_MAX_TAG_LENGTH = 32
 _MAX_SKILL_DESCRIPTION_LENGTH = 1024
 _UNTITLED_DISPLAY_NAME = "Untitled skill"
 _UNTITLED_SKILL_NAME_PREFIX = "untitled-skill"
@@ -123,7 +135,6 @@ _UNTITLED_SKILL_MD_BODY = """# Untitled skill
 
 Describe what this Skill does, when an Agent should use it, and any step-by-step instructions it must follow.
 """
-_FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n)?", re.DOTALL)
 _FILE_EXTENSION_RE = re.compile(r"\.[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 _SKILL_ASSISTANT_SYSTEM_PROMPT = """You are Dify's Skill Authoring assistant.
 
@@ -243,57 +254,6 @@ _MAX_ASSISTANT_ATTACHMENTS = 10
 _MAX_ASSISTANT_ATTACHMENT_CHARS = 20_000
 _MAX_ASSISTANT_PDF_PAGES = 100
 _SKILL_ASSISTANT_ROLE = "__skill_authoring_assistant__"
-
-
-class SkillServiceErrorCode(StrEnum):
-    SKILL_NOT_FOUND = "skill_not_found"
-    SKILL_VERSION_NOT_FOUND = "skill_version_not_found"
-    SKILL_CONFLICT = "skill_conflict"
-    SKILL_NAME_CONFLICT = "skill_name_conflict"
-    SKILL_NAME_MISMATCH = "skill_name_mismatch"
-    MISSING_SKILL_MD = "missing_skill_md"
-    INVALID_SKILL_MD = "invalid_skill_md"
-    MISSING_SKILL_NAME = "missing_skill_name"
-    INVALID_SKILL_NAME = "invalid_skill_name"
-    MISSING_SKILL_DESCRIPTION = "missing_skill_description"
-    INVALID_SKILL_DESCRIPTION = "invalid_skill_description"
-    INVALID_SKILL_PACKAGE = "invalid_skill_package"
-    ARCHIVE_TOO_LARGE = "archive_too_large"
-    SKILL_TOO_LARGE = "skill_too_large"
-    TOO_MANY_FILES = "too_many_files"
-    DUPLICATE_FILE_PATH = "duplicate_file_path"
-    FILE_PATH_CONFLICT = "file_path_conflict"
-    INVALID_SKILL_FILE = "invalid_skill_file"
-
-
-class SkillErrorDetail(StrEnum):
-    """Keys of ``SkillManagementServiceError.details`` that callers read back."""
-
-    SKILL_ID = "skill_id"
-    NAME = "name"
-
-
-class SkillManagementServiceError(Exception):
-    """Skill operation failure mapped to HTTP status at controller boundaries."""
-
-    code: str
-    message: str
-    status_code: int
-    details: dict[str, Any]
-
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        *,
-        status_code: int = 400,
-        details: dict[str, Any] | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-        self.details = details or {}
 
 
 class SkillCreatePayload(BaseModel):
@@ -546,20 +506,6 @@ class SkillAssistActionResult:
 
 
 @dataclass(frozen=True, slots=True)
-class DraftSkillArchive:
-    filename: str
-    mime_type: str
-    payload: bytes
-
-
-@dataclass(frozen=True, slots=True)
-class PublishedSkillArchive:
-    filename: str
-    mime_type: str
-    payload: bytes
-
-
-@dataclass(frozen=True, slots=True)
 class _BinaryArchiveEntry:
     path: str
     payload: bytes
@@ -596,39 +542,8 @@ class _ToolFileUploads:
     created: list[StoredToolFile] = field(default_factory=list)
 
 
-@dataclass(frozen=True, slots=True)
-class SkillFileContent:
-    filename: str
-    path: str
-    mime_type: str
-    payload: bytes
-    content: str | None
-    size: int
-    hash: str
-
-
 def max_skill_archive_bytes() -> int:
     return dify_config.UPLOAD_SKILL_FILE_SIZE_LIMIT * BYTES_PER_MIB
-
-
-def _size_text(size_bytes: int) -> str:
-    if size_bytes % BYTES_PER_MIB:
-        return f"{size_bytes} bytes"
-    return f"{size_bytes // BYTES_PER_MIB} MiB"
-
-
-def _too_many_files_error() -> SkillManagementServiceError:
-    return SkillManagementServiceError(
-        SkillServiceErrorCode.TOO_MANY_FILES,
-        f"skill has more than {dify_config.SKILL_PACKAGE_MAX_ENTRIES} files",
-    )
-
-
-def _skill_too_large_error() -> SkillManagementServiceError:
-    return SkillManagementServiceError(
-        SkillServiceErrorCode.SKILL_TOO_LARGE,
-        f"skill is over {_size_text(dify_config.SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES)} uncompressed",
-    )
 
 
 def validate_skill_description(description: str) -> str:
@@ -638,16 +553,6 @@ def validate_skill_description(description: str) -> str:
         raise ValueError("skill description must not be blank")
     if len(normalized) > _MAX_SKILL_DESCRIPTION_LENGTH:
         raise ValueError(f"skill description must be at most {_MAX_SKILL_DESCRIPTION_LENGTH} characters")
-    return normalized
-
-
-def normalize_skill_file_path(path: str) -> str:
-    """Return a safe archive-relative file path."""
-    normalized = posixpath.normpath(path.strip().replace("\\", "/"))
-    if normalized in {"", ".", ".."} or normalized.startswith("../") or normalized.startswith("/"):
-        raise ValueError("skill file path is invalid")
-    if "\x00" in normalized or any(ord(ch) < 0x20 for ch in normalized):
-        raise ValueError("skill file path contains control characters")
     return normalized
 
 
@@ -737,9 +642,9 @@ class SkillManagementService:
                     SkillDraftFile.path == _SKILL_MD,
                 )
             )
-            files = [self._serialize_file(draft_file)] if draft_file is not None else []
+            files = [serialize_file(draft_file)] if draft_file is not None else []
             return {
-                **self._serialize_skill(skill, tags=payload.tags, accounts=self._skill_accounts(session, skill=skill)),
+                **skill_record(session, skill, tags=payload.tags, accounts=skill_accounts(session, skill=skill)),
                 "files": files,
             }
 
@@ -765,7 +670,7 @@ class SkillManagementService:
             tenant_id=tenant_id,
             conversation_id=None,
             file_binary=content,
-            mimetype=mime_type or self._guess_mime_type(filename),
+            mimetype=mime_type or guess_mime_type(filename),
             filename=filename,
         )
         return {
@@ -785,7 +690,7 @@ class SkillManagementService:
     ) -> dict[str, Any]:
         """Validate candidate draft file uploads without persisting files."""
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             existing_files = list(
                 session.scalars(
                     select(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id).order_by(SkillDraftFile.path)
@@ -809,122 +714,6 @@ class SkillManagementService:
             "data": data,
         }
 
-    def list_skills(
-        self,
-        *,
-        tenant_id: str,
-        keyword: str | None = None,
-        page: int = 1,
-        limit: int = 20,
-        tags: list[str] | None = None,
-    ) -> dict[str, Any]:
-        with self._session_scope() as session:
-            stmt = select(Skill).where(Skill.tenant_id == tenant_id).order_by(Skill.updated_at.desc())
-            if keyword:
-                like = f"%{escape_like_pattern(keyword.strip())}%"
-                stmt = stmt.where(
-                    (Skill.name.ilike(like, escape="\\"))
-                    | (Skill.display_name.ilike(like, escape="\\"))
-                    | (Skill.description.ilike(like, escape="\\"))
-                )
-            requested_tags = self._normalize_tags(tags or [])
-            if requested_tags:
-                requested_tag_keys = [tag.casefold() for tag in requested_tags]
-                tagged_skill_ids = (
-                    select(TagBinding.target_id)
-                    .join(Tag, Tag.id == TagBinding.tag_id)
-                    .where(
-                        TagBinding.tenant_id == tenant_id,
-                        Tag.tenant_id == tenant_id,
-                        Tag.type == TagType.SKILL,
-                        func.lower(Tag.name).in_(requested_tag_keys),
-                    )
-                    .group_by(TagBinding.target_id)
-                    .having(func.count(func.distinct(func.lower(Tag.name))) == len(requested_tag_keys))
-                )
-                stmt = stmt.where(Skill.id.in_(tagged_skill_ids))
-            total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
-            offset = (page - 1) * limit
-            page_skills = list(session.scalars(stmt.offset(offset).limit(limit)))
-            ref_counts = self._reference_counts(
-                session,
-                tenant_id=tenant_id,
-                skill_ids=[skill.id for skill in page_skills],
-            )
-            accounts = self._accounts_by_id(
-                session,
-                account_ids=[
-                    account_id
-                    for skill in page_skills
-                    for account_id in (skill.created_by, skill.updated_by)
-                    if account_id
-                ],
-            )
-            tags_by_skill_id = self._skill_tags_by_id(
-                session,
-                tenant_id=tenant_id,
-                skill_ids=[skill.id for skill in page_skills],
-            )
-            return {
-                "data": [
-                    self._serialize_skill(
-                        skill,
-                        tags=tags_by_skill_id.get(skill.id, []),
-                        reference_count=ref_counts.get(skill.id, 0),
-                        accounts=accounts,
-                    )
-                    for skill in page_skills
-                ],
-                "has_more": offset + len(page_skills) < total,
-                "limit": limit,
-                "page": page,
-                "total": total,
-            }
-
-    def list_tags(self, *, tenant_id: str) -> dict[str, Any]:
-        """Return distinct Skill tags in a tenant with usage counts for filter controls."""
-        with self._session_scope() as session:
-            rows = session.execute(
-                select(Tag.name, func.count(TagBinding.id).label("binding_count"))
-                .outerjoin(
-                    TagBinding,
-                    (Tag.id == TagBinding.tag_id) & (TagBinding.tenant_id == tenant_id),
-                )
-                .where(
-                    Tag.tenant_id == tenant_id,
-                    Tag.type == TagType.SKILL,
-                )
-                .group_by(Tag.id, Tag.name)
-                .order_by(func.count(TagBinding.id).desc(), func.lower(Tag.name))
-            ).all()
-            return {"data": [{"tag": tag, "count": count} for tag, count in rows]}
-
-    def get_skill(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]:
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            files = list(
-                session.scalars(
-                    select(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id).order_by(SkillDraftFile.path)
-                )
-            )
-            accounts = self._accounts_by_id(
-                session,
-                account_ids=[account_id for account_id in (skill.created_by, skill.updated_by) if account_id],
-            )
-            reference_count = self._reference_counts(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(
-                skill.id, 0
-            )
-            tags_by_skill_id = self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id])
-            return {
-                **self._serialize_skill(
-                    skill,
-                    tags=tags_by_skill_id.get(skill.id, []),
-                    reference_count=reference_count,
-                    accounts=accounts,
-                ),
-                "files": [self._serialize_file(file) for file in files],
-            }
-
     def create_assistant_stream(
         self,
         *,
@@ -939,7 +728,7 @@ class SkillManagementService:
         for applying any suggested content through the draft file APIs.
         """
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             files = list(
                 session.scalars(
                     select(SkillDraftFile)
@@ -1140,7 +929,7 @@ class SkillManagementService:
         target_path: str | None,
     ) -> Generator[str, None, SkillAssistActionResult]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             files = list(
                 session.scalars(
                     select(SkillDraftFile)
@@ -1614,7 +1403,7 @@ class SkillManagementService:
         metadata so the runtime does not need direct storage access.
         """
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             files = list(
                 session.scalars(
                     select(SkillDraftFile).where(
@@ -1792,7 +1581,7 @@ class SkillManagementService:
         revisions, or invalid frontmatter fail before committing any changes.
         """
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             self._check_expected_updated_at(skill, payload.expected_updated_at)
             if payload.display_name is not None:
                 skill.display_name = payload.display_name
@@ -1810,11 +1599,12 @@ class SkillManagementService:
             skill.updated_by = user_id
             session.commit()
             session.refresh(skill)
-            tags_by_skill_id = self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id])
-            return self._serialize_skill(
+            tags_by_skill_id = skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id])
+            return skill_record(
+                session,
                 skill,
                 tags=tags_by_skill_id.get(skill.id, []),
-                accounts=self._skill_accounts(session, skill=skill),
+                accounts=skill_accounts(session, skill=skill),
             )
 
     def replace_draft_tree(
@@ -1826,7 +1616,7 @@ class SkillManagementService:
         payload: SkillDraftTreePayload,
     ) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             self._check_expected_updated_at(skill, payload.expected_updated_at)
             files = self._build_draft_rows_from_tree(skill=skill, payload=payload, strict_frontmatter=False)
             self._replace_draft_rows(session, skill=skill, files=files, user_id=user_id)
@@ -1841,7 +1631,7 @@ class SkillManagementService:
         payload: SkillOverwritePayload,
     ) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             self._check_expected_updated_at(skill, payload.expected_updated_at)
             package = self._read_skill_package(payload.content)
             if package.name != skill.name:
@@ -1855,7 +1645,7 @@ class SkillManagementService:
                 skill=skill,
                 user_id=user_id,
                 contents=package.contents,
-                display_name=self._display_name_from_frontmatter(metadata=package.contents.metadata, name=package.name),
+                display_name=display_name_from_frontmatter(metadata=package.contents.metadata, name=package.name),
             )
             return self._serialize_skill_with_files(session, tenant_id=tenant_id, skill=skill, files=files)
 
@@ -1868,12 +1658,13 @@ class SkillManagementService:
         files: list[SkillDraftFile],
     ) -> dict[str, Any]:
         return {
-            **self._serialize_skill(
+            **skill_record(
+                session,
                 skill,
-                tags=self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(skill.id, []),
-                accounts=self._skill_accounts(session, skill=skill),
+                tags=skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(skill.id, []),
+                accounts=skill_accounts(session, skill=skill),
             ),
-            "files": [self._serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
+            "files": [serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
         }
 
     @staticmethod
@@ -1903,7 +1694,7 @@ class SkillManagementService:
     ) -> dict[str, Any]:
         """Apply one draft file operation while preserving full-tree validation invariants."""
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             existing_files = list(
                 session.scalars(
                     select(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id).order_by(SkillDraftFile.path)
@@ -1961,12 +1752,13 @@ class SkillManagementService:
                 session.rollback()
                 raise SkillManagementServiceError("skill_name_conflict", "skill name already exists") from exc
             return {
-                **self._serialize_skill(
+                **skill_record(
+                    session,
                     skill,
-                    tags=self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(skill.id, []),
-                    accounts=self._skill_accounts(session, skill=skill),
+                    tags=skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(skill.id, []),
+                    accounts=skill_accounts(session, skill=skill),
                 ),
-                "files": [self._serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
+                "files": [serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
             }
 
     def publish_skill(
@@ -1978,12 +1770,16 @@ class SkillManagementService:
         payload: SkillPublishPayload,
     ) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             draft_files = list(session.scalars(select(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id)))
             skill_md = next((file for file in draft_files if file.path == _SKILL_MD), None)
             if skill_md is not None and skill_md.content_text is not None:
                 self._sync_skill_metadata_from_skill_md(skill=skill, content=skill_md.content_text)
-            archive_bytes, manifest = self._build_archive_from_draft(skill=skill, files=draft_files)
+            files = SkillFiles(session_factory.create_session, storage.load_once)
+            archive_bytes, manifest = skill_archive_codec().build_archive(
+                draft=draft_snapshot(skill, draft_files),
+                load_binary=lambda file_id: files(tenant_id=tenant_id, file_id=file_id, draft=True),
+            )
             archive_digest = hashlib.sha256(archive_bytes).hexdigest()
             skill_name = skill.name
             skill_display_name = skill.display_name
@@ -2015,7 +1811,7 @@ class SkillManagementService:
             filename=f"{skill_name}.zip",
         )
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             skill.name = skill_name
             skill.display_name = skill_display_name
             skill.description = skill_description
@@ -2037,120 +1833,7 @@ class SkillManagementService:
             skill.updated_by = user_id
             session.commit()
             session.refresh(version)
-            return self._serialize_version(version, latest_version_id=skill.latest_published_version_id)
-
-    def list_versions(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]:
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            versions = list(
-                session.scalars(
-                    select(SkillVersion)
-                    .where(SkillVersion.skill_id == skill.id)
-                    .order_by(SkillVersion.version_number.desc())
-                )
-            )
-            accounts = self._accounts_by_id(
-                session,
-                account_ids=[version.published_by for version in versions if version.published_by],
-            )
-            return {
-                "data": [
-                    self._serialize_version(
-                        version,
-                        accounts=accounts,
-                        latest_version_id=skill.latest_published_version_id,
-                    )
-                    for version in versions
-                ]
-            }
-
-    def get_version(self, *, tenant_id: str, skill_id: str, version_id: str) -> dict[str, Any]:
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            version = self._require_version(session, skill_id=skill.id, version_id=version_id)
-            version_payload = self._serialize_version(
-                version,
-                accounts=self._accounts_by_id(
-                    session,
-                    account_ids=[version.published_by] if version.published_by else [],
-                ),
-                latest_version_id=skill.latest_published_version_id,
-            )
-            archive_tool_file_id = version.archive_tool_file_id
-        archive_bytes = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=archive_tool_file_id)
-        return {**version_payload, "files": self._version_files_from_archive_bytes(archive_bytes)}
-
-    def preview_file(
-        self,
-        *,
-        tenant_id: str,
-        skill_id: str,
-        path: str,
-        version_id: str | None = None,
-    ) -> dict[str, Any]:
-        file = self.pull_file(tenant_id=tenant_id, skill_id=skill_id, path=path, version_id=version_id)
-        if file.content is None:
-            raise SkillManagementServiceError(
-                "skill_file_preview_unsupported",
-                "skill file is not text-previewable",
-                status_code=415,
-            )
-        return {
-            "path": file.path,
-            "mime_type": file.mime_type,
-            "content": file.content,
-            "size": file.size,
-            "hash": file.hash,
-        }
-
-    def pull_file(
-        self,
-        *,
-        tenant_id: str,
-        skill_id: str,
-        path: str,
-        version_id: str | None = None,
-    ) -> SkillFileContent:
-        """Resolve one draft or versioned Skill file as bytes for preview/download."""
-        normalized_path = normalize_skill_file_path(path)
-        if version_id:
-            with self._session_scope() as session:
-                skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-                version = self._require_version(session, skill_id=skill.id, version_id=version_id)
-                archive_tool_file_id = version.archive_tool_file_id
-            archive_bytes = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=archive_tool_file_id)
-            return self._file_content_from_archive_bytes(archive_bytes, path=normalized_path)
-
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            file = session.scalar(
-                select(SkillDraftFile).where(
-                    SkillDraftFile.skill_id == skill.id,
-                    SkillDraftFile.path == normalized_path,
-                )
-            )
-            if file is None or file.kind != SkillFileKind.FILE:
-                raise SkillManagementServiceError("skill_file_not_found", "skill file was not found", status_code=404)
-            mime_type = file.mime_type or self._guess_mime_type(file.path)
-            filename = file.path.rsplit("/", 1)[-1]
-            decoded_content: str | None
-            if file.storage == SkillFileStorage.TEXT:
-                decoded_content = file.content_text or ""
-                payload = decoded_content.encode("utf-8")
-            elif file.storage == SkillFileStorage.TOOL_FILE and file.tool_file_id is not None:
-                payload = self._load_draft_tool_file_bytes(tenant_id=tenant_id, file_id=file.tool_file_id)
-                decoded_content = self._decode_text_payload(file.path, payload)
-            else:
-                raise SkillManagementServiceError("invalid_skill_file", "skill file storage is invalid")
-            return SkillFileContent(
-                filename=filename,
-                path=file.path,
-                mime_type=mime_type,
-                payload=payload,
-                content=decoded_content,
-                size=len(payload),
-                hash=hashlib.sha256(payload).hexdigest(),
-            )
+            return serialize_version(version, latest_version_id=skill.latest_published_version_id)
 
     def update_version(
         self,
@@ -2161,15 +1844,15 @@ class SkillManagementService:
         payload: SkillVersionUpdatePayload,
     ) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            version = self._require_version(session, skill_id=skill.id, version_id=version_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            version = require_version(session, skill_id=skill.id, version_id=version_id)
             version.version_name = self._version_name_from_payload(payload.version_name)
             version.publish_note = payload.publish_note
             session.commit()
             session.refresh(version)
-            return self._serialize_version(
+            return serialize_version(
                 version,
-                accounts=self._accounts_by_id(
+                accounts=accounts_by_id(
                     session,
                     account_ids=[version.published_by] if version.published_by else [],
                 ),
@@ -2178,8 +1861,8 @@ class SkillManagementService:
 
     def delete_version(self, *, tenant_id: str, user_id: str, skill_id: str, version_id: str) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            version = self._require_version(session, skill_id=skill.id, version_id=version_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            version = require_version(session, skill_id=skill.id, version_id=version_id)
             was_latest = skill.latest_published_version_id == version.id
             session.delete(version)
             session.flush()
@@ -2205,7 +1888,7 @@ class SkillManagementService:
     def duplicate_skill(self, *, tenant_id: str, user_id: str, skill_id: str) -> dict[str, Any]:
         """Create an unpublished copy of the current saved draft."""
         with self._session_scope() as session:
-            source = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            source = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             self._enforce_workspace_skill_limit(session, tenant_id=tenant_id)
             new_name = self._next_copy_name(session, tenant_id=tenant_id, source_name=source.name)
             duplicate = Skill(
@@ -2226,7 +1909,7 @@ class SkillManagementService:
                 tenant_id=tenant_id,
                 user_id=user_id,
                 skill_id=duplicate.id,
-                tags=self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[source.id]).get(source.id, []),
+                tags=skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[source.id]).get(source.id, []),
             )
             source_draft_files = list(
                 session.scalars(select(SkillDraftFile).where(SkillDraftFile.skill_id == source.id))
@@ -2234,7 +1917,7 @@ class SkillManagementService:
             files = [self._copy_draft_file(file, skill_id=duplicate_id) for file in source_draft_files]
             for file in files:
                 if file.path == _SKILL_MD and file.content_text is not None:
-                    synced_content = self._sync_skill_md_text(duplicate, file.content_text)
+                    synced_content = sync_skill_md_text(duplicate, file.content_text)
                     file.content_text = synced_content
                     file.size = len(synced_content.encode("utf-8"))
                     file.hash = hashlib.sha256(synced_content.encode("utf-8")).hexdigest()
@@ -2245,19 +1928,19 @@ class SkillManagementService:
                 session.rollback()
                 raise SkillManagementServiceError("skill_name_conflict", "skill name already exists") from exc
             session.refresh(duplicate)
-            duplicate_tags = self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[duplicate.id]).get(
+            duplicate_tags = skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[duplicate.id]).get(
                 duplicate.id, []
             )
             return {
-                **self._serialize_skill(
-                    duplicate, tags=duplicate_tags, accounts=self._skill_accounts(session, skill=duplicate)
+                **skill_record(
+                    session, duplicate, tags=duplicate_tags, accounts=skill_accounts(session, skill=duplicate)
                 ),
-                "files": [self._serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
+                "files": [serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
             }
 
     def import_skill(self, *, tenant_id: str, user_id: str, payload: SkillImportPayload) -> dict[str, Any]:
         package = self._read_skill_package(payload.content)
-        display_name = self._display_name_from_frontmatter(metadata=package.contents.metadata, name=package.name)
+        display_name = display_name_from_frontmatter(metadata=package.contents.metadata, name=package.name)
         with self._session_scope() as session:
             self._enforce_workspace_skill_limit(session, tenant_id=tenant_id)
             self._reject_taken_skill_name(session, tenant_id=tenant_id, name=package.name)
@@ -2293,16 +1976,14 @@ class SkillManagementService:
                     ) from exc
             session.refresh(skill)
             return {
-                **self._serialize_skill(skill, tags=[], accounts=self._skill_accounts(session, skill=skill)),
-                "files": [self._serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
+                **skill_record(session, skill, tags=[], accounts=skill_accounts(session, skill=skill)),
+                "files": [serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
             }
 
     def delete_skill(self, *, tenant_id: str, skill_id: str, confirmation_name: str | None = None) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            reference_count = self._reference_counts(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(
-                skill.id, 0
-            )
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            reference_count = reference_counts(session, tenant_id=tenant_id, skill_ids=[skill.id]).get(skill.id, 0)
             if reference_count > 0 and confirmation_name != skill.display_name:
                 raise SkillManagementServiceError(
                     "skill_delete_confirmation_required",
@@ -2333,154 +2014,22 @@ class SkillManagementService:
         payload: SkillRestorePayload,
     ) -> dict[str, Any]:
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            version = self._require_version(session, skill_id=skill.id, version_id=payload.version_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            version = require_version(session, skill_id=skill.id, version_id=payload.version_id)
             archive_file_id = version.archive_tool_file_id
 
-        archive_bytes = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=archive_file_id)
+        archive_bytes = SkillFiles(session_factory.create_session, storage.load_once)(
+            tenant_id=tenant_id, file_id=archive_file_id
+        )
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
+            skill = require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
             contents = self._read_skill_archive(archive_bytes=archive_bytes)
             self._replace_draft_from_archive(session, skill=skill, user_id=user_id, contents=contents)
 
         # Restore only replaces the editable draft. Publishing remains an explicit
         # follow-up action so restoring history cannot unexpectedly activate it.
-        return self.get_skill(tenant_id=tenant_id, skill_id=skill_id)
-
-    def export_draft_archive(self, *, tenant_id: str, skill_id: str) -> DraftSkillArchive:
-        """Export the current saved draft without requiring or creating a published version."""
         with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            files = list(session.scalars(select(SkillDraftFile).where(SkillDraftFile.skill_id == skill.id)))
-            # Snapshot the loaded rows so archive storage reads happen outside this scope.
-            draft_skill = Skill(
-                tenant_id=tenant_id, name=skill.name, display_name=skill.display_name, description=skill.description
-            )
-            draft_files = [self._copy_draft_file(file, skill_id=skill.id) for file in files]
-            filename = f"{skill.name}.zip"
-        archive_bytes, _ = self._build_archive_from_draft(skill=draft_skill, files=draft_files)
-        return DraftSkillArchive(filename=filename, mime_type=_ZIP_MIME_TYPE, payload=archive_bytes)
-
-    def pull_published_archive(self, *, tenant_id: str, skill_id: str) -> PublishedSkillArchive:
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            if skill.latest_published_version_id is None:
-                raise SkillManagementServiceError("skill_not_published", "skill is not published", status_code=404)
-            version = session.get(SkillVersion, skill.latest_published_version_id)
-            if version is None:
-                raise SkillManagementServiceError(
-                    "skill_not_published",
-                    "skill published version is missing",
-                    status_code=404,
-                )
-            tool_file_id = version.archive_tool_file_id
-            filename = f"{skill.name}.zip"
-        return self._stored_archive(tenant_id=tenant_id, tool_file_id=tool_file_id, filename=filename)
-
-    def export_version_archive(self, *, tenant_id: str, skill_id: str, version_id: str) -> PublishedSkillArchive:
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            version = self._require_version(session, skill_id=skill.id, version_id=version_id)
-            tool_file_id = version.archive_tool_file_id
-            filename = f"{skill.name}-v{version.version_number}.zip"
-        return self._stored_archive(tenant_id=tenant_id, tool_file_id=tool_file_id, filename=filename)
-
-    @classmethod
-    def _stored_archive(cls, *, tenant_id: str, tool_file_id: str, filename: str) -> PublishedSkillArchive:
-        return PublishedSkillArchive(
-            filename=filename,
-            mime_type=_ZIP_MIME_TYPE,
-            payload=cls._load_tool_file_bytes(tenant_id=tenant_id, file_id=tool_file_id),
-        )
-
-    def list_runtime_agent_skills(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        include_draft: bool = False,
-        config_snapshot_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """Keep the runtime and Workflow publication callers on their existing transaction.
-
-        Use the same detached selection and archive resolution as Agent assets.
-        An enclosing Workflow publication owns its session and must see staged bindings.
-        """
-        selection = WorkspaceSkillSelection(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            include_draft=include_draft,
-            config_snapshot_id=config_snapshot_id,
-        )
-        with self._session_scope() as session:
-            sources = read_workspace_skill_sources(session, selection)
-        return [
-            skill.as_config_item()
-            for skill, _ in resolve_workspace_skills(sources, load_archive=storage.load_once, codec=self)
-        ]
-
-    @classmethod
-    def read_legacy_identity(cls, payload: bytes) -> SkillIdentity | None:
-        """Recover the published identity from the supplied archive, or None for unavailable metadata."""
-        try:
-            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-                cls._validate_archive_limits(archive)
-                content = archive.read(_SKILL_MD).decode("utf-8")
-            frontmatter = cls._parse_frontmatter(content)
-        except (OSError, UnicodeDecodeError, ValueError, KeyError, zipfile.BadZipFile, SkillManagementServiceError):
-            return None
-
-        name = frontmatter.get("name")
-        if not isinstance(name, str) or not name:
-            return None
-        description = frontmatter.get("description")
-        return SkillIdentity(
-            name,
-            cls._display_name_from_frontmatter(metadata=frontmatter, name=name),
-            description if isinstance(description, str) else "",
-        )
-
-    @classmethod
-    def normalize_published_archive(cls, archive_bytes: bytes, identity: SkillIdentity) -> bytes:
-        """Align a readable runtime archive with its published identity, leaving invalid bytes unchanged."""
-        name, display_name, description = identity.name, identity.display_name, identity.description
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-                cls._validate_archive_limits(archive)
-                skill_md = archive.read(_SKILL_MD).decode("utf-8")
-                frontmatter_match = _FRONTMATTER_RE.match(skill_md)
-                if frontmatter_match is None:
-                    return archive_bytes
-                frontmatter = cls._parse_frontmatter(skill_md)
-                current_name = frontmatter.get("name")
-                current_description = frontmatter.get("description")
-                current_display_name = cls._display_name_from_frontmatter(metadata=frontmatter, name=str(current_name))
-                if current_name == name and current_description == description and current_display_name == display_name:
-                    return archive_bytes
-
-                metadata = frontmatter.get("metadata")
-                if not isinstance(metadata, dict):
-                    metadata = {}
-                frontmatter["name"] = name
-                frontmatter["description"] = description
-                metadata["display-name"] = display_name
-                frontmatter["metadata"] = metadata
-                serialized_frontmatter = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False).rstrip()
-                normalized_skill_md = (
-                    f"---\n{serialized_frontmatter}\n---\n\n"
-                    f"{skill_md[frontmatter_match.end() :].lstrip(chr(10) + chr(13))}"
-                )
-
-                output = io.BytesIO()
-                with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as normalized_archive:
-                    for info in archive.infolist():
-                        payload = (
-                            normalized_skill_md.encode("utf-8") if info.filename == _SKILL_MD else archive.read(info)
-                        )
-                        normalized_archive.writestr(info.filename, payload)
-                return output.getvalue()
-        except (OSError, UnicodeDecodeError, ValueError, KeyError, zipfile.BadZipFile, SkillManagementServiceError):
-            return archive_bytes
+            return skill_with_files(session, tenant_id=tenant_id, skill_id=skill_id)
 
     def replace_agent_bindings(
         self,
@@ -2630,104 +2179,6 @@ class SkillManagementService:
                 details={"names": conflicts},
             )
 
-    def list_agent_bindings(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-    ) -> dict[str, Any]:
-        with self._session_scope() as session:
-            rows = list(
-                session.execute(
-                    select(AgentSkillBinding, Skill, SkillVersion)
-                    .join(Skill, Skill.id == AgentSkillBinding.skill_id)
-                    .outerjoin(SkillVersion, SkillVersion.id == Skill.latest_published_version_id)
-                    .where(
-                        AgentSkillBinding.tenant_id == tenant_id,
-                        AgentSkillBinding.agent_id == agent_id,
-                        Skill.tenant_id == tenant_id,
-                    )
-                    .order_by(AgentSkillBinding.priority, AgentSkillBinding.created_at, AgentSkillBinding.id)
-                )
-            )
-            skill_ids = [skill.id for _binding, skill, _version in rows]
-            file_stats = self._draft_file_stats(session, skill_ids=skill_ids)
-            tags_by_skill_id = self._skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=skill_ids)
-            return {
-                "agent_id": agent_id,
-                "skill_ids": skill_ids,
-                "data": [
-                    self._serialize_agent_binding_skill(
-                        binding=binding,
-                        skill=skill,
-                        tags=tags_by_skill_id.get(skill.id, []),
-                        version=version,
-                        file_stat=file_stats.get(skill.id, (0, None)),
-                    )
-                    for binding, skill, version in rows
-                ],
-            }
-
-    def list_skill_references(self, *, tenant_id: str, skill_id: str) -> dict[str, Any]:
-        """Return direct Skill consumers for the editor Referenced by panel."""
-        with self._session_scope() as session:
-            skill = self._require_skill(session, tenant_id=tenant_id, skill_id=skill_id)
-            binding_rows = list(
-                session.execute(
-                    select(AgentSkillBinding, Agent)
-                    .join(Agent, Agent.id == AgentSkillBinding.agent_id)
-                    .where(
-                        AgentSkillBinding.tenant_id == tenant_id,
-                        AgentSkillBinding.skill_id == skill.id,
-                        Agent.tenant_id == tenant_id,
-                    )
-                    .order_by(Agent.name)
-                )
-            )
-            agent_ids = [agent.id for _binding, agent in binding_rows]
-            workflow_refs = self._workflow_agent_node_references_by_agent_id(
-                session,
-                tenant_id=tenant_id,
-                agent_ids=agent_ids,
-            )
-
-            references: list[dict[str, Any]] = []
-            for _binding, agent in binding_rows:
-                node_refs = workflow_refs.get(agent.id)
-                if agent.source == AgentSource.WORKFLOW or agent.scope == AgentScope.WORKFLOW_ONLY:
-                    if node_refs:
-                        references.append(node_refs[0])
-                        continue
-                else:
-                    references.append(
-                        {
-                            "type": "agent",
-                            "agent_id": agent.id,
-                            "agent_icon": agent.icon,
-                            "agent_icon_background": agent.icon_background,
-                            "agent_icon_type": agent.icon_type,
-                            "name": agent.name,
-                            "display_name": agent.name,
-                        }
-                    )
-                    if node_refs:
-                        references.append(node_refs[0])
-                    continue
-
-                references.append(
-                    {
-                        "type": "agent",
-                        "agent_id": agent.id,
-                        "agent_icon": agent.icon,
-                        "agent_icon_background": agent.icon_background,
-                        "agent_icon_type": agent.icon_type,
-                        "name": agent.name,
-                        "display_name": agent.name,
-                    }
-                )
-            references.sort(key=lambda item: (0 if item["type"] == "agent" else 1, str(item["display_name"])))
-            return {"data": references}
-
     @classmethod
     def _check_draft_file_candidate(
         cls,
@@ -2811,7 +2262,7 @@ class SkillManagementService:
             "errors": [error] if error else [],
             "extension": extension or "",
             "filename": filename,
-            "mime_type": item.mime_type or cls._guess_mime_type(path),
+            "mime_type": item.mime_type or guess_mime_type(path),
             "path": path,
             "size": item.size,
         }
@@ -2822,127 +2273,6 @@ class SkillManagementService:
             return None
         suffix = posixpath.splitext(filename)[1]
         return suffix or None
-
-    @staticmethod
-    def _serialize_skill(
-        skill: Skill,
-        *,
-        tags: list[str],
-        reference_count: int | None = None,
-        accounts: dict[str, Account] | None = None,
-    ) -> dict[str, Any]:
-        accounts = accounts or {}
-        created_by_account = accounts.get(skill.created_by or "")
-        updated_by_account = accounts.get(skill.updated_by or "")
-        latest_published_version_number: int | None = None
-        latest_published_at: int | None = None
-        session = object_session(skill)
-        if reference_count is None:
-            reference_count = (
-                SkillManagementService._reference_counts(session, tenant_id=skill.tenant_id, skill_ids=[skill.id]).get(
-                    skill.id, 0
-                )
-                if session is not None
-                else 0
-            )
-        if session is not None and skill.latest_published_version_id is not None:
-            latest_version = session.get(SkillVersion, skill.latest_published_version_id)
-            if latest_version is not None:
-                latest_published_version_number = latest_version.version_number
-                latest_published_at = int(latest_version.created_at.timestamp())
-
-        return {
-            "id": skill.id,
-            "name": skill.name,
-            "display_name": skill.display_name,
-            "icon": skill.icon,
-            "description": skill.description,
-            "tags": tags,
-            "name_manually_edited": skill.name_manually_edited,
-            "visibility": skill.visibility,
-            "latest_published_version_id": skill.latest_published_version_id,
-            "latest_published_version_number": latest_published_version_number,
-            "latest_published_at": latest_published_at,
-            "reference_count": reference_count,
-            "created_by": skill.created_by,
-            "created_by_name": created_by_account.name if created_by_account else None,
-            "updated_by": skill.updated_by,
-            "updated_by_name": updated_by_account.name if updated_by_account else None,
-            "created_at": int(skill.created_at.timestamp()),
-            "updated_at": int(skill.updated_at.timestamp()),
-        }
-
-    @staticmethod
-    def _accounts_by_id(session, *, account_ids: list[str]) -> dict[str, Account]:
-        unique_account_ids = list(dict.fromkeys(account_ids))
-        if not unique_account_ids:
-            return {}
-        accounts = session.scalars(select(Account).where(Account.id.in_(unique_account_ids)))
-        return {account.id: account for account in accounts}
-
-    @classmethod
-    def _skill_accounts(cls, session, *, skill: Skill) -> dict[str, Account]:
-        return cls._accounts_by_id(
-            session,
-            account_ids=[account_id for account_id in (skill.created_by, skill.updated_by) if account_id],
-        )
-
-    @staticmethod
-    def _skill_tags_by_id(session, *, tenant_id: str, skill_ids: list[str]) -> dict[str, list[str]]:
-        if not skill_ids:
-            return {}
-        tags_by_skill_id: dict[str, list[str]] = {skill_id: [] for skill_id in skill_ids}
-        rows = session.execute(
-            select(TagBinding.target_id, Tag.name)
-            .join(Tag, Tag.id == TagBinding.tag_id)
-            .where(
-                TagBinding.tenant_id == tenant_id,
-                TagBinding.target_id.in_(skill_ids),
-                Tag.tenant_id == tenant_id,
-                Tag.type == TagType.SKILL,
-            )
-            .order_by(TagBinding.created_at, TagBinding.id)
-        )
-        for skill_id, tag_name in rows:
-            tags_by_skill_id.setdefault(skill_id, []).append(tag_name)
-        return tags_by_skill_id
-
-    @staticmethod
-    def _serialize_file(file: SkillDraftFile) -> dict[str, Any]:
-        return {
-            "id": file.id,
-            "path": file.path,
-            "kind": file.kind.value,
-            "storage": file.storage.value if file.storage is not None else None,
-            "mime_type": file.mime_type,
-            "content": file.content_text if file.storage == SkillFileStorage.TEXT else None,
-            "tool_file_id": file.tool_file_id,
-            "size": file.size,
-            "hash": file.hash,
-        }
-
-    @staticmethod
-    def _serialize_version(
-        version: SkillVersion,
-        *,
-        accounts: dict[str, Account] | None = None,
-        latest_version_id: str | None = None,
-    ) -> dict[str, Any]:
-        accounts = accounts or {}
-        published_by_account = accounts.get(version.published_by or "")
-        return {
-            "id": version.id,
-            "skill_id": version.skill_id,
-            "version_number": version.version_number,
-            "version_name": version.version_name,
-            "publish_note": version.publish_note,
-            "hash_code": version.hash_code,
-            "archive_size": version.archive_size,
-            "published_by": version.published_by,
-            "published_by_name": published_by_account.name if published_by_account else None,
-            "is_latest": latest_version_id == version.id,
-            "created_at": int(version.created_at.timestamp()),
-        }
 
     @staticmethod
     def _assistant_authoring_stage(
@@ -3093,10 +2423,10 @@ class SkillManagementService:
 
         display_name = suggested_display_name or name.replace("-", " ").title()
         try:
-            frontmatter = cls._parse_frontmatter(content)
+            frontmatter = parse_frontmatter(content)
         except SkillManagementServiceError:
             body = "" if content.strip() == _EMPTY_SKILL_DRAFT_CONTENT.strip() else content.strip()
-            return cls._build_skill_md(
+            return build_skill_md(
                 name=name,
                 description=skill.description,
                 display_name=display_name,
@@ -3111,7 +2441,7 @@ class SkillManagementService:
         serialized = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False).rstrip()
         frontmatter_match = _FRONTMATTER_RE.match(content)
         if frontmatter_match is None:
-            return cls._build_skill_md(
+            return build_skill_md(
                 name=name,
                 description=skill.description,
                 display_name=display_name,
@@ -3129,13 +2459,13 @@ class SkillManagementService:
         candidate_content: str,
     ) -> str:
         try:
-            frontmatter = cls._parse_frontmatter(candidate_content)
+            frontmatter = parse_frontmatter(candidate_content)
         except SkillManagementServiceError:
             return current_content
         description = frontmatter.get("description")
         if not isinstance(description, str) or not description.strip():
             return current_content
-        return cls._build_skill_md(
+        return build_skill_md(
             name=skill.name,
             description=description.strip()[:_MAX_SKILL_DESCRIPTION_LENGTH],
             display_name=skill.display_name,
@@ -3154,7 +2484,7 @@ class SkillManagementService:
             frontmatter_match = _FRONTMATTER_RE.match(candidate_content)
             if frontmatter_match is None:
                 return current_content
-            frontmatter = cls._parse_frontmatter(candidate_content)
+            frontmatter = parse_frontmatter(candidate_content)
         except SkillManagementServiceError:
             return current_content
 
@@ -3206,7 +2536,7 @@ class SkillManagementService:
         sections: list[str] = []
         remaining = _MAX_ASSISTANT_ATTACHMENT_CHARS
         for attachment in attachments:
-            mime_type = attachment.mime_type or SkillManagementService._guess_mime_type(attachment.name)
+            mime_type = attachment.mime_type or guess_mime_type(attachment.name)
             header = f"--- {attachment.name} ({mime_type}, {attachment.size or 0} bytes) ---\n"
             if remaining <= len(header):
                 break
@@ -3248,20 +2578,6 @@ class SkillManagementService:
         return "\n\n".join(sections)
 
     @staticmethod
-    def _normalize_tags(tags: list[str]) -> list[str]:
-        normalized: list[str] = []
-        seen: set[str] = set()
-        for tag in tags:
-            value = tag.strip()[:_MAX_TAG_LENGTH]
-            key = value.casefold()
-            if value and key not in seen:
-                normalized.append(value)
-                seen.add(key)
-        if len(normalized) > _MAX_TAGS:
-            raise SkillManagementServiceError("too_many_tags", "skill supports at most 5 tags")
-        return normalized
-
-    @staticmethod
     def _sync_skill_tag_bindings(
         session: Session,
         *,
@@ -3270,7 +2586,7 @@ class SkillManagementService:
         skill_id: str,
         tags: list[str],
     ) -> None:
-        normalized_tags = SkillManagementService._normalize_tags(tags)
+        normalized_tags = normalize_tags(tags)
         replace_skill_tag_bindings(
             session,
             workspace_id=tenant_id,
@@ -3278,143 +2594,6 @@ class SkillManagementService:
             skill_id=skill_id,
             names=normalized_tags,
         )
-
-    @staticmethod
-    def _require_skill(session, *, tenant_id: str, skill_id: str) -> Skill:
-        skill = session.scalar(select(Skill).where(Skill.tenant_id == tenant_id, Skill.id == skill_id))
-        if skill is None:
-            raise SkillManagementServiceError(SkillServiceErrorCode.SKILL_NOT_FOUND, "skill not found", status_code=404)
-        return skill
-
-    @staticmethod
-    def _reference_counts(session, *, tenant_id: str, skill_ids: list[str]) -> dict[str, int]:
-        if not skill_ids:
-            return {}
-        rows = session.execute(
-            select(AgentSkillBinding.skill_id, func.count())
-            .where(AgentSkillBinding.tenant_id == tenant_id, AgentSkillBinding.skill_id.in_(skill_ids))
-            .group_by(AgentSkillBinding.skill_id)
-        )
-        return dict(rows.all())
-
-    @staticmethod
-    def _draft_file_stats(session, *, skill_ids: list[str]) -> dict[str, tuple[int, datetime | None]]:
-        if not skill_ids:
-            return {}
-        rows = session.execute(
-            select(SkillDraftFile.skill_id, func.count(), func.max(SkillDraftFile.updated_at))
-            .where(SkillDraftFile.skill_id.in_(skill_ids), SkillDraftFile.kind == SkillFileKind.FILE)
-            .group_by(SkillDraftFile.skill_id)
-        )
-        return {
-            skill_id: (file_count, latest_draft_updated_at) for skill_id, file_count, latest_draft_updated_at in rows
-        }
-
-    @classmethod
-    def _serialize_agent_binding_skill(
-        cls,
-        *,
-        binding: AgentSkillBinding,
-        skill: Skill,
-        tags: list[str],
-        version: SkillVersion | None,
-        file_stat: tuple[int, datetime | None],
-    ) -> dict[str, Any]:
-        file_count, latest_draft_updated_at = file_stat
-        latest_published_at = int(version.created_at.timestamp()) if version is not None else None
-        has_unpublished_draft = (
-            version is None
-            or latest_draft_updated_at is None
-            or latest_draft_updated_at.replace(tzinfo=None) > version.created_at.replace(tzinfo=None)
-        )
-        if version is None:
-            name = skill.name
-            display_name = skill.display_name
-            description = skill.description
-        else:
-            manifest = version.manifest
-            identity = SkillIdentity.from_manifest(
-                name=manifest.name, display_name=manifest.display_name, description=manifest.description
-            )
-            if identity is None:
-                try:
-                    payload = cls._load_tool_file_bytes(tenant_id=skill.tenant_id, file_id=version.archive_tool_file_id)
-                except SkillManagementServiceError:
-                    identity = None
-                else:
-                    identity = cls.read_legacy_identity(payload)
-            identity = identity or SkillIdentity(skill.name, skill.display_name, skill.description)
-            name, display_name, description = identity.name, identity.display_name, identity.description
-        return {
-            "id": skill.id,
-            "priority": binding.priority,
-            "name": name,
-            "display_name": display_name,
-            "icon": skill.icon,
-            "description": description,
-            "tags": tags,
-            "status": "draft" if has_unpublished_draft else "published",
-            "file_count": file_count,
-            "latest_published_version_id": skill.latest_published_version_id,
-            "latest_published_at": latest_published_at,
-            "updated_at": int(skill.updated_at.timestamp()),
-        }
-
-    @staticmethod
-    def _workflow_agent_node_references_by_agent_id(
-        session,
-        *,
-        tenant_id: str,
-        agent_ids: list[str],
-    ) -> dict[str, list[dict[str, Any]]]:
-        if not agent_ids:
-            return {}
-        rows = list(
-            session.execute(
-                select(WorkflowAgentNodeBinding, Agent, App)
-                .join(Agent, Agent.id == WorkflowAgentNodeBinding.agent_id)
-                .join(App, App.id == WorkflowAgentNodeBinding.app_id)
-                .where(
-                    WorkflowAgentNodeBinding.tenant_id == tenant_id,
-                    WorkflowAgentNodeBinding.agent_id.in_(agent_ids),
-                    WorkflowAgentNodeBinding.binding_type.in_(
-                        [WorkflowAgentBindingType.INLINE_AGENT, WorkflowAgentBindingType.ROSTER_AGENT]
-                    ),
-                    Agent.tenant_id == tenant_id,
-                    App.tenant_id == tenant_id,
-                )
-                .order_by(App.name.asc(), Agent.name.asc(), WorkflowAgentNodeBinding.node_id.asc())
-            )
-        )
-        references: dict[str, list[dict[str, Any]]] = {}
-        seen: set[tuple[str, str, str, str]] = set()
-        for binding, agent, app in rows:
-            key = (agent.id, binding.app_id, binding.workflow_id, binding.node_id)
-            if key in seen:
-                continue
-            seen.add(key)
-            node_name = agent.name or binding.node_id
-            references.setdefault(agent.id, []).append(
-                {
-                    "type": "workflow_agent_node",
-                    "agent_id": agent.id,
-                    "agent_icon": agent.icon,
-                    "agent_icon_background": agent.icon_background,
-                    "agent_icon_type": agent.icon_type,
-                    "app_id": binding.app_id,
-                    "name": node_name,
-                    "display_name": f"{node_name} ({app.name})",
-                    "workflow_id": binding.workflow_id,
-                    "workflow_name": app.name,
-                    "workflow_icon": app.icon,
-                    "workflow_icon_background": app.icon_background,
-                    "workflow_icon_type": app.icon_type,
-                    "workflow_version": binding.workflow_version,
-                    "node_id": binding.node_id,
-                    "node_name": node_name,
-                }
-            )
-        return references
 
     @staticmethod
     def _check_expected_updated_at(skill: Skill, expected_updated_at: int | None) -> None:
@@ -3447,17 +2626,6 @@ class SkillManagementService:
                 "skill name already exists",
                 details={SkillErrorDetail.SKILL_ID: taken_id},
             )
-
-    @staticmethod
-    def _require_version(session, *, skill_id: str, version_id: str) -> SkillVersion:
-        version = session.scalar(
-            select(SkillVersion).where(SkillVersion.skill_id == skill_id, SkillVersion.id == version_id)
-        )
-        if version is None:
-            raise SkillManagementServiceError(
-                SkillServiceErrorCode.SKILL_VERSION_NOT_FOUND, "skill version not found", status_code=404
-            )
-        return version
 
     @staticmethod
     def _generate_version_hash_code(*, skill_id: str, version_number: int, archive_digest: str) -> str:
@@ -3562,41 +2730,9 @@ class SkillManagementService:
                 details={"name": name},
             )
 
-    @staticmethod
-    def _normalize_newlines(content: str) -> str:
-        """Normalize Windows/Mac newlines so SKILL.md frontmatter parsing is stable."""
-        return content.replace("\r\n", "\n").replace("\r", "\n")
-
-    @classmethod
-    def _parse_frontmatter(cls, content: str) -> dict[str, Any]:
-        content = cls._normalize_newlines(content)
-        match = _FRONTMATTER_RE.match(content)
-        if match is None:
-            return {}
-        try:
-            payload = yaml.safe_load(match.group(1)) or {}
-        except yaml.YAMLError as exc:
-            line = None
-            if isinstance(exc, MarkedYAMLError) and exc.problem_mark is not None:
-                line = exc.problem_mark.line + 2
-            raise SkillManagementServiceError(
-                "invalid_skill_md",
-                f"SKILL.md frontmatter YAML is invalid: {exc}",
-                details={"path": _SKILL_MD, "line": line},
-            ) from exc
-        if not isinstance(payload, dict):
-            raise SkillManagementServiceError("invalid_skill_md", "SKILL.md frontmatter must be a mapping")
-        if not all(isinstance(key, str) for key in payload):
-            raise SkillManagementServiceError(
-                "invalid_skill_md",
-                "SKILL.md frontmatter keys must be strings",
-                details={"path": _SKILL_MD},
-            )
-        return payload
-
     @classmethod
     def _frontmatter_field_line(cls, content: str, field: str) -> int:
-        match = _FRONTMATTER_RE.match(cls._normalize_newlines(content))
+        match = _FRONTMATTER_RE.match(normalize_newlines(content))
         if match is None:
             return 2
         frontmatter_start_line = 2
@@ -3644,15 +2780,6 @@ class SkillManagementService:
             ) from exc
 
     @staticmethod
-    def _display_name_from_frontmatter(*, metadata: dict[str, Any], name: str) -> str:
-        custom_metadata = metadata.get("metadata")
-        if isinstance(custom_metadata, dict):
-            display_name = custom_metadata.get("display-name") or custom_metadata.get("display_name")
-            if isinstance(display_name, str) and display_name.strip():
-                return display_name.strip()[:128]
-        return " ".join(part.capitalize() for part in name.split("-"))[:128]
-
-    @staticmethod
     def _display_name_override_from_frontmatter(metadata: dict[str, Any]) -> str | None:
         custom_metadata = metadata.get("metadata")
         if not isinstance(custom_metadata, dict):
@@ -3670,7 +2797,7 @@ class SkillManagementService:
         parsed_frontmatter: dict[str, Any] | None = None,
         validated_name: str | None = None,
     ) -> None:
-        frontmatter = parsed_frontmatter or self._parse_frontmatter(content)
+        frontmatter = parsed_frontmatter or parse_frontmatter(content)
         name = validated_name or self._require_frontmatter_name(frontmatter, content=content)
         if name != skill.name:
             skill.name_manually_edited = True
@@ -3679,26 +2806,6 @@ class SkillManagementService:
         display_name = self._display_name_from_draft_skill_md(frontmatter=frontmatter, content=content)
         if display_name is not None:
             skill.display_name = display_name
-
-    @staticmethod
-    def _guess_mime_type(path: str) -> str:
-        return mimetypes.guess_type(path)[0] or "application/octet-stream"
-
-    @staticmethod
-    def _decode_text_payload(path: str, payload: bytes) -> str | None:
-        mime_type = SkillManagementService._guess_mime_type(path)
-        text_extensions = (".md", ".py", ".js", ".json", ".yaml", ".yml", ".csv", ".txt")
-        if mime_type.startswith("text/") or path.endswith(text_extensions):
-            try:
-                return payload.decode("utf-8")
-            except UnicodeDecodeError:
-                return None
-        if b"\x00" in payload[:1024]:
-            return None
-        try:
-            return payload.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
 
     @staticmethod
     def _strip_single_root(paths: list[str]) -> dict[str, str]:
@@ -3726,7 +2833,7 @@ class SkillManagementService:
         max_bytes = max_skill_archive_bytes()
         if len(content) > max_bytes:
             raise SkillManagementServiceError(
-                SkillServiceErrorCode.ARCHIVE_TOO_LARGE, f"skill archive is over {_size_text(max_bytes)}"
+                SkillServiceErrorCode.ARCHIVE_TOO_LARGE, f"skill archive is over {size_text(max_bytes)}"
             )
         contents = cls._read_skill_archive(archive_bytes=content)
         return _SkillPackage(
@@ -3741,7 +2848,7 @@ class SkillManagementService:
             with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                 infos = [
                     info
-                    for info in cls._validate_archive_limits(archive)
+                    for info in skill_archive_codec().validate_archive_limits(archive)
                     if not is_os_junk(normalize_skill_file_path(info.filename.strip("/")))
                 ]
                 raw_paths = [normalize_skill_file_path(info.filename.strip("/")) for info in infos]
@@ -3760,12 +2867,12 @@ class SkillManagementService:
                         entries.append(SkillDraftTreeItemPayload(path=path, kind=SkillFileKind.DIRECTORY))
                         continue
                     payload = archive.read(info)
-                    text = cls._decode_text_payload(path, payload)
+                    text = decode_text_payload(path, payload)
                     if path == _SKILL_MD:
                         if text is None:
                             raise SkillManagementServiceError("invalid_skill_md", "SKILL.md must be UTF-8 text")
-                        text = cls._normalize_newlines(text)
-                        metadata = cls._parse_frontmatter(text)
+                        text = normalize_newlines(text)
+                        metadata = parse_frontmatter(text)
                         skill_md_content = text
                     if text is None:
                         entries.append(_BinaryArchiveEntry(path=path, payload=payload))
@@ -3774,7 +2881,7 @@ class SkillManagementService:
                         SkillDraftTreeItemPayload(
                             path=path,
                             storage=SkillFileStorage.TEXT,
-                            mime_type=cls._guess_mime_type(path),
+                            mime_type=guess_mime_type(path),
                             content=text,
                         )
                     )
@@ -3798,7 +2905,7 @@ class SkillManagementService:
     ) -> SkillDraftTreeItemPayload:
         digest = hashlib.sha256(entry.payload).hexdigest()
         size = len(entry.payload)
-        mime_type = self._guess_mime_type(entry.path)
+        mime_type = guess_mime_type(entry.path)
         tool_file_id = self._reusable_tool_file_id(uploads, digest=digest, size=size)
         if tool_file_id is None:
             tool_file = self._tool_files.create_file_by_raw(
@@ -3830,10 +2937,12 @@ class SkillManagementService:
                 return candidate_id
         return None
 
-    @classmethod
-    def _stored_tool_file_digest(cls, *, tenant_id: str, tool_file_id: str) -> str | None:
+    @staticmethod
+    def _stored_tool_file_digest(*, tenant_id: str, tool_file_id: str) -> str | None:
         try:
-            payload = cls._load_draft_tool_file_bytes(tenant_id=tenant_id, file_id=tool_file_id)
+            payload = SkillFiles(session_factory.create_session, storage.load_once)(
+                draft=True, tenant_id=tenant_id, file_id=tool_file_id
+            )
         except Exception:
             # Reuse is only an optimization; an unreadable candidate means storing a fresh copy.
             logger.warning("Skill draft tool file %s could not be read for reuse", tool_file_id, exc_info=True)
@@ -3920,84 +3029,6 @@ class SkillManagementService:
         except Exception:
             logger.exception("Failed to delete tool files stored by a failed skill archive request: %s", tool_file_ids)
 
-    def _version_files_from_archive_bytes(self, archive_bytes: bytes) -> list[dict[str, Any]]:
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-                infos = self._validate_archive_limits(archive)
-                files: list[dict[str, Any]] = []
-                for info in sorted(infos, key=lambda item: item.filename):
-                    if info.is_dir():
-                        continue
-                    path = normalize_skill_file_path(info.filename.strip("/"))
-                    payload = archive.read(info)
-                    mime_type = self._guess_mime_type(path)
-                    content = self._decode_text_payload(path, payload)
-                    files.append(
-                        {
-                            "id": None,
-                            "path": path,
-                            "kind": SkillFileKind.FILE.value,
-                            "storage": SkillFileStorage.TEXT.value
-                            if content is not None
-                            else SkillFileStorage.TOOL_FILE.value,
-                            "mime_type": mime_type,
-                            "content": content,
-                            "tool_file_id": None,
-                            "size": len(payload),
-                            "hash": hashlib.sha256(payload).hexdigest(),
-                        }
-                    )
-                return files
-        except zipfile.BadZipFile as exc:
-            raise SkillManagementServiceError("invalid_skill_package", "skill package must be a valid zip") from exc
-
-    def _file_content_from_archive_bytes(self, archive_bytes: bytes, *, path: str) -> SkillFileContent:
-        try:
-            with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-                infos = self._validate_archive_limits(archive)
-                for info in infos:
-                    if info.is_dir():
-                        continue
-                    archive_path = normalize_skill_file_path(info.filename.strip("/"))
-                    if archive_path != path:
-                        continue
-                    payload = archive.read(info)
-                    mime_type = self._guess_mime_type(path)
-                    return SkillFileContent(
-                        filename=path.rsplit("/", 1)[-1],
-                        path=path,
-                        mime_type=mime_type,
-                        payload=payload,
-                        content=self._decode_text_payload(path, payload),
-                        size=len(payload),
-                        hash=hashlib.sha256(payload).hexdigest(),
-                    )
-        except zipfile.BadZipFile as exc:
-            raise SkillManagementServiceError("invalid_skill_package", "skill package must be a valid zip") from exc
-        raise SkillManagementServiceError("skill_file_not_found", "skill file was not found", status_code=404)
-
-    @staticmethod
-    def _validate_archive_limits(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
-        """Validate ZIP metadata before any member is decompressed or persisted."""
-        infos = archive.infolist()
-        if len(infos) > dify_config.SKILL_PACKAGE_MAX_ENTRIES:
-            raise _too_many_files_error()
-
-        total_uncompressed = 0
-        for info in infos:
-            if info.file_size < 0 or info.compress_size < 0:
-                raise SkillManagementServiceError("invalid_skill_package", "skill package has invalid ZIP metadata")
-
-            total_uncompressed += info.file_size
-            if total_uncompressed > dify_config.SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES:
-                raise _skill_too_large_error()
-
-            if info.is_dir() or info.file_size == 0:
-                continue
-            if info.compress_size == 0:
-                raise SkillManagementServiceError("invalid_skill_package", "skill package has invalid ZIP metadata")
-        return infos
-
     @staticmethod
     def _draft_payload_items_from_rows(files: list[SkillDraftFile]) -> list[SkillDraftTreeItemPayload]:
         return [
@@ -4025,7 +3056,7 @@ class SkillManagementService:
                 path=payload.path,
                 kind=SkillFileKind.FILE,
                 storage=SkillFileStorage.TEXT,
-                mime_type=payload.mime_type or self._guess_mime_type(payload.path),
+                mime_type=payload.mime_type or guess_mime_type(payload.path),
                 content=payload.content or "",
             )
             return list(items_by_path.values())
@@ -4035,7 +3066,7 @@ class SkillManagementService:
                 path=payload.path,
                 kind=SkillFileKind.FILE,
                 storage=SkillFileStorage.TOOL_FILE,
-                mime_type=payload.mime_type or self._guess_mime_type(payload.path),
+                mime_type=payload.mime_type or guess_mime_type(payload.path),
                 tool_file_id=payload.tool_file_id,
                 size=payload.size,
                 hash=payload.hash,
@@ -4100,13 +3131,6 @@ class SkillManagementService:
             raise SkillManagementServiceError("skill_file_not_found", "skill draft file was not found", status_code=404)
         return [item for item in items if item.path != path and not item.path.startswith(prefix)]
 
-    def _load_version_archive(self, *, tenant_id: str, version_id: str) -> bytes:
-        with self._session_scope() as session:
-            version = session.get(SkillVersion, version_id)
-            if version is None:
-                raise SkillManagementServiceError("skill_version_not_found", "skill version not found", status_code=404)
-            return self._load_tool_file_bytes(tenant_id=tenant_id, file_id=version.archive_tool_file_id)
-
     def _build_draft_rows_from_tree(
         self,
         *,
@@ -4130,7 +3154,7 @@ class SkillManagementService:
             skill_md_content = self._normalize_untitled_draft_skill_md_name(skill=skill, content=skill_md_content)
             entries_by_path[_SKILL_MD] = skill_md.model_copy(update={"content": skill_md_content})
         if strict_frontmatter:
-            frontmatter = self._parse_frontmatter(skill_md_content)
+            frontmatter = parse_frontmatter(skill_md_content)
             frontmatter_name = self._require_frontmatter_name(frontmatter, content=skill_md_content)
             if sync_frontmatter_name:
                 self._sync_skill_metadata_from_skill_md(
@@ -4171,7 +3195,7 @@ class SkillManagementService:
                 parent = posixpath.dirname(parent)
 
         if len(entries_by_path) > dify_config.SKILL_PACKAGE_MAX_ENTRIES:
-            raise _too_many_files_error()
+            raise skill_archive_codec().too_many_files_error()
 
         rows: list[SkillDraftFile] = []
         total_size = 0
@@ -4181,7 +3205,7 @@ class SkillManagementService:
             file_hash = item.hash
             if item.kind == SkillFileKind.FILE and item.storage == SkillFileStorage.TEXT:
                 if item.path == _SKILL_MD and strict_frontmatter:
-                    content_text = self._sync_skill_md_text(skill, content_text or "")
+                    content_text = sync_skill_md_text(skill, content_text or "")
                 content_bytes = (content_text or "").encode("utf-8")
                 file_size = len(content_bytes)
                 file_hash = hashlib.sha256(content_bytes).hexdigest()
@@ -4204,7 +3228,7 @@ class SkillManagementService:
             )
 
         if total_size > dify_config.SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES:
-            raise _skill_too_large_error()
+            raise skill_archive_codec().skill_too_large_error()
         return rows
 
     def _sync_skill_metadata_from_draft_skill_md(self, *, skill: Skill, content: str) -> None:
@@ -4214,7 +3238,7 @@ class SkillManagementService:
         is editing. Strict validation still runs on import and publish.
         """
         try:
-            frontmatter = self._parse_frontmatter(content)
+            frontmatter = parse_frontmatter(content)
         except SkillManagementServiceError:
             return
         name = frontmatter.get("name")
@@ -4265,7 +3289,7 @@ class SkillManagementService:
             return content
 
         try:
-            frontmatter = self._parse_frontmatter(content)
+            frontmatter = parse_frontmatter(content)
         except SkillManagementServiceError:
             return content
 
@@ -4374,13 +3398,11 @@ class SkillManagementService:
         match = _FRONTMATTER_RE.match(content)
         if match is None:
             content = (
-                self._build_skill_md(
-                    name=skill.name, description=skill.description, display_name=skill.display_name, body=""
-                )
+                build_skill_md(name=skill.name, description=skill.description, display_name=skill.display_name, body="")
                 + content
             )
         else:
-            frontmatter = self._parse_frontmatter(content)
+            frontmatter = parse_frontmatter(content)
             metadata = frontmatter.get("metadata")
             if not isinstance(metadata, dict):
                 metadata = {}
@@ -4392,20 +3414,6 @@ class SkillManagementService:
         file.size = len(content.encode("utf-8"))
         file.hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
 
-    def _sync_skill_md_text(self, skill: Skill, content: str) -> str:
-        body = _FRONTMATTER_RE.sub("", content, count=1)
-        metadata = self._parse_frontmatter(content)
-        custom_metadata = metadata.get("metadata")
-        if not isinstance(custom_metadata, dict):
-            custom_metadata = {}
-        return self._build_skill_md(
-            name=skill.name,
-            description=skill.description,
-            display_name=skill.display_name,
-            body=body,
-            custom_metadata=custom_metadata,
-        )
-
     def _sync_skill_md_text_file(self, session, *, skill: Skill) -> None:
         file = session.scalar(
             select(SkillDraftFile).where(
@@ -4415,7 +3423,7 @@ class SkillManagementService:
         )
         if file is None or file.content_text is None:
             return
-        file.content_text = self._sync_skill_md_text(skill, file.content_text)
+        file.content_text = sync_skill_md_text(skill, file.content_text)
         file.size = len(file.content_text.encode("utf-8"))
         file.hash = hashlib.sha256(file.content_text.encode("utf-8")).hexdigest()
 
@@ -4424,7 +3432,7 @@ class SkillManagementService:
         if is_untitled_draft:
             return _EMPTY_SKILL_DRAFT_CONTENT
 
-        return self._build_skill_md(
+        return build_skill_md(
             name=skill.name,
             description=skill.description,
             display_name=skill.display_name,
@@ -4432,95 +3440,9 @@ class SkillManagementService:
         )
 
     @staticmethod
-    def _build_skill_md(
-        *,
-        name: str,
-        description: str,
-        display_name: str,
-        body: str,
-        custom_metadata: dict[str, Any] | None = None,
-    ) -> str:
-        metadata = {
-            **(custom_metadata or {}),
-            "display-name": display_name,
-        }
-        frontmatter = yaml.safe_dump(
-            {
-                "name": name,
-                "description": description,
-                "metadata": metadata,
-            },
-            allow_unicode=True,
-            sort_keys=False,
-        )
-        return f"---\n{frontmatter}---\n{body.lstrip()}"
-
-    def _build_archive_from_draft(
-        self,
-        *,
-        skill: Skill,
-        files: list[SkillDraftFile],
-    ) -> tuple[bytes, SkillVersionManifest]:
-        file_entries = [file for file in files if file.kind == SkillFileKind.FILE]
-        if not any(file.path == _SKILL_MD and file.storage == SkillFileStorage.TEXT for file in file_entries):
-            raise SkillManagementServiceError("missing_skill_md", "skill must contain SKILL.md")
-        self._enforce_total_size(file_entries)
-        output = io.BytesIO()
-        manifest_files: list[SkillVersionManifestFile] = []
-        with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for file in sorted(files, key=lambda item: item.path):
-                if file.kind == SkillFileKind.DIRECTORY:
-                    archive.writestr(f"{file.path.rstrip('/')}/", b"")
-                    continue
-                if file.storage == SkillFileStorage.TEXT:
-                    if file.content_text is None:
-                        raise SkillManagementServiceError("invalid_skill_file", "text draft file is missing content")
-                    if file.path == _SKILL_MD:
-                        payload = self._sync_skill_md_text(skill, file.content_text).encode("utf-8")
-                    else:
-                        payload = file.content_text.encode("utf-8")
-                elif file.storage == SkillFileStorage.TOOL_FILE and file.tool_file_id is not None:
-                    payload = self._load_draft_tool_file_bytes(tenant_id=skill.tenant_id, file_id=file.tool_file_id)
-                else:
-                    raise SkillManagementServiceError("invalid_skill_file", "draft file storage is invalid")
-                archive.writestr(file.path, payload)
-                manifest_files.append(
-                    SkillVersionManifestFile(
-                        path=file.path,
-                        mime_type=file.mime_type,
-                        size=len(payload),
-                        hash=hashlib.sha256(payload).hexdigest(),
-                    )
-                )
-        archive_bytes = output.getvalue()
-        return archive_bytes, SkillVersionManifest(files=manifest_files)
-
-    @staticmethod
-    def _enforce_total_size(files: list[SkillDraftFile]) -> None:
-        total = sum(file.size or 0 for file in {file.path: file for file in files}.values())
-        if total > dify_config.SKILL_PACKAGE_MAX_UNCOMPRESSED_BYTES:
-            raise _skill_too_large_error()
-
-    @staticmethod
-    def _load_tool_file_bytes(*, tenant_id: str, file_id: str) -> bytes:
-        with session_factory.create_session() as session:
-            tool_file = session.scalar(select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id))
-            if tool_file is None:
-                raise SkillManagementServiceError("skill_archive_missing", "skill archive is missing", status_code=404)
-            file_key = tool_file.file_key
-        try:
-            return storage.load_once(file_key)
-        except (OSError, SQLAlchemyError) as exc:
-            raise SkillManagementServiceError(
-                "skill_archive_missing",
-                "skill archive is missing",
-                status_code=404,
-            ) from exc
-
-    @staticmethod
     def _load_assistant_tool_file_bytes(*, tenant_id: str, file_id: str) -> bytes:
         try:
-            return SkillManagementService._load_tool_file_bytes(tenant_id=tenant_id, file_id=file_id)
+            return SkillFiles(session_factory.create_session, storage.load_once)(tenant_id=tenant_id, file_id=file_id)
         except SkillManagementServiceError as exc:
             raise SkillManagementServiceError(
                 "skill_assistant_attachment_missing",
@@ -4902,7 +3824,7 @@ class SkillManagementService:
     ) -> list[ImagePromptMessageContent]:
         contents: list[ImagePromptMessageContent] = []
         for attachment in attachments:
-            mime_type = attachment.mime_type or cls._guess_mime_type(attachment.name)
+            mime_type = attachment.mime_type or guess_mime_type(attachment.name)
             if not mime_type.startswith("image/"):
                 continue
 
@@ -4921,30 +3843,8 @@ class SkillManagementService:
             )
         return contents
 
-    @staticmethod
-    def _load_draft_tool_file_bytes(*, tenant_id: str, file_id: str) -> bytes:
-        with session_factory.create_session() as session:
-            tool_file = session.scalar(select(ToolFile).where(ToolFile.tenant_id == tenant_id, ToolFile.id == file_id))
-            if tool_file is None:
-                raise SkillManagementServiceError(
-                    "skill_file_payload_missing",
-                    "skill file payload is missing",
-                    status_code=404,
-                )
-            file_key = tool_file.file_key
-        try:
-            return storage.load_once(file_key)
-        except (OSError, SQLAlchemyError) as exc:
-            raise SkillManagementServiceError(
-                "skill_file_payload_missing",
-                "skill file payload is missing",
-                status_code=404,
-            ) from exc
-
 
 __all__ = [
-    "DraftSkillArchive",
-    "PublishedSkillArchive",
     "SkillAssistAttachmentPayload",
     "SkillAssistHistoryMessagePayload",
     "SkillAssistMessagePayload",
@@ -4954,17 +3854,13 @@ __all__ = [
     "SkillDraftFileOperationPayload",
     "SkillDraftTreeItemPayload",
     "SkillDraftTreePayload",
-    "SkillErrorDetail",
     "SkillImportPayload",
     "SkillManagementService",
-    "SkillManagementServiceError",
     "SkillMetadataPayload",
     "SkillPublishPayload",
     "SkillRestorePayload",
-    "SkillServiceErrorCode",
     "SkillVersionUpdatePayload",
     "max_skill_archive_bytes",
-    "normalize_skill_file_path",
     "validate_skill_description",
     "validate_skill_name",
 ]

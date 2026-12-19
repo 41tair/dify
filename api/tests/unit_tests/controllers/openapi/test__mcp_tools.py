@@ -45,7 +45,8 @@ from controllers.openapi.auth.spec import Effect
 from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSubmitApi
 from controllers.openapi.transfers import PREPARE_UPLOAD_OP
 from core.mcp import types as mcp_types
-from services.skill_management_service import PublishedSkillArchive, SkillManagementService
+from services.skills.contracts import SkillArchive
+from services.skills.reads import SkillReads
 from tests.unit_tests.controllers.openapi.conftest import ADMITTED_TOKEN, AdmittedWorld
 from tests.unit_tests.controllers.openapi.test_transfers import (
     _HOST,
@@ -714,10 +715,10 @@ def test_a_file_result_reaches_the_agent_as_json(
 ) -> None:
     config_overrides(ENABLE_SKILL=True)
 
-    def export_draft_archive(_service: SkillManagementService, **_kwargs: object) -> PublishedSkillArchive:
-        return PublishedSkillArchive(filename="skill.zip", mime_type="application/zip", payload=_SKILL_ZIP)
+    def export_archive(_service: SkillReads, **_kwargs: object) -> SkillArchive:
+        return SkillArchive(filename="skill.zip", mime_type="application/zip", payload=_SKILL_ZIP)
 
-    monkeypatch.setattr(SkillManagementService, "export_draft_archive", export_draft_archive)
+    monkeypatch.setattr(SkillReads, "export_archive", export_archive)
 
     with openapi_app.test_request_context(base_url=_HOST):
         result = _run(
