@@ -2,12 +2,17 @@
 
 from uuid import uuid4
 
-from sqlalchemy import String, delete, or_, select
+from sqlalchemy import String, delete, func, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
-from constants.resource_access_token import TOKEN_PREFIX, ResourceAccessTokenResourceType
+from constants.resource_access_token import (
+    TOKEN_PREFIX,
+    VISIBLE_PREFIX_LENGTH,
+    VISIBLE_SUFFIX_LENGTH,
+    ResourceAccessTokenResourceType,
+)
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models.account import Tenant, TenantStatus
@@ -93,11 +98,19 @@ class ResourceAccessTokenRepository:
     def _keyword_filter(keyword: str) -> ColumnElement[bool]:
         from libs.helper import escape_like_pattern
 
+        # Accept a known full credential, but match fragments only against the visible label.
+        token = ResourceAccessToken.token
+        masked = (
+            func.substr(token, 1, VISIBLE_PREFIX_LENGTH, type_=String)
+            + "..."
+            + func.substr(token, func.length(token) - VISIBLE_SUFFIX_LENGTH + 1)
+        )
         pattern = f"%{escape_like_pattern(keyword[:100])}%"
         return or_(
             ResourceAccessToken.name.ilike(pattern, escape="\\"),
             ResourceAccessToken.track_id.ilike(pattern, escape="\\"),
-            ResourceAccessToken.token.ilike(pattern, escape="\\"),
+            token == keyword,
+            masked.ilike(pattern, escape="\\"),
             App.name.ilike(pattern, escape="\\"),
             Dataset.name.ilike(pattern, escape="\\"),
         )

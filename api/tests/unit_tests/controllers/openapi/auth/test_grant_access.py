@@ -290,7 +290,6 @@ def test_a_write_refused_for_its_grant_spends_no_knowledge_rate_limit(
 def secret_ops(
     member_of_two: Flask,
     sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
     account_application_services: ApplicationServices,
 ) -> Flask:
     """A chat app and a workflow app in the first workspace; the ops answer from the real services."""
@@ -300,8 +299,7 @@ def secret_ops(
     assert exported is not None
     exported.app_model_config_id = config.id
     sqlite_session.commit()
-    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs", "human_input_form", "workflow_events"):
-        monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
+    member_of_two.extensions["application_services"] = account_application_services
     return member_of_two
 
 
