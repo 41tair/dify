@@ -8,6 +8,8 @@ from domain.human_input_v2.values import ContactId, TenantId
 from services.human_input_v2.contact_contracts import (
     Contact,
     ContactDetails,
+    ContactError,
+    ContactErrorCode,
     ContactIMBindingRepository,
     ContactQuery,
     ContactRepository,
@@ -93,14 +95,18 @@ class ContactManagementService:
         contacts = self._contacts.get_contacts_by_ids(tenant_id, distinct_ids)
         contacts_by_id = {contact.id: contact for contact in contacts}
         if len(contacts_by_id) != len(distinct_ids):
-            raise ValueError("one or more Contacts are unavailable")
+            raise ContactError(ContactErrorCode.INVALID_OWNER, "one or more Contacts are unavailable")
         for contact_id in distinct_ids:
             contact = contacts_by_id[contact_id]
             if contact.type is ContactType.WORKSPACE:
-                raise ValueError("workspace Contacts must be removed through membership management")
+                raise ContactError(
+                    ContactErrorCode.INVALID_OWNER, "workspace Contacts must be removed through membership management"
+                )
             if contact.type is ContactType.PLATFORM:
                 if delete_platform is None:
-                    raise ValueError("Platform Contacts require the Enterprise Contact capability")
+                    raise ContactError(
+                        ContactErrorCode.INVALID_OWNER, "Platform Contacts require the Enterprise Contact capability"
+                    )
                 delete_platform(tenant_id, contact.id)
                 continue
             if contact.email is None:

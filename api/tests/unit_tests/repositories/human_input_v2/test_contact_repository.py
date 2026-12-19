@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from domain.human_input_v2.values import AccountId, ContactId, TenantId
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.enums import CreatorUserRole
 from models.human_input_v2 import (
     ContactSubjectType,
     HumanInputContactIdentity,
@@ -570,6 +571,41 @@ def test_membership_takes_precedence_over_platform_visibility(
     assert beta is not None
     assert beta.id == contact_repository_context.contact_ids.platform_beta
     assert beta.type is beta_type
+
+
+@pytest.mark.parametrize("invalid", ["foreign", "end_user", "document", "missing"])
+def test_external_avatar_rejected_on_assignment_and_hidden_on_read(
+    contact_repository_context: _RepositoryContext, invalid: str
+) -> None:
+    avatar_id = "00000000-0000-0000-0000-000000000899"
+    contact_id = contact_repository_context.contact_ids.external_shared
+    with contact_repository_context.sessions.begin() as session:
+        if invalid != "missing":
+            session.add(
+                make_upload_file(
+                    file_id=avatar_id,
+                    tenant_id=str(_TENANT_B if invalid == "foreign" else _TENANT_A),
+                    created_by_role=CreatorUserRole.END_USER if invalid == "end_user" else CreatorUserRole.ACCOUNT,
+                    extension="txt" if invalid == "document" else "png",
+                    mime_type="text/plain" if invalid == "document" else "image/png",
+                )
+            )
+        session.flush()
+        repository = SQLAlchemyContactRepository(session)
+        with pytest.raises(ContactError) as caught:
+            repository.save_external_contact(
+                _TENANT_A, ExternalContact(contact_id, "Contact", "user@example.com", avatar_id, _NOW)
+            )
+        assert caught.value.code is ContactErrorCode.NOT_FOUND
+
+        session.get_one(HumanInputExternalContactProfile, contact_id).avatar_file_id = avatar_id
+        session.flush()
+        contact = repository.get_contacts_by_id(_TENANT_A, contact_id)
+        assert contact is not None
+        assert contact.avatar_file_id is None
+        locked = repository.lock_external_contact(_TENANT_A, contact_id)
+        assert locked is not None
+        assert locked.avatar_file_id is None
 
 
 def test_account_contact_avatar_projection_rejects_unowned_or_unsafe_legacy_values(

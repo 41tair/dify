@@ -555,8 +555,6 @@ class WorkspaceContactsRemoveApi(Resource):
             )
         except ContactError as error:
             _raise_contact_error(error)
-        except ValueError as error:
-            abort(HTTPStatus.UNPROCESSABLE_ENTITY, str(error))
         return dump_response(RemoveContactsResponse, {"removed_contact_ids": removed_ids})
 
 
