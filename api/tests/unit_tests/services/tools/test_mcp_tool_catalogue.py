@@ -14,7 +14,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete, insert, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import sessionmaker
 
+from adapters.tools.mcp_provider import MCPProviderRuntime
 from core.tools.tool_manager import ToolManager
 from core.workflow.generator.tool_catalogue import (
     ToolCatalogueEntry,
@@ -104,8 +106,8 @@ def add_provider(
 
 @pytest.fixture
 def inventory(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> Engine:
-    from core.entities.mcp_provider import MCPProviderEntity
-    from services.tools.mcp_tools_manage_service import MCPToolManageService
+    from adapters.mcp_providers import MCPRemote
+    from clients.mcp.provider import MCPProviderEntity
 
     bind_database(monkeypatch, sqlite_engine)
     install_fake_daemon(monkeypatch, FakeToolDaemon())
@@ -117,8 +119,8 @@ def inventory(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> Engine:
 
     for name in ("decrypt_server_url", "decrypt_headers", "decrypt_credentials", "retrieve_tokens"):
         monkeypatch.setattr(MCPProviderEntity, name, forbidden)
-    monkeypatch.setattr(MCPToolManageService, "list_provider_tools", forbidden)
-    monkeypatch.setattr(ToolManager, "get_mcp_provider_controller", forbidden)
+    monkeypatch.setattr(MCPRemote, "tools", forbidden)
+    monkeypatch.setattr(MCPProviderRuntime, "controller", forbidden)
     return sqlite_engine
 
 
@@ -286,8 +288,8 @@ def test_bound_mcp_graph_uses_native_tool_adapter_and_end_returns_transport_outp
     import time
     from typing import Self
 
-    import core.tools.mcp_tool.tool as mcp_module
-    from core.entities.mcp_provider import MCPProviderEntity
+    import adapters.tools.mcp_tool as mcp_module
+    from clients.mcp.provider import MCPProviderEntity
     from core.workflow.node_factory import DifyNodeFactory
     from extensions import ext_database
     from graphon.enums import WorkflowNodeExecutionStatus
@@ -471,7 +473,7 @@ def native_inventory(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_native_identity_collision_keeps_selected_mcp_binding_and_provider(native_inventory: Engine) -> None:
-    from core.tools.mcp_tool.tool import MCPTool
+    from adapters.tools.mcp_tool import MCPTool
     from enums.tool import ToolProviderType
     from services.dify_builder.agent.build import _installed_tool_refs, bind_resources
     from services.workflow_generation.runner import WorkflowGenerator, _find_planned_tool_entry
@@ -538,7 +540,7 @@ def test_colliding_untyped_lookup_refuses_and_routed_catalogue_retains_native_ty
 
 
 def test_valid_mcp_sibling_reaches_native_resolver_with_boolean_property_schema(native_inventory: Engine) -> None:
-    from core.tools.mcp_tool.tool import MCPTool
+    from adapters.tools.mcp_tool import MCPTool
     from enums.tool import ToolProviderType
     from services.dify_builder.agent.build import bind_resources
 
@@ -557,7 +559,7 @@ def test_valid_mcp_sibling_reaches_native_resolver_with_boolean_property_schema(
     assert native.entity.identity.name == ACTION
     assert native.entity.output_schema == OUTPUT
     with pytest.raises(ValueError, match="not found"):
-        ToolManager.get_mcp_provider_controller(TENANT_ID, SERVER).get_tool("other_action")
+        MCPProviderRuntime(sessionmaker(native_inventory)).controller(TENANT_ID, SERVER).get_tool("other_action")
 
 
 def test_collision_namespaced_pinning_and_explicit_type_remain_authoritative(native_inventory: Engine) -> None:

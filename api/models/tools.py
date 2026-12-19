@@ -23,7 +23,7 @@ from .model import Account, App, Tenant
 from .types import EnumText, LongText, StringUUID
 
 if TYPE_CHECKING:
-    from core.entities.mcp_provider import MCPProviderEntity
+    from clients.mcp.provider import MCPProviderEntity
 
 
 # system level tool oauth client params (client_id, client_secret, etc.)
@@ -369,7 +369,7 @@ class MCPToolProvider(TypeBase):
 
     def to_entity(self) -> MCPProviderEntity:
         """Convert to domain entity"""
-        from core.entities.mcp_provider import MCPProviderEntity
+        from clients.mcp.provider import MCPProviderEntity
 
         return MCPProviderEntity.from_db_model(self)
 

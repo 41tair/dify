@@ -10,11 +10,14 @@ from typing import cast
 from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.mcp_providers import MCPRemote
 from adapters.trigger.client import PluginTriggerClient
 from adapters.webapp.parameters import app_parameter_limits
+from clients.mcp.provider import MCPProviderEntity
 from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.schemas.schema_manager import SchemaManager
+from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition
 from extensions.application_services.account import AccountServices, build_account_services, build_console_login_handoff
@@ -174,6 +177,7 @@ from repositories.saved_message_repository import SQLAlchemySavedMessageReposito
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
 from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourStateRepository
 from repositories.tag_repository import TagRepository
+from repositories.tools.mcp_providers import MCPProviders
 from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
@@ -354,6 +358,7 @@ from services.system_feature_service import SystemFeatureService
 from services.tag_application_service import TagApplicationService
 from services.tool_file_download_service import ToolFileDownloadService
 from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.mcp_providers import MCPProviderService
 from services.tools.tools_manage_service import ToolCommonService
 from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
@@ -438,6 +443,7 @@ class ApplicationServices:
     credential_queries: CredentialQuery
     tool_providers: ToolCommonService
     api_tools: Callable[[str | None], ApiToolManageService]
+    mcp_providers: MCPProviderService[MCPProviderEntity, ToolProviderApiEntity]
     builtin_tools: BuiltinTools
     runtime_credentials: RuntimeCredentialService
     model_catalog: ModelCatalogService
@@ -953,6 +959,12 @@ def build_application_services(
         credential_queries=credential_queries,
         tool_providers=build_tool_providers(database_client),
         api_tools=partial(build_api_tools, database_client),
+        mcp_providers=MCPProviderService(
+            providers=MCPProviders(database_client),
+            remote=MCPRemote(),
+            forwarding_enabled=FeatureService.is_mcp_identity_forwarding_enabled,
+            callback_url=f"{dify_config.CONSOLE_WEB_URL}/oauth-callback",
+        ),
         builtin_tools=build_builtin_tools(database_client=database_client, queries=credential_queries, redis=redis),
         agent_file_requests=inner_api.agent_files,
         agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),

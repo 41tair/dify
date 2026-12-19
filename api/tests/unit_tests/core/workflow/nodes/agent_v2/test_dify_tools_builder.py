@@ -24,7 +24,6 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolsBuilder,
     WorkflowAgentDifyToolsBuildError,
     _list_provider_tool_names,
-    _resolve_mcp_provider_id,
 )
 from enums.tool import ToolProviderType
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulToolsConfig
@@ -1462,34 +1461,6 @@ def test_list_provider_tool_names_raises_when_workflow_provider_is_missing(
             provider_type=ToolProviderType.WORKFLOW,
             provider_id="00000000-0000-0000-0000-000000000000",
         )
-
-
-def test_resolve_mcp_provider_id_reads_persisted_provider(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-):
-    """Both persisted reference forms resolve to the server identifier through the injected maker."""
-    provider = _persist_mcp_provider(sqlite_session, tenant_id="tenant-1", server_identifier="mcp-server-1")
-
-    by_id = _resolve_mcp_provider_id(
-        session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id=provider.id
-    )
-    by_identifier = _resolve_mcp_provider_id(
-        session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id="mcp-server-1"
-    )
-
-    assert by_id == "mcp-server-1"
-    assert by_identifier == "mcp-server-1"
-
-
-def test_resolve_mcp_provider_id_raises_for_unknown_or_foreign_provider(
-    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
-):
-    provider = _persist_mcp_provider(sqlite_session, tenant_id="tenant-2", server_identifier="mcp-server-2")
-
-    with pytest.raises(ToolProviderNotFoundError, match="mcp provider"):
-        _resolve_mcp_provider_id(session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id="unknown")
-    with pytest.raises(ToolProviderNotFoundError, match="mcp provider"):
-        _resolve_mcp_provider_id(session_maker=sqlite_session_factory, tenant_id="tenant-1", provider_id=provider.id)
 
 
 @pytest.mark.usefixtures("unbound_session_factory")

@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 from clients.mcp.auth_client import MCPClientWithAuthRetry
 from clients.mcp.error import MCPAuthError, MCPConnectionError
 from clients.mcp.mcp_client import MCPClient, MCPToolArguments, MCPTransportCall
+from clients.mcp.provider import MCPProviderEntity
 from clients.mcp.session.client_session import ClientSession
-from core.entities.mcp_provider import MCPProviderEntity
 from runtime_contracts.mcp.types import (
     CallToolResult,
     ErrorData,
@@ -643,10 +643,12 @@ class TestMCPClientWithAuthRetry:
         assert client.authorization_code == "initial-code"
         assert client._has_retried is False
 
-    @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
+    @patch("clients.mcp.auth.auth_flow.auth")
+    @patch("repositories.tools.mcp_providers.MCPProviderStore")
     def test_handle_auth_error_success(
         self,
         mock_service_class: MagicMock,
+        mock_exchange: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         provider: MCPProviderEntity,
         monkeypatch: pytest.MonkeyPatch,
@@ -676,7 +678,8 @@ class TestMCPClientWithAuthRetry:
         assert service_session.in_transaction() is False
 
         # Verify service calls - error.resource_metadata_url and error.scope_hint are parsed from header
-        mock_service.auth_with_actions.assert_called_once_with(
+        mock_service.execute_auth_actions.assert_called_once_with(mock_exchange.return_value)
+        mock_exchange.assert_called_once_with(
             provider,
             "test-code",
             resource_metadata_url="http://meta",
@@ -712,10 +715,12 @@ class TestMCPClientWithAuthRetry:
 
         assert exc_info.value == error
 
-    @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
+    @patch("clients.mcp.auth.auth_flow.auth")
+    @patch("repositories.tools.mcp_providers.MCPProviderStore")
     def test_handle_auth_error_no_token(
         self,
         mock_service_class: MagicMock,
+        mock_exchange: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
@@ -733,11 +738,14 @@ class TestMCPClientWithAuthRetry:
             auth_client._handle_auth_error(error)
 
         assert "Authentication failed - no token received" in str(exc_info.value)
+        mock_exchange.assert_called_once()
 
-    @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
+    @patch("clients.mcp.auth.auth_flow.auth")
+    @patch("repositories.tools.mcp_providers.MCPProviderStore")
     def test_handle_auth_error_generic_exception(
         self,
         mock_service_class: MagicMock,
+        mock_exchange: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
@@ -753,7 +761,7 @@ class TestMCPClientWithAuthRetry:
             service_session = mock_service_class.call_args.kwargs["session"]
             service_session.execute(text("SELECT 1"))
 
-        service.auth_with_actions.side_effect = execute_statement
+        service.execute_auth_actions.side_effect = execute_statement
         event.listen(sqlite_engine, "before_cursor_execute", fail_statement)
 
         error = MCPAuthError("Auth failed")
@@ -765,19 +773,21 @@ class TestMCPClientWithAuthRetry:
             event.remove(sqlite_engine, "before_cursor_execute", fail_statement)
 
         assert "Authentication retry failed: DB error" in str(exc_info.value)
+        mock_exchange.assert_called_once()
 
-    @patch("services.tools.mcp_tools_manage_service.MCPToolManageService")
+    @patch("clients.mcp.auth.auth_flow.auth")
+    @patch("repositories.tools.mcp_providers.MCPProviderStore")
     def test_handle_auth_error_mcp_auth_error_propagation(
         self,
         mock_service_class: MagicMock,
+        mock_exchange: MagicMock,
         auth_client: MCPClientWithAuthRetry,
         monkeypatch: pytest.MonkeyPatch,
         sqlite_engine: Engine,
     ) -> None:
         """Test that MCPAuthError during refresh is propagated as is."""
         monkeypatch.setattr("clients.mcp.auth_client.db", SimpleNamespace(engine=sqlite_engine))
-        mock_service = mock_service_class.return_value
-        mock_service.auth_with_actions.side_effect = MCPAuthError("Refresh failed")
+        mock_exchange.side_effect = MCPAuthError("Refresh failed")
 
         error = MCPAuthError("Initial auth failed")
 
@@ -785,6 +795,7 @@ class TestMCPClientWithAuthRetry:
             auth_client._handle_auth_error(error)
 
         assert "Refresh failed" in str(exc_info.value)
+        mock_service_class.assert_not_called()
 
     def test_execute_with_retry_success_first_try(self, auth_client: MCPClientWithAuthRetry) -> None:
         """Test execution success on first try."""

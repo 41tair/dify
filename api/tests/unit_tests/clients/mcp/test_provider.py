@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.entities.mcp_provider import (
+from clients.mcp.provider import (
     DEFAULT_EXPIRES_IN,
     DEFAULT_TOKEN_TYPE,
     MCPProviderEntity,
@@ -158,7 +158,7 @@ def test_provider_icon_uses_signed_url_for_plain_path() -> None:
     entity = _build_mcp_provider_entity().model_copy(update={"icon": "icons/mcp.png"})
 
     with patch(
-        "core.entities.mcp_provider.file_helpers.get_signed_file_url",
+        "clients.mcp.provider.file_helpers.get_signed_file_url",
         return_value="https://signed.example.com/icons/mcp.png",
     ) as mock_get_signed_url:
         # Act
@@ -212,7 +212,7 @@ def test_retrieve_client_information_decrypts_nested_secret() -> None:
     credentials = {"client_information": {"client_id": "client-1", "encrypted_client_secret": "enc-secret"}}
 
     with patch.object(MCPProviderEntity, "decrypt_credentials", return_value=credentials):
-        with patch("core.entities.mcp_provider.encrypter.decrypt_token", return_value="plain-secret") as mock_decrypt:
+        with patch("clients.mcp.provider.encrypter.decrypt_token", return_value="plain-secret") as mock_decrypt:
             # Act
             client_info = entity.retrieve_client_information()
 
@@ -293,7 +293,7 @@ def test_masked_credentials_handles_nested_secret_fields() -> None:
     }
 
     with patch.object(MCPProviderEntity, "decrypt_credentials", return_value=credentials):
-        with patch("core.entities.mcp_provider.encrypter.decrypt_token", return_value="decrypted-secret"):
+        with patch("clients.mcp.provider.encrypter.decrypt_token", return_value="decrypted-secret"):
             # Act
             masked = entity.masked_credentials()
 
@@ -356,7 +356,7 @@ def test_decrypt_server_url_delegates_to_encrypter() -> None:
     # Arrange
     entity = _build_mcp_provider_entity()
 
-    with patch("core.entities.mcp_provider.encrypter.decrypt_token", return_value="https://api.example.com") as mock:
+    with patch("clients.mcp.provider.encrypter.decrypt_token", return_value="https://api.example.com") as mock:
         # Act
         decrypted = entity.decrypt_server_url()
 

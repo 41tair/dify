@@ -16,11 +16,16 @@ class TestToolCommonService:
         mock_manager.list_providers_from_api.return_value = [mock_provider1, mock_provider2]
 
         api_tools = MagicMock()
-        result = ToolCommonService(api_tools).list_tool_providers("tenant-1")
+        mcp_catalog = MagicMock()
+        result = ToolCommonService(api_tools, mcp_catalog).list_tool_providers("tenant-1")
 
         mock_manager.list_providers_from_api.assert_called_once_with(
-            "tenant-1", None, api_providers=api_tools.catalog_entries.return_value
+            "tenant-1",
+            None,
+            api_providers=api_tools.catalog_entries.return_value,
+            mcp_providers=mcp_catalog.return_value,
         )
+        mcp_catalog.assert_called_once_with("tenant-1")
         api_tools.catalog_entries.assert_called_once_with("tenant-1")
         assert mock_transform.repack_provider.call_count == 2
         assert result == [{"name": "provider1"}, {"name": "provider2"}]
@@ -32,10 +37,14 @@ class TestToolCommonService:
         mock_manager.list_providers_from_api.return_value = providers
 
         api_tools = MagicMock()
-        result = ToolCommonService(api_tools).list_tool_providers("tenant-1", typ="builtin")
+        mcp_catalog = MagicMock()
+        result = ToolCommonService(api_tools, mcp_catalog).list_tool_providers("tenant-1", typ="builtin")
 
-        mock_manager.list_providers_from_api.assert_called_once_with("tenant-1", "builtin", api_providers=[])
+        mock_manager.list_providers_from_api.assert_called_once_with(
+            "tenant-1", "builtin", api_providers=[], mcp_providers=[]
+        )
         api_tools.catalog_entries.assert_not_called()
+        mcp_catalog.assert_not_called()
         assert result == []
 
     @patch("services.tools.tools_manage_service.ToolTransformService")
@@ -44,7 +53,7 @@ class TestToolCommonService:
         providers: list[object] = []
         mock_manager.list_providers_from_api.return_value = providers
 
-        result = ToolCommonService(MagicMock()).list_tool_providers("t")
+        result = ToolCommonService(MagicMock(), MagicMock()).list_tool_providers("t")
 
         assert result == []
         mock_transform.repack_provider.assert_not_called()

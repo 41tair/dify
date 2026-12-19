@@ -3,34 +3,41 @@ import json
 import logging
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field
 from sqlalchemy import Select, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from clients.mcp.auth.auth_flow import auth
-from clients.mcp.auth_client import MCPClientWithAuthRetry
-from clients.mcp.entities import AuthActionType, AuthResult
-from clients.mcp.error import MCPAuthError, MCPError
-from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
+from clients.mcp.provider import MCPProviderEntity
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.utils.encryption import ProviderConfigEncrypter
 from models.tools import MCPToolProvider
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from runtime_contracts.mcp.provider import (
+    AuthActionType,
+    AuthResult,
+    IdentityMode,
+    MCPAuthentication,
+    MCPConfiguration,
+    ProviderUrlValidationData,
+    ReconnectResult,
+    ServerUrlValidationResult,
+)
+from runtime_contracts.mcp.types import OAuthTokens
 from runtime_contracts.mcp.types import Tool as MCPTool
+from services.tools.mcp_providers import ProviderInput, ProviderKey, ProviderNotFoundError
 from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
 
 # Constants
-UNCHANGED_SERVER_URL_PLACEHOLDER = "[__HIDDEN__]"
 CLIENT_NAME = "Dify"
 EMPTY_TOOLS_JSON = "[]"
 EMPTY_CREDENTIALS_JSON = "{}"
@@ -45,40 +52,8 @@ class OAuthDataType(StrEnum):
     MIXED = "mixed"
 
 
-class ReconnectResult(BaseModel):
-    """Result of reconnecting to an MCP provider"""
-
-    authed: bool = Field(description="Whether the provider is authenticated")
-    tools: str = Field(description="JSON string of tool list")
-    encrypted_credentials: str = Field(description="JSON string of encrypted credentials")
-
-
-class ServerUrlValidationResult(BaseModel):
-    """Result of server URL validation check"""
-
-    needs_validation: bool
-    validation_passed: bool = False
-    reconnect_result: ReconnectResult | None = None
-    encrypted_server_url: str | None = None
-    server_url_hash: str | None = None
-
-    @property
-    def should_update_server_url(self) -> bool:
-        """Check if server URL should be updated based on validation result"""
-        return self.needs_validation and self.validation_passed and self.reconnect_result is not None
-
-
-class ProviderUrlValidationData(BaseModel):
-    """Data required for URL validation, extracted from database to perform network operations outside of session"""
-
-    current_server_url_hash: str
-    headers: dict[str, str]
-    timeout: float | None
-    sse_read_timeout: float | None
-
-
-class MCPToolManageService:
-    """Service class for managing MCP tools and providers."""
+class MCPProviderStore:
+    """Tenant-scoped SQL operations shared with import and execution in their existing transaction."""
 
     def __init__(self, session: Session):
         self._session = session
@@ -103,7 +78,7 @@ class MCPToolManageService:
         try:
             uuid.UUID(provider_id)
         except (AttributeError, TypeError, ValueError) as caught_error:
-            raise ValueError("expected a valid UUID, but got: " + provider_id) from caught_error
+            raise ProviderNotFoundError("expected a valid UUID, but got: " + provider_id) from caught_error
 
         stmt = select(MCPToolProvider).where(MCPToolProvider.tenant_id == tenant_id, MCPToolProvider.id == provider_id)
         return self._scalar_one_provider(stmt)
@@ -130,7 +105,7 @@ class MCPToolManageService:
     def _scalar_one_provider(self, stmt: Select[tuple[MCPToolProvider]]) -> MCPToolProvider:
         provider = self._session.scalar(stmt)
         if not provider:
-            raise ValueError("MCP tool not found")
+            raise ProviderNotFoundError("MCP tool not found")
         return provider
 
     def get_provider_entity_by_id(self, *, provider_id: str, tenant_id: str) -> MCPProviderEntity:
@@ -245,8 +220,12 @@ class MCPToolManageService:
         self._session.add(mcp_tool)
         self._session.flush()
 
-        mcp_providers = ToolTransformService.mcp_provider_to_user_provider(mcp_tool)
-        return mcp_providers
+        return self.describe(mcp_tool)
+
+    def describe(self, provider: MCPToolProvider) -> ToolProviderApiEntity:
+        """Project a scoped row and its author without opening a global session."""
+        user = provider.load_user(self._session)
+        return ToolTransformService.mcp_provider_to_user_provider(provider, user_name=user.name if user else "")
 
     def update_provider(
         self,
@@ -263,7 +242,7 @@ class MCPToolManageService:
         configuration: MCPConfiguration,
         authentication: MCPAuthentication | None = None,
         validation_result: ServerUrlValidationResult | None = None,
-        identity_mode: IdentityMode = IdentityMode.OFF,
+        identity_mode: IdentityMode | None = IdentityMode.OFF,
     ) -> None:
         """
         Update an MCP provider.
@@ -333,10 +312,9 @@ class MCPToolManageService:
             if authentication and authentication.client_id:
                 mcp_provider.encrypted_credentials = self._process_credentials(authentication, mcp_provider, tenant_id)
 
-            # Update user-identity forwarding mode. The controller has already
-            # resolved "leave unchanged" and applied the Enterprise-edition gate,
-            # so this is always a concrete, vetted value.
-            mcp_provider.identity_mode = identity_mode
+            # Resolve omitted mode only on the locked row, after URL discovery.
+            if identity_mode is not None:
+                mcp_provider.identity_mode = identity_mode
 
             # Flush changes to database
             self._session.flush()
@@ -372,48 +350,11 @@ class MCPToolManageService:
         return [
             ToolTransformService.mcp_provider_to_user_provider(
                 provider,
-                user_name=user_name_map.get(provider.user_id),
+                user_name=user_name_map.get(provider.user_id, ""),
                 include_sensitive=include_sensitive,
             )
             for provider in mcp_providers
         ]
-
-    # ========== Tool Operations ==========
-
-    def list_provider_tools(self, *, tenant_id: str, provider_id: str) -> ToolProviderApiEntity:
-        """List tools from remote MCP server."""
-        # Load provider and convert to entity
-        db_provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-        provider_entity = db_provider.to_entity()
-
-        # Verify authentication
-        if not provider_entity.authed:
-            raise ValueError("Please auth the tool first")
-
-        # Prepare headers with auth token
-        headers = self._prepare_auth_headers(provider_entity)
-
-        # Retrieve tools from remote server
-        server_url = provider_entity.decrypt_server_url()
-        try:
-            tools = self._retrieve_remote_mcp_tools(server_url, headers, provider_entity)
-        except MCPError as e:
-            raise ValueError(f"Failed to connect to MCP server: {e}") from e
-
-        # Update database with retrieved tools (ensure description is a non-null string)
-        tools_payload = []
-        for tool in tools:
-            data = tool.model_dump()
-            if data.get("description") is None:
-                data["description"] = ""
-            tools_payload.append(data)
-        db_provider.tools = json.dumps(tools_payload)
-        db_provider.authed = True
-        db_provider.updated_at = datetime.now()
-        self._session.flush()
-
-        # Build API response
-        return self._build_tool_provider_response(db_provider, provider_entity, tools)
 
     # ========== OAuth and Credentials Operations ==========
 
@@ -429,7 +370,7 @@ class MCPToolManageService:
             credentials: Credentials to save
             authed: Whether provider is authenticated (None means keep current state)
         """
-        from core.tools.mcp_tool.provider import MCPToolProviderController
+        from adapters.tools.mcp_provider import MCPToolProviderController
 
         # Get provider from current session
         provider = self.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
@@ -550,30 +491,6 @@ class MCPToolManageService:
         # All headers are treated as secret
         return json.dumps(self._encrypt_dict_fields(headers, list(headers.keys()), tenant_id))
 
-    def _prepare_auth_headers(self, provider_entity: MCPProviderEntity) -> dict[str, str]:
-        """Prepare headers with OAuth token if available."""
-        headers = provider_entity.decrypt_headers()
-        tokens = provider_entity.retrieve_tokens()
-        if tokens:
-            headers["Authorization"] = f"{tokens.token_type.capitalize()} {tokens.access_token}"
-        return headers
-
-    def _retrieve_remote_mcp_tools(
-        self,
-        server_url: str,
-        headers: dict[str, str],
-        provider_entity: MCPProviderEntity,
-    ):
-        """Retrieve tools from remote MCP server."""
-        with MCPClientWithAuthRetry(
-            server_url=server_url,
-            headers=headers,
-            timeout=provider_entity.timeout,
-            sse_read_timeout=provider_entity.sse_read_timeout,
-            provider_entity=provider_entity,
-        ) as mcp_client:
-            return mcp_client.list_tools()
-
     _ACTION_TO_OAUTH: dict[AuthActionType, OAuthDataType] = {
         AuthActionType.SAVE_CLIENT_INFO: OAuthDataType.CLIENT_INFO,
         AuthActionType.SAVE_TOKENS: OAuthDataType.TOKENS,
@@ -593,43 +510,11 @@ class MCPToolManageService:
             The response from the auth result
         """
         for action in auth_result.actions:
-            if action.provider_id is None or action.tenant_id is None:
-                continue
-
             oauth_type = self._ACTION_TO_OAUTH.get(action.action_type)
-            if oauth_type is not None:
+            if oauth_type is not None and action.provider_id is not None and action.tenant_id is not None:
                 self.save_oauth_data(action.provider_id, action.tenant_id, action.data, oauth_type)
 
         return auth_result.response
-
-    def auth_with_actions(
-        self,
-        provider_entity: MCPProviderEntity,
-        authorization_code: str | None = None,
-        resource_metadata_url: str | None = None,
-        scope_hint: str | None = None,
-    ) -> dict[str, str]:
-        """
-        Perform authentication and execute all resulting actions.
-
-        This method is used by MCPClientWithAuthRetry for automatic re-authentication.
-
-        Args:
-            provider_entity: The MCP provider entity
-            authorization_code: Optional authorization code
-            resource_metadata_url: Optional Protected Resource Metadata URL from WWW-Authenticate
-            scope_hint: Optional scope hint from WWW-Authenticate header
-
-        Returns:
-            Response dictionary from auth result
-        """
-        auth_result = auth(
-            provider_entity,
-            authorization_code,
-            resource_metadata_url=resource_metadata_url,
-            scope_hint=scope_hint,
-        )
-        return self.execute_auth_actions(auth_result)
 
     def get_provider_for_url_validation(self, *, tenant_id: str, provider_id: str) -> ProviderUrlValidationData:
         """
@@ -647,130 +532,6 @@ class MCPToolManageService:
             timeout=provider_entity.timeout,
             sse_read_timeout=provider_entity.sse_read_timeout,
         )
-
-    @staticmethod
-    def validate_server_url_standalone(
-        *,
-        tenant_id: str,
-        new_server_url: str,
-        validation_data: ProviderUrlValidationData,
-    ) -> ServerUrlValidationResult:
-        """
-        Validate server URL change by attempting to connect to the new server.
-        This method performs network operations and MUST be called OUTSIDE of any database session
-        to avoid holding locks during network I/O.
-
-        Args:
-            tenant_id: Tenant ID for encryption
-            new_server_url: The new server URL to validate
-            validation_data: Provider data obtained from get_provider_for_url_validation
-
-        Returns:
-            ServerUrlValidationResult: Validation result with connection status and tools if successful
-        """
-        # Handle hidden/unchanged URL
-        if UNCHANGED_SERVER_URL_PLACEHOLDER in new_server_url:
-            return ServerUrlValidationResult(needs_validation=False)
-
-        # Validate URL format
-        parsed = urlparse(new_server_url)
-        if not all([parsed.scheme, parsed.netloc]) or parsed.scheme not in ["http", "https"]:
-            raise ValueError("Server URL is not valid.")
-
-        # Always encrypt and hash the URL
-        encrypted_server_url = encrypter.encrypt_token(tenant_id, new_server_url)
-        new_server_url_hash = hashlib.sha256(new_server_url.encode()).hexdigest()
-
-        # Check if URL is actually different
-        if new_server_url_hash == validation_data.current_server_url_hash:
-            # URL hasn't changed, but still return the encrypted data
-            return ServerUrlValidationResult(
-                needs_validation=False,
-                encrypted_server_url=encrypted_server_url,
-                server_url_hash=new_server_url_hash,
-            )
-
-        # Perform network validation - this is the expensive operation that should be outside session
-        reconnect_result = MCPToolManageService._reconnect_with_url(
-            server_url=new_server_url,
-            headers=validation_data.headers,
-            timeout=validation_data.timeout,
-            sse_read_timeout=validation_data.sse_read_timeout,
-        )
-        return ServerUrlValidationResult(
-            needs_validation=True,
-            validation_passed=True,
-            reconnect_result=reconnect_result,
-            encrypted_server_url=encrypted_server_url,
-            server_url_hash=new_server_url_hash,
-        )
-
-    @staticmethod
-    def reconnect_with_url(
-        *,
-        server_url: str,
-        headers: dict[str, str],
-        timeout: float | None,
-        sse_read_timeout: float | None,
-    ) -> ReconnectResult:
-        return MCPToolManageService._reconnect_with_url(
-            server_url=server_url,
-            headers=headers,
-            timeout=timeout,
-            sse_read_timeout=sse_read_timeout,
-        )
-
-    @staticmethod
-    def _reconnect_with_url(
-        *,
-        server_url: str,
-        headers: dict[str, str],
-        timeout: float | None,
-        sse_read_timeout: float | None,
-    ) -> ReconnectResult:
-        """
-        Attempt to connect to MCP server with given URL.
-        This is a static method that performs network I/O without database access.
-        """
-        from clients.mcp.mcp_client import MCPClient
-
-        try:
-            with MCPClient(
-                server_url=server_url,
-                headers=headers,
-                timeout=timeout,
-                sse_read_timeout=sse_read_timeout,
-            ) as mcp_client:
-                tools = mcp_client.list_tools()
-                # Ensure tool descriptions are non-null in payload
-                tools_payload = []
-                for t in tools:
-                    d = t.model_dump()
-                    if d.get("description") is None:
-                        d["description"] = ""
-                    tools_payload.append(d)
-                return ReconnectResult(
-                    authed=True,
-                    tools=json.dumps(tools_payload),
-                    encrypted_credentials=EMPTY_CREDENTIALS_JSON,
-                )
-        except MCPAuthError:
-            return ReconnectResult(authed=False, tools=EMPTY_TOOLS_JSON, encrypted_credentials=EMPTY_CREDENTIALS_JSON)
-        except MCPError as e:
-            raise ValueError(f"Failed to re-connect MCP server: {e}") from e
-
-    def _build_tool_provider_response(
-        self, db_provider: MCPToolProvider, provider_entity: MCPProviderEntity, tools: list[MCPTool]
-    ) -> ToolProviderApiEntity:
-        """Build API response for tool provider."""
-        user = db_provider.load_user(self._session)
-        user_name = user.name if user else None
-        response = provider_entity.to_api_response(
-            user_name=user_name,
-        )
-        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(db_provider, tools, user_name=user_name)
-        response["plugin_unique_identifier"] = provider_entity.server_identifier
-        return ToolProviderApiEntity(**response)
 
     def _handle_integrity_error(
         self, error: IntegrityError, name: str, server_url: str, server_identifier: str
@@ -897,3 +658,139 @@ class MCPToolManageService:
             secret_fields = ["encrypted_client_secret"]
         client_info = self._encrypt_dict_fields(credentials_data, secret_fields, tenant_id)
         return json.dumps({"client_information": client_info})
+
+
+@dataclass(frozen=True, slots=True)
+class MCPProviders:
+    """Each provider operation owns a bounded transaction. No mapped objects escape to discovery or OAuth."""
+
+    sessions: sessionmaker[Session]
+
+    def create(self, tenant_id: str, account_id: str, data: ProviderInput, mode: IdentityMode) -> ToolProviderApiEntity:
+        """Create in the caller workspace and flush encrypted configuration before projecting the response."""
+        with self.sessions.begin() as session:
+            return MCPProviderStore(session).create_provider(
+                tenant_id=tenant_id,
+                user_id=account_id,
+                name=data.name,
+                server_url=data.server_url,
+                icon=data.icon,
+                icon_type=data.icon_type,
+                icon_background=data.icon_background,
+                server_identifier=data.server_identifier,
+                configuration=data.configuration,
+                headers=data.headers,
+                authentication=data.authentication,
+                identity_mode=mode,
+            )
+
+    def discovery(self, key: ProviderKey, result: ReconnectResult) -> ToolProviderApiEntity:
+        """Apply the initial discovery result to the saved provider without replacing its credentials."""
+        with self.sessions.begin() as session:
+            store = MCPProviderStore(session)
+            provider = store.get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id)
+            provider.authed = result.authed
+            provider.tools = result.tools
+            return store.describe(provider)
+
+    def validation_data(self, key: ProviderKey) -> ProviderUrlValidationData:
+        """Read the workspace provider and detach only URL validation inputs."""
+        with self.sessions() as session:
+            return MCPProviderStore(session).get_provider_for_url_validation(
+                tenant_id=key.tenant_id, provider_id=key.provider_id
+            )
+
+    def update(
+        self, key: ProviderKey, data: ProviderInput, result: ServerUrlValidationResult, mode: IdentityMode | None
+    ) -> None:
+        """Apply validation to the locked provider. Keep the current mode when the caller cannot change it."""
+        with self.sessions.begin() as session:
+            MCPProviderStore(session).update_provider(
+                tenant_id=key.tenant_id,
+                provider_id=key.provider_id,
+                name=data.name,
+                server_url=data.server_url,
+                icon=data.icon,
+                icon_type=data.icon_type,
+                icon_background=data.icon_background,
+                server_identifier=data.server_identifier,
+                configuration=data.configuration,
+                headers=data.headers,
+                authentication=data.authentication,
+                identity_mode=mode,
+                validation_result=result,
+            )
+
+    def delete(self, key: ProviderKey) -> None:
+        """Delete the scoped provider in one transaction or fail with a missing provider."""
+        with self.sessions.begin() as session:
+            MCPProviderStore(session).delete_provider(tenant_id=key.tenant_id, provider_id=key.provider_id)
+
+    def describe(self, key: ProviderKey) -> ToolProviderApiEntity:
+        """Read and mask the scoped provider within one session."""
+        with self.sessions() as session:
+            store = MCPProviderStore(session)
+            return store.describe(store.get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id))
+
+    def list_providers(self, tenant_id: str) -> list[ToolProviderApiEntity]:
+        """Read the scoped catalogue and omit sensitive header and OAuth projections."""
+        with self.sessions() as session:
+            return MCPProviderStore(session).list_providers(tenant_id=tenant_id, include_sensitive=False)
+
+    def catalog_entries(self, tenant_id: str) -> list[ToolProviderApiEntity]:
+        """The mixed Console catalogue includes masked configuration, unlike the lightweight tools list."""
+        with self.sessions() as session:
+            return MCPProviderStore(session).list_providers(tenant_id=tenant_id, include_sensitive=True)
+
+    def snapshot(self, key: ProviderKey) -> MCPProviderEntity:
+        """Detach a scoped provider and its encrypted credentials before any remote call."""
+        with self.sessions() as session:
+            return MCPProviderStore(session).get_provider_entity_by_id(
+                tenant_id=key.tenant_id, provider_id=key.provider_id
+            )
+
+    def refresh(self, key: ProviderKey, provider: MCPProviderEntity, tools: list[MCPTool]) -> ToolProviderApiEntity:
+        """Publish retrieved tools only to the original authorized server. Preserve the Console refresh projection."""
+        with self.sessions.begin() as session:
+            row = MCPProviderStore(session).get_provider_by_id(tenant_id=key.tenant_id, provider_id=key.provider_id)
+            session.refresh(row, with_for_update=True)
+            if not row.authed or row.server_url != provider.server_url:
+                raise ValueError("Please auth the tool first")
+            row.tools = json.dumps([tool.model_dump() | {"description": tool.description or ""} for tool in tools])
+            row.updated_at = datetime.now()
+            session.flush()
+            user = row.load_user(session)
+            name = user.name if user else ""
+            response = provider.to_api_response(user_name=name)
+            response["tools"] = ToolTransformService.mcp_tool_to_user_tool(tools, user_name=name)
+            response["plugin_unique_identifier"] = provider.server_identifier
+            return ToolProviderApiEntity(**response)
+
+    def authorize(self, key: ProviderKey, provider: MCPProviderEntity, result: AuthResult | None) -> dict[str, str]:
+        """Persist a successful probe or all scoped OAuth actions atomically."""
+        with self.sessions.begin() as session:
+            store = MCPProviderStore(session)
+            if result is not None:
+                if any(
+                    (action.tenant_id is not None and action.tenant_id != key.tenant_id)
+                    or (action.provider_id is not None and action.provider_id != key.provider_id)
+                    for action in result.actions
+                ):
+                    raise ProviderNotFoundError("MCP tool not found")
+                return store.execute_auth_actions(result)
+            store.update_provider_credentials(
+                provider_id=key.provider_id, tenant_id=key.tenant_id, credentials=provider.credentials, authed=True
+            )
+            return {"result": "success"}
+
+    def clear(self, key: ProviderKey) -> None:
+        """Clear only the failed provider's credentials and tool cache in one transaction."""
+        with self.sessions.begin() as session:
+            MCPProviderStore(session).clear_provider_credentials(tenant_id=key.tenant_id, provider_id=key.provider_id)
+
+    def save_tokens(self, key: ProviderKey, tokens: OAuthTokens) -> None:
+        """Commit the exchanged tokens against the tenant and ID from trusted callback state."""
+        with self.sessions.begin() as session:
+            MCPProviderStore(session).save_oauth_data(
+                key.provider_id, key.tenant_id, tokens.model_dump(), OAuthDataType.TOKENS
+            )

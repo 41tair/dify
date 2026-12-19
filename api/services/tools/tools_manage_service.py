@@ -1,6 +1,7 @@
 import logging
+from collections.abc import Callable
 
-from core.tools.entities.api_entities import ToolProviderTypeApiLiteral
+from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
 from core.tools.tool_manager import ToolManager
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.tools_transform_service import ToolTransformService
@@ -9,8 +10,12 @@ logger = logging.getLogger(__name__)
 
 
 class ToolCommonService:
-    def __init__(self, api_tools: ApiToolManageService) -> None:
+    def __init__(
+        self, api_tools: ApiToolManageService, mcp_catalog: Callable[[str], list[ToolProviderApiEntity]]
+    ) -> None:
+        """Bind scoped readers for the mixed catalogue. Neither reader retains a session."""
         self._api_tools = api_tools
+        self._mcp_catalog = mcp_catalog
 
     def list_tool_providers(self, tenant_id: str, typ: ToolProviderTypeApiLiteral | None = None):
         """
@@ -19,7 +24,10 @@ class ToolCommonService:
         :return: the list of tool providers
         """
         api_providers = self._api_tools.catalog_entries(tenant_id) if not typ or typ == "api" else []
-        providers = ToolManager.list_providers_from_api(tenant_id, typ, api_providers=api_providers)
+        mcp_providers = self._mcp_catalog(tenant_id) if not typ or typ == "mcp" else []
+        providers = ToolManager.list_providers_from_api(
+            tenant_id, typ, api_providers=api_providers, mcp_providers=mcp_providers
+        )
 
         # add icon
         for provider in providers:

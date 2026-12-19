@@ -5961,3 +5961,43 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:mcp-provider-application]
+name = MCP provider management uses plain contracts and injected storage and discovery
+type = forbidden
+source_modules =
+    services.tools.mcp_providers
+    runtime_contracts.mcp.provider
+forbidden_modules =
+    adapters
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:mcp-provider-controllers]
+name = MCP provider endpoints keep credentials, SQL sessions and MCP clients behind application services
+type = forbidden
+source_modules =
+    controllers.common.mcp_providers
+    controllers.console.workspace.tool_providers
+    controllers.openapi.mcp_providers
+    controllers.openapi.tool_providers
+forbidden_modules =
+    adapters
+    clients
+    controllers.common.session
+    controllers.openapi.auth.context
+    core.db.session_factory
+    extensions.ext_database
+    models.tools
+    repositories
+    sqlalchemy
+allow_indirect_imports = True

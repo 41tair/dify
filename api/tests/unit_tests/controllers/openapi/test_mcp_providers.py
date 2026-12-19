@@ -1,28 +1,31 @@
-import uuid
-from collections.abc import Callable
+"""OpenAPI MCP management uses detached admissions and scoped persistence across remote calls."""
+
+from collections.abc import Callable, Iterator
 
 import pytest
-from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
+from sqlalchemy import Engine, event
+from sqlalchemy.orm import Session, sessionmaker
+from werkzeug.exceptions import BadRequest
 
-from constants.oauth_bearer import TokenType
-from controllers.openapi import mcp_providers
+from adapters.mcp_providers import MCPRemote
+from clients.mcp.provider import MCPProviderEntity
 from controllers.openapi._errors import ProviderNotFound
 from controllers.openapi._models import McpProviderPayload, McpProviderResponse
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.mcp_providers import McpProviderApi, McpProviderRefreshApi, McpProvidersApi
-from core.entities.mcp_provider import IdentityMode, MCPConfiguration
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
-from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
-from tests.helpers.unit.model_factories import make_account, make_tenant
+from runtime_contracts.mcp.provider import IdentityMode, ReconnectResult, ServerUrlValidationResult
+from runtime_contracts.mcp.types import Tool
+from tests.helpers.unit.controllers.mcp_providers import (
+    CONTEXT,
+    PROVIDER_ID,
+    SERVER_URL,
+    TENANT_ID,
+    USER_ID,
+    persist_provider,
+)
 
-_PROVIDER_ID = "3f9a0b1e-1234-4a67-9abc-def012345678"
+pytestmark = pytest.mark.usefixtures("mcp_provider_app")
 
 
 def _handler(view: Callable[..., object]) -> Callable[..., object]:
@@ -31,251 +34,123 @@ def _handler(view: Callable[..., object]) -> Callable[..., object]:
     return handler
 
 
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
+@pytest.fixture
+def active_transactions(sqlite_engine: Engine) -> Iterator[list[object]]:
+    active: list[object] = []
+
+    def begin(conn: object) -> None:
+        active.append(conn)
+
+    def finish(conn: object) -> None:
+        active.remove(conn)
+
+    event.listen(sqlite_engine, "begin", begin)
+    event.listen(sqlite_engine, "commit", finish)
+    event.listen(sqlite_engine, "rollback", finish)
+    try:
+        yield active
+    finally:
+        event.remove(sqlite_engine, "begin", begin)
+        event.remove(sqlite_engine, "commit", finish)
+        event.remove(sqlite_engine, "rollback", finish)
 
 
-def _payload() -> McpProviderPayload:
-    return McpProviderPayload.model_validate(
-        {
-            "server_url": "https://mcp.example.com/sse",
-            "name": "fetch",
-            "icon": "\U0001f310",
-            "icon_type": "emoji",
-            "server_identifier": "fetch",
-        }
-    )
-
-
-def _entity() -> ToolProviderApiEntity:
-    return ToolProviderApiEntity(
-        id=_PROVIDER_ID,
-        author="caller",
-        name="fetch",
-        description=I18nObject(en_US="Fetch tools"),
-        icon="\U0001f310",
-        label=I18nObject(en_US="fetch"),
-        type=ToolProviderType.MCP,
-        tools=[
-            ToolApiEntity(
-                author="caller",
-                name="fetch_url",
-                label=I18nObject(en_US="fetch_url"),
-                description=I18nObject(en_US="Fetch a URL"),
-            )
-        ],
-        labels=[],
-        server_url="https://mcp.example.com/*****",
-        server_identifier="fetch",
-        masked_headers={"Authorization": "****"},
-        authentication=None,
-        is_team_authorization=False,
-        is_dynamic_registration=True,
-        configuration=MCPConfiguration(),
-        identity_mode="off",
-        updated_at=1_700_000_000,
+def _body() -> McpProviderPayload:
+    return McpProviderPayload(
+        server_url=SERVER_URL,
+        name="Docs MCP",
+        icon="test",
+        icon_type="emoji",
+        server_identifier="docs_mcp",
+        headers={"X-Secret": "secret-token"},
     )
 
 
-def _provider() -> MCPToolProvider:
-    return MCPToolProvider(
-        name="fetch",
-        server_identifier="fetch",
-        server_url="https://mcp.example.com/sse",
-        server_url_hash="hash",
-        icon="\U0001f310",
-        tenant_id="ws",
-        user_id="caller",
-        identity_mode="off",
-    )
-
-
-def _service(
-    session: Session, monkeypatch: pytest.MonkeyPatch, **methods: Callable[..., object]
-) -> MCPToolManageService:
-    """A real MCPToolManageService with the named methods replaced, wired as the controller's service."""
-    service = MCPToolManageService(session=session)
-    for name, replacement in methods.items():
-        monkeypatch.setattr(service, name, replacement)
-    monkeypatch.setattr(mcp_providers, "_service", lambda _session: service)
-    return service
-
-
-def _patch_describe(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        mcp_providers,
-        "_describe",
-        lambda *_a, **_k: McpProviderResponse.model_validate(
-            {
-                "id": _PROVIDER_ID,
-                "name": "fetch",
-                "icon": "\U0001f310",
-                "server_url": "https://mcp.example.com/*****",
-                "server_identifier": "fetch",
-                "masked_headers": {"Authorization": "****"},
-                "authentication": None,
-                "is_team_authorization": False,
-                "is_dynamic_registration": True,
-                "configuration": MCPConfiguration(),
-                "identity_mode": "off",
-                "updated_at": 1_700_000_000,
-                "tools": ["fetch_url"],
-            }
-        ),
-    )
-
-
-def test_describe_masks_secrets(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    _service(
-        sqlite_session,
-        monkeypatch,
-        list_providers=lambda **_k: [_entity()],
-        get_provider_by_id=lambda **_k: _provider(),
-    )
-    monkeypatch.setattr(mcp_providers.ToolTransformService, "mcp_provider_to_user_provider", lambda _p: _entity())
-    monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
-
-    api = McpProviderApi()
-    with app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", _PROVIDER_ID)
-
-    assert isinstance(response, McpProviderResponse)
-    dumped = str(response.model_dump(mode="json"))
-    assert "****" in dumped
-    assert "s3cr3t" not in dumped
-    assert response.tools == ["fetch_url"]
-
-
-def test_describe_answers_404_for_an_unknown_id(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+@pytest.mark.parametrize("provider_id", ["broken", PROVIDER_ID])
+def test_unknown_and_cross_workspace_targets_are_hidden(
+    sqlite_session_factory: sessionmaker[Session], provider_id: str
 ) -> None:
-    _service(sqlite_session, monkeypatch, list_providers=lambda **_k: [])
-    monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
-
+    persist_provider(sqlite_session_factory)
+    foreign = CONTEXT._replace(active_workspace_id="foreign")
     api = McpProviderApi()
-    with (
-        app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}"),
-        pytest.raises(ProviderNotFound),
-    ):
-        _handler(api.get)(api, _context(sqlite_session), "ws", _PROVIDER_ID)
+    for method in (api.get, api.delete):
+        with pytest.raises(ProviderNotFound):
+            _handler(method)(api, foreign, "foreign", provider_id)
+    with sqlite_session_factory() as session:
+        assert session.get(MCPToolProvider, PROVIDER_ID) is not None
 
 
-def test_create_runs_the_short_transaction_then_reconnects(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+def test_create_commits_before_discovery_and_masks_headers(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], active_transactions: list[object]
 ) -> None:
-    created: dict[str, object] = {}
-    _service(
-        sqlite_session,
-        monkeypatch,
-        create_provider=lambda **kwargs: created.update(kwargs) or _entity(),
-        get_provider_by_id=lambda **_k: _provider(),
-    )
-    reconnect = ReconnectResult(authed=True, tools='[{"name": "fetch_url"}]', encrypted_credentials="")
-    monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
-    monkeypatch.setattr(MCPToolManageService, "reconnect_with_url", staticmethod(lambda **_k: reconnect))
-    _patch_describe(monkeypatch)
+    seen: list[str] = []
 
+    def reconnect(**kwargs: object) -> ReconnectResult:
+        if not active_transactions and kwargs["headers"] == {"X-Secret": "secret-token"}:
+            seen.append("closed")
+        return ReconnectResult(authed=True, tools="[]", encrypted_credentials="{}")
+
+    monkeypatch.setattr(MCPRemote, "reconnect", staticmethod(reconnect))
     api = McpProvidersApi()
-    with app.test_request_context("/openapi/v1/workspaces/ws/mcp-providers", method="POST"):
-        created_result = _handler(api.post)(api, _context(sqlite_session), "ws", body=_payload())
-
-    assert isinstance(created_result, tuple)
-    response, status = created_result
-
+    result = _handler(api.post)(api, CONTEXT, TENANT_ID, body=_body())
+    assert isinstance(result, tuple)
+    saved, status = result
     assert status == 201
-    assert created["tenant_id"] == "ws"
-    assert created["identity_mode"] == IdentityMode.OFF
-    assert isinstance(response, McpProviderResponse)
+    assert isinstance(saved, McpProviderResponse)
+    assert saved.identity_mode == "off"
+    assert saved.is_team_authorization
+    assert saved.masked_headers == {"X-Secret": "se********en"}
+    assert seen == ["closed"]
+    with sqlite_session_factory() as session:
+        row = session.get(MCPToolProvider, saved.id)
+        assert row is not None
+        assert row.user_id == USER_ID
+    with pytest.raises(BadRequest, match="already exists"):
+        _handler(api.post)(api, CONTEXT, TENANT_ID, body=_body())
 
 
-def test_set_validates_the_url_outside_the_transaction(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+def test_update_validates_outside_transaction_preserving_mode(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session], active_transactions: list[object]
 ) -> None:
-    order: list[str] = []
-    _service(
-        sqlite_session,
-        monkeypatch,
-        get_provider_for_url_validation=lambda **_k: order.append("validation_data") or "data",
-        get_provider_by_id=lambda **_k: _provider(),
-        update_provider=lambda **_k: order.append("update"),
-        list_providers=lambda **_k: [_entity()],
-    )
+    provider = persist_provider(sqlite_session_factory)
+    with sqlite_session_factory.begin() as session:
+        session.merge(provider).identity_mode = IdentityMode.IDP_TOKEN
 
-    class _OrderedSession:
-        def __enter__(self) -> "_OrderedSession":
-            order.append("session")
-            return self
+    def validate(**kwargs: object) -> ServerUrlValidationResult:
+        assert kwargs["tenant_id"] == TENANT_ID
+        assert not active_transactions
+        return ServerUrlValidationResult(needs_validation=False)
 
-        def __exit__(self, *_a: object) -> None:
-            return None
-
-        def commit(self) -> None:
-            return None
-
-    monkeypatch.setattr(mcp_providers, "_session", _OrderedSession)
-    monkeypatch.setattr(
-        MCPToolManageService,
-        "validate_server_url_standalone",
-        staticmethod(lambda **_k: order.append("validate") or "result"),
-    )
-    _patch_describe(monkeypatch)
-
+    monkeypatch.setattr(MCPRemote, "validate_server_url_standalone", staticmethod(validate))
     api = McpProviderApi()
-    with app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}", method="PUT"):
-        response = _handler(api.put)(api, _context(sqlite_session), "ws", _PROVIDER_ID, body=_payload())
-
-    assert isinstance(response, McpProviderResponse)
-    # The URL validation ran between the two sessions, after the first one
-    # fetched the stored provider and before the second wrote the update.
-    assert order[:2] == ["session", "validate"] or order.index("session", 1) > order.index("validate") > -1
-    assert order.index("update") > order.index("validate")
+    saved = _handler(api.put)(api, CONTEXT, TENANT_ID, PROVIDER_ID, body=_body())
+    assert isinstance(saved, McpProviderResponse)
+    assert saved.identity_mode == IdentityMode.IDP_TOKEN
 
 
-def test_delete_answers_404_for_an_unknown_id(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+@pytest.mark.parametrize("authed", [False, True])
+def test_refresh_needs_authorization_and_releases_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+    active_transactions: list[object],
+    authed: bool,
 ) -> None:
-    _service(sqlite_session, monkeypatch, list_providers=lambda **_k: [])
-    monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
+    persist_provider(sqlite_session_factory, authed=authed)
 
-    api = McpProviderApi()
-    with (
-        app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}", method="DELETE"),
-        pytest.raises(ProviderNotFound),
-    ):
-        _handler(api.delete)(api, _context(sqlite_session), "ws", _PROVIDER_ID)
+    def tools(provider: MCPProviderEntity) -> list[Tool]:
+        assert not active_transactions
+        assert provider.authed
+        return [Tool(name="fetch_url", inputSchema={})]
 
-
-def test_refresh_refetches_tools(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    called: list[dict[str, object]] = []
-    _service(
-        sqlite_session,
-        monkeypatch,
-        list_providers=lambda **_k: [_entity()],
-        list_provider_tools=lambda **kwargs: called.append(kwargs),
-    )
-    monkeypatch.setattr(mcp_providers, "_session", lambda: _NullSession(sqlite_session))
-    _patch_describe(monkeypatch)
-
+    monkeypatch.setattr(MCPRemote, "tools", staticmethod(tools))
     api = McpProviderRefreshApi()
-    with app.test_request_context(f"/openapi/v1/workspaces/ws/mcp-providers/{_PROVIDER_ID}:refresh", method="POST"):
-        response = _handler(api.post)(api, _context(sqlite_session), "ws", _PROVIDER_ID)
-
-    assert called == [{"tenant_id": "ws", "provider_id": _PROVIDER_ID}]
-    assert isinstance(response, McpProviderResponse)
+    if authed:
+        saved = _handler(api.post)(api, CONTEXT, TENANT_ID, PROVIDER_ID)
+        assert isinstance(saved, McpProviderResponse)
+        assert saved.tools == ["fetch_url"]
+    else:
+        with pytest.raises(BadRequest, match="Please auth"):
+            _handler(api.post)(api, CONTEXT, TENANT_ID, PROVIDER_ID)
 
 
 def test_a_payload_rejects_extra_fields() -> None:
@@ -292,12 +167,47 @@ def test_a_payload_rejects_extra_fields() -> None:
         )
 
 
-class _NullSession:
-    def __init__(self, session: Session) -> None:
-        self._session = session
+def test_openapi_does_not_normalize_an_alternate_provider_id(sqlite_session_factory: sessionmaker[Session]) -> None:
+    persist_provider(sqlite_session_factory)
+    api = McpProviderApi()
+    with pytest.raises(ProviderNotFound):
+        _handler(api.delete)(api, CONTEXT, TENANT_ID, PROVIDER_ID.upper())
+    with sqlite_session_factory() as session:
+        assert session.get(MCPToolProvider, PROVIDER_ID) is not None
 
-    def __enter__(self) -> Session:
-        return self._session
 
-    def __exit__(self, *_a: object) -> None:
-        return None
+def test_invalid_url_preserves_the_saved_provider(sqlite_session_factory: sessionmaker[Session]) -> None:
+    persist_provider(sqlite_session_factory, authed=True)
+    api = McpProviderApi()
+    data = _body().model_copy(update={"server_url": "invalid", "name": "edited"})
+    with pytest.raises(BadRequest, match="Server URL is not valid"):
+        _handler(api.put)(api, CONTEXT, TENANT_ID, PROVIDER_ID, body=data)
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert saved.name == "Docs MCP"
+        assert saved.authed
+        assert saved.to_entity().decrypt_server_url() == SERVER_URL
+
+
+def test_revoked_provider_cannot_be_reauthorized_by_an_inflight_refresh(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    persist_provider(sqlite_session_factory, authed=True)
+
+    def revoke(provider: MCPProviderEntity) -> list[Tool]:
+        with sqlite_session_factory.begin() as other_session:
+            row = other_session.get(MCPToolProvider, provider.id)
+            assert row is not None
+            row.authed = False
+        return [Tool(name="discarded", inputSchema={})]
+
+    monkeypatch.setattr(MCPRemote, "tools", staticmethod(revoke))
+    api = McpProviderRefreshApi()
+    with pytest.raises(BadRequest, match="Please auth"):
+        _handler(api.post)(api, CONTEXT, TENANT_ID, PROVIDER_ID)
+    with sqlite_session_factory() as session:
+        saved = session.get(MCPToolProvider, PROVIDER_ID)
+        assert saved is not None
+        assert not saved.authed
+        assert not saved.tool_dict

@@ -6,11 +6,12 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.mcp_provider import MCPProviderEntity
-from core.tools.mcp_tool.provider import MCPToolProviderController
-from core.tools.mcp_tool.tool import MCPTool
+from adapters.tools.mcp_provider import MCPProviderRuntime, MCPToolProviderController
+from adapters.tools.mcp_tool import MCPTool
+from clients.mcp.provider import MCPProviderEntity
+from core.tools.errors import ToolProviderNotFoundError
 from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
 
@@ -45,7 +46,7 @@ def _build_mcp_entity(*, icon: str = "icon.svg") -> MCPProviderEntity:
 
 def test_mcp_tool_provider_controller_from_entity_and_get_tools() -> None:
     entity = _build_mcp_entity()
-    with patch("core.tools.mcp_tool.provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
+    with patch("adapters.tools.mcp_provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
         controller = MCPToolProviderController.from_entity(entity)
 
     assert controller.provider_type == ToolProviderType.MCP
@@ -65,7 +66,7 @@ def test_mcp_tool_provider_controller_from_entity_and_get_tools() -> None:
 
 def test_mcp_tool_provider_controller_from_entity_requires_icon() -> None:
     entity = _build_mcp_entity(icon="")
-    with patch("core.tools.mcp_tool.provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
+    with patch("adapters.tools.mcp_provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
         with pytest.raises(ValueError, match="icon is required"):
             MCPToolProviderController.from_entity(entity)
 
@@ -90,7 +91,7 @@ def test_mcp_tool_provider_controller_from_db_delegates_to_entity(sqlite_session
     )
     sqlite_session.add(db_provider)
     sqlite_session.commit()
-    with patch("core.tools.mcp_tool.provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
+    with patch("adapters.tools.mcp_provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
         controller = MCPToolProviderController.from_db(db_provider)
     assert isinstance(controller, MCPToolProviderController)
     assert controller.server_identifier == entity.server_identifier
@@ -140,7 +141,7 @@ def test_mcp_tool_provider_controller_falls_back_to_name_when_title_is_null() ->
             },
         ]
     )
-    with patch("core.tools.mcp_tool.provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
+    with patch("adapters.tools.mcp_provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
         controller = MCPToolProviderController.from_entity(entity)
 
     assert len(controller.entity.tools) == 2
@@ -167,10 +168,35 @@ def test_mcp_tool_provider_controller_uses_title_when_provided() -> None:
             }
         ]
     )
-    with patch("core.tools.mcp_tool.provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
+    with patch("adapters.tools.mcp_provider.ToolTransformService.convert_mcp_schema_to_parameter", return_value=[]):
         controller = MCPToolProviderController.from_entity(entity)
 
     assert len(controller.entity.tools) == 1
     assert controller.entity.tools[0].identity.name == "search_web"
     assert controller.entity.tools[0].identity.label.en_US == "Search the Web"
     assert controller.entity.tools[0].identity.label.zh_Hans == "Search the Web"
+
+
+def test_runtime_scopes_both_persisted_references(sqlite_session_factory: sessionmaker[Session]) -> None:
+    provider_id = str(uuid4())
+    with sqlite_session_factory.begin() as session:
+        row = MCPToolProvider(
+            name="Docs",
+            server_identifier="docs",
+            server_url="encrypted",
+            server_url_hash="hash",
+            icon=json.dumps({"background": "#111", "content": "M"}),
+            tenant_id="tenant-1",
+            user_id="user-1",
+        )
+        row.id = provider_id
+        session.add(row)
+    runtime = MCPProviderRuntime(sqlite_session_factory)
+    for reference in (provider_id, "docs"):
+        assert runtime.identifier(tenant_id="tenant-1", provider_id=reference) == "docs"
+        assert runtime.controller("tenant-1", reference).server_identifier == "docs"
+        assert runtime.icon("tenant-1", reference) == {"background": "#111", "content": "M"}
+        with pytest.raises(ToolProviderNotFoundError, match="mcp provider"):
+            runtime.identifier(tenant_id="tenant-2", provider_id=reference)
+    with pytest.raises(ToolProviderNotFoundError, match="mcp provider"):
+        runtime.controller("tenant-1", "unknown")

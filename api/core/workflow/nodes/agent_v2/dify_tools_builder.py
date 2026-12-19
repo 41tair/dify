@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools import agent_runtime
+from adapters.tools.mcp_provider import MCPProviderRuntime
 from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
@@ -35,7 +36,6 @@ from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
-from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 _CORE_TOOL_PROVIDER_TYPES: Final[dict[ToolProviderType, DifyCoreToolProviderType]] = {
     ToolProviderType.BUILT_IN: "builtin",
@@ -163,30 +163,10 @@ def _list_provider_tool_names(
             workflow_provider = WorkflowToolProviderController.from_db(db_provider)
             return [tool.entity.identity.name for tool in workflow_provider.get_tools(tenant_id) or []]
         case ToolProviderType.MCP:
-            mcp_provider = ToolManager.get_mcp_provider_controller(tenant_id, provider_id)
+            mcp_provider = MCPProviderRuntime(session_maker).controller(tenant_id, provider_id)
             return [tool.entity.identity.name for tool in mcp_provider.get_tools() or []]
         case _:
             raise ToolProviderNotFoundError(f"provider type {provider_type.value} not found")
-
-
-def _resolve_mcp_provider_id(*, session_maker: sessionmaker[Session], tenant_id: str, provider_id: str) -> str:
-    """Normalize a persisted MCP provider reference to the runtime-facing server identifier.
-
-    Preconditions: ``session_maker`` is bound to the application database;
-    ``provider_id`` is either the provider row id or its server identifier.
-
-    Postconditions: returns the server identifier of the tenant's matching provider.
-    The lookup runs in a short-lived read-only session that is closed on return, and
-    nothing is written. Raises ``ToolProviderNotFoundError`` when no provider matches.
-    """
-    with session_maker() as session:
-        service = MCPToolManageService(session=session)
-        try:
-            return service.get_provider_entity_by_persisted_reference(
-                id_or_server_identifier=provider_id, tenant_id=tenant_id
-            ).server_identifier
-        except ValueError as exc:
-            raise ToolProviderNotFoundError(f"mcp provider {provider_id} not found") from exc
 
 
 class WorkflowAgentDifyToolsBuilder:
@@ -215,9 +195,7 @@ class WorkflowAgentDifyToolsBuilder:
         maker = session_maker or session_factory.get_session_maker()
         self._tool_runtime_provider = tool_runtime_provider or agent_runtime
         self._provider_tools_lister = provider_tools_lister or partial(_list_provider_tool_names, session_maker=maker)
-        self._mcp_provider_id_resolver = mcp_provider_id_resolver or partial(
-            _resolve_mcp_provider_id, session_maker=maker
-        )
+        self._mcp_provider_id_resolver = mcp_provider_id_resolver or MCPProviderRuntime(maker).identifier
 
     def build_layers(
         self,

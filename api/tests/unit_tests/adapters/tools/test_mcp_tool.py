@@ -1,26 +1,26 @@
 from __future__ import annotations
 
 import base64
-import contextlib
 from collections.abc import Callable, Iterator
 from decimal import Decimal
-from typing import Any
+from types import SimpleNamespace
+from typing import cast
 from unittest.mock import patch
 
 import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.entities.mcp_provider import IdentityMode
+from adapters.tools.mcp_tool import MCPTool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
-from core.tools.mcp_tool.tool import MCPTool
 from enums import DeploymentEdition
 from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.mcp.provider import IdentityMode
 from runtime_contracts.mcp.types import (
     AudioContent,
     BlobResourceContents,
@@ -201,7 +201,7 @@ class TestMcpToolCases:
     def test_mcp_tool_invoke_raises_for_unsupported_embedded_resource(sqlite_session: Session) -> None:
         tool = _build_mcp_tool()
         # Use model_construct to bypass pydantic validation and force unsupported resource path.
-        unsupported_resource: Any = object()
+        unsupported_resource = cast(TextResourceContents, object())
         bad_resource = EmbeddedResource.model_construct(type="resource", resource=unsupported_resource)
         result = CallToolResult(content=[bad_resource], _meta=None)
 
@@ -230,10 +230,10 @@ class TestMcpToolCases:
     )
     @pytest.mark.parametrize("domain", [["light", "cover"], "light"])
     def test_mcp_tool_invoke_preserves_values_of_mixed_type_union_parameters(
-        sqlite_session: Session, domain_schema: dict[str, Any], domain: list[str] | str
+        sqlite_session: Session, domain_schema: dict[str, object], domain: list[str] | str
     ) -> None:
         tool = _build_mcp_tool()
-        schema: dict[str, Any] = {
+        schema: dict[str, object] = {
             "type": "object",
             "properties": {"domain": domain_schema, "name": _STRING},
             "required": list[object](),
@@ -339,7 +339,9 @@ class TestMcpToolCases:
             tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
 
     @staticmethod
-    def test_invoke_skips_forwarding_outside_enterprise_edition(config_overrides: Callable[..., None]) -> None:
+    def test_invoke_skips_forwarding_outside_enterprise_edition(
+        config_overrides: Callable[..., None], sqlite_engine: Engine
+    ) -> None:
         """Non-enterprise deployments treat the DB selector as a no-op: a stale
         `identity_mode="idp_token"` row must NOT raise (fail-closed) AND must
         NOT call the enterprise inner API. The runtime falls through to the
@@ -347,25 +349,23 @@ class TestMcpToolCases:
         tool = _build_forwarding_tool()
 
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-        # The fail-closed branch must NOT fire (no enterprise → no forwarding).
-        # The function will still try the legacy DB-load path; we patch that
-        # to keep the test unit-scoped.
-        with patch("core.tools.mcp_tool.tool.MCPClientWithAuthRetry") as client_cls:
-            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = CallToolResult(
-                content=[],
-                _meta=None,
-            )
-            with patch.object(tool, "_inject_forwarded_identity") as inject:
-                with patch("services.tools.mcp_tools_manage_service.MCPToolManageService"):
-                    with patch("core.entities.mcp_provider.MCPProviderEntity.decrypt_server_url", return_value="u"):
-                        with patch("core.entities.mcp_provider.MCPProviderEntity.decrypt_headers", return_value={}):
-                            # Should not raise; should not call enterprise.
-                            with contextlib.suppress(Exception):
-                                tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None)
+        with (
+            patch("extensions.ext_database.db", SimpleNamespace(engine=sqlite_engine)),
+            patch("adapters.tools.mcp_tool.MCPClientWithAuthRetry") as client_cls,
+            patch.object(tool, "_inject_forwarded_identity") as inject,
+            patch("repositories.tools.mcp_providers.MCPProviderStore") as store,
+        ):
+            provider = store.return_value.get_provider_entity_by_server_identifier.return_value
+            provider.decrypt_server_url.return_value = "https://example.com"
+            provider.decrypt_headers.return_value = {"X-Workspace": "workspace"}
+            expected = CallToolResult(content=[], _meta=None)
+            client_cls.return_value.__enter__.return_value.invoke_tool.return_value = expected
+            assert tool.invoke_remote_mcp_tool({}, user_id=None, app_id=None) == expected
+            assert client_cls.call_args.kwargs["headers"] == {"X-Workspace": "workspace"}
             inject.assert_not_called()
 
 
-def _make_mcp_tool(output_schema: dict[str, Any] | None = None) -> MCPTool:
+def _make_mcp_tool(output_schema: dict[str, object] | None = None) -> MCPTool:
     identity = ToolIdentity(
         author="test",
         name="test_mcp_tool",
@@ -685,39 +685,17 @@ class TestMcpToolCasesTools:
             assert tool.latest_usage.total_price == Decimal(0)
 
         @pytest.mark.parametrize(
-            "meta_data",
+            ("meta_data", "expected_total"),
             [
-                # Direct usage field
-                {"usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}},
-                # Nested metadata
-                {"metadata": {"usage": {"total_tokens": 100}}},
-                # Flat token fields
-                {"total_tokens": 50, "prompt_tokens": 30, "completion_tokens": 20},
-                # With price info
-                {
-                    "usage": {
-                        "total_tokens": 150,
-                        "total_price": "0.002",
-                        "currency": "EUR",
-                    }
-                },
-                # Deep nested
-                {"level1": {"level2": {"usage": {"total_tokens": 200}}}},
+                ({"usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}}, 15),
+                ({"metadata": {"usage": {"total_tokens": 100}}}, 100),
+                ({"total_tokens": 50, "prompt_tokens": 30, "completion_tokens": 20}, 50),
+                ({"usage": {"total_tokens": 150, "total_price": "0.002", "currency": "EUR"}}, 150),
+                ({"level1": {"level2": {"usage": {"total_tokens": 200}}}}, 200),
             ],
         )
-        def test_various_meta_formats(self, meta_data: dict[str, Any]) -> None:
-            """Test that various meta formats are correctly parsed."""
+        def test_various_meta_formats(self, meta_data: dict[str, object], expected_total: int) -> None:
+            """Report the same token count from direct and nested server metadata."""
             result = CallToolResult(content=[], _meta=meta_data)
             usage = MCPTool._derive_usage_from_result(result)
-
-            assert isinstance(usage, LLMUsage)
-            # Should have at least some usage data
-            if meta_data.get("usage", {}).get("total_tokens") or meta_data.get("total_tokens"):
-                expected_total = (
-                    meta_data.get("usage", {}).get("total_tokens")
-                    or meta_data.get("total_tokens")
-                    or meta_data.get("metadata", {}).get("usage", {}).get("total_tokens")
-                    or meta_data.get("level1", {}).get("level2", {}).get("usage", {}).get("total_tokens")
-                )
-                if expected_total:
-                    assert usage.total_tokens == expected_total
+            assert usage.total_tokens == expected_total

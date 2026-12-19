@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from models.tools import MCPToolProvider
-from services.tools.mcp_tools_manage_service import MCPToolManageService
+from repositories.tools.mcp_providers import MCPProviderStore
 
 PROVIDER_UUID = "0b2bd1e4-3a7d-4a0b-9f2a-9b2d6f3c1e55"
 OTHER_PROVIDER_UUID = "00000000-0000-4000-8000-000000000002"
@@ -42,11 +42,11 @@ def _persist(session: Session, *providers: MCPToolProvider) -> None:
 
 
 @pytest.fixture
-def service(sqlite_session: Session) -> MCPToolManageService:
-    return MCPToolManageService(session=sqlite_session)
+def service(sqlite_session: Session) -> MCPProviderStore:
+    return MCPProviderStore(session=sqlite_session)
 
 
-def test_get_provider_by_id_queries_primary_key(service: MCPToolManageService, sqlite_session: Session) -> None:
+def test_get_provider_by_id_queries_primary_key(service: MCPProviderStore, sqlite_session: Session) -> None:
     provider = _provider()
     identifier_collision = _provider(provider_id=OTHER_PROVIDER_UUID, server_identifier=PROVIDER_UUID)
     _persist(sqlite_session, identifier_collision, provider)
@@ -56,18 +56,18 @@ def test_get_provider_by_id_queries_primary_key(service: MCPToolManageService, s
 
 def test_get_provider_by_id_rejects_server_identifier(unbound_session: Session) -> None:
     """Invalid UUIDs must be rejected before any database access is attempted."""
-    service = MCPToolManageService(session=unbound_session)
+    service = MCPProviderStore(session=unbound_session)
     with pytest.raises(ValueError, match="expected a valid UUID"):
         service.get_provider_by_id(provider_id=SERVER_IDENTIFIER, tenant_id=TENANT_ID)
 
 
-def test_get_provider_by_id_not_found(service: MCPToolManageService) -> None:
+def test_get_provider_by_id_not_found(service: MCPProviderStore) -> None:
     with pytest.raises(ValueError, match="MCP tool not found"):
         service.get_provider_by_id(provider_id=PROVIDER_UUID, tenant_id=TENANT_ID)
 
 
 def test_get_provider_by_server_identifier_queries_identifier(
-    service: MCPToolManageService, sqlite_session: Session
+    service: MCPProviderStore, sqlite_session: Session
 ) -> None:
     primary_key_collision = _provider()
     provider = _provider(provider_id=OTHER_PROVIDER_UUID, server_identifier=PROVIDER_UUID)
@@ -78,13 +78,13 @@ def test_get_provider_by_server_identifier_queries_identifier(
     assert result.id == provider.id
 
 
-def test_get_provider_by_server_identifier_not_found(service: MCPToolManageService) -> None:
+def test_get_provider_by_server_identifier_not_found(service: MCPProviderStore) -> None:
     with pytest.raises(ValueError, match="MCP tool not found"):
         service.get_provider_by_server_identifier(server_identifier=SERVER_IDENTIFIER, tenant_id=TENANT_ID)
 
 
 def test_persisted_reference_non_uuid_queries_identifier_only(
-    service: MCPToolManageService, sqlite_session: Session
+    service: MCPProviderStore, sqlite_session: Session
 ) -> None:
     provider = _provider()
     _persist(sqlite_session, provider)
@@ -95,7 +95,7 @@ def test_persisted_reference_non_uuid_queries_identifier_only(
     )
 
 
-def test_persisted_reference_uuid_prefers_primary_key(service: MCPToolManageService, sqlite_session: Session) -> None:
+def test_persisted_reference_uuid_prefers_primary_key(service: MCPProviderStore, sqlite_session: Session) -> None:
     """Legacy graph references prefer the primary key when both meanings resolve."""
     provider = _provider()
     identifier_collision = _provider(provider_id=OTHER_PROVIDER_UUID, server_identifier=PROVIDER_UUID)
@@ -107,9 +107,7 @@ def test_persisted_reference_uuid_prefers_primary_key(service: MCPToolManageServ
     )
 
 
-def test_persisted_reference_uuid_falls_back_to_identifier(
-    service: MCPToolManageService, sqlite_session: Session
-) -> None:
+def test_persisted_reference_uuid_falls_back_to_identifier(service: MCPProviderStore, sqlite_session: Session) -> None:
     """A foreign primary-key match must not hide the tenant's UUID-shaped identifier."""
     foreign_primary_key = _provider(tenant_id=OTHER_TENANT_ID)
     provider = _provider(provider_id=OTHER_PROVIDER_UUID, server_identifier=PROVIDER_UUID)
@@ -122,14 +120,14 @@ def test_persisted_reference_uuid_falls_back_to_identifier(
 
 
 @pytest.mark.parametrize("reference", [SERVER_IDENTIFIER, PROVIDER_UUID])
-def test_persisted_reference_not_found(service: MCPToolManageService, reference: str) -> None:
+def test_persisted_reference_not_found(service: MCPProviderStore, reference: str) -> None:
     with pytest.raises(ValueError, match="MCP tool not found"):
         service.get_provider_by_persisted_reference(id_or_server_identifier=reference, tenant_id=TENANT_ID)
 
 
 @pytest.mark.parametrize("lookup", ["id", "server_identifier", "persisted_id", "persisted_identifier"])
 def test_provider_lookups_reject_foreign_tenants(
-    service: MCPToolManageService,
+    service: MCPProviderStore,
     sqlite_session: Session,
     lookup: Literal["id", "server_identifier", "persisted_id", "persisted_identifier"],
 ) -> None:
@@ -149,7 +147,7 @@ def test_provider_lookups_reject_foreign_tenants(
             )
 
 
-def test_server_identifier_can_be_reused_across_tenants(service: MCPToolManageService, sqlite_session: Session) -> None:
+def test_server_identifier_can_be_reused_across_tenants(service: MCPProviderStore, sqlite_session: Session) -> None:
     foreign = _provider(tenant_id=OTHER_TENANT_ID)
     provider = _provider(provider_id=OTHER_PROVIDER_UUID)
     _persist(sqlite_session, foreign, provider)

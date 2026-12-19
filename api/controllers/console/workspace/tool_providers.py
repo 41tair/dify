@@ -1,13 +1,11 @@
 import io
-import logging
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
-from types import TracebackType
-from typing import Any, Literal, Protocol, Self, cast
+from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
 from flask import make_response, redirect, request, send_file
-from flask_restx import Api, Resource
+from flask_restx import Resource
 from pydantic import (
     BaseModel,
     Field,
@@ -16,18 +14,14 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden
 
-from clients.mcp.auth.auth_flow import auth, handle_callback
-from clients.mcp.entities import AuthResult, OAuthCallbackState
-from clients.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
-from clients.mcp.mcp_client import MCPClient
 from configs import dify_config
 from constants.end_user_connections import END_USER_OAUTH_CONTEXT_PREFIX
 from controllers.common.end_user_connection_oauth import redirect_end_user_connection_oauth
 from controllers.common.end_user_connections import ConnectionOAuthHTTPError
 from controllers.common.fields import SimpleResultResponse
+from controllers.common.mcp_providers import provider_input
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
@@ -35,8 +29,8 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
-from controllers.common.session import with_session
 from controllers.console import console_ns
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
@@ -49,8 +43,6 @@ from controllers.console.wraps import (
     with_current_user,
     with_current_user_id,
 )
-from core.db.session_factory import session_factory
-from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
 from core.tools.entities.api_entities import (
     ToolApiEntity,
@@ -58,7 +50,6 @@ from core.tools.entities.api_entities import (
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolLabel, WorkflowToolParameterConfiguration
-from enums import DeploymentEdition
 from enums.credentials import CredentialType
 from enums.tool import ToolProviderType
 from extensions.ext_application_services import application_services
@@ -67,21 +58,19 @@ from libs.external_api import error_responses
 from libs.helper import alphanumeric, dump_response, uuid_value
 from libs.login import login_required
 from libs.plugin_oauth_request import serialize_oauth_callback
+from machinery.context import RequestContext
 from models import Account
-from runtime_contracts.mcp.types import OAuthTokens
+from runtime_contracts.mcp.provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from runtime_contracts.provider_entities import ProviderConfig
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiToolPreviewResult
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.builtin_contracts import ToolProviderCredentialApiEntity, ToolProviderCredentialInfoApiEntity
-from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthDataType
+from services.tools.mcp_providers import ProviderKey
 from services.tools.oauth import ToolOAuthDeniedError
 from services.tools.tool_labels_service import ToolLabelsService
-from services.tools.tools_transform_service import ToolTransformService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
-
-logger = logging.getLogger(__name__)
 
 
 def _api_tools() -> ApiToolManageService:
@@ -272,8 +261,7 @@ class MCPProviderBasePayload(BaseModel):
     configuration: MCPConfiguration | None = None
     headers: dict[str, str] | None = None
     authentication: MCPAuthentication | None = None
-    # None means "leave unchanged" on update; the controller resolves it to a
-    # concrete IdentityMode before calling the service (see _resolve_identity_mode).
+    # Omission keeps the stored mode on deployments that support forwarding.
     identity_mode: IdentityMode | None = None
 
     @field_validator("authentication", "configuration", mode="before")
@@ -282,27 +270,6 @@ class MCPProviderBasePayload(BaseModel):
         if value == {}:
             return None
         return value
-
-
-def _resolve_identity_mode(requested: IdentityMode | None, *, current: IdentityMode) -> IdentityMode:
-    """Resolve the effective MCP identity_mode for a create/update request.
-
-    Keeps two API-layer concerns out of the service so the service always
-    receives a concrete value:
-
-    * ``None`` means "leave unchanged" (update semantics) — fall back to
-      ``current`` (``IdentityMode.OFF`` for a brand-new provider).
-    * Identity forwarding is an enterprise-only capability. On non-enterprise
-      deployments any non-OFF value is coerced back to OFF so a persisted row
-      can never imply forwarding that the runtime won't perform. This gates the
-      API surface to match the backend gate in
-      ``MCPTool._forwarding_requested`` — both the API and the backend
-      invocation must be gated on the Enterprise deployment edition.
-    """
-    mode = current if requested is None else requested
-    if mode != IdentityMode.OFF and dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-        return IdentityMode.OFF
-    return mode
 
 
 class MCPProviderCreatePayload(MCPProviderBasePayload):
@@ -1322,267 +1289,55 @@ class ToolBuiltinProviderGetCredentialInfoApi(Resource):
 
 @console_ns.route("/workspaces/current/tool-provider/mcp")
 class ToolProviderMCPApi(Resource):
-    def __init__(
-        self,
-        api: Api | None = None,
-        *,
-        session_maker: sessionmaker[Session] | None = None,
-    ) -> None:
-        super().__init__(api=api)
-        self._session_maker = session_maker
-
     @console_ns.expect(console_ns.models[MCPProviderCreatePayload.__name__])
     @console_ns.response(
         200, "MCP provider created successfully", console_ns.models[ToolProviderApiEntityResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPProviderCreatePayload)
-    def post(self, req_data: MCPProviderCreatePayload, tenant_id: str, user: Account):
-        configuration = req_data.configuration or MCPConfiguration()
-        authentication = req_data.authentication
-
-        # 1) Create provider in a short transaction (no network I/O inside)
-        with session_factory.create_session() as session, session.begin():
-            service = MCPToolManageService(session=session)
-            result = service.create_provider(
-                tenant_id=tenant_id,
-                user_id=user.id,
-                server_url=req_data.server_url,
-                name=req_data.name,
-                icon=req_data.icon,
-                icon_type=req_data.icon_type,
-                icon_background=req_data.icon_background,
-                server_identifier=req_data.server_identifier,
-                headers=req_data.headers or {},
-                configuration=configuration,
-                authentication=authentication,
-                identity_mode=_resolve_identity_mode(req_data.identity_mode, current=IdentityMode.OFF),
-            )
-
-        # 2) Try to fetch tools immediately after creation so they appear without a second save.
-        #    Perform network I/O outside any DB session to avoid holding locks.
-        try:
-            reconnect = MCPToolManageService.reconnect_with_url(
-                server_url=req_data.server_url,
-                headers=req_data.headers or {},
-                timeout=configuration.timeout,
-                sse_read_timeout=configuration.sse_read_timeout,
-            )
-            # Update just-created provider with authed/tools in a new short transaction
-            with session_factory.create_session() as session, session.begin():
-                service = MCPToolManageService(session=session)
-                db_provider = service.get_provider_by_id(provider_id=result.id, tenant_id=tenant_id)
-                db_provider.authed = reconnect.authed
-                db_provider.tools = reconnect.tools
-
-                result = ToolTransformService.mcp_provider_to_user_provider(db_provider)
-        except Exception:
-            # Best-effort: if initial fetch fails (e.g., auth required), return created provider as-is
-            logger.warning("Failed to fetch MCP tools after creation", exc_info=True)
-
-        return _dump_tool_provider_payload(result.to_dict())
+    def post(self, req_data: MCPProviderCreatePayload, ctx: RequestContext):
+        """Save an admitted provider and return the best available discovery projection."""
+        provider = application_services().mcp_providers.create(
+            ctx.active_workspace_id, ctx.account_id, provider_input(req_data), req_data.identity_mode
+        )
+        return _dump_tool_provider_payload(provider.to_dict())
 
     @console_ns.expect(console_ns.models[MCPProviderUpdatePayload.__name__])
     @console_ns.response(200, "MCP provider updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPProviderUpdatePayload)
-    def put(self, req_data: MCPProviderUpdatePayload, current_tenant_id: str):
-        configuration = req_data.configuration or MCPConfiguration()
-        authentication = req_data.authentication
-
-        maker = self._session_maker or session_factory.get_session_maker()
-
-        # Step 1: Get provider data for URL validation (short-lived session, no network I/O)
-        with maker() as session:
-            service = MCPToolManageService(session=session)
-            validation_data = service.get_provider_for_url_validation(
-                tenant_id=current_tenant_id, provider_id=req_data.provider_id
-            )
-
-        # Step 2: Perform URL validation with network I/O OUTSIDE of any database session
-        # This prevents holding database locks during potentially slow network operations
-        validation_result = MCPToolManageService.validate_server_url_standalone(
-            tenant_id=current_tenant_id,
-            new_server_url=req_data.server_url,
-            validation_data=validation_data,
+    def put(self, req_data: MCPProviderUpdatePayload, ctx: RequestContext):
+        """Update a workspace provider after validation, applying Console identity policy."""
+        application_services().mcp_providers.update(
+            ProviderKey(ctx.active_workspace_id, req_data.provider_id),
+            provider_input(req_data),
+            requested=req_data.identity_mode,
+            console=True,
         )
-
-        # Step 3: Perform database update in a transaction
-        with maker.begin() as session:
-            service = MCPToolManageService(session=session)
-            # Resolve "leave unchanged" (None) against the stored value, and gate
-            # the result on the Enterprise edition — both are API-layer concerns, so
-            # the service receives a concrete IdentityMode.
-            existing = service.get_provider_by_id(provider_id=req_data.provider_id, tenant_id=current_tenant_id)
-            identity_mode = _resolve_identity_mode(req_data.identity_mode, current=IdentityMode(existing.identity_mode))
-            service.update_provider(
-                tenant_id=current_tenant_id,
-                provider_id=req_data.provider_id,
-                server_url=req_data.server_url,
-                name=req_data.name,
-                icon=req_data.icon,
-                icon_type=req_data.icon_type,
-                icon_background=req_data.icon_background,
-                server_identifier=req_data.server_identifier,
-                headers=req_data.headers or {},
-                configuration=configuration,
-                authentication=authentication,
-                validation_result=validation_result,
-                identity_mode=identity_mode,
-            )
-
         return SimpleResultResponse(result="success").model_dump(mode="json")
 
     @console_ns.expect(console_ns.models[MCPProviderDeletePayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPProviderDeletePayload)
-    @with_session
-    def delete(self, session: Session, req_data: MCPProviderDeletePayload, current_tenant_id: str):
-        service = MCPToolManageService(session=session)
-        service.delete_provider(tenant_id=current_tenant_id, provider_id=req_data.provider_id)
-
+    def delete(self, req_data: MCPProviderDeletePayload, ctx: RequestContext):
+        """Delete the admitted workspace provider or propagate the scoped lookup error."""
+        application_services().mcp_providers.delete(ProviderKey(ctx.active_workspace_id, req_data.provider_id))
         return SimpleResultResponse(result="success").model_dump(mode="json")
-
-
-class _MCPClientContext(Protocol):
-    def __enter__(self) -> Self: ...
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_value: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> bool | None: ...
-
-
-class _MCPClientFactory(Protocol):
-    def __call__(
-        self,
-        *,
-        server_url: str,
-        headers: dict[str, str],
-        timeout: float | None,
-        sse_read_timeout: float | None,
-    ) -> _MCPClientContext: ...
-
-
-class _MCPAuthHandler(Protocol):
-    def __call__(
-        self,
-        provider: MCPProviderEntity,
-        authorization_code: str | None = None,
-        *,
-        resource_metadata_url: str | None = None,
-        scope_hint: str | None = None,
-    ) -> AuthResult: ...
-
-
-class _MCPCallbackHandler(Protocol):
-    def __call__(self, state_key: str, authorization_code: str) -> tuple[OAuthCallbackState, OAuthTokens]: ...
 
 
 @console_ns.route("/workspaces/current/tool-provider/mcp/auth")
 class ToolMCPAuthApi(Resource):
-    def __init__(
-        self,
-        api: Api | None = None,
-        *,
-        session_maker: sessionmaker[Session] | None = None,
-        mcp_client_factory: _MCPClientFactory = MCPClient,
-        auth_handler: _MCPAuthHandler = auth,
-    ) -> None:
-        super().__init__(api=api)
-        self._session_maker = session_maker
-        self._mcp_client_factory = mcp_client_factory
-        self._auth_handler = auth_handler
-
     @console_ns.expect(console_ns.models[MCPAuthPayload.__name__])
     @console_ns.response(200, "MCP provider authorized successfully", console_ns.models[MCPAuthResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
-    @with_current_tenant_id
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPAuthPayload)
-    def post(self, req_data: MCPAuthPayload, tenant_id: str):
-        provider_id = req_data.provider_id
-        maker = self._session_maker or session_factory.get_session_maker()
-
-        with maker() as session:
-            service = MCPToolManageService(session=session)
-            db_provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-            if not db_provider:
-                raise ValueError("provider not found")
-
-            # Convert to entity
-            provider_entity = db_provider.to_entity()
-            server_url = provider_entity.decrypt_server_url()
-            headers = provider_entity.decrypt_authentication()
-
-        # Try to connect without active transaction
-        try:
-            # Use MCPClientWithAuthRetry to handle authentication automatically
-            with self._mcp_client_factory(
-                server_url=server_url,
-                headers=headers,
-                timeout=provider_entity.timeout,
-                sse_read_timeout=provider_entity.sse_read_timeout,
-            ):
-                # Update credentials in new transaction
-                with maker.begin() as session:
-                    service = MCPToolManageService(session=session)
-                    service.update_provider_credentials(
-                        provider_id=provider_id,
-                        tenant_id=tenant_id,
-                        credentials=provider_entity.credentials,
-                        authed=True,
-                    )
-                    return MCPAuthResponse(result="success").model_dump(mode="json")
-        except MCPAuthError as e:
-            try:
-                # Pass the extracted OAuth metadata hints to auth()
-                auth_result = self._auth_handler(
-                    provider_entity,
-                    req_data.authorization_code,
-                    resource_metadata_url=e.resource_metadata_url,
-                    scope_hint=e.scope_hint,
-                )
-                with maker.begin() as session:
-                    service = MCPToolManageService(session=session)
-                    response = service.execute_auth_actions(auth_result)
-                    return dump_response(MCPAuthResponse, response)
-            except MCPRefreshTokenError as e:
-                with maker.begin() as session:
-                    service = MCPToolManageService(session=session)
-                    service.clear_provider_credentials(provider_id=provider_id, tenant_id=tenant_id)
-                raise ValueError(f"Failed to refresh token, please try to authorize again: {e}") from e
-        except (MCPError, ValueError) as e:
-            with maker.begin() as session:
-                service = MCPToolManageService(session=session)
-                service.clear_provider_credentials(provider_id=provider_id, tenant_id=tenant_id)
-            parsed = urlparse(server_url)
-            sanitized_url = f"{parsed.scheme}://{parsed.hostname}{parsed.path}"
-            logger.warning(
-                "MCP authorization failed for provider %s (url=%s)",
-                provider_id,
-                sanitized_url,
-                exc_info=True,
-            )
-            raise ValueError(f"Failed to connect to MCP server: {e}") from e
+    def post(self, req_data: MCPAuthPayload, ctx: RequestContext):
+        """Return an OAuth challenge or report success for the admitted provider."""
+        result = application_services().mcp_providers.authorize(
+            ProviderKey(ctx.active_workspace_id, req_data.provider_id), req_data.authorization_code
+        )
+        return dump_response(MCPAuthResponse, result)
 
 
 @console_ns.route("/workspaces/current/tool-provider/mcp/tools/<path:provider_id>")
@@ -1590,97 +1345,41 @@ class ToolMCPDetailApi(Resource):
     @console_ns.response(
         200, "MCP provider retrieved successfully", console_ns.models[ToolProviderApiEntityResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str, provider_id: str):
-        service = MCPToolManageService(session=session)
-        provider = service.get_provider_by_id(provider_id=provider_id, tenant_id=tenant_id)
-        user = provider.load_user(session)
-        user_name = user.name if user else ""
-        return _dump_tool_provider_payload(
-            ToolTransformService.mcp_provider_to_user_provider(provider, user_name=user_name).to_dict()
-        )
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
+    def get(self, ctx: RequestContext, provider_id: str):
+        """Return the scoped provider with masked secrets."""
+        provider = application_services().mcp_providers.describe(ProviderKey(ctx.active_workspace_id, provider_id))
+        return _dump_tool_provider_payload(provider.to_dict())
 
 
 @console_ns.route("/workspaces/current/tools/mcp")
 class ToolMCPListAllApi(Resource):
     @console_ns.response(200, "MCP tools retrieved successfully", console_ns.models[ToolProviderListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str):
-        service = MCPToolManageService(session=session)
-        # Skip sensitive data decryption for list view to improve performance
-        tools = service.list_providers(tenant_id=tenant_id, include_sensitive=False)
-
-        return _dump_tool_provider_payload_list([tool.to_dict() for tool in tools])
+    @console_account_admission()
+    def get(self, ctx: RequestContext):
+        """List MCP tools for any admitted workspace member."""
+        tools = application_services().mcp_providers.list_providers(ctx.active_workspace_id)
+        return _dump_tool_provider_payload_list(tool.to_dict() for tool in tools)
 
 
 @console_ns.route("/workspaces/current/tool-provider/mcp/update/<path:provider_id>")
 class ToolMCPUpdateApi(Resource):
-    def __init__(
-        self,
-        api: Api | None = None,
-        *,
-        service_factory: Callable[[Session], MCPToolManageService] = MCPToolManageService,
-    ) -> None:
-        super().__init__(api=api)
-        self._service_factory = service_factory
-
     @console_ns.response(
         200, "MCP provider tools refreshed successfully", console_ns.models[ToolProviderApiEntityResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()))
-    @with_current_tenant_id
-    @with_session
-    def get(self, session: Session, tenant_id: str, provider_id: str):
-        service = self._service_factory(session)
-        tools = service.list_provider_tools(
-            tenant_id=tenant_id,
-            provider_id=provider_id,
-        )
-        return _dump_tool_provider_payload(tools.to_dict())
+    @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
+    def get(self, ctx: RequestContext, provider_id: str):
+        """Refresh an authorized server and return the updated tool list."""
+        provider = application_services().mcp_providers.refresh(ProviderKey(ctx.active_workspace_id, provider_id))
+        return _dump_tool_provider_payload(provider.to_dict())
 
 
 @console_ns.route("/mcp/oauth/callback")
 class ToolMCPCallbackApi(Resource):
-    def __init__(
-        self,
-        api: Api | None = None,
-        *,
-        session_maker: sessionmaker[Session] | None = None,
-        callback_handler: _MCPCallbackHandler = handle_callback,
-    ) -> None:
-        super().__init__(api=api)
-        self._session_maker = session_maker
-        self._callback_handler = callback_handler
-
     @console_ns.doc(params=query_params_from_model(MCPCallbackQuery))
     @console_ns.response(302, "Redirect to OAuth callback page")
     def get(self):
+        """Exchange the validated state and code before redirecting the browser."""
         query = query_params_from_request(MCPCallbackQuery)
-        state_key = query.state
-        authorization_code = query.code
-
-        # handle_callback reads Redis state and exchanges the OAuth code over HTTP;
-        # keep that network I/O outside the database write transaction.
-        state_data, tokens = self._callback_handler(state_key, authorization_code)
-
-        maker = self._session_maker or session_factory.get_session_maker()
-        with maker.begin() as session:
-            mcp_service = MCPToolManageService(session=session)
-            mcp_service.save_oauth_data(
-                state_data.provider_id, state_data.tenant_id, tokens.model_dump(), OAuthDataType.TOKENS
-            )
-
         # response-contract:ignore redirect response
-        return redirect(f"{dify_config.CONSOLE_WEB_URL}/oauth-callback")
+        return redirect(application_services().mcp_providers.callback(query.state, query.code))

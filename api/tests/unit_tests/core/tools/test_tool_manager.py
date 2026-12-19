@@ -225,9 +225,6 @@ def _setup_list_providers_from_api_mocks(
             ]
         ),
     )
-    mock_mcp_service = Mock()
-    mock_mcp_service.list_providers.return_value = [SimpleNamespace(name="mcp-provider")]
-    monkeypatch.setattr("core.tools.tool_manager.MCPToolManageService", Mock(return_value=mock_mcp_service))
     monkeypatch.setattr("core.tools.tool_manager.BuiltinToolProviderSort.sort", lambda providers: providers)
 
 
@@ -734,10 +731,10 @@ def test_get_tool_runtime_plugin_path():
         )
 
 
-def test_get_tool_runtime_mcp_path():
-    with patch.object(
-        ToolManager,
-        "get_mcp_provider_controller",
+def test_get_tool_runtime_mcp_path(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
+    with patch(
+        "adapters.tools.mcp_provider.MCPProviderRuntime.controller",
         return_value=SimpleNamespace(get_tool=lambda _: "mcp-tool"),
     ):
         assert (
@@ -1018,7 +1015,10 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
         workflow_controller=workflow_controller,
     )
     providers = ToolManager.list_providers_from_api(
-        tenant_id=tenant_id, typ=None, api_providers=[SimpleNamespace(name="api-provider")]
+        tenant_id=tenant_id,
+        typ=None,
+        api_providers=[SimpleNamespace(name="api-provider")],
+        mcp_providers=[SimpleNamespace(name="mcp-provider")],
     )
 
     names = {provider.name for provider in providers}
@@ -1056,39 +1056,6 @@ def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDataba
         pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"),
     ):
         ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id, session=session)
-
-
-def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
-    provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
-    controller = Mock()
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
-    with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
-        mock_service = mock_service_cls.return_value
-        mock_service.get_provider_by_persisted_reference.return_value = provider_entity
-        with patch("core.tools.tool_manager.MCPToolProviderController.from_db", return_value=controller):
-            built = ToolManager.get_mcp_provider_controller("tenant-1", "mcp-1")
-        assert built is controller
-        assert isinstance(mock_service_cls.call_args.kwargs["session"], Session)
-
-
-def test_generate_mcp_tool_icon_url_returns_provider_icon(
-    monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase
-):
-    provider_entity = SimpleNamespace(provider_icon={"background": "#111", "content": "M"})
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
-    with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
-        mock_service = mock_service_cls.return_value
-        mock_service.get_provider_entity_by_persisted_reference.return_value = provider_entity
-        assert ToolManager.generate_mcp_tool_icon_url("tenant-1", "mcp-1") == provider_entity.provider_icon
-        assert isinstance(mock_service_cls.call_args.kwargs["session"], Session)
-
-
-def test_get_mcp_provider_controller_missing_raises(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
-    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
-    with patch("core.tools.tool_manager.MCPToolManageService") as mock_service_cls:
-        mock_service_cls.return_value.get_provider_by_persisted_reference.side_effect = ValueError("missing")
-        with pytest.raises(ToolProviderNotFoundError, match="mcp provider mcp-1 not found"):
-            ToolManager.get_mcp_provider_controller("tenant-1", "mcp-1")
 
 
 def test_generate_tool_icon_urls_for_builtin_and_plugin(config_overrides: Callable[..., None]):
@@ -1158,14 +1125,15 @@ def test_get_tool_icon_for_builtin_provider_variants():
             assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.BUILT_IN, "time") == "builtin-icon"
 
 
-def test_get_tool_icon_for_api_workflow_and_mcp():
+def test_get_tool_icon_for_api_workflow_and_mcp(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):
+    monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     with patch.object(ToolManager, "generate_api_tool_icon_url", return_value={"background": "#000"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.API, "api-1") == {"background": "#000"}
 
     with patch.object(ToolManager, "generate_workflow_tool_icon_url", return_value={"background": "#111"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.WORKFLOW, "wf-1") == {"background": "#111"}
 
-    with patch.object(ToolManager, "generate_mcp_tool_icon_url", return_value={"background": "#222"}):
+    with patch("adapters.tools.mcp_provider.MCPProviderRuntime.icon", return_value={"background": "#222"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.MCP, "mcp-1") == {"background": "#222"}
 
 
