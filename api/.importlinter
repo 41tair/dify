@@ -2914,6 +2914,7 @@ allow_indirect_imports = True
 name = Trigger provider loading and dispatch do not access persistence or the application container
 type = forbidden
 source_modules =
+    adapters.trigger.client
     services.trigger.provider_loader
     services.trigger.plugin_provider
     services.trigger.provider_gateway
@@ -3024,16 +3025,85 @@ forbidden_modules =
     configs
 allow_indirect_imports = True
 
+[importlinter:contract:trigger-wire-contracts-boundary]
+name = Trigger wire contracts stay independent of application services, infrastructure and the HTTP client
+type = forbidden
+source_modules =
+    runtime_contracts.trigger
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:trigger-provider-operations-boundary]
+name = Trigger provider and OAuth use cases receive persistence, encryption, URLs and plugin calls through ports
+type = forbidden
+source_modules =
+    services.trigger.provider_operations
+    services.trigger.trigger_subscription_builder_service
+    services.trigger.oauth_client_service
+    services.trigger.oauth_service
+    services.trigger.subscription_service
+    services.trigger.subscription_query_service
+    services.trigger.subscription_renewal_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core.db
+    core.helper
+    core.plugin.impl
+    core.tools.utils
+    extensions
+    flask
+    models.engine
+    models.trigger
+    models.utils
+    repositories
+    services.trigger.credential_encryption
+    services.trigger.oauth_gateway
+    services.trigger.plugin_provider
+    services.trigger.provider_loader
+    services.trigger.subscription_codec
+    services.trigger.subscription_gateway
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
 [importlinter:contract:trigger-subscription-controller-persistence-boundary]
 name = Trigger subscription controllers reach persistence through application services
 type = forbidden
 source_modules =
     controllers.console.workspace.trigger_providers
+    controllers.openapi.trigger_providers
 forbidden_modules =
-    repositories
-    sqlalchemy
+    adapters
+    celery
+    configs
     core.db
+    core.helper
+    core.plugin.impl
+    extensions.ext_database
+    extensions.ext_redis
     models.engine
+    models.trigger
+    repositories
+    services.trigger.plugin_provider
+    services.trigger.provider_loader
+    services.trigger.subscription_codec
+    sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:trigger-debug-repository-boundary]

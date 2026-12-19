@@ -3,11 +3,11 @@
 from collections.abc import Mapping
 from typing import Any
 
-from core.plugin.entities.request import TriggerInvokeEventResponse
-from core.plugin.impl.trigger import PluginTriggerClient
-from core.trigger.errors import EventIgnoreError
+from adapters.trigger.client import PluginTriggerClient
 from libs.http_parser import deserialize_request
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.errors import EventIgnoreError
+from runtime_contracts.trigger.responses import TriggerInvokeEventResponse
 from services.trigger.event_service import PreparedTriggerEvent, TriggerEventDefinition
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 

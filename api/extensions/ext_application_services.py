@@ -11,10 +11,10 @@ from typing import cast
 from flask import Flask, current_app
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.trigger.client import PluginTriggerClient
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.db.session_factory import get_session_maker
-from core.plugin.impl.trigger import PluginTriggerClient
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition
@@ -782,6 +782,7 @@ def build_application_services(
     trigger_subscriptions = TriggerSubscriptionRepository(session_factory=database_client)
     trigger_providers = PluginTriggerProviderLoader(client=PluginTriggerClient())
     triggers = build_trigger_services(
+        accounts=accounts,
         knowledge_retrieval=knowledge.retrieval,
         database_client=database_client,
         redis=redis,

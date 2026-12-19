@@ -14,17 +14,17 @@ from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.common_entities import I18nObject
-from core.trigger.entities.entities import (
+from extensions.ext_application_services import application_services
+from extensions.ext_redis import redis_client
+from models.provider_ids import TriggerProviderID
+from repositories.trigger.subscription_builder_repository import RedisTriggerSubscriptionBuilderRepository
+from runtime_contracts.trigger.entities import (
     EventParameter,
     EventParameterType,
     SubscriptionConstructor,
     TriggerProviderEntity,
     TriggerProviderIdentity,
 )
-from extensions.ext_application_services import application_services
-from extensions.ext_redis import redis_client
-from models.provider_ids import TriggerProviderID
-from repositories.trigger.subscription_builder_repository import RedisTriggerSubscriptionBuilderRepository
 from services.plugin.oauth_service import OAuthProxyService
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.builder_entities import SubscriptionBuilder

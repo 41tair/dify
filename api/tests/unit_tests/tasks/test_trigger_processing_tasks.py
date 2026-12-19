@@ -19,7 +19,6 @@ from sqlalchemy import delete, select
 from werkzeug.test import EnvironBuilder
 
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
@@ -29,6 +28,7 @@ from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, Workflow
 from models.model import App, AppMode, EndUser
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowTriggerLog
 from models.workflow import WorkflowRun
+from runtime_contracts.trigger.entities import Subscription
 from services.trigger.subscription_query_service import TriggerSubscriptionRuntime
 from services.trigger.trigger_request_service import TriggerHttpRequestCachingService
 from tasks.async_workflow_tasks import _SANDBOX_QUEUE, execute_workflow_sandbox

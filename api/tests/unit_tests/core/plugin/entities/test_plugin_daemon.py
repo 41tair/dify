@@ -15,9 +15,6 @@ from core.plugin.entities.parameters import (
     init_frontend_parameter,
 )
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.entities.request import (
-    TriggerInvokeEventResponse,
-)
 from core.tools.entities.common_entities import I18nObject
 
 
@@ -320,11 +317,3 @@ class TestPluginDaemonEntities:
     def test_credential_type_of_invalid(self):
         with pytest.raises(ValueError, match="Invalid credential type"):
             CredentialType.of("invalid")
-
-
-class TestPluginRequestEntities:
-    def test_trigger_invoke_event_response_variables_conversion(self):
-        converted = TriggerInvokeEventResponse(variables='{"a": 1}', cancelled=False)
-        assert converted.variables == {"a": 1}
-        passthrough = TriggerInvokeEventResponse(variables={"b": 2}, cancelled=True)
-        assert passthrough.variables == {"b": 2}

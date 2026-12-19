@@ -9,6 +9,7 @@ from typing import Any, NewType, TypedDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.trigger.client import PluginTriggerClient
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
@@ -49,7 +50,6 @@ from core.app.entities.task_entities import (
     WorkflowStartStreamResponse,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.plugin.impl.trigger import PluginTriggerClient
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
 from core.workflow.human_input_forms import (

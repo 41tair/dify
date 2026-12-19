@@ -1207,7 +1207,7 @@ class WorkflowNodeExecutionModel(TypeBase):  # This model is expected to have `o
 
     @property
     def extras(self) -> dict[str, Any]:
-        from core.plugin.impl.trigger import PluginTriggerClient
+        from adapters.trigger.client import PluginTriggerClient
         from core.tools.entities.tool_entities import ToolProviderType
         from core.tools.tool_manager import ToolManager
         from models.provider_ids import TriggerProviderID

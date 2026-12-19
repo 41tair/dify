@@ -21,7 +21,7 @@ from core.plugin.impl.exc import (
     PluginLLMPollingUnsupportedError,
     PluginRuntimeError,
 )
-from core.trigger.errors import (
+from runtime_contracts.trigger.errors import (
     EventIgnoreError,
     TriggerInvokeError,
     TriggerPluginInvokeError,

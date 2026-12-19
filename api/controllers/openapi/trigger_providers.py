@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from http import HTTPStatus
@@ -11,8 +10,6 @@ from typing import Final
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest, Forbidden
 
-from configs import dify_config
-from constants import HIDDEN_VALUE
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACCheck, RBACPermission, Workspace, enforce_rbac_checks
@@ -41,7 +38,6 @@ from controllers.openapi._models import (
     TriggerSubscriptionRow,
     TriggerSubscriptionUpdatePayload,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     ADMIN_ROLES,
     EDITOR_ROLES,
@@ -51,12 +47,12 @@ from controllers.openapi.auth.requirements import (
     workspace_write_guards,
 )
 from core.entities.provider_entities import ProviderConfig
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
-from core.trigger.entities.entities import EventParameter
 from extensions.ext_application_services import application_services
-from models.provider_ids import TriggerProviderID
+from machinery.context import RequestContext
+from runtime_contracts.trigger.entities import EventParameter
 from services.trigger.api_entities import TriggerProviderApiEntity, TriggerProviderSubscriptionApiEntity
 from services.trigger.builder_entities import SubscriptionBuilderUpdater, TriggerCreationMethod
+from services.trigger.provider_operations import TriggerOAuthCredentialsError, TriggerProviderLookupError
 from services.trigger.subscription_service import (
     TriggerSubscriptionChangedError,
     TriggerSubscriptionInvalidError,
@@ -65,8 +61,6 @@ from services.trigger.subscription_service import (
     TriggerSubscriptionNotFoundError,
     TriggerSubscriptionProviderError,
 )
-
-logger = logging.getLogger(__name__)
 
 _PROVIDER_EXAMPLE: Final = "langgenius/lark_trigger/lark_trigger"
 _PROVIDERS_PATH: Final = "/workspaces/<string:workspace_id>/trigger-providers"
@@ -152,8 +146,12 @@ def _provider_row(provider: TriggerProviderApiEntity, language: str | None) -> T
 def _subscription_errors() -> Generator[None]:
     try:
         yield
+    except TriggerProviderLookupError as error:
+        raise TriggerProviderNotFound(str(error)) from error
+    except TriggerOAuthCredentialsError as error:
+        raise CredentialOAuthOnly() from error
     except TriggerSubscriptionNotFoundError as error:
-        raise TriggerSubscriptionNotFound(str(error)) from error
+        raise TriggerSubscriptionNotFound(str(error) or None) from error
     except (TriggerSubscriptionNameConflictError, TriggerSubscriptionChangedError) as error:
         raise TriggerSubscriptionConflict(str(error)) from error
     except TriggerSubscriptionLimitError as error:
@@ -161,117 +159,27 @@ def _subscription_errors() -> Generator[None]:
     except TriggerSubscriptionInvalidError as error:
         raise BadRequest(str(error)) from error
     except TriggerSubscriptionProviderError as error:
-        raise TriggerSubscriptionProviderFailed(str(error)) from error
-    except PluginDaemonInnerError as error:
-        logger.warning("Trigger subscription operation failed with plugin code %s", error.code)
-        raise TriggerSubscriptionProviderFailed() from error
-    except ValueError as error:
-        raise BadRequest(str(error)) from error
+        raise TriggerSubscriptionProviderFailed(str(error) or None) from error
 
 
-def _parse_provider_id(provider: str) -> TriggerProviderID:
-    try:
-        return TriggerProviderID(provider)
-    except ValueError as error:
-        raise TriggerProviderNotFound(str(error)) from error
-
-
-def _get_provider(ctx: Context, provider_id: TriggerProviderID) -> TriggerProviderApiEntity:
-    try:
-        return application_services().triggers.providers.get(
-            tenant_id=ctx.workspace.id,
-            provider_id=provider_id,
-        )
-    except ValueError as error:
-        raise TriggerProviderNotFound(str(error)) from error
-
-
-def _can_read_subscriptions(ctx: Context) -> bool:
-    if dify_config.RBAC_ENABLED:
+def _can_read_subscriptions(ctx: RequestContext) -> bool:
+    """Evaluate optional access only after the provider has been resolved."""
+    members = application_services().workspaces.members
+    if members.rbac_enabled:
         try:
             enforce_rbac_checks(
-                tenant_id=ctx.workspace.id,
-                account_id=str(ctx.subject.account_id),
+                tenant_id=ctx.active_workspace_id,
+                account_id=ctx.account_id,
                 checks=(RBACCheck(RBACPermission.PLUGIN_PREFERENCES, Workspace()),),
-                path_args=dict(ctx.view_args),
             )
         except Forbidden:
             return False
         return True
-    return ctx.workspace_role in EDITOR_ROLES
-
-
-def _list_subscriptions(
-    ctx: Context, provider: str, *, provider_verified: bool = False
-) -> list[TriggerProviderSubscriptionApiEntity]:
-    provider_id = _parse_provider_id(provider)
-    if not provider_verified:
-        _get_provider(ctx, provider_id)
-    try:
-        return application_services().triggers.subscriptions.list(
-            tenant_id=ctx.workspace.id,
-            account_id=ctx.account.id,
-            provider_id=provider_id,
-        )
-    except ValueError as error:
-        raise TriggerProviderNotFound(str(error)) from error
-
-
-def _find_subscription(
-    ctx: Context, provider: str, subscription_id: str, *, provider_verified: bool = False
-) -> TriggerProviderSubscriptionApiEntity:
-    for sub in _list_subscriptions(ctx, provider, provider_verified=provider_verified):
-        if sub.id == subscription_id:
-            return sub
-    raise TriggerSubscriptionNotFound()
-
-
-def _create_subscription(
-    ctx: Context,
-    provider: str,
-    *,
-    credential_type: CredentialType,
-    creation_method: TriggerCreationMethod,
-    updater: SubscriptionBuilderUpdater,
-    verify_credentials: bool = False,
-) -> tuple[TriggerSubscriptionRow, HTTPStatus]:
-    provider_id = _parse_provider_id(provider)
-    entity = _get_provider(ctx, provider_id)
-    if creation_method not in entity.supported_creation_methods:
-        label = "API-key" if creation_method == TriggerCreationMethod.APIKEY else creation_method.lower()
-        raise BadRequest(f"Provider {provider} does not support {label} subscriptions.")
-
-    builders = application_services().triggers.builders
-    with _subscription_errors():
-        builder = builders.create_trigger_subscription_builder(
-            tenant_id=ctx.workspace.id,
-            user_id=ctx.account.id,
-            provider_id=provider_id,
-            credential_type=credential_type,
-        )
-        if verify_credentials:
-            builders.update_and_verify_builder(
-                tenant_id=ctx.workspace.id,
-                user_id=ctx.account.id,
-                provider_id=provider_id,
-                subscription_builder_id=builder.id,
-                subscription_builder_updater=SubscriptionBuilderUpdater(credentials=updater.credentials),
-            )
-        builders.update_and_build_builder(
-            tenant_id=ctx.workspace.id,
-            user_id=ctx.account.id,
-            provider_id=provider_id,
-            subscription_builder_id=builder.id,
-            subscription_builder_updater=updater,
-        )
-    return (
-        _subscription_row(_find_subscription(ctx, provider, builder.id, provider_verified=True)),
-        HTTPStatus.CREATED,
-    )
+    return members.get_role(ctx.active_workspace_id, ctx.account_id) in EDITOR_ROLES
 
 
 def _create_hints(
-    ctx: Context,
+    ctx: RequestContext,
     provider: str,
     entity: TriggerProviderApiEntity,
     *,
@@ -281,7 +189,7 @@ def _create_hints(
 ) -> list[Hint]:
     """One hint per creation method this API supports, each with the input keys and form that method takes."""
     hints: list[Hint] = []
-    base_input = {"workspace_id": ctx.workspace.id, "provider": provider, "name": None}
+    base_input = {"workspace_id": ctx.active_workspace_id, "provider": provider, "name": None}
     if TriggerCreationMethod.MANUAL in entity.supported_creation_methods:
         hints.append(
             Hint(
@@ -310,6 +218,7 @@ def _create_hints(
 class TriggerProvidersApi(Resource):
     @endpoint(
         op="get.trigger_provider",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
         summary="List installed trigger providers in this workspace",
@@ -318,9 +227,8 @@ class TriggerProvidersApi(Resource):
         query=PageQuery,
         returns=(HTTPStatus.OK, TriggerProviderListResponse, "Trigger providers"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: PageQuery) -> TriggerProviderListResponse:
-        providers = application_services().triggers.providers.list(tenant_id=ctx.workspace.id)
-        language = ctx.account.interface_language
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: PageQuery) -> TriggerProviderListResponse:
+        providers, language = application_services().triggers.provider_operations.list_providers(ctx)
         rows = [_provider_row(p, language) for p in providers]
         return TriggerProviderListResponse.page_of(rows, query=query)
 
@@ -329,6 +237,7 @@ class TriggerProvidersApi(Resource):
 class TriggerProviderApi(Resource):
     @endpoint(
         op="describe.trigger_provider",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Describe one trigger provider with its subscription/credential forms, events, and saved subscriptions",
@@ -336,13 +245,11 @@ class TriggerProviderApi(Resource):
         requirements=WORKSPACE_READ_GUARDS,
         returns=(HTTPStatus.OK, TriggerProviderDetailResponse, "Trigger provider"),
     )
-    def get(self, ctx: Context, workspace_id: str, provider: str) -> TriggerProviderDetailResponse:
-        provider_id = _parse_provider_id(provider)
-        entity = _get_provider(ctx, provider_id)
-
-        language = ctx.account.interface_language
-        can_manage_subscriptions = _can_read_subscriptions(ctx)
-        subs = _list_subscriptions(ctx, provider, provider_verified=True) if can_manage_subscriptions else []
+    def get(self, ctx: RequestContext, workspace_id: str, provider: str) -> TriggerProviderDetailResponse:
+        with _subscription_errors():
+            entity, language, subs = application_services().triggers.provider_operations.describe(
+                ctx, provider, can_read_subscriptions=lambda: _can_read_subscriptions(ctx)
+            )
         sub_form = _form(entity.subscription_schema, language)
         cred_form = (
             _form(entity.subscription_constructor.credentials_schema, language)
@@ -364,7 +271,7 @@ class TriggerProviderApi(Resource):
         ]
         hints = (
             _create_hints(ctx, provider, entity, sub_form=sub_form, cred_form=cred_form, param_form=param_form)
-            if can_manage_subscriptions
+            if subs is not None
             else []
         )
         return TriggerProviderDetailResponse(
@@ -378,7 +285,7 @@ class TriggerProviderApi(Resource):
             credential_form=cred_form,
             parameter_form=param_form,
             events=events,
-            subscriptions=[_subscription_row(s) for s in subs],
+            subscriptions=[_subscription_row(s) for s in subs or ()],
             hints=hints,
         )
 
@@ -387,6 +294,7 @@ class TriggerProviderApi(Resource):
 class TriggerProviderSubscriptionsApi(Resource):
     @endpoint(
         op="get.trigger_provider.subscription",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
         summary="List saved subscriptions for a trigger provider (secrets masked)",
@@ -396,13 +304,16 @@ class TriggerProviderSubscriptionsApi(Resource):
         returns=(HTTPStatus.OK, TriggerSubscriptionListResponse, "Trigger subscriptions"),
     )
     def get(
-        self, ctx: Context, workspace_id: str, provider: str, *, query: PageQuery
+        self, ctx: RequestContext, workspace_id: str, provider: str, *, query: PageQuery
     ) -> TriggerSubscriptionListResponse:
-        rows = [_subscription_row(s) for s in _list_subscriptions(ctx, provider)]
+        with _subscription_errors():
+            subscriptions = application_services().triggers.provider_operations.list_subscriptions(ctx, provider)
+        rows = [_subscription_row(s) for s in subscriptions]
         return TriggerSubscriptionListResponse.page_of(rows, query=query)
 
     @endpoint(
         op="create.trigger_provider.subscription",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Create a manual trigger subscription from properties and return its endpoint URL",
@@ -425,21 +336,20 @@ class TriggerProviderSubscriptionsApi(Resource):
         returns=(HTTPStatus.CREATED, TriggerSubscriptionRow, "Trigger subscription created"),
     )
     def post(
-        self, ctx: Context, workspace_id: str, provider: str, *, body: TriggerSubscriptionCreatePayload
+        self, ctx: RequestContext, workspace_id: str, provider: str, *, body: TriggerSubscriptionCreatePayload
     ) -> tuple[TriggerSubscriptionRow, HTTPStatus]:
-        return _create_subscription(
-            ctx,
-            provider,
-            credential_type=CredentialType.UNAUTHORIZED,
-            creation_method=TriggerCreationMethod.MANUAL,
-            updater=SubscriptionBuilderUpdater(name=body.name, properties=body.properties or None),
-        )
+        with _subscription_errors():
+            subscription = application_services().triggers.provider_operations.create(
+                ctx, provider, updater=SubscriptionBuilderUpdater(name=body.name, properties=body.properties or None)
+            )
+        return _subscription_row(subscription), HTTPStatus.CREATED
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/api-key-subscriptions")
 class TriggerProviderApiKeySubscriptionsApi(Resource):
     @endpoint(
         op="create.trigger_provider.api_key_subscription",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary=(
@@ -462,26 +372,25 @@ class TriggerProviderApiKeySubscriptionsApi(Resource):
         returns=(HTTPStatus.CREATED, TriggerSubscriptionRow, "Trigger subscription created"),
     )
     def post(
-        self, ctx: Context, workspace_id: str, provider: str, *, body: TriggerApiKeySubscriptionCreatePayload
+        self, ctx: RequestContext, workspace_id: str, provider: str, *, body: TriggerApiKeySubscriptionCreatePayload
     ) -> tuple[TriggerSubscriptionRow, HTTPStatus]:
-        return _create_subscription(
-            ctx,
-            provider,
-            credential_type=CredentialType.API_KEY,
-            creation_method=TriggerCreationMethod.APIKEY,
-            updater=SubscriptionBuilderUpdater(
-                name=body.name,
-                parameters=body.parameters or None,
-                credentials=body.credentials,
-            ),
-            verify_credentials=body.verify,
-        )
+        with _subscription_errors():
+            subscription = application_services().triggers.provider_operations.create(
+                ctx,
+                provider,
+                updater=SubscriptionBuilderUpdater(
+                    name=body.name, parameters=body.parameters or None, credentials=body.credentials
+                ),
+                verify_credentials=body.verify,
+            )
+        return _subscription_row(subscription), HTTPStatus.CREATED
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/subscriptions/<string:subscription_id>")
 class TriggerProviderSubscriptionApi(Resource):
     @endpoint(
         op="describe.trigger_provider.subscription",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         summary="Describe a single trigger subscription by id (secrets masked)",
@@ -494,11 +403,16 @@ class TriggerProviderSubscriptionApi(Resource):
         requirements=_SUBSCRIPTION_READ_GUARDS,
         returns=(HTTPStatus.OK, TriggerSubscriptionRow, "Trigger subscription"),
     )
-    def get(self, ctx: Context, workspace_id: str, provider: str, subscription_id: str) -> TriggerSubscriptionRow:
-        return _subscription_row(_find_subscription(ctx, provider, subscription_id))
+    def get(
+        self, ctx: RequestContext, workspace_id: str, provider: str, subscription_id: str
+    ) -> TriggerSubscriptionRow:
+        with _subscription_errors():
+            subscription = application_services().triggers.provider_operations.get(ctx, provider, subscription_id)
+        return _subscription_row(subscription)
 
     @endpoint(
         op="set.trigger_provider.subscription",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         # API-key updates unsubscribe and re-register the remote webhook; a failed re-register leaves none.
@@ -523,34 +437,28 @@ class TriggerProviderSubscriptionApi(Resource):
     )
     def patch(
         self,
-        ctx: Context,
+        ctx: RequestContext,
         workspace_id: str,
         provider: str,
         subscription_id: str,
         *,
         body: TriggerSubscriptionUpdatePayload,
     ) -> TriggerSubscriptionRow:
-        sub = _find_subscription(ctx, provider, subscription_id)
-        if sub.credential_type == CredentialType.OAUTH2 and body.credentials is not None:
-            raise CredentialOAuthOnly()
-        properties = body.properties
-        if properties is not None and sub.credential_type == CredentialType.UNAUTHORIZED:
-            # The service replaces the whole map and restores only [__HIDDEN__] values,
-            # so mark every stored key hidden and overlay the keys the caller sent.
-            properties = dict.fromkeys(sub.properties, HIDDEN_VALUE) | properties
         with _subscription_errors():
-            application_services().triggers.subscription_management.update(
-                tenant_id=ctx.workspace.id,
-                subscription_id=subscription_id,
+            subscription = application_services().triggers.provider_operations.update(
+                ctx,
+                provider,
+                subscription_id,
                 name=body.name,
-                properties=properties,
+                properties=body.properties,
                 parameters=body.parameters,
                 credentials=body.credentials,
             )
-        return _subscription_row(_find_subscription(ctx, provider, subscription_id, provider_verified=True))
+        return _subscription_row(subscription)
 
     @endpoint(
         op="delete.trigger_provider.subscription",
+        context="workspace",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
         effect=Effect.DESTRUCTIVE,
@@ -564,11 +472,9 @@ class TriggerProviderSubscriptionApi(Resource):
         requirements=workspace_write_guards(RBACPermission.PLUGIN_PREFERENCES, roles=ADMIN_ROLES),
         returns=(HTTPStatus.OK, SimpleResultResponse, "Trigger subscription deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, provider: str, subscription_id: str) -> SimpleResultResponse:
-        _find_subscription(ctx, provider, subscription_id)
+    def delete(
+        self, ctx: RequestContext, workspace_id: str, provider: str, subscription_id: str
+    ) -> SimpleResultResponse:
         with _subscription_errors():
-            application_services().triggers.subscription_management.delete(
-                tenant_id=ctx.workspace.id,
-                subscription_id=subscription_id,
-            )
+            application_services().triggers.provider_operations.delete(ctx, provider, subscription_id)
         return SimpleResultResponse(result="success")

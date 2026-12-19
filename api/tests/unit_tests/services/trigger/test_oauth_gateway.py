@@ -13,10 +13,10 @@ from werkzeug import Request
 from werkzeug.test import EnvironBuilder
 from yarl import URL
 
+from adapters.trigger.client import PluginTriggerClient
 from configs import dify_config
 from core.plugin.impl import base as plugin_transport
 from core.plugin.impl.oauth import OAuthHandler
-from core.plugin.impl.trigger import PluginTriggerClient
 from models.provider_ids import TriggerProviderID
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.trigger.oauth_gateway import PluginTriggerOAuthGateway

@@ -7,11 +7,9 @@ from typing import Protocol
 
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.entities.provider_entities import ProviderConfig
-from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.helper.provider_encryption import create_provider_encrypter
-from core.tools.utils.system_encryption import EncryptionError, decrypt_system_params
 from models.provider_ids import TriggerProviderID
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from services.trigger.credential_contracts import TriggerOAuthCodec
 
 
 class TriggerOAuthClientConfigError(Exception):
@@ -61,6 +59,16 @@ class TriggerOAuthClientConfiguration:
     system_configured: bool
     custom_enabled: bool
 
+    @property
+    def custom_configured(self) -> bool:
+        """An empty custom client has no configured parameters even if enabled."""
+        return bool(self.params)
+
+    @property
+    def configured(self) -> bool:
+        """Report configured clients independently of the enabled flag."""
+        return self.custom_configured or self.system_configured
+
 
 class TriggerOAuthClientStore(Protocol):
     """Persistence operations finish their sessions before returning."""
@@ -95,9 +103,11 @@ class TriggerOAuthClientService:
     def __init__(
         self,
         *,
+        codec: TriggerOAuthCodec,
         clients: TriggerOAuthClientStore,
         providers: TriggerOAuthProviderMetadataGateway,
     ) -> None:
+        self._codec = codec
         self._clients = clients
         self._providers = providers
 
@@ -107,14 +117,11 @@ class TriggerOAuthClientService:
         schema = provider.schema
         params: Mapping[str, object] = {}
         if snapshot.custom is not None:
-            encrypter, _ = create_provider_encrypter(
+            encrypter = self._codec.for_schema(
                 tenant_id=tenant_id,
-                config=[field.to_basic_provider_config() for field in schema],
-                cache=NoOpProviderCredentialCache(),
+                schema=[field.to_basic_provider_config() for field in schema],
             )
-            params = encrypter.mask_plugin_credentials(
-                encrypter.decrypt(self._parse_params(snapshot.custom, provider_id))
-            )
+            params = encrypter.mask_credentials(encrypter.decrypt(self._parse_params(snapshot.custom, provider_id)))
 
         return TriggerOAuthClientConfiguration(
             schema=schema,
@@ -135,10 +142,9 @@ class TriggerOAuthClientService:
         snapshot = self._clients.get(tenant_id=tenant_id, provider_id=provider_id)
         provider = self._providers.get_metadata(tenant_id=tenant_id, provider_id=provider_id)
         if snapshot.custom is not None and snapshot.custom.enabled:
-            encrypter, _ = create_provider_encrypter(
+            encrypter = self._codec.for_schema(
                 tenant_id=tenant_id,
-                config=[field.to_basic_provider_config() for field in provider.schema],
-                cache=NoOpProviderCredentialCache(),
+                schema=[field.to_basic_provider_config() for field in provider.schema],
             )
             return PluginOAuthClientConfig(
                 plugin_unique_identifier=provider.plugin_unique_identifier,
@@ -153,9 +159,9 @@ class TriggerOAuthClientService:
         try:
             return PluginOAuthClientConfig(
                 plugin_unique_identifier=provider.plugin_unique_identifier,
-                credentials=decrypt_system_params(encrypted_system_params),
+                credentials=self._codec.decrypt_system(encrypted_system_params),
             )
-        except (EncryptionError, ValueError) as error:
+        except ValueError as error:
             raise TriggerOAuthClientConfigError(
                 f"Stored system OAuth client configuration for trigger provider {provider_id} is invalid."
             ) from error
@@ -180,10 +186,9 @@ class TriggerOAuthClientService:
         provider = self._providers.get_metadata(tenant_id=tenant_id, provider_id=provider_id)
         encrypted_params = "{}"
         if client_params is not None:
-            encrypter, cache = create_provider_encrypter(
+            encrypter = self._codec.for_schema(
                 tenant_id=tenant_id,
-                config=[field.to_basic_provider_config() for field in provider.schema],
-                cache=NoOpProviderCredentialCache(),
+                schema=[field.to_basic_provider_config() for field in provider.schema],
             )
             original_params = encrypter.decrypt(
                 self._parse_params(snapshot.custom, provider_id) if snapshot.custom is not None else {}
@@ -193,7 +198,6 @@ class TriggerOAuthClientService:
                 for key, value in client_params.items()
             }
             encrypted_params = json.dumps(encrypter.encrypt(new_params))
-            cache.delete()
 
         self._clients.save(
             tenant_id=tenant_id,

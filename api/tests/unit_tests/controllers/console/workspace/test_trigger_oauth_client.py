@@ -43,7 +43,6 @@ from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper.encrypter import decrypt_token
 from core.plugin.entities.oauth import OAuthSchema
 from core.tools.entities.common_entities import I18nObject
-from core.trigger.entities.entities import SubscriptionConstructor, TriggerProviderEntity, TriggerProviderIdentity
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_key_provider import key_provider_manager
@@ -60,8 +59,10 @@ from models.engine import db
 from models.provider_ids import TriggerProviderID
 from models.trigger import TriggerOAuthSystemClient, TriggerOAuthTenantClient
 from repositories.trigger.oauth_client_repository import TriggerOAuthClientRepository
+from runtime_contracts.trigger.entities import SubscriptionConstructor, TriggerProviderEntity, TriggerProviderIdentity
 from services.trigger.oauth_client_service import TriggerOAuthClientService, TriggerOAuthProviderMetadata
 from services.trigger.plugin_provider import PluginTriggerProvider
+from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
 from tests.helpers.unit.config_override import config_overrides_context
 
 _PROVIDER = "langgenius/github/github"
@@ -229,6 +230,7 @@ def harness(
             redis=application_redis,
         )
         oauth_clients = TriggerOAuthClientService(
+            codec=ProviderTriggerSubscriptionCodec(),
             clients=TriggerOAuthClientRepository(session_factory=sqlite_session_factory),
             providers=metadata,
         )

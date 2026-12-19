@@ -25,6 +25,7 @@ from services.trigger.oauth_client_service import (
     TriggerOAuthClientService,
     TriggerOAuthProviderMetadata,
 )
+from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
 from tests.helpers.unit.config_override import config_overrides_context
 
 _IDENTIFIER = "langgenius/github:1.0.0@test"
@@ -123,7 +124,9 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
             tenant_id = tenant.id
         metadata = _PluginMetadata(tenant_id)
         service = TriggerOAuthClientService(
-            clients=TriggerOAuthClientRepository(session_factory=sqlite_session_factory), providers=metadata
+            codec=ProviderTriggerSubscriptionCodec(),
+            clients=TriggerOAuthClientRepository(session_factory=sqlite_session_factory),
+            providers=metadata,
         )
 
         def observe_repository_session(

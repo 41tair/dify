@@ -18,10 +18,9 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription
 from core.workflow.generator.types import GraphDict
 from enums import DeploymentEdition
+from enums.credentials import CredentialType
 from extensions.ext_application_services import application_services
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
@@ -35,6 +34,7 @@ from models.trigger import (
     WorkflowWebhookTrigger,
 )
 from models.workflow import Workflow
+from runtime_contracts.trigger.entities import Subscription
 from services.system_feature_service import SystemFeatureService
 from services.trigger.debug_events import PluginTriggerDebugEvent, build_plugin_pool_key
 from services.trigger.schedule_service import ScheduleService

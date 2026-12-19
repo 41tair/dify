@@ -1,17 +1,15 @@
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from core.plugin.entities.plugin_daemon import CredentialType
+from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.errors import ToolProviderCredentialValidationError
-from core.trigger.entities.entities import Subscription, SubscriptionConstructor
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
-from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from runtime_contracts.trigger.entities import Subscription, SubscriptionConstructor
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.builder_entities import RequestLog, SubscriptionBuilder, SubscriptionBuilderUpdater
 from services.trigger.builder_store import TriggerSubscriptionBuilderStore, get_builder_by_endpoint
-from services.trigger.credential_encryption import masked_credentials
-from services.trigger.plugin_provider import PluginTriggerProvider
 
 
 class TriggerSubscriptionBuilderQuery(Protocol):
@@ -27,8 +25,20 @@ class TriggerSubscriptionBuilderQuery(Protocol):
         ...
 
 
+class TriggerBuilderProvider(Protocol):
+    """The provider capabilities required to build a subscription draft."""
+
+    def get_subscription_constructor(self) -> SubscriptionConstructor | None: ...
+
+    def get_subscription_default_properties(self) -> Mapping[str, object]: ...
+
+    def get_credentials_schema(self, credential_type: CredentialType) -> list[ProviderConfig]: ...
+
+    def validate_credentials(self, user_id: str, credentials: Mapping[str, object]) -> None: ...
+
+
 class TriggerSubscriptionProviderLookup(Protocol):
-    def __call__(self, *, tenant_id: str, provider_id: TriggerProviderID) -> PluginTriggerProvider: ...
+    def __call__(self, *, tenant_id: str, provider_id: TriggerProviderID) -> TriggerBuilderProvider: ...
 
 
 class TriggerSubscriber(Protocol):
@@ -70,11 +80,13 @@ class TriggerSubscriptionBuilderService:
     def __init__(
         self,
         *,
+        endpoint_url: Callable[[str], str],
         builders: TriggerSubscriptionBuilderStore,
         get_provider: TriggerSubscriptionProviderLookup,
         subscribe: TriggerSubscriber,
         create_subscription: TriggerSubscriptionWriter,
     ) -> None:
+        self._endpoint_url = endpoint_url
         self._builders = builders
         self._get_provider = get_provider
         self._subscribe = subscribe
@@ -265,7 +277,7 @@ class TriggerSubscriptionBuilderService:
                     tenant_id=tenant_id,
                     user_id=user_id,
                     provider_id=provider_id,
-                    endpoint=generate_plugin_trigger_endpoint_url(subscription_builder.endpoint_id),
+                    endpoint=self._endpoint_url(subscription_builder.endpoint_id),
                     parameters=subscription_builder.parameters,
                     credentials=subscription_builder.credentials,
                     credential_type=credential_type,
@@ -293,16 +305,15 @@ class TriggerSubscriptionBuilderService:
             # Delete the builder after successful subscription creation
             self._builders.delete(subscription_id=subscription_id)
 
-    @staticmethod
     def builder_to_api_entity(
-        controller: PluginTriggerProvider, entity: SubscriptionBuilder
+        self, controller: TriggerBuilderProvider, entity: SubscriptionBuilder
     ) -> SubscriptionBuilderApiEntity:
         credential_type = CredentialType.of(entity.credential_type or CredentialType.UNAUTHORIZED.value)
         return SubscriptionBuilderApiEntity(
             id=entity.id,
             name=entity.name or "",
             provider=entity.provider_id,
-            endpoint=generate_plugin_trigger_endpoint_url(entity.endpoint_id),
+            endpoint=self._endpoint_url(entity.endpoint_id),
             parameters=entity.parameters,
             properties=entity.properties,
             credential_type=credential_type,
@@ -387,3 +398,22 @@ class TriggerSubscriptionBuilderService:
             controller=self._get_provider(tenant_id=tenant_id, provider_id=provider_id),
             entity=subscription_builder,
         )
+
+
+def masked_credentials(
+    schemas: list[ProviderConfig],
+    credentials: Mapping[str, str],
+) -> Mapping[str, str]:
+    """Mask secret draft fields while preserving the original short-secret behavior."""
+    masked_credentials: dict[str, str] = {}
+    configs = {x.name: x.to_basic_provider_config() for x in schemas}
+    for key, value in credentials.items():
+        config = configs.get(key)
+        if config and config.type == ProviderConfigType.SECRET_INPUT:
+            if len(value) <= 4:
+                masked_credentials[key] = "*" * len(value)
+            else:
+                masked_credentials[key] = value[:2] + "*" * (len(value) - 4) + value[-2:]
+        else:
+            masked_credentials[key] = value
+    return masked_credentials

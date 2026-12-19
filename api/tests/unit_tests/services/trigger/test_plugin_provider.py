@@ -11,9 +11,10 @@ from collections.abc import Callable
 
 import pytest
 
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import EventParameter, EventParameterType, OAuthSchema
-from core.trigger.errors import TriggerProviderCredentialValidationError
+from core.plugin.entities.oauth import OAuthSchema
+from enums.credentials import CredentialType
+from runtime_contracts.trigger.entities import EventParameter, EventParameterType
+from runtime_contracts.trigger.errors import TriggerProviderCredentialValidationError
 from services.trigger.builder_entities import TriggerCreationMethod
 from tests.unit_tests.services.trigger.provider_test_helpers import (
     i18n,

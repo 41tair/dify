@@ -9,11 +9,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription, UnsubscribeResult
+from enums.credentials import CredentialType
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID
+from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
+from runtime_contracts.trigger.entities import Subscription, UnsubscribeResult
 from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
 from services.trigger.subscription_service import (
@@ -156,6 +157,7 @@ def test_concurrent_mutations_wait_for_provider_and_reload_committed_snapshot(
     repository.create(subscription=snapshot, max_count=10)
     locks, provider = _Locks(), _Provider()
     service = TriggerSubscriptionService(
+        endpoint_url=generate_plugin_trigger_endpoint_url,
         subscriptions=repository,
         providers=provider,
         locks=locks,
@@ -218,6 +220,7 @@ def test_lost_lease_stops_further_effects_and_preserves_database(
     else:
         provider.after_unsubscribe = locks.lease.lost.set
     service = TriggerSubscriptionService(
+        endpoint_url=generate_plugin_trigger_endpoint_url,
         subscriptions=repository,
         providers=provider,
         locks=locks,

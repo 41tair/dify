@@ -10,6 +10,21 @@ from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.oauth_client_service import TriggerOAuthClientService
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TriggerOAuthUrls:
+    api_url: str
+    web_url: str
+
+    def callback(self, provider: str) -> str:
+        """Keep the provider spelling used by the original authorization request."""
+        return f"{self.api_url}/console/api/oauth/plugin/{provider}/trigger/callback"
+
+    @property
+    def completion(self) -> str:
+        """The browser landing page after a successful credential exchange."""
+        return f"{self.web_url}/oauth-callback"
+
+
 class TriggerOAuthClientNotConfiguredError(Exception):
     """Neither an enabled tenant client nor a trusted system client is available."""
 

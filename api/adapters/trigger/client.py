@@ -5,21 +5,20 @@ from typing import Any
 from flask import Request
 
 from core.plugin.entities.plugin_daemon import (
-    CredentialType,
     PluginDaemonRawResponse,
-    PluginTriggerProviderEntity,
     as_plugin_daemon_json_array,
     as_plugin_daemon_json_object,
 )
-from core.plugin.entities.request import (
+from core.plugin.impl.base import BasePluginClient
+from enums.credentials import CredentialType
+from libs.http_parser import serialize_request
+from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.entities import PluginTriggerProviderEntity, Subscription
+from runtime_contracts.trigger.responses import (
     TriggerInvokeEventResponse,
     TriggerSubscriptionResponse,
     TriggerValidateProviderCredentialsResponse,
 )
-from core.plugin.impl.base import BasePluginClient
-from core.trigger.entities.entities import Subscription
-from libs.http_parser import serialize_request
-from models.provider_ids import TriggerProviderID
 
 
 class PluginTriggerClient(BasePluginClient):

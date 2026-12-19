@@ -5,7 +5,7 @@ from contextvars import Context
 from celery import Celery
 from kombu.simple import SimpleQueue
 
-from core.plugin.impl.trigger import PluginTriggerClient
+from adapters.trigger.client import PluginTriggerClient
 from enums.credentials import CredentialType
 from services.trigger.builder_entities import SubscriptionBuilder
 from services.trigger.endpoint_contracts import TriggerEndpointRequest, TriggerEndpointResponse

@@ -3,19 +3,17 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from core.entities.provider_entities import BasicProviderConfig
-from core.helper.provider_encryption import create_provider_encrypter
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
-from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from runtime_contracts.trigger.entities import Subscription
 from services.credentials.query import CredentialQuery
 from services.trigger.api_entities import TriggerProviderSubscriptionApiEntity
-from services.trigger.credential_encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
+from services.trigger.credential_contracts import TriggerSubscriptionReadCodec
 
 if TYPE_CHECKING:
     from services.trigger.subscription_service import TriggerSubscriptionSnapshot
@@ -70,10 +68,14 @@ class TriggerSubscriptionQueryService:
     def __init__(
         self,
         *,
+        endpoint_url: Callable[[str], str],
+        codec: TriggerSubscriptionReadCodec,
         credentials: CredentialQuery,
         schemas: TriggerSubscriptionSchemaQuery,
         subscriptions: TriggerSubscriptionReader,
     ) -> None:
+        self._endpoint_url = endpoint_url
+        self._codec = codec
         self._credentials = credentials
         self._schemas = schemas
         self._subscriptions = subscriptions
@@ -96,20 +98,18 @@ class TriggerSubscriptionQueryService:
             provider_id=provider_id,
             credential_types=frozenset({row.credential_type}),
         )
-        credential_encrypter, _ = create_provider_encrypter(
+        credential_encrypter = self._codec.for_credentials(
             tenant_id=row.tenant_id,
-            config=schemas.credentials[row.credential_type],
-            cache=TriggerProviderCredentialsCache(
-                tenant_id=row.tenant_id, provider_id=str(provider_id), credential_id=row.id
-            ),
+            provider_id=str(provider_id),
+            subscription_id=row.id,
+            schema=schemas.credentials[row.credential_type],
         )
         credentials = credential_encrypter.decrypt(row.credentials)
-        properties_encrypter, _ = create_provider_encrypter(
+        properties_encrypter = self._codec.for_properties(
             tenant_id=row.tenant_id,
-            config=schemas.properties,
-            cache=TriggerProviderPropertiesCache(
-                tenant_id=row.tenant_id, provider_id=str(provider_id), subscription_id=row.id
-            ),
+            provider_id=str(provider_id),
+            subscription_id=row.id,
+            schema=schemas.properties,
         )
         return TriggerSubscriptionRuntime(
             id=row.id,
@@ -121,7 +121,7 @@ class TriggerSubscriptionQueryService:
             credentials=dict(credentials),
             subscription=Subscription(
                 expires_at=row.expires_at,
-                endpoint=generate_plugin_trigger_endpoint_url(row.endpoint_id),
+                endpoint=self._endpoint_url(row.endpoint_id),
                 parameters=row.parameters,
                 properties=dict(properties_encrypter.decrypt(row.properties)),
             ),
@@ -145,23 +145,17 @@ class TriggerSubscriptionQueryService:
         )
         subscriptions: builtins.list[TriggerProviderSubscriptionApiEntity] = []
         for row in rows:
-            credential_encrypter, _ = create_provider_encrypter(
+            credential_encrypter = self._codec.for_credentials(
                 tenant_id=tenant_id,
-                config=schemas.credentials[row.credential_type],
-                cache=TriggerProviderCredentialsCache(
-                    tenant_id=tenant_id,
-                    provider_id=str(provider_id),
-                    credential_id=row.id,
-                ),
+                provider_id=str(provider_id),
+                subscription_id=row.id,
+                schema=schemas.credentials[row.credential_type],
             )
-            properties_encrypter, _ = create_provider_encrypter(
+            properties_encrypter = self._codec.for_properties(
                 tenant_id=tenant_id,
-                config=schemas.properties,
-                cache=TriggerProviderPropertiesCache(
-                    tenant_id=tenant_id,
-                    provider_id=str(provider_id),
-                    subscription_id=row.id,
-                ),
+                provider_id=str(provider_id),
+                subscription_id=row.id,
+                schema=schemas.properties,
             )
             subscriptions.append(
                 TriggerProviderSubscriptionApiEntity(
@@ -172,7 +166,7 @@ class TriggerSubscriptionQueryService:
                     credentials=dict(
                         credential_encrypter.mask_credentials(credential_encrypter.decrypt(row.credentials))
                     ),
-                    endpoint=generate_plugin_trigger_endpoint_url(row.endpoint_id),
+                    endpoint=self._endpoint_url(row.endpoint_id),
                     parameters=dict(row.parameters),
                     properties=dict(
                         properties_encrypter.mask_credentials(properties_encrypter.decrypt(row.properties))
