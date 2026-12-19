@@ -17,6 +17,7 @@ from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
+    DraftChanged,
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
     EndUserAuthInWorkflowTool,
@@ -56,7 +57,7 @@ from fields.workflow_run_fields import (
 from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from machinery.context import AppRequestContext, RequestContext
-from services.errors.app import ConsoleAppNotFoundError
+from services.errors.app import ConsoleAppNotFoundError, DraftChangedError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
@@ -177,7 +178,7 @@ class AppRunNodeListApi(Resource):
 
 @openapi_ns.route("/apps/<string:app_id>:publish")
 class AppPublishApi(Resource):
-    @error_responses(PaidPlanRequiredError, ServiceApiDisabled)
+    @error_responses(PaidPlanRequiredError, ServiceApiDisabled, DraftChanged)
     @endpoint(
         context="app_caller",
         op="publish.console_app",
@@ -202,6 +203,8 @@ class AppPublishApi(Resource):
                 ctx.caller_id,
                 PublishVersion(marked_name=body.marked_name, marked_comment=body.marked_comment, evaluation=False),
             )
+        except DraftChangedError as exc:
+            raise DraftChanged("The draft changed during publication. Review it and retry.") from exc
         except ConsoleAppNotFoundError as exc:
             raise NotFound(str(exc)) from exc
         except WorkflowToolEndUserAuthError as exc:

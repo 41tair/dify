@@ -18,6 +18,7 @@ from constants import HIDDEN_VALUE
 from controllers.common.errors import PaidPlanRequiredError
 from controllers.openapi import app_release, app_workflow
 from controllers.openapi._errors import (
+    DraftChanged,
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
     EndUserAuthInWorkflowTool,
@@ -688,6 +689,35 @@ def test_publish_preflight_closes_reads_before_credentials(
         assert owner.workflow_id == version.id
         assert (version.marked_name, version.marked_comment, version.created_by) == ("v2", "Note", ACCOUNT_ID)
         assert version.version_number == 1
+
+
+def test_publication_conflict_does_not_activate_a_stale_draft(
+    app: Flask,
+    ctx: AppCallerContext,
+    publication: WorkflowService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Concurrent edits must end in a retryable conflict without publishing unchecked inputs."""
+    revisions = iter(range(1, 5))
+
+    def edit(draft: Workflow) -> None:
+        with sqlite_session_factory.begin() as writer:
+            current = writer.scalars(select(Workflow)).one()
+            current.graph = json.dumps({**draft.graph_dict, "revision": next(revisions)})
+
+    monkeypatch.setattr(publication, "_validate_publish_tool_credentials", edit)
+    api = AppPublishApi()
+    with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
+        with pytest.raises(DraftChanged) as conflict:
+            cast(_EndpointView, api.post).__handler__(api, ctx, APP_ID, body=PublishPayload())
+    assert conflict.value.code == 409
+    assert conflict.value.error_code == "draft_changed"
+    with sqlite_session_factory() as reader:
+        owner = reader.get(App, APP_ID)
+        assert owner is not None
+        assert owner.workflow_id is None
+        assert reader.scalars(select(Workflow)).one().version == Workflow.VERSION_DRAFT
 
 
 def test_publish_rechecks_membership_after_credentials(
