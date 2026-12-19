@@ -148,11 +148,11 @@ def mounted(ctx: Admission) -> Generator[None]:
     user = load_caller(ctx).user if subject.mounts_caller(app_scoped=route_has_app(ctx)) else None
     reset_token = set_auth_ctx(subject.auth)
     try:
-        nested = reset_token.old_value is not Token.MISSING
-        with _preserve_outer_login() if nested and has_app_context() else nullcontext():
+        nested = reset_token.old_value is not Token.MISSING and has_app_context()
+        with _preserve_outer_login() if nested else nullcontext():
             if user is not None:
                 _mount_flask_login(user)
-            elif nested and has_app_context():
+            elif nested:
                 # Discovery has no local actor. Prevent lazy loading of an outer operation's login.
                 g._login_user = None
                 set_identity_context()

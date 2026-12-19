@@ -1355,6 +1355,7 @@ the service's errors are raised as HTTP errors and nothing is audited.
 | ---- | ----------- | ------ |
 | 200 | Published | **application/json**: [PublishResponse](#publishresponse)<br> |
 | 403 | Forbidden | **application/json**: [PaidPlanRequiredError](#paidplanrequirederror)<br>[ServiceApiDisabledError](#serviceapidisablederror)<br>[ErrorBody](#errorbody)<br> |
+| 409 | Conflict | **application/json**: [DraftChangedError](#draftchangederror)<br>[ErrorBody](#errorbody)<br> |
 | 422 | Validation error | **application/json**: [ErrorBody](#errorbody)<br> |
 | default | Error | **application/json**: [ErrorBody](#errorbody)<br> |
 
@@ -4332,6 +4333,14 @@ Chunking shape of a document.
 | Name | Type | Description | Required |
 | ---- | ---- | ----------- | -------- |
 | document | [DocumentResponse](#documentresponse) |  | Yes |
+
+#### DraftChangedError
+
+The draft changed. Review the latest version before retrying.
+
+| Name | Type | Description | Required |
+| ---- | ---- | ----------- | -------- |
+| DraftChangedError |  | The draft changed. Review the latest version before retrying. |  |
 
 #### DraftWorkflowRunPayload
 
