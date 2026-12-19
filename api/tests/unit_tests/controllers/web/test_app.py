@@ -628,9 +628,9 @@ def asset_harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: py
 
 @pytest.fixture
 def asset_reader() -> Iterator[MagicMock]:
-    from core.plugin.plugin_service import PluginService
+    from clients.plugin.catalog import PluginCatalogClient
 
-    with patch.object(PluginService, "extract_asset", return_value=b"\x89PNG\r\n\x1a\n\x00\xff") as read:
+    with patch.object(PluginCatalogClient, "extract_asset", return_value=b"\x89PNG\r\n\x1a\n\x00\xff") as read:
         yield read
 
 
