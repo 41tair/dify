@@ -134,15 +134,14 @@ class TriggerEndpointService:
 
         try:
             response = self._provider.validate(builder=builder, read_request=read_request)
-            self._append_log(endpoint_id, read_request(), response)
-            return response
         except Exception:
             logger.exception("Error during validation endpoint dispatch for endpoint_id=%s", endpoint_id)
-            self._append_log(endpoint_id, read_request(), validation_failure)
-            return validation_failure
+            response = validation_failure
+        self._append_log(endpoint_id, read_request(), response)
+        return response
 
     def _append_log(self, endpoint_id: str, request: TriggerEndpointRequest, response: TriggerEndpointResponse) -> None:
-        """Append one UTF-8 validation exchange, keeping the first value of repeated headers."""
+        """Log the exchange once, escaping undecodable bytes and keeping the first value of repeated headers."""
         headers: dict[str, str] = {}
         for name, value in response.headers:
             headers.setdefault(name, value)
@@ -154,12 +153,12 @@ class TriggerEndpointService:
                     "method": request.method,
                     "url": request.url,
                     "headers": dict(request.headers),
-                    "data": request.body.decode(),
+                    "data": request.body.decode(errors="backslashreplace"),
                 },
                 response={
                     "status_code": response.status_code,
                     "headers": headers,
-                    "data": response.body.decode(),
+                    "data": response.body.decode(errors="backslashreplace"),
                 },
                 created_at=datetime.now(),
             )

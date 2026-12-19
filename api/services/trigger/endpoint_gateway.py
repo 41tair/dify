@@ -2,6 +2,7 @@
 
 import binascii
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -60,7 +61,7 @@ class _EndpointClient(BasePluginClient):
         credentials: Mapping[str, object],
         credential_type: CredentialType,
     ) -> _DispatchResult:
-        """Send one callback to the selected package and require a first valid stream result."""
+        """Require the first valid callback result and close the daemon stream before returning or raising."""
         provider_id = provider.get_provider_id()
         results = self._request_with_plugin_daemon_response_stream(
             method="POST",
@@ -78,7 +79,8 @@ class _EndpointClient(BasePluginClient):
             headers={"X-Plugin-ID": provider_id.plugin_id, "Content-Type": "application/json"},
         )
         try:
-            return next(results)
+            with closing(results):
+                return next(results)
         except StopIteration as error:
             raise ValueError("No response received from plugin daemon for dispatch event") from error
         except PluginDaemonInnerError as error:

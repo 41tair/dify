@@ -1,7 +1,8 @@
 """Exercise the public callback use case without Flask, Redis, SQL or a broker."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import override
 
 import pytest
 
@@ -169,3 +170,42 @@ def test_empty_event_list_returns_response_without_storage_or_publication() -> N
     store = _Store(subscription=_SUBSCRIPTION)
     assert _service(store, _Plugin()).process("endpoint", lambda: _REQUEST, _FAILURE) == _RESPONSE
     assert store.operations == ["subscription"]
+
+
+# spec: trigger-subscriptions/temporary-endpoint-records-validation-challenges-before-build
+def test_binary_challenge_is_logged_without_changing_plugin_response() -> None:
+    """Record non-UTF-8 data as escaped text without replacing the challenge or scheduling a workflow."""
+    request = replace(_REQUEST, body=b"verify\xff")
+    response = replace(_RESPONSE, body=b"accepted\xfe")
+
+    class BinaryPlugin(_Plugin):
+        @override
+        def validate(
+            self, *, builder: SubscriptionBuilder, read_request: Callable[[], TriggerEndpointRequest]
+        ) -> TriggerEndpointResponse:
+            assert builder.id == "endpoint"
+            assert read_request() == request
+            return response
+
+    store = _Store(draft=_draft("endpoint"))
+    result = _service(store, BinaryPlugin()).process("endpoint", lambda: request, _FAILURE)
+    assert result == response
+    assert store.operations == ["subscription", "draft", "log"]
+    (log,) = store.logs
+    assert log.request["data"] == r"verify\xff"
+    assert log.response["data"] == r"accepted\xfe"
+
+
+def test_failed_draft_log_is_not_retried_with_a_fabricated_response() -> None:
+    """A write that raises after appending must not create a second, conflicting log entry."""
+
+    class FailingStore(_Store):
+        @override
+        def append_log(self, *, log: RequestLog) -> None:
+            super().append_log(log=log)
+            raise RuntimeError("log unavailable")
+
+    store = FailingStore(draft=_draft("endpoint"))
+    with pytest.raises(RuntimeError, match="log unavailable"):
+        _service(store, _Plugin()).process("endpoint", lambda: _REQUEST, _FAILURE)
+    assert store.operations == ["subscription", "draft", "log"]

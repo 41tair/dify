@@ -160,7 +160,7 @@ def test_persisted_dispatch_preserves_raw_request_and_binary_response(
     assert bytes.fromhex(raw_request).endswith(b"\r\n\r\n\x00\xff")
 
 
-@pytest.mark.parametrize("encoded", ["invalid-hex", b"invalid-http".hex()])
+@pytest.mark.parametrize("encoded", ["invalid-hex", b"invalid-http".hex(), b"HTTP/1.1 700 Invalid\r\n\r\n".hex()])
 def test_malformed_dispatch_response_preserves_daemon_error(
     endpoint_harness: _Harness, daemon: _Daemon, encoded: str
 ) -> None:
