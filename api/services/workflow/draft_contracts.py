@@ -47,7 +47,7 @@ class DraftChanges:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class DraftSnapshot:
+class WorkflowSnapshot:
     """Detached editor data. The hash identifies the persisted graph before Agent projection."""
 
     id: str

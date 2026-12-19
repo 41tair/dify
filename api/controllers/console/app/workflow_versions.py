@@ -8,26 +8,18 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.admission import console_app_admission
-from controllers.console.app.error import AppNotFoundError
+from controllers.console.app.error import RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE, AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission, edit_permission_required, model_validate, rbac_permission_required
 from enums.app import AppMode
 from extensions.ext_application_services import application_services
-from fields.base import ResponseModel
-from fields.workflow_version_fields import WorkflowPaginationResponse, WorkflowResponse
+from fields.workflow_version_fields import WorkflowPaginationResponse, WorkflowResponse, WorkflowRestoreResponse
 from libs.helper import TimestampField, dump_response
 from machinery.context import AppRequestContext, RequestContext
 from services.errors.app import ConsoleAppNotFoundError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.workflow.version_contracts import RevisionKind, VersionAuthorForbiddenError, VersionQuery
 
-RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE = "source workflow must be published"
 _MODES = (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)
-
-
-class WorkflowRestoreResponse(ResponseModel):
-    result: str
-    hash: str
-    updated_at: int
 
 
 register_schema_models(console_ns, WorkflowListQuery)

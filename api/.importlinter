@@ -185,8 +185,6 @@ ignore_imports =
     core.app.features.annotation_reply.annotation_reply -> services.annotation_service
     core.app.llm.quota -> services.credit_pool_service
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
-    core.helper.credential_utils -> services.enterprise.plugin_manager_service
-    core.helper.credential_utils -> services.system_feature_service
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
     core.rag.index_processor.index_processor -> services.vector_space_admission_service
@@ -2579,6 +2577,63 @@ forbidden_modules =
     services.workflow.draft_preparation
     services.workflow.draft_validation
     services.workflow_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:workflow-publication-service]
+name = Workflow publication depends on admitted values and transaction ports
+type = forbidden
+source_modules =
+    services.workflow.publication
+    services.workflow.publication_contracts
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.agent.workflow_node_validation
+    services.enterprise
+    services.workflow.draft_creation_lock
+    services.workflow.draft_preparation
+    services.workflow.draft_validation
+    services.workflow.workflow_converter
+    services.workflow_service
+    services.workflow_variable_reference_validator
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:workflow-publication-controller]
+name = Console publication routes use admitted app identities and the composed publication service
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_publication
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    factories
+    libs.login
+    models
+    repositories
+    services.agent.workflow_publish_service
+    services.agent.workflow_node_validation
+    services.enterprise
+    services.workflow.draft_creation_lock
+    services.workflow.draft_preparation
+    services.workflow.draft_validation
+    services.workflow.workflow_converter
+    services.workflow_service
+    services.workflow_variable_reference_validator
     sqlalchemy
     tasks
 allow_indirect_imports = True

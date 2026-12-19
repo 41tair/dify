@@ -11,8 +11,8 @@ from extensions.application_services.tools import build_workflow_tools
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
-from services.feature_service import WorkflowPublishEntitlement
 from services.tools.workflow_contracts import ExistingWorkflowTool, NewWorkflowTool, WorkflowToolSettings
+from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.config_override import apply_config_overrides

@@ -9,7 +9,7 @@ import pytest
 from flask import Flask, Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden, UnprocessableEntity
+from werkzeug.exceptions import Forbidden, NotFound, UnprocessableEntity
 from werkzeug.local import LocalProxy
 
 from adapters.app.console_runtime import ConsoleRuntime
@@ -22,6 +22,8 @@ from controllers.console.app import (
     model_config,
     test_credentials,
     workflow_draft,
+    workflow_publication,
+    workflow_versions,
 )
 from controllers.console.app.error import AppNotFoundError
 from controllers.console.workspace.error import AccountNotInitializedError
@@ -64,7 +66,18 @@ def member(
     )
     monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
-    for module in (admission, agent, completion, locators, message, model_config, test_credentials, workflow_draft):
+    for module in (
+        admission,
+        agent,
+        completion,
+        locators,
+        message,
+        model_config,
+        test_credentials,
+        workflow_draft,
+        workflow_publication,
+        workflow_versions,
+    ):
         monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
     return account
 
@@ -395,3 +408,39 @@ def test_stop_debug_task_checks_visibility_and_persisted_chatflow_owner(
     else:
         tasks.stop_workflow_task.assert_not_called()
         tasks.stop_task.assert_called_once_with("task", InvokeFrom.DEBUGGER, CONTEXT.account_id)
+
+
+@pytest.mark.usefixtures("member")
+def test_publication_release_gate_and_restore_have_distinct_order(
+    app: Flask, config_overrides: Callable[..., None], rbac_domain: RBACDomain, sqlite_session: Session
+) -> None:
+    """Release precedes App lookup on publish. Restore hides missing Apps before asking for release."""
+    config_overrides(RBAC_ENABLED=True, ENABLE_EVALUATION=False)
+    rbac_domain.transport.response = {"allowed": False}
+    publish: Callable[..., object] = workflow_publication.PublishedWorkflowApi().post
+    evaluator: Callable[..., object] = workflow_publication.EvaluationPublishedWorkflowApi().post
+    convert: Callable[..., object] = workflow_publication.WorkflowKindConvertApi().post
+    restore: Callable[..., object] = workflow_versions.DraftWorkflowRestoreApi().post
+    for view in (evaluator, convert):
+        with app.test_request_context("/evaluation", method="POST"), pytest.raises(NotFound):
+            view(app_id=APP_ID)
+    with app.test_request_context("/restore", method="POST"), pytest.raises(AppNotFoundError):
+        restore(app_id=APP_ID, workflow_id="source")
+    assert not rbac_domain.transport.requests
+    with app.test_request_context("/publish", method="POST"), pytest.raises(Forbidden):
+        publish(app_id=APP_ID)
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    with app.test_request_context("/restore", method="POST") as request_context:
+        request_context.request.view_args = {"app_id": APP_ID, "workflow_id": "source"}
+        with pytest.raises(Forbidden):
+            restore(app_id=APP_ID, workflow_id="source")
+    assert [call.json for call in rbac_domain.transport.requests] == [
+        {
+            "account_id": CONTEXT.account_id,
+            "tenant_id": CONTEXT.active_workspace_id,
+            "scene": "app_release_and_version",
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ] * 2

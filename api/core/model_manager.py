@@ -26,7 +26,6 @@ from core.credit_usage import (
     normalize_credit_usage_app_type,
     normalize_credit_usage_created_by,
 )
-from core.entities import PluginCredentialType
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle, bind_model_route
 from core.model_context import get_credit_usage_metadata
@@ -37,6 +36,7 @@ from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
 )
+from enums.credentials import PluginCredentialType
 from enums.provider import ProviderQuotaType
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.callbacks.base_callback import Callback
@@ -549,7 +549,7 @@ class ModelInstance:
 
             # Additional policy compliance check as fallback (in case fetch_next didn't catch it)
             try:
-                from core.helper.credential_utils import runtime_check_credential_policy_compliance
+                from adapters.credential_policy import runtime_check_credential_policy_compliance
 
                 if lb_config.credential_id:
                     runtime_check_credential_policy_compliance(
@@ -1285,7 +1285,7 @@ class LBModelManager:
 
             # Check policy compliance for the selected configuration
             try:
-                from core.helper.credential_utils import runtime_check_credential_policy_compliance
+                from adapters.credential_policy import runtime_check_credential_policy_compliance
 
                 if config.credential_id:
                     runtime_check_credential_policy_compliance(

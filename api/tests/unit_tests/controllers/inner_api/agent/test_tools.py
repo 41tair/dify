@@ -330,7 +330,7 @@ def test_post_preserves_refresh_error_classification_through_real_credential_res
     with (
         _agent_inner_auth(),
         patch.object(ToolManager, "get_builtin_provider", return_value=controller),
-        patch("core.helper.credential_utils.check_credential_policy_compliance"),
+        patch("adapters.credential_policy.check_credential_policy_compliance"),
         patch.object(
             Lock,
             "acquire",

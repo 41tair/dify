@@ -22,7 +22,7 @@ from repositories.workflow.version_repository import find_draft_workflow
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.app.console_admission import require_app_mode
 from services.errors.app import ConsoleAppNotFoundError
-from services.workflow.draft_contracts import CommittedDraft, DraftChanges, DraftReceipt, DraftSnapshot
+from services.workflow.draft_contracts import CommittedDraft, DraftChanges, DraftReceipt, WorkflowSnapshot
 from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 
@@ -130,9 +130,9 @@ def _author(account: Account | None) -> dict[str, str] | None:
     return {"id": account.id, "name": account.name, "email": account.email} if account else None
 
 
-def _editor_app(session: Session, scope: AppRequestContext) -> App:
+def require_editor_app(session: Session, scope: AppRequestContext, *, for_update: bool = False) -> App:
     """Recheck workspace visibility and mode in the write transaction after any lease wait."""
-    app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id)
+    app = find_console_app(session, workspace_id=scope.tenant_id, app_id=scope.app_id, for_update=for_update)
     if app is None:
         raise ConsoleAppNotFoundError("App not found.")
     require_app_mode(app.mode, (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))
@@ -143,35 +143,15 @@ def _editor_app(session: Session, scope: AppRequestContext) -> App:
 class WorkflowDraftRepository:
     session_factory: sessionmaker[Session]
 
-    def read(self, app: AppRequestContext) -> DraftSnapshot | None:
+    def read(self, app: AppRequestContext) -> WorkflowSnapshot | None:
         """Materialize the editor projection without mutating the graph or its revision."""
         with self.session_factory() as session:
             draft = find_draft_workflow(session, tenant_id=app.tenant_id, app_id=app.app_id)
             if draft is None:
                 return None
-            created_by = _author(draft.get_created_by_account(session=session))
-            updated_by = _author(draft.get_updated_by_account(session=session))
-            tool_published = draft.get_tool_published(session=session)
             graph = WorkflowAgentPublishService.project_draft_bindings_to_graph(session=session, draft_workflow=draft)
-        # Parsing the detached JSON can consult the tenant key provider. Release the connection first.
-        return DraftSnapshot(
-            id=draft.id,
-            unique_hash=draft.unique_hash,
-            features=draft.features_dict,
-            version=draft.version,
-            version_number=draft.version_number,
-            marked_name=draft.marked_name,
-            marked_comment=draft.marked_comment,
-            created_by=created_by,
-            created_at=draft.created_at,
-            updated_by=updated_by,
-            updated_at=draft.updated_at,
-            tool_published=tool_published,
-            environment_variables=draft.environment_variables,
-            conversation_variables=draft.conversation_variables,
-            rag_pipeline_variables=draft.rag_pipeline_variables,
-            graph=graph,
-        )
+            snapshot = load_workflow_snapshot(session, draft, graph=graph)
+        return snapshot()
 
     def exists(self, app: AppRequestContext) -> bool:
         """Avoid a lease wait on a known conflict. Save always rechecks under the lock."""
@@ -187,7 +167,7 @@ class WorkflowDraftRepository:
             else None
         )
         with self.session_factory(expire_on_commit=False) as session, session.begin():
-            sender = _editor_app(session, app)
+            sender = require_editor_app(session, app)
             draft, candidates = stage_draft(
                 session=session,
                 app=sender,
@@ -199,16 +179,12 @@ class WorkflowDraftRepository:
             )
             receipt = DraftReceipt(draft.unique_hash, draft.updated_at or draft.created_at)
 
-        def notify() -> None:
-            """Publish this committed snapshot after releasing the lease and retiring orphaned Agents."""
-            app_draft_workflow_was_synced.send(sender, synced_draft_workflow=draft)
-
-        return CommittedDraft(receipt, candidates, notify)
+        return committed_draft(sender, draft, candidates, receipt)
 
     def update_features(self, app: AppRequestContext, account_id: str, features: dict[str, Any]) -> None:
         """Serialize feature-only edits with concurrent graph saves and preserve all variables."""
         with self.session_factory.begin() as session:
-            sender = _editor_app(session, app)
+            sender = require_editor_app(session, app)
             workflow = lock_draft(session, tenant_id=app.tenant_id, app_id=app.app_id)
             if workflow is None:
                 raise ValueError("No draft workflow found.")
@@ -216,3 +192,45 @@ class WorkflowDraftRepository:
             workflow.features = json.dumps(features)
             workflow.updated_by = account_id
             workflow.updated_at = naive_utc_now()
+
+
+def committed_draft(sender: App, draft: Workflow, candidates: set[str], receipt: DraftReceipt) -> CommittedDraft:
+    """Bind the detached signal payload for the just-committed draft until the service notifies consumers."""
+
+    def notify() -> None:
+        """Publish this committed snapshot after releasing the lease and retiring orphaned Agents."""
+        app_draft_workflow_was_synced.send(sender, synced_draft_workflow=draft)
+
+    return CommittedDraft(receipt, candidates, notify)
+
+
+def load_workflow_snapshot(
+    session: Session, draft: Workflow, *, graph: dict[str, Any] | None = None
+) -> Callable[[], WorkflowSnapshot]:
+    """Read related records in scope. Decode variables after closing read sessions to avoid nested key lookups."""
+    created_by = _author(draft.get_created_by_account(session=session))
+    updated_by = _author(draft.get_updated_by_account(session=session))
+    tool_published = draft.get_tool_published(session=session)
+
+    def snapshot() -> WorkflowSnapshot:
+        """Materialize loaded fields. Only the editor's draft read overlays Agent bindings."""
+        return WorkflowSnapshot(
+            id=draft.id,
+            unique_hash=draft.unique_hash,
+            features=draft.features_dict,
+            version=draft.version,
+            version_number=draft.version_number,
+            marked_name=draft.marked_name,
+            marked_comment=draft.marked_comment,
+            created_by=created_by,
+            created_at=draft.created_at,
+            updated_by=updated_by,
+            updated_at=draft.updated_at,
+            tool_published=tool_published,
+            environment_variables=draft.environment_variables,
+            conversation_variables=draft.conversation_variables,
+            rag_pipeline_variables=draft.rag_pipeline_variables,
+            graph=graph if graph is not None else dict(draft.graph_dict),
+        )
+
+    return snapshot

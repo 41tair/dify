@@ -7,10 +7,10 @@ from typing import Any, Self
 from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationInfo, model_validator
 
 from configs import dify_config
-from core.entities import PluginCredentialType
 from core.entities.model_entities import ModelWithProviderEntity
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_assembly
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, QuotaExceededError
+from enums.credentials import PluginCredentialType
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
@@ -312,7 +312,7 @@ class ProviderConfiguration(BaseModel):
         if credential_id in self._policy_checked_credential_ids:
             return
 
-        from core.helper.credential_utils import runtime_check_credential_policy_compliance
+        from adapters.credential_policy import runtime_check_credential_policy_compliance
 
         runtime_check_credential_policy_compliance(
             credential_id=credential_id,

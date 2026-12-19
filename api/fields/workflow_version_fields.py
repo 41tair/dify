@@ -166,3 +166,18 @@ def _serialize_environment_variable(value: Any) -> EnvironmentVariableResponseDi
 
         case _:
             return value
+
+
+class WorkflowPublishResponse(ResponseModel):
+    result: str
+    created_at: int
+    warning: str | None = Field(
+        default=None,
+        description="Advisory warning for variable references that can read a skipped branch. Publish still succeeds.",
+    )
+
+
+class WorkflowRestoreResponse(ResponseModel):
+    result: str
+    hash: str
+    updated_at: int

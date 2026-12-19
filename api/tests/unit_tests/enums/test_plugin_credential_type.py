@@ -1,4 +1,4 @@
-"""Regression tests for ``core.entities.plugin_credential_type.PluginCredentialType``.
+"""Regression tests for ``enums.credentials.PluginCredentialType``.
 
 The numeric values of this enum are part of the plugin API contract (see the
 inline comments in the source): ``MODEL`` must stay ``0`` and ``TOOL`` must
@@ -10,7 +10,7 @@ import enum
 
 import pytest
 
-from core.entities.plugin_credential_type import PluginCredentialType
+from enums.credentials import PluginCredentialType
 
 
 def test_model_value_is_zero_by_api_contract() -> None:

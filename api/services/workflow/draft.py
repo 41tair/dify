@@ -11,14 +11,14 @@ from services.workflow.draft_contracts import (
     CommittedDraft,
     DraftChanges,
     DraftReceipt,
-    DraftSnapshot,
     DraftSync,
     EmptyDraftError,
+    WorkflowSnapshot,
 )
 
 
 class DraftStore(Protocol):
-    def read(self, app: AppRequestContext) -> DraftSnapshot | None:
+    def read(self, app: AppRequestContext) -> WorkflowSnapshot | None:
         """Project only this tenant's App draft and close the read session."""
         ...
 
@@ -48,7 +48,7 @@ class WorkflowDraftService:
     creation_lease: Callable[[AppRequestContext], AbstractContextManager[None]]
     retire_agents: RetireAgents
 
-    def read(self, app: AppRequestContext) -> DraftSnapshot | None:
+    def read(self, app: AppRequestContext) -> WorkflowSnapshot | None:
         """Return the editor projection for the admitted app, or None when it has no draft."""
         return self.store.read(app)
 
@@ -65,6 +65,10 @@ class WorkflowDraftService:
         with self.creation_lease(app) if initializing else nullcontext():
             saved = self.store.save(app, account_id, changes)
 
+        return self.finish_sync(app, account_id, saved)
+
+    def finish_sync(self, app: AppRequestContext, account_id: str, saved: CommittedDraft) -> DraftReceipt:
+        """After a committed save or restore, retire orphaned Agents before notifying draft consumers."""
         self.retire_agents(tenant_id=app.tenant_id, agent_ids=saved.retirement_candidates, account_id=account_id)
         saved.notify()
         return saved.receipt

@@ -374,7 +374,7 @@ def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks(
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
     with patch.object(ToolManager, "get_builtin_provider", return_value=controller):
-        with patch("core.helper.credential_utils.check_credential_policy_compliance"):
+        with patch("adapters.credential_policy.check_credential_policy_compliance"):
             encrypter = Mock()
             encrypter.decrypt.return_value = {"api_key": "secret"}
             cache = Mock()
@@ -402,7 +402,7 @@ def test_get_tool_runtime_builtin_with_credentials_decrypts_and_forks(
     return_value=PluginOAuthClientConfig("langgenius/time:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {"client_id": "id"}),
 )
 @patch("services.credentials.tool_runtime.time.time", return_value=1000)
-@patch("core.helper.credential_utils.check_credential_policy_compliance")
+@patch("adapters.credential_policy.check_credential_policy_compliance")
 @pytest.mark.parametrize("client_credentials", [None, {}, {"client_id": "id"}])
 @pytest.mark.parametrize("credential_selection", ["builtin", "plugin-explicit", "plugin-default"])
 def test_get_tool_runtime_builtin_refreshes_expired_oauth_credentials(

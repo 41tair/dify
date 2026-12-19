@@ -327,3 +327,6 @@ def message_model_error(
     if isinstance(error, ModelCurrentlyNotSupportError):
         return ProviderModelCurrentlyNotSupportError()
     return CompletionRequestError(error.description)
+
+
+RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE = "source workflow must be published"

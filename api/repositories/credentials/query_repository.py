@@ -8,6 +8,7 @@ from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
+from enums.credentials import PluginCredentialType
 from libs.datetime_utils import naive_utc_now
 from models.credential_permission import CredentialPermission, CredentialType
 from models.enums import PermissionEnum
@@ -27,6 +28,29 @@ from services.credentials.query import (
     ToolRuntimeCredential,
     TriggerSubscriptionRecord,
 )
+
+
+def plugin_credential_exists(
+    session: Session,
+    credential_id: str,
+    credential_type: PluginCredentialType,
+    *,
+    workspace_id: str | None,
+) -> bool:
+    """Check identifiers only. Publishing supplies the workspace, legacy runtime checks supply the ID alone."""
+    if credential_type == PluginCredentialType.MODEL:
+        provider = select(ProviderCredential.id).where(ProviderCredential.id == credential_id)
+        model = select(ProviderModelCredential.id).where(ProviderModelCredential.id == credential_id)
+        if workspace_id is not None:
+            provider = provider.where(ProviderCredential.tenant_id == workspace_id)
+            model = model.where(ProviderModelCredential.tenant_id == workspace_id)
+        return session.scalar(provider.union(model)) is not None
+    if credential_type == PluginCredentialType.TOOL:
+        tool = select(BuiltinToolProvider.id).where(BuiltinToolProvider.id == credential_id)
+        if workspace_id is not None:
+            tool = tool.where(BuiltinToolProvider.tenant_id == workspace_id)
+        return session.scalar(tool) is not None
+    return False
 
 
 def apply_credential_visibility_filter_for_actor(

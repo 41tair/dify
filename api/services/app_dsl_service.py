@@ -34,6 +34,7 @@ from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
+from enums.app import GRAPH_MODES
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_redis import redis_client
@@ -118,7 +119,6 @@ from services.workflow.agent_package_import import (
     is_agent_v2_graph,
 )
 from services.workflow.graph_check import refused_node_types
-from services.workflow.graph_contracts import GRAPH_MODES
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
 

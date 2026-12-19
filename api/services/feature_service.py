@@ -11,8 +11,14 @@ from services.billing_service import BillingService
 from services.credit_pool_service import CreditPoolBalance, CreditPoolService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities import feature_entities
-from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
+from services.errors.billing import BillingError, BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
+from services.errors.evaluation import (
+    EvaluationDisabledError,
+    EvaluationEntitlementUnavailableError,
+    EvaluationPlanRequiredError,
+)
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.workflow.publication_contracts import WorkflowPublishEntitlement
 
 logger = logging.getLogger(__name__)
 
@@ -69,14 +75,6 @@ class ProviderCatalogBilling:
         return CreditPoolService.get_pool_if_available(tenant_id=self.tenant_id, pool_type=self.pool_type)
 
 
-@dataclass(frozen=True)
-class WorkflowPublishEntitlement:
-    """Cloud subscription limits needed to publish one workflow without duplicate Billing reads."""
-
-    plan: CloudPlan
-    workflow_max_tree_depth: int
-
-
 class FeatureService:
     @staticmethod
     def _validate_workflow_max_tree_depth(limit: int) -> int:
@@ -98,6 +96,34 @@ class FeatureService:
             plan=CloudPlan(billing_info.subscription.plan),
             workflow_max_tree_depth=cls._validate_workflow_max_tree_depth(billing_info.workflow_max_tree_depth),
         )
+
+    @classmethod
+    def require_workflow_evaluation_access(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> None:
+        """Require Evaluation and a paid Cloud workspace. Reuse an already loaded publish plan."""
+        if not dify_config.ENABLE_EVALUATION:
+            raise EvaluationDisabledError()
+        try:
+            if not cls._can_use_paid_cloud_workspace_feature(tenant_id, plan=plan):
+                raise EvaluationPlanRequiredError()
+        except BillingError as exc:
+            raise EvaluationEntitlementUnavailableError() from exc
+
+    @classmethod
+    def authorize_workflow_publication(cls, tenant_id: str, evaluation: bool) -> WorkflowPublishEntitlement | None:
+        """Check availability before billing and translate upstream failures only for evaluator publishes."""
+        if evaluation and not dify_config.ENABLE_EVALUATION:
+            raise EvaluationDisabledError()
+        try:
+            entitlement = cls.get_workflow_publish_entitlement(tenant_id)
+        except BillingError as exc:
+            if evaluation:
+                raise EvaluationEntitlementUnavailableError() from exc
+            raise
+        if evaluation:
+            cls.require_workflow_evaluation_access(
+                tenant_id, plan=entitlement.plan if entitlement is not None else None
+            )
+        return entitlement
 
     @staticmethod
     def supports_education_program() -> bool:

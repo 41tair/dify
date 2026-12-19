@@ -31,9 +31,9 @@ def console_app_admission[T, **P, R](
                 raise ValueError("missing app_id in path parameters")
             try:
                 app = application_services().apps.admission.require_app(context, str(app_id), modes=modes)
+                return view(self, context, app, *args, **kwargs)
             except ConsoleAppNotFoundError as error:
                 raise AppNotFoundError(str(error)) from error
-            return view(self, context, app, *args, **kwargs)
 
         return document_errors(admit, AppNotFoundError)
 
