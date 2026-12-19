@@ -57,7 +57,9 @@ def database_session(sqlite_session: Session) -> Session:
     return sqlite_session
 
 
-def _persist_app_site(session: Session, *, include_site: bool = True) -> tuple[Tenant, App, Site | None]:
+def _persist_app_site(
+    session: Session, *, include_site: bool = True, enable_site: bool = True
+) -> tuple[Tenant, App, Site | None]:
     tenant = Tenant(name="Tenant", plan="basic")
     tenant.custom_config_dict = {"remove_webapp_brand": True, "replace_webapp_logo": None}
     app_model = App(
@@ -68,7 +70,7 @@ def _persist_app_site(session: Session, *, include_site: bool = True) -> tuple[T
         icon_type=IconType.EMOJI,
         icon="robot",
         icon_background="#fff",
-        enable_site=True,
+        enable_site=enable_site,
         enable_api=False,
     )
     site = None
@@ -139,13 +141,18 @@ def _public_form(
         RecipientType.BACKSTAGE,
     ],
 )
+@pytest.mark.parametrize("enable_site", [True, False])
 def test_get_form_includes_site(
-    monkeypatch: pytest.MonkeyPatch, app: Flask, database_session: Session, recipient_type: RecipientType
+    monkeypatch: pytest.MonkeyPatch,
+    app: Flask,
+    database_session: Session,
+    recipient_type: RecipientType,
+    enable_site: bool,
 ) -> None:
-    """GET returns form definition merged with site payload."""
+    """An authorized form includes the stored site settings even when visitor access is disabled."""
 
     expiration_time = datetime(2099, 1, 1, tzinfo=UTC)
-    _, app_model, _ = _persist_app_site(database_session)
+    _, app_model, _ = _persist_app_site(database_session, enable_site=enable_site)
 
     class _FakeDefinition:
         def model_dump(self, mode: str | None = None) -> dict[str, object]:
@@ -208,7 +215,7 @@ def test_get_form_includes_site(
         "app_id": app_model.id,
         "mode": "chat",
         "end_user_id": None,
-        "enable_site": True,
+        "enable_site": enable_site,
         "site": {
             "title": "My Site",
             "chat_color_theme": "light",

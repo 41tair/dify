@@ -75,7 +75,7 @@ def _runtime_record(
 
 
 def _service(
-    runtime: MagicMock,
+    runtime: WebAppRuntimeQuery,
     *,
     deployment_edition: DeploymentEdition = DeploymentEdition.COMMUNITY,
     file_service: FileService,
@@ -94,15 +94,21 @@ def _service(
     )
 
 
-@pytest.mark.parametrize("record", [None, _runtime_record(tenant_status="archive")])
+@pytest.mark.parametrize(
+    "record", [None, _runtime_record(tenant_status="archive"), _runtime_record()._replace(enable_site=False)]
+)
 def test_get_bootstrap_rejects_unavailable_runtime(
-    record: WebAppRuntimeRecord | None, file_service: FileService
+    record: WebAppRuntimeRecord | None, file_service: FileService, workspace_features: MagicMock
 ) -> None:
-    runtime: MagicMock = create_autospec(WebAppRuntimeQuery, instance=True, spec_set=True)
-    runtime.get_runtime_record.return_value = record
+    class Runtime:
+        def get_runtime_record(self, app_id: str, *, tenant_id: str) -> WebAppRuntimeRecord | None:
+            assert (app_id, tenant_id) == ("app-1", "tenant-1")
+            return record
 
+    service = _service(Runtime(), file_service=file_service, workspace_features=workspace_features)
     with pytest.raises(WebAppRuntimeUnavailableError, match="Site not found"):
-        _service(runtime, file_service=file_service).get_bootstrap("app-1", tenant_id="tenant-1")
+        service.get_bootstrap("app-1", tenant_id="tenant-1")
+    workspace_features.assert_not_called()
 
 
 @pytest.mark.parametrize(
