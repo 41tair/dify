@@ -1358,32 +1358,16 @@ class TestWorkflowServiceCases:
             with pytest.raises(ValueError, match="Start node and trigger nodes cannot coexist"):
                 workflow_service.validate_graph_structure(graph)
 
-        def test_validate_features_structure_workflow_mode(self, workflow_service: WorkflowService):
-            """
-            Test validate_features_structure for workflow mode.
-
-            Different app modes have different feature configurations.
-            This ensures the features match the expected schema for workflow apps.
-            """
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.WORKFLOW)
-            features = {"file_upload": {"enabled": False}}
-
-            with patch("services.workflow_service.WorkflowAppConfigManager.config_validate") as mock_validate:
-                workflow_service.validate_features_structure(app, features)
-                mock_validate.assert_called_once_with(
-                    tenant_id=app.tenant_id, config=features, only_structure_validate=True
-                )
-
-        def test_validate_features_structure_advanced_chat_mode(self, workflow_service: WorkflowService):
-            """Test validate_features_structure for advanced chat mode."""
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.ADVANCED_CHAT)
-            features = {"opening_statement": "Hello"}
-
-            with patch("services.workflow_service.AdvancedChatAppConfigManager.config_validate") as mock_validate:
-                workflow_service.validate_features_structure(app, features)
-                mock_validate.assert_called_once_with(
-                    tenant_id=app.tenant_id, config=features, only_structure_validate=True
-                )
+        @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
+        def test_validate_features_structure_filters_by_mode(
+            self, workflow_service: WorkflowService, mode: AppMode
+        ) -> None:
+            app = TestWorkflowAssociatedDataFactory.create_app(mode=mode)
+            features = {"file_upload": {"enabled": False}, "opening_statement": "Hello", "unknown": True}
+            filtered = workflow_service.validate_features_structure(app, features)
+            assert "unknown" not in filtered
+            assert "file_upload" in filtered
+            assert ("opening_statement" in filtered) == (mode == AppMode.ADVANCED_CHAT)
 
         def test_validate_features_structure_invalid_mode_raises_error(self, workflow_service: WorkflowService):
             """Test validate_features_structure raises error for invalid mode."""
@@ -4598,33 +4582,10 @@ class TestWorkflowServiceCases:
                 )
                 assert result == node_execution
 
-        def test_validate_graph_structure_coexist_error(self, service: WorkflowService) -> None:
-            graph = {
-                "nodes": [
-                    {"data": {"type": "start"}},
-                    {"data": {"type": "trigger-webhook"}},  # is_trigger_node=True
-                ]
-            }
-            with pytest.raises(ValueError, match="Start node and trigger nodes cannot coexist"):
-                service.validate_graph_structure(graph)
-
-        def test_validate_features_structure_success(self, service: WorkflowService) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.WORKFLOW)
-            features = {}
-            with patch("services.workflow_service.WorkflowAppConfigManager.config_validate") as mock_val:
-                service.validate_features_structure(app, features)
-                mock_val.assert_called_once()
-
-        def test_validate_features_structure_invalid_mode(self, service: WorkflowService) -> None:
-            app = TestWorkflowAssociatedDataFactory.create_app()
-            app.mode = "invalid"
-            with pytest.raises(ValueError, match="Invalid app mode"):
-                service.validate_features_structure(app, {})
-
         def test_validate_human_input_node_data_error(self, service: WorkflowService) -> None:
             with patch("services.workflow_service.HumanInputNodeData.model_validate", side_effect=Exception("error")):
                 with pytest.raises(ValueError, match="Invalid HumanInput node data"):
-                    service._validate_human_input_node_data({})
+                    service.validate_graph_structure({"nodes": [{"data": {"type": "human-input"}}]})
 
         def test_rebuild_single_file_unreachable(self) -> None:
             # Test line 1523 (unreachable)

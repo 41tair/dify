@@ -15,8 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from domain.dify_builder.models import Actor, Graph
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from domain.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from models.agent import (
     Agent,
@@ -32,6 +32,7 @@ from repositories.agent.publish_visibility import workflow_callable_active_snaps
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError, Digest
 from runtime_contracts.builder.native.contracts import ID, FrozenDTO
 from services.agent.composer_validator import ComposerConfigValidator
+from services.agent.workflow_node_validation import WorkflowAgentNodeValidator
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.dify_builder import agent_access as access_service
 from services.dify_builder.agent_catalog import project_published_agent
@@ -306,7 +307,7 @@ class AgentBindingService:
             raise ValueError("Agent sync requires the caller's draft transaction")
         if self.session.get_transaction() is not self._preparation_transaction:
             raise BuilderExecutionPolicyError("agent_binding_not_prepared")
-        nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(workflow.graph_dict))
+        nodes = dict(iter_agent_v2_nodes(workflow.graph_dict))
         existing_node_ids = set(
             self.session.scalars(
                 select(WorkflowAgentNodeBinding.node_id).where(

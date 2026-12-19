@@ -11,7 +11,7 @@ from werkzeug.exceptions import Forbidden, UnprocessableEntity
 from werkzeug.local import LocalProxy
 
 from controllers.common.rbac import locators
-from controllers.console.app import admission, agent, message, model_config, test_credentials
+from controllers.console.app import admission, agent, message, model_config, test_credentials, workflow_draft
 from controllers.console.app.error import AppNotFoundError
 from controllers.console.workspace.error import AccountNotInitializedError
 from enums import DeploymentEdition
@@ -49,7 +49,7 @@ def member(
     )
     monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
-    for module in (admission, agent, locators, message, model_config, test_credentials):
+    for module in (admission, agent, locators, message, model_config, test_credentials, workflow_draft):
         monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
     return account
 
@@ -202,3 +202,48 @@ def test_console_message_modes_preserve_diagnostics_and_unrestricted_detail(
     assert application_service_graph.apps.admission.require_message_app(
         CONTEXT, str(APP_ID), chat=None
     ) == ConsoleMessageApp(tenant_id=CONTEXT.active_workspace_id, app_id=str(APP_ID), mode=AppMode.COMPLETION)
+
+
+@pytest.mark.parametrize("features", [False, True])
+def test_draft_editor_preserves_read_and_write_gate_order(
+    app: Flask, member: Account, sqlite_session: Session, features: bool
+) -> None:
+    """Reads check editor permissions first. Writes hide missing apps before role and body validation."""
+    member.role = TenantAccountRole.NORMAL
+    read: Callable[..., object] = workflow_draft.DraftWorkflowApi().get
+    write: Callable[..., object] = (
+        workflow_draft.WorkflowFeaturesApi().post if features else workflow_draft.DraftWorkflowApi().post
+    )
+    with app.test_request_context("/draft"), pytest.raises(Forbidden):
+        read(app_id=APP_ID)
+    with app.test_request_context("/draft", method="POST"), pytest.raises(AppNotFoundError):
+        write(app_id=APP_ID)
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    with app.test_request_context("/draft", method="POST"), pytest.raises(Forbidden):
+        write(app_id=APP_ID)
+
+
+@pytest.mark.usefixtures("member")
+def test_draft_write_checks_layout_before_body_validation(
+    app: Flask, sqlite_session: Session, config_overrides: Callable[..., None], rbac_domain: RBACDomain
+) -> None:
+    """Resolve the original Flask path even after app admission has consumed the keyword."""
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.ADVANCED_CHAT))
+    sqlite_session.commit()
+    write: Callable[..., object] = workflow_draft.DraftWorkflowApi().post
+    with app.test_request_context("/draft", method="POST") as request_context:
+        request_context.request.view_args = {"app_id": APP_ID}
+        with pytest.raises(Forbidden):
+            write(app_id=APP_ID)
+    assert [call.json for call in rbac_domain.transport.requests] == [
+        {
+            "account_id": CONTEXT.account_id,
+            "tenant_id": CONTEXT.active_workspace_id,
+            "scene": "app_view_layout",
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ]

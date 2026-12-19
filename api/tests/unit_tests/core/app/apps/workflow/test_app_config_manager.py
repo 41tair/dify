@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from unittest.mock import patch
 
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
@@ -34,31 +33,3 @@ class TestWorkflowAppConfigManager:
 
         assert app_config.workflow_id == "wf-1"
         assert app_config.app_mode == AppMode.WORKFLOW
-
-    def test_config_validate_filters_keys(self) -> None:
-        def _add_key(key: str, value: object) -> Callable[..., tuple[dict[str, object], list[str]]]:
-            def _inner(config: dict[str, object], **_: object) -> tuple[dict[str, object], list[str]]:
-                # Support both positional and keyword arguments for config
-                return {**config, key: value}, [key]
-
-            return _inner
-
-        with (
-            patch(
-                "core.app.apps.workflow.app_config_manager.FileUploadConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("file_upload", 1),
-            ),
-            patch(
-                "core.app.apps.workflow.app_config_manager.TextToSpeechConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("text_to_speech", 2),
-            ),
-            patch(
-                "core.app.apps.workflow.app_config_manager.SensitiveWordAvoidanceConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("sensitive_word_avoidance", 3),
-            ),
-        ):
-            filtered = WorkflowAppConfigManager.config_validate(tenant_id="t1", config={})
-
-        assert filtered["file_upload"] == 1
-        assert filtered["text_to_speech"] == 2
-        assert filtered["sensitive_word_avoidance"] == 3

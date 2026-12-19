@@ -1,17 +1,15 @@
 import json
 import logging
 from collections.abc import Sequence
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
 from flask import abort, request
 from flask_restx import Resource
 from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     RootModel,
     field_validator,
-    model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session, sessionmaker
@@ -35,8 +33,6 @@ from controllers.common.schema import (
 from controllers.console import console_ns
 from controllers.console.app.error import (
     ConversationCompletedError,
-    DraftWorkflowNotExist,
-    DraftWorkflowNotSync,
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
@@ -62,7 +58,7 @@ from core.workflow.nodes.human_input.entities import FormInputConfig, UserAction
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
-from factories import file_factory, variable_factory
+from factories import file_factory
 from fields.base import ResponseModel
 from fields.conversation_variable_fields import WorkflowConversationVariableResponse
 from fields.workflow_run_fields import (
@@ -79,8 +75,6 @@ from fields.workflow_version_fields import (
 from graphon.enums import NodeType
 from graphon.file import File
 from graphon.model_runtime.utils.encoders import jsonable_encoder
-from graphon.variables import VariableBase
-from graphon.variables.exc import VariableError
 from libs import helper
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
@@ -93,7 +87,7 @@ from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS
 from runtime_contracts.generation import InvokeFrom
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
-from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
+from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from services.errors.evaluation import (
     EvaluationDisabledError,
@@ -101,7 +95,6 @@ from services.errors.evaluation import (
     EvaluationPlanRequiredError,
 )
 from services.errors.llm import InvokeRateLimitError
-from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.trigger.debug_service import TriggerDebugEvent
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
@@ -116,41 +109,6 @@ LISTENING_RETRY_IN = 2000
 RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE = "source workflow must be published"
 MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS = 1000
 WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE = 50
-
-
-class SyncEnvironmentVariablePatchPayload(BaseModel):
-    environment_variables: list[dict[str, Any]] = Field(default_factory=list)
-    deleted_environment_variable_ids: list[str] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_patch(self) -> Self:
-        """Require stable, disjoint IDs so the service can merge the patch deterministically."""
-        upsert_ids = [variable.get("id") for variable in self.environment_variables]
-        if any(not isinstance(variable_id, str) or not variable_id for variable_id in upsert_ids):
-            raise ValueError("patched environment variables require an id")
-        if len(set(upsert_ids)) != len(upsert_ids):
-            raise ValueError("patched environment variable ids must be unique")
-        if any(not variable_id for variable_id in self.deleted_environment_variable_ids):
-            raise ValueError("deleted environment variable ids must not be empty")
-        if len(set(self.deleted_environment_variable_ids)) != len(self.deleted_environment_variable_ids):
-            raise ValueError("deleted environment variable ids must be unique")
-        if set(upsert_ids).intersection(self.deleted_environment_variable_ids):
-            raise ValueError("an environment variable cannot be upserted and deleted in the same patch")
-        return self
-
-
-class SyncDraftWorkflowPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    graph: dict[str, Any]
-    features: dict[str, Any]
-    hash: str | None = None
-    force: bool = Field(default=False, strict=True, description="Explicitly confirm saving an empty workflow graph.")
-    is_collaborative: bool = Field(default=False, alias="_is_collaborative")
-    environment_variable_patch: SyncEnvironmentVariablePatchPayload | None = None
-    conversation_variables: list[dict[str, Any]] = Field(
-        default_factory=list,
-    )
 
 
 class BaseWorkflowRunPayload(BaseModel):
@@ -204,76 +162,6 @@ class WorkflowKindConvertQuery(BaseModel):
     target_type: Literal["workflow", "evaluation"]
 
 
-class WorkflowFeatureTogglePayload(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    enabled: bool | None = None
-
-
-class WorkflowSuggestedQuestionsAfterAnswerPayload(WorkflowFeatureTogglePayload):
-    model: dict[str, Any] | None = None
-    prompt: str | None = None
-
-
-class WorkflowTextToSpeechPayload(WorkflowFeatureTogglePayload):
-    language: str | None = None
-    voice: str | None = None
-    autoPlay: Literal["enabled", "disabled"] | None = None  # noqa: N815  # Public field name.
-
-
-class WorkflowSensitiveWordAvoidancePayload(WorkflowFeatureTogglePayload):
-    type: str | None = None
-    config: dict[str, Any] | None = None
-
-
-class WorkflowFileUploadTransferPayload(WorkflowFeatureTogglePayload):
-    number_limits: int | None = None
-    transfer_methods: list[str] | None = None
-
-
-class WorkflowFileUploadImagePayload(WorkflowFileUploadTransferPayload):
-    detail: str | None = None
-
-
-class WorkflowFileUploadPreviewConfigPayload(BaseModel):
-    mode: str | None = None
-    file_type_list: list[str] | None = None
-
-
-class WorkflowFileUploadPayload(WorkflowFeatureTogglePayload):
-    allowed_file_types: list[str] | None = None
-    allowed_file_extensions: list[str] | None = None
-    allowed_file_upload_methods: list[str] | None = None
-    number_limits: int | None = None
-    image: WorkflowFileUploadImagePayload | None = None
-    document: WorkflowFileUploadTransferPayload | None = None
-    audio: WorkflowFileUploadTransferPayload | None = None
-    video: WorkflowFileUploadTransferPayload | None = None
-    custom: WorkflowFileUploadTransferPayload | None = None
-    preview_config: WorkflowFileUploadPreviewConfigPayload | None = None
-    fileUploadConfig: dict[str, Any] | None = None  # noqa: N815  # Public field name.
-
-
-class WorkflowFeaturesConfigPayload(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    opening_statement: str | None = None
-    suggested_questions: list[str] | None = None
-    suggested_questions_after_answer: WorkflowSuggestedQuestionsAfterAnswerPayload | None = None
-    text_to_speech: WorkflowTextToSpeechPayload | None = None
-    speech_to_text: WorkflowFeatureTogglePayload | None = None
-    retriever_resource: WorkflowFeatureTogglePayload | None = None
-    sensitive_word_avoidance: WorkflowSensitiveWordAvoidancePayload | None = None
-    file_upload: WorkflowFileUploadPayload | None = None
-
-
-class WorkflowFeaturesPayload(BaseModel):
-    features: WorkflowFeaturesConfigPayload = Field(
-        ...,
-        description="Workflow feature configuration",
-    )
-
-
 class WorkflowOnlineUsersPayload(BaseModel):
     app_ids: list[str] = Field(default_factory=list, description="App IDs")
 
@@ -319,12 +207,6 @@ class WorkflowKindConvertResponse(ResponseModel):
     workflow_id: str
     type: str
     kind: str
-    updated_at: int
-
-
-class SyncDraftWorkflowResponse(ResponseModel):
-    result: str
-    hash: str
     updated_at: int
 
 
@@ -378,7 +260,6 @@ class DraftWorkflowTriggerRunAllPayload(BaseModel):
 
 register_schema_models(
     console_ns,
-    SyncDraftWorkflowPayload,
     AdvancedChatWorkflowRunPayload,
     IterationNodeRunPayload,
     LoopNodeRunPayload,
@@ -390,16 +271,6 @@ register_schema_models(
     WorkflowKindConvertQuery,
     WorkflowListQuery,
     WorkflowUpdatePayload,
-    WorkflowFeatureTogglePayload,
-    WorkflowSuggestedQuestionsAfterAnswerPayload,
-    WorkflowTextToSpeechPayload,
-    WorkflowSensitiveWordAvoidancePayload,
-    WorkflowFileUploadTransferPayload,
-    WorkflowFileUploadImagePayload,
-    WorkflowFileUploadPreviewConfigPayload,
-    WorkflowFileUploadPayload,
-    WorkflowFeaturesConfigPayload,
-    WorkflowFeaturesPayload,
     WorkflowOnlineUsersPayload,
     DraftWorkflowTriggerRunPayload,
     DraftWorkflowTriggerRunAllPayload,
@@ -418,7 +289,6 @@ register_response_schema_models(
     WorkflowOnlineUsersResponse,
     WorkflowPublishResponse,
     WorkflowKindConvertResponse,
-    SyncDraftWorkflowResponse,
     WorkflowRestoreResponse,
     DefaultBlockConfigsResponse,
     DefaultBlockConfigResponse,
@@ -448,142 +318,6 @@ def _parse_file(workflow: Workflow, files: list[dict] | None = None) -> Sequence
         access_controller=_file_access_controller,
     )
     return file_objs
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft")
-class DraftWorkflowApi(Resource):
-    @error_responses(DraftWorkflowNotExist)
-    @console_ns.doc("get_draft_workflow")
-    @console_ns.doc(description="Get draft workflow for an application")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Draft workflow retrieved successfully",
-        console_ns.models[WorkflowResponse.__name__],
-    )
-    @console_ns.response(404, "Draft workflow not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_session(write=False)
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, session: Session, app_model: App):
-        """
-        Get draft workflow
-        """
-        # fetch draft workflow by app_model
-        workflow_service = WorkflowService()
-        workflow = workflow_service.get_draft_workflow(app_model=app_model, session=session)
-
-        if not workflow:
-            raise DraftWorkflowNotExist()
-
-        from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
-        # Return workflow with response-only Agent node job projection so the
-        # front-end can treat draft graph node data as the editing source.
-        response = WorkflowResponse.model_validate(
-            WorkflowResponseSource(workflow, session=session), from_attributes=True
-        ).model_dump(mode="json")
-        response["graph"] = WorkflowAgentPublishService.project_draft_bindings_to_graph(
-            session=session,
-            draft_workflow=workflow,
-        )
-        return response
-
-    @error_responses(DraftWorkflowNotSync)
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @console_ns.doc("sync_draft_workflow")
-    @console_ns.doc(description="Sync draft workflow configuration")
-    @console_ns.expect(console_ns.models[SyncDraftWorkflowPayload.__name__])
-    @console_ns.response(
-        200,
-        "Draft workflow synced successfully",
-        console_ns.models[SyncDraftWorkflowResponse.__name__],
-    )
-    @console_ns.response(400, "Invalid workflow configuration")
-    @console_ns.response(403, "Permission denied")
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    def post(self, current_user: Account, app_model: App):
-        """
-        Sync draft workflow
-        """
-        content_type = request.headers.get("Content-Type", "")
-
-        if "application/json" in content_type:
-            payload_data = request.get_json(silent=True)
-            if not isinstance(payload_data, dict):
-                raise InvalidArgumentError("Invalid JSON data")
-            args_model = SyncDraftWorkflowPayload.model_validate(payload_data)
-        elif "text/plain" in content_type:
-            try:
-                args_model = SyncDraftWorkflowPayload.model_validate_json(request.data)
-            except ValueError as caught_error:
-                raise InvalidArgumentError("Invalid JSON data") from caught_error
-        else:
-            abort(415)
-
-        # Empty autosaves can otherwise replace a populated draft, even with a matching hash.
-        # Require explicit confirmation for both regular saves and text/plain unload beacons.
-        if args_model.graph.get("nodes") == [] and args_model.graph.get("edges") == [] and not args_model.force:
-            raise InvalidArgumentError(description="Saving an empty workflow requires force=true.")
-
-        workflow_service = WorkflowService()
-
-        try:
-            environment_variable_patch = args_model.environment_variable_patch
-            environment_variable_upserts: list[VariableBase] | None = None
-            deleted_environment_variable_ids: list[str] = []
-            if environment_variable_patch is not None:
-                environment_variable_upsert_mappings = Workflow.normalize_environment_variable_mappings(
-                    environment_variable_patch.environment_variables,
-                )
-                environment_variable_upserts = [
-                    variable_factory.build_environment_variable_from_mapping(obj)
-                    for obj in environment_variable_upsert_mappings
-                ]
-                deleted_environment_variable_ids = environment_variable_patch.deleted_environment_variable_ids
-            conversation_variables = [
-                variable_factory.build_conversation_variable_from_mapping(obj)
-                for obj in args_model.conversation_variables
-            ]
-            workflow = workflow_service.sync_draft_workflow(
-                app_model=app_model,
-                graph=args_model.graph,
-                features=args_model.features,
-                unique_hash=args_model.hash,
-                account=current_user,
-                environment_variables=[],
-                conversation_variables=conversation_variables,
-                session=db.session(),
-                environment_variable_upserts=environment_variable_upserts,
-                deleted_environment_variable_ids=deleted_environment_variable_ids,
-                preserve_environment_variables=True,
-                graph_only=args_model.is_collaborative,
-                serialize_creation=True,
-            )
-        except WorkflowHashNotEqualError as caught_error:
-            raise DraftWorkflowNotSync() from caught_error
-        except WorkflowDraftInitializationBusyError as exc:
-            raise ServiceUnavailable(str(exc)) from exc
-        except VariableError as e:
-            raise InvalidArgumentError(description=str(e)) from e
-
-        return dump_response(
-            SyncDraftWorkflowResponse,
-            {
-                "result": "success",
-                "hash": workflow.unique_hash,
-                "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
-            },
-        )
 
 
 @console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/run")
@@ -1446,38 +1180,6 @@ class ConvertToWorkflowApi(Resource):
             "new_app_id": new_app_model.id,
             "permission_keys": get_app_permission_keys(str(current_tenant_id), current_user.id, str(new_app_model.id)),
         }
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/features")
-class WorkflowFeaturesApi(Resource):
-    """Update draft workflow features."""
-
-    @console_ns.expect(console_ns.models[WorkflowFeaturesPayload.__name__])
-    @console_ns.doc("update_workflow_features")
-    @console_ns.doc(description="Update draft workflow features")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Workflow features updated successfully",
-        console_ns.models[SimpleResultResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @model_validate(WorkflowFeaturesPayload)
-    def post(self, args: WorkflowFeaturesPayload, current_user: Account, app_model: App):
-        features = args.features.model_dump(mode="json", exclude_unset=True)
-
-        workflow_service = WorkflowService()
-        workflow_service.update_draft_workflow_features(
-            app_model=app_model, features=features, account=current_user, session=db.session()
-        )
-
-        return {"result": "success"}
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows")

@@ -8,15 +8,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import and_, exists, inspect, or_, select
+from sqlalchemy import and_, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
 from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
-from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
-from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
@@ -111,6 +109,7 @@ from models.workflow import (
     WorkflowType,
     resolve_workflow_kind,
 )
+from repositories.workflow.draft_repository import draft_exists, lock_draft, stage_draft
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from repositories.workflow.version_repository import (
@@ -140,7 +139,10 @@ from services.feature_service import FeatureService
 from services.file_adapters import build_file_service
 from services.human_input_service import HumanInputService
 from services.system_feature_service import SystemFeatureService
+from services.workflow.draft_contracts import DraftChanges
 from services.workflow.draft_creation_lock import lock_draft_creation
+from services.workflow.draft_preparation import check_draft_agent_access
+from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
@@ -252,14 +254,7 @@ class WorkflowService:
         )
 
     def is_workflow_exist(self, app_model: App, *, session: Session) -> bool:
-        stmt = select(
-            exists().where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.version == Workflow.VERSION_DRAFT,
-            )
-        )
-        return session.execute(stmt).scalar_one()
+        return draft_exists(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
     @staticmethod
     def get_draft_workflow(app_model: App, *, session: Session) -> Workflow | None:
@@ -281,17 +276,7 @@ class WorkflowService:
         or rollback, so graph and Agent-binding writers share one serialization
         boundary. A missing draft returns None; no state is written by this read.
         """
-        return session.scalar(
-            select(Workflow)
-            .where(
-                Workflow.tenant_id == app_model.tenant_id,
-                Workflow.app_id == app_model.id,
-                Workflow.version == Workflow.VERSION_DRAFT,
-            )
-            .limit(1)
-            .with_for_update()
-            .execution_options(populate_existing=True, autoflush=False)
-        )
+        return lock_draft(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
     @staticmethod
     def get_published_workflow_by_id(
@@ -480,7 +465,7 @@ class WorkflowService:
         portable package references can be materialized atomically after the
         draft workflow has received its target-workspace id.
 
-        The Console editor and OpenAPI starter opt in to serialized creation
+        The OpenAPI starter can opt in to serialized creation
         and supply a transaction this method can commit. A hashless request
         rechecks the draft under the Redis lease before inserting and committing.
         Other callers retain the existing save behavior. Collaborative saves
@@ -496,21 +481,7 @@ class WorkflowService:
 
         # Permission RPCs must precede both draft locks and the atomic save.
         if sync_agent_bindings:
-            from domain.rbac.permissions import RBACPermission, RBACResourceScope
-            from services.enterprise.rbac_service import RBACService
-            from services.external_agents.workflow_portability import iter_external_nodes
-
-            for _node_id, data in iter_external_nodes(graph):
-                binding = data.get("agent_binding") or {}
-                identifier = binding.get("agent_id") if isinstance(binding, Mapping) else None
-                if identifier and not RBACService.CheckAccess.check(
-                    app_model.tenant_id,
-                    account.id,
-                    scene=RBACPermission.AGENT_PREVIEW,
-                    resource_type=RBACResourceScope.AGENT,
-                    resource_id=identifier,
-                ):
-                    raise ValueError("The selected External Agent is not accessible.")
+            check_draft_agent_access(app_model.tenant_id, account.id, graph)
 
         initializing = serialize_creation and unique_hash is None
         if initializing:
@@ -525,82 +496,25 @@ class WorkflowService:
             else nullcontext()
         ):
             workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-            previous_upload_file_payloads = (
-                (workflow.graph, workflow._conversation_variables) if workflow is not None else ()
+            workflow, retirement_candidates = stage_draft(
+                session=session,
+                app=app_model,
+                workflow=workflow,
+                account_id=account.id,
+                changes=DraftChanges(
+                    graph=graph,
+                    features=features,
+                    unique_hash=unique_hash,
+                    graph_only=graph_only,
+                    conversation_variables=conversation_variables,
+                    environment_variables=environment_variables,
+                    environment_variable_upserts=environment_variable_upserts,
+                    deleted_environment_variable_ids=deleted_environment_variable_ids,
+                    preserve_environment_variables=preserve_environment_variables,
+                    serialize_creation=serialize_creation,
+                ),
+                sync_agent_bindings=sync_agent_bindings,
             )
-            if (workflow is not None or serialize_creation) and unique_hash != (
-                workflow.unique_hash if workflow is not None else None
-            ):
-                raise WorkflowHashNotEqualError()
-
-            # Collaboration persists features and variables through dedicated endpoints. A graph save
-            # must not overwrite those newer database values with another collaborator's stale cache.
-            if not graph_only or not workflow:
-                self.validate_features_structure(app_model=app_model, features=features)
-
-            # validate graph structure
-            self.validate_graph_structure(graph=graph)
-
-            # create draft workflow if not found
-            if not workflow:
-                initial_environment_variables = (
-                    merge_environment_variable_patch(
-                        environment_variables,
-                        environment_variable_upserts,
-                        deleted_environment_variable_ids,
-                    )
-                    if environment_variable_upserts is not None
-                    else list(environment_variables)
-                )
-                workflow = Workflow(
-                    tenant_id=app_model.tenant_id,
-                    app_id=app_model.id,
-                    type=WorkflowType.from_app_mode(app_model.mode),
-                    version=Workflow.VERSION_DRAFT,
-                    graph=json.dumps(graph),
-                    _features=json.dumps(features),
-                    created_by=account.id,
-                    _environment_variables=initial_environment_variables,
-                    _conversation_variables=conversation_variables,
-                )
-                session.add(workflow)
-            # update draft workflow if found
-            else:
-                workflow.graph = json.dumps(graph)
-                workflow.updated_by = account.id
-                workflow.updated_at = naive_utc_now()
-                if not graph_only:
-                    workflow.features = json.dumps(features)
-                    workflow.conversation_variables = conversation_variables
-                if environment_variable_upserts is not None:
-                    workflow.environment_variables = merge_environment_variable_patch(
-                        workflow.environment_variables,
-                        environment_variable_upserts,
-                        deleted_environment_variable_ids,
-                    )
-                elif not graph_only and not preserve_environment_variables:
-                    workflow.environment_variables = environment_variables
-
-            from services.agent.workflow_publish_service import WorkflowAgentPublishService
-
-            lock_new_workflow_upload_file_references(
-                session,
-                tenant_id=app_model.tenant_id,
-                previous_payloads=previous_upload_file_payloads,
-                current_payloads=(workflow.graph, workflow._conversation_variables),
-            )
-            session.flush()
-            retirement_candidates: set[str] = set()
-            if sync_agent_bindings:
-                retirement_candidates = WorkflowAgentPublishService.sync_agent_bindings_for_draft(
-                    session=session,
-                    draft_workflow=workflow,
-                    account_id=account.id,
-                )
-                WorkflowAgentPublishService.validate_agent_nodes_for_draft_sync(
-                    session=session,
-                    draft_workflow=workflow,
-                )
 
             # commit db session changes
             if commit:
@@ -643,33 +557,6 @@ class WorkflowService:
         )
         workflow.updated_by = account.id
         workflow.updated_at = naive_utc_now()
-        session.commit()
-
-    def update_draft_workflow_features(
-        self,
-        *,
-        app_model: App,
-        features: dict,
-        account: Account,
-        session: Session,
-    ):
-        """
-        Update draft workflow features
-        """
-        # fetch draft workflow by app_model
-        workflow = self.get_draft_workflow(app_model=app_model, session=session)
-
-        if not workflow:
-            raise ValueError("No draft workflow found.")
-
-        # validate features structure
-        self.validate_features_structure(app_model=app_model, features=features)
-
-        workflow.features = json.dumps(features)
-        workflow.updated_by = account.id
-        workflow.updated_at = naive_utc_now()
-
-        # commit db session changes
         session.commit()
 
     def restore_published_workflow_to_draft(
@@ -2328,72 +2215,12 @@ class WorkflowService:
 
         return new_app
 
-    def validate_graph_structure(self, graph: Mapping[str, Any]):
-        """
-        Validate workflow graph structure.
+    validate_graph_structure = staticmethod(validate_graph_structure)
 
-        This performs a lightweight validation on the graph, checking for structural
-        inconsistencies such as the coexistence of start and trigger nodes.
-        """
-        node_configs = graph.get("nodes", [])
-        node_configs = cast(list[dict[str, Any]], node_configs)
-
-        # is empty graph
-        if not node_configs:
-            return
-
-        node_types: set[NodeType] = set()
-        for node in node_configs:
-            node_type = node.get("data", {}).get("type")
-            if node_type:
-                node_types.add(node_type)
-
-        # start node and trigger node cannot coexist
-        if BuiltinNodeTypes.START in node_types:
-            if any(is_trigger_node_type(nt) for nt in node_types):
-                raise ValueError("Start node and trigger nodes cannot coexist in the same workflow")
-
-        for node in node_configs:
-            node_data = node.get("data", {})
-            node_type = node_data.get("type")
-
-            if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-                self._validate_human_input_node_data(node_data)
-
-        if issues := check_tool_credentials(graph, complete=False):
-            issue = issues[0]
-            location = ".".join(str(part) for part in issue.path)
-            raise ValueError(f"Node {issue.node_id} ({location}): {issue.message}")
-
-    def validate_features_structure(self, app_model: App, features: dict[str, Any]):
-        match app_model.mode:
-            case AppMode.ADVANCED_CHAT:
-                return AdvancedChatAppConfigManager.config_validate(
-                    tenant_id=app_model.tenant_id, config=features, only_structure_validate=True
-                )
-            case AppMode.WORKFLOW:
-                return WorkflowAppConfigManager.config_validate(
-                    tenant_id=app_model.tenant_id, config=features, only_structure_validate=True
-                )
-            case _:
-                raise ValueError(f"Invalid app mode: {app_model.mode}")
-
-    def _validate_human_input_node_data(self, node_data: dict[str, Any]) -> None:
-        """
-        Validate HumanInput node data format.
-
-        Args:
-            node_data: The node data dictionary
-
-        Raises:
-            ValueError: If the node data format is invalid
-        """
-        from core.workflow.nodes.human_input.entities import HumanInputNodeData
-
-        try:
-            HumanInputNodeData.model_validate(adapt_human_input_node_data_for_graph(node_data))
-        except Exception as e:
-            raise ValueError(f"Invalid HumanInput node data: {str(e)}") from e
+    @staticmethod
+    def validate_features_structure(app_model: App, features: dict[str, Any]) -> dict[str, Any]:
+        """Validate a caller-owned App's workflow features using the shared draft rules."""
+        return validate_features_structure(mode=app_model.mode, tenant_id=app_model.tenant_id, features=features)
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)

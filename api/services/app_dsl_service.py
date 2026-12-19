@@ -28,13 +28,13 @@ from core.workflow.llm_environment_variable import (
     resolve_llm_model_config,
     should_resolve_llm_model_selector,
 )
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from domain.app.features import TextToSpeechConfigManager
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from enums import DeploymentEdition
 from events.app_event import app_model_config_was_updated, app_was_created
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
@@ -1077,7 +1077,7 @@ class AppDslService:
             session=self._session, draft_workflow=workflow, account_id=account_id
         )
         graph = workflow.graph_dict
-        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+        agent_nodes = dict(iter_agent_v2_nodes(graph))
         for binding in self._workflow_agent_bindings(workflow=workflow, session=self._session):
             node_data = agent_nodes.get(binding.node_id)
             if not isinstance(node_data, dict):
@@ -1238,7 +1238,7 @@ class AppDslService:
                 draft_workflow=workflow,
                 binding_version=workflow.version,
             )
-            agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+            agent_nodes = dict(iter_agent_v2_nodes(graph))
             for binding in cls._workflow_agent_bindings(workflow=workflow, session=session):
                 node_data = agent_nodes.get(binding.node_id)
                 if binding.binding_type != WorkflowAgentBindingType.ROSTER_AGENT or not isinstance(node_data, dict):

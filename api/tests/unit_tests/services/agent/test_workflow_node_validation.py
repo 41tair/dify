@@ -5,10 +5,6 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.agent_v2.validators import (
-    WorkflowAgentNodeValidationError,
-    WorkflowAgentNodeValidator,
-)
 from domain.workflow.graph_topology import WorkflowGraph, WorkflowGraphEdge
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -25,6 +21,10 @@ from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig, 
 from models.dataset import Dataset
 from models.model import UploadFile
 from models.workflow import Workflow
+from services.agent.workflow_node_validation import (
+    WorkflowAgentNodeValidationError,
+    WorkflowAgentNodeValidator,
+)
 from tests.helpers.unit.model_factories import make_workflow
 
 
@@ -686,6 +686,7 @@ def test_publish_validation_rejects_missing_or_out_of_scope_knowledge_datasets(
         session: Session, *, tenant_id: str, dataset_ids: Sequence[str]
     ) -> tuple[list[Dataset], int]:
         """Record the lookup key and represent an unavailable dataset."""
+        assert session is sqlite_session
         lookups.append((list(dataset_ids), tenant_id))
         return list[Dataset](), 0
 

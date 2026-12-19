@@ -67,9 +67,9 @@ from controllers.console.app.response import app_detail_response
 from controllers.console.app.site import AppSiteUpdatePayload
 from controllers.console.app.workflow import (
     AdvancedChatWorkflowRunPayload,
-    SyncDraftWorkflowPayload,
 )
 from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
+from controllers.console.app.workflow_draft import SyncDraftWorkflowPayload
 from controllers.console.app.workflow_draft_variable import EnvironmentVariableUpdatePayload
 from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse

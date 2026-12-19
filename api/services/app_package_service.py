@@ -19,7 +19,7 @@ from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
 from core.tools.entities.tool_entities import emoji_icon_adapter
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from enums.tool import ToolProviderType
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
@@ -343,7 +343,7 @@ class AppPackageService(RosterAgentPackageReader):
             packages = (data.get("agent_packages") or {}) if accept_roster_references else data["agent_packages"]
             agents = {ref: AgentPackage.model_validate(value) for ref, value in packages.items()}
             references: set[str] = set()
-            for _, node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(data["workflow"]["graph"]):
+            for _, node_data in iter_agent_v2_nodes(data["workflow"]["graph"]):
                 binding = node_data["agent_binding"]
                 binding_type = WorkflowAgentBindingType(binding["binding_type"])
                 if accept_roster_references:
