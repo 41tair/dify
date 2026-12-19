@@ -290,14 +290,20 @@ class DifyAPISQLAlchemyWorkflowRunRepository(APIWorkflowRunRepository):
                 if not last_workflow_run:
                     raise ValueError("Last workflow run not exists")
 
-                # Get records created before the last run's timestamp
+                # The ID breaks timestamp ties so no run is skipped at a page boundary.
                 base_stmt = base_stmt.where(
-                    WorkflowRun.created_at < last_workflow_run.created_at,
-                    WorkflowRun.id != last_workflow_run.id,
+                    or_(
+                        WorkflowRun.created_at < last_workflow_run.created_at,
+                        and_(
+                            WorkflowRun.created_at == last_workflow_run.created_at,
+                            WorkflowRun.id < last_workflow_run.id,
+                        ),
+                    )
                 )
 
-            # First page - get most recent records
-            workflow_runs = session.scalars(base_stmt.order_by(WorkflowRun.created_at.desc()).limit(limit + 1)).all()
+            workflow_runs = session.scalars(
+                base_stmt.order_by(WorkflowRun.created_at.desc(), WorkflowRun.id.desc()).limit(limit + 1)
+            ).all()
 
             # Check if there are more records for pagination
             has_more = len(workflow_runs) > limit

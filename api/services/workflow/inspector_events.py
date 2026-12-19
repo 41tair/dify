@@ -160,7 +160,7 @@ def subscribe(workflow_run_id: str, *, timeout_seconds: float = 1.0) -> Iterator
     """Yield ``InspectorMessage`` instances until the consumer abandons us.
 
     The loop polls redis with ``timeout_seconds`` so the SSE handler can
-    interleave keepalive heartbeats. Yields ``None`` on timeout so the caller
+    interleave keepalive heartbeats. Yields a node-less tick on timeout so the caller
     can decide whether to keep blocking; malformed payloads are silently
     skipped.
 
@@ -168,8 +168,8 @@ def subscribe(workflow_run_id: str, *, timeout_seconds: float = 1.0) -> Iterator
     (the wrapping ``finally`` releases it as soon as the SSE handler exits).
     """
     pubsub = redis_client.pubsub()
-    pubsub.subscribe(channel_for(workflow_run_id))
     try:
+        pubsub.subscribe(channel_for(workflow_run_id))
         while True:
             raw = pubsub.get_message(ignore_subscribe_messages=True, timeout=timeout_seconds)
             if raw is None:
@@ -188,8 +188,10 @@ def subscribe(workflow_run_id: str, *, timeout_seconds: float = 1.0) -> Iterator
             yield message
     finally:
         try:
-            pubsub.unsubscribe(channel_for(workflow_run_id))
-            pubsub.close()
+            try:
+                pubsub.unsubscribe(channel_for(workflow_run_id))
+            finally:
+                pubsub.close()
         except Exception:
             logger.debug(
                 "InspectorEventPublisher: pubsub teardown failed for %s",
