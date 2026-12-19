@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 
-from core.app.app_config.common.sensitive_word_avoidance.manager import (
+from adapters.app.features.sensitive_word_avoidance import (
     SensitiveWordAvoidanceConfigManager,
 )
 from core.app.app_config.entities import SensitiveWordAvoidanceEntity
@@ -143,9 +143,7 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
     def test_validate_calls_moderation_factory(self, mocker: MockerFixture) -> None:
         # Arrange
-        mock_validate = mocker.patch(
-            "core.app.app_config.common.sensitive_word_avoidance.manager.ModerationFactory.validate_config"
-        )
+        mock_validate = mocker.patch("adapters.app.features.sensitive_word_avoidance.ModerationFactory.validate_config")
 
         config = {
             "sensitive_word_avoidance": {
@@ -167,9 +165,7 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
     def test_validate_sets_empty_dict_when_config_none(self, mocker: MockerFixture) -> None:
         # Arrange
-        mock_validate = mocker.patch(
-            "core.app.app_config.common.sensitive_word_avoidance.manager.ModerationFactory.validate_config"
-        )
+        mock_validate = mocker.patch("adapters.app.features.sensitive_word_avoidance.ModerationFactory.validate_config")
 
         config = {
             "sensitive_word_avoidance": {
@@ -187,9 +183,7 @@ class TestSensitiveWordAvoidanceConfigManagerValidateAndSetDefaults:
 
     def test_validate_only_structure_validate_skips_factory(self, mocker: MockerFixture) -> None:
         # Arrange
-        mock_validate = mocker.patch(
-            "core.app.app_config.common.sensitive_word_avoidance.manager.ModerationFactory.validate_config"
-        )
+        mock_validate = mocker.patch("adapters.app.features.sensitive_word_avoidance.ModerationFactory.validate_config")
 
         config = {
             "sensitive_word_avoidance": {

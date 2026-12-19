@@ -4,11 +4,9 @@ from typing import Any
 
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import (
-    ToolProviderEntity,
-    ToolProviderType,
-)
+from core.tools.entities.tool_entities import ToolProviderEntity
 from core.tools.errors import ToolProviderCredentialValidationError
+from enums.tool import ToolProviderType
 
 
 class ToolProviderController[ToolProviderEntityT: ToolProviderEntity, ToolProviderToolT: Tool | None](ABC):

@@ -4,7 +4,7 @@ import pytest
 from faker import Faker
 from sqlalchemy.orm import Session
 
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from models import Account, Tenant
 from models.tools import MCPToolProvider
 from services.tools.mcp_tools_manage_service import UNCHANGED_SERVER_URL_PLACEHOLDER, MCPToolManageService

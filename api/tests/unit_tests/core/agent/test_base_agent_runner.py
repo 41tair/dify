@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 import core.agent.base_agent_runner as module
 from core.agent.base_agent_runner import BaseAgentRunner
-from core.agent.entities import AgentEntity, AgentToolEntity
+from core.agent.entities import AgentEntity
 from core.app.app_config.entities import (
     AppAdditionalFeatures,
     DatasetEntity,
@@ -26,22 +26,18 @@ from core.model_manager import ModelInstance
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolDescription,
-    ToolEntity,
-    ToolIdentity,
-    ToolParameter,
-    ToolProviderType,
-)
+from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolParameter
 from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool as DatasetQueryTool
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
 from enums.creator import CreatorUserRole
+from enums.tool import ToolProviderType
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities import LLMUsage, PromptMessageTool
 from models.enums import ConversationFromSource, MessageFileBelongsTo
 from models.model import AppMode, AppModelConfig, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
+from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
@@ -745,7 +741,7 @@ def test_convert_tool_to_prompt_message_tool(runner: BaseAgentRunner, mocker: Mo
         "properties": {"param1": {"type": "string", "description": "desc"}},
         "required": ["param1"],
     }
-    mocker.patch.object(module.ToolManager, "get_agent_tool_runtime", return_value=tool_entity)
+    mocker.patch.object(module.agent_runtime, "get_agent_tool_runtime", return_value=tool_entity)
 
     prompt_tool, entity = runner._convert_tool_to_prompt_message_tool(tool)
 
@@ -765,7 +761,7 @@ def test_convert_dataset_retriever_tool(runner: BaseAgentRunner) -> None:
 def test_init_prompt_tools_adds_agent_and_dataset_tools(runner: BaseAgentRunner, mocker: MockerFixture) -> None:
     agent_tool = _agent_tool("agent_tool")
     agent_runtime = _tool("agent_tool", [])
-    mocker.patch.object(module.ToolManager, "get_agent_tool_runtime", return_value=agent_runtime)
+    mocker.patch.object(module.agent_runtime, "get_agent_tool_runtime", return_value=agent_runtime)
     dataset_tool = _dataset_tool("dataset_tool")
     runner.app_config.agent = _agent(agent_tool)
     runner.dataset_tools = [dataset_tool]
@@ -779,7 +775,7 @@ def test_init_prompt_tools_adds_agent_and_dataset_tools(runner: BaseAgentRunner,
 def test_init_prompt_tools_skips_deleted_agent_tool(runner: BaseAgentRunner, mocker: MockerFixture) -> None:
     agent_tool = _agent_tool("bad_tool")
     runner.app_config.agent = _agent(agent_tool)
-    mocker.patch.object(module.ToolManager, "get_agent_tool_runtime", side_effect=Exception)
+    mocker.patch.object(module.agent_runtime, "get_agent_tool_runtime", side_effect=Exception)
 
     tools, prompts = runner._init_prompt_tools()
 

@@ -31,7 +31,6 @@ from core.repositories.human_input_repository import (
     HumanInputFormRepository,
     HumanInputFormRepositoryImpl,
 )
-from core.tools.entities.tool_entities import ToolProviderType as CoreToolProviderType
 from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
@@ -42,6 +41,7 @@ from core.workflow.nodes.human_input.entities import (
     FormInputConfig,
     HumanInputNodeData,
 )
+from enums.tool import ToolProviderType as CoreToolProviderType
 from extensions.ext_database import db
 from factories import file_factory
 from graphon.file import File, FileTransferMethod, FileType

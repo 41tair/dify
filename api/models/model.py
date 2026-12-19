@@ -549,7 +549,8 @@ class App(TypeBase):
 
     def deleted_tools_with_session(self, *, session: Session) -> list[DeletedToolInfo]:
         from core.plugin.plugin_service import PluginService
-        from core.tools.tool_manager import ToolManager, ToolProviderType
+        from core.tools.tool_manager import ToolManager
+        from enums.tool import ToolProviderType
 
         # get agent mode tools
         app_model_config = self.app_model_config_with_session(session=session)

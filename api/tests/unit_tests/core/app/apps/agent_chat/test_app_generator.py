@@ -215,7 +215,7 @@ class TestAgentChatAppGeneratorGenerate:
         generator._handle_response = handle_response  # type: ignore[method-assign]
 
         monkeypatch.setattr(
-            "core.app.apps.agent_chat.app_generator.AgentChatAppConfigManager.config_validate",
+            "core.app.apps.agent_chat.app_generator.validate_model_config",
             CallRecorder({"validated": True}),
         )
         monkeypatch.setattr(

@@ -8,8 +8,8 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.utils.uuid_utils import is_valid_uuid
+from enums.tool import ToolProviderType
 from models.account import Account, Tenant
 from models.dataset import Dataset
 from models.model import App, AppMode, AppModelConfig, Site, load_annotation_reply_config

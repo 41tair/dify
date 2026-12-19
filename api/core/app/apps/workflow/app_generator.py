@@ -13,10 +13,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import contexts
+from adapters.app.features.file_upload import FileUploadConfigManager
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
 from context.connection_execution import ConnectionExecutionContext
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_generator import BaseAppGenerator, noop_restore_file_access
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory

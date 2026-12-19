@@ -14,9 +14,9 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderEntityWithPlugin,
     ToolProviderIdentity,
-    ToolProviderType,
 )
 from core.tools.mcp_tool.tool import MCPTool
+from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 

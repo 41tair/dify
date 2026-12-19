@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only, sessionmaker
 
+from adapters.app.features.file_upload import FileUploadConfigManager
 from adapters.files.access import DatabaseFileAccessController
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.model_manager import ModelInstance
 from core.prompt.utils.extract_thread_messages import extract_thread_messages
 from extensions.ext_database import db

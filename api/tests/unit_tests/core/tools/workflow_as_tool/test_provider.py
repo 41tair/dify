@@ -21,10 +21,10 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderEntity,
     ToolProviderIdentity,
-    ToolProviderType,
 )
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
+from enums.tool import ToolProviderType
 from extensions.ext_database import db
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from models.account import Account

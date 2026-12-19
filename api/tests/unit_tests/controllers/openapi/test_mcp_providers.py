@@ -17,7 +17,7 @@ from controllers.openapi.mcp_providers import McpProviderApi, McpProviderRefresh
 from core.entities.mcp_provider import IdentityMode, MCPConfiguration
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
 from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
 from tests.helpers.unit.model_factories import make_account, make_tenant

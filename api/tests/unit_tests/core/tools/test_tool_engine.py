@@ -27,7 +27,6 @@ from core.tools.entities.tool_entities import (
     ToolInvokeMessageBinary,
     ToolInvokeMeta,
     ToolParameter,
-    ToolProviderType,
 )
 from core.tools.errors import (
     ToolEngineInvokeError,
@@ -35,6 +34,7 @@ from core.tools.errors import (
     ToolParameterValidationError,
 )
 from core.tools.tool_engine import ToolEngine
+from enums.tool import ToolProviderType
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageFile

@@ -18,8 +18,9 @@ from sqlalchemy import select
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
-from core.tools.entities.tool_entities import ToolProviderType, emoji_icon_adapter
+from core.tools.entities.tool_entities import emoji_icon_adapter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
+from enums.tool import ToolProviderType
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.agent import WorkflowAgentBindingType

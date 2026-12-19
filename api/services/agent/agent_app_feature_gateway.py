@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.app.app_config.common.sensitive_word_avoidance.manager import SensitiveWordAvoidanceConfigManager
-from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
-from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
-from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
-from domain.conversation.suggested_questions import (
-    SuggestedQuestionsAfterAnswerConfigManager,
-)
+from adapters.app.features.opening_statement import OpeningStatementConfigManager
+from adapters.app.features.retrieval_resource import RetrievalResourceConfigManager
+from adapters.app.features.sensitive_word_avoidance import SensitiveWordAvoidanceConfigManager
+from adapters.app.features.speech_to_text import SpeechToTextConfigManager
+from adapters.app.features.text_to_speech import TextToSpeechConfigManager
+from domain.conversation.suggested_questions import SuggestedQuestionsAfterAnswerConfigManager
 
 
 class AgentAppFeatureValidator:

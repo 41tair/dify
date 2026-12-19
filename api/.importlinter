@@ -190,7 +190,6 @@ ignore_imports =
     core.app.task_pipeline.message_cycle_manager -> services.annotation_service
     core.helper.credential_utils -> services.enterprise.plugin_manager_service
     core.helper.credential_utils -> services.system_feature_service
-    core.mcp.auth_client -> services
     core.provider_manager -> services.credit_pool_service
     core.provider_manager -> services.feature_service
     core.rag.index_processor.index_processor -> services.vector_space_admission_service
@@ -200,8 +199,6 @@ ignore_imports =
     core.rag.index_processor.processor.qa_index_processor -> services.knowledge.summaries.adapters
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.file_service
     core.repositories.sqlalchemy_workflow_node_execution_repository -> services.variable_truncator
-    core.tools.tool_manager -> services
-    core.workflow.node_runtime -> services
     # Personal credential resolution is wired through the application composition root.
     core.workflow.node_runtime -> extensions.application_services.end_user_connections
     # Initial selections share the new Conversation transaction through the composition root.
@@ -213,10 +210,8 @@ ignore_imports =
     # The KnowledgeFS retrieval node is owned by services.knowledge_fs and only wired in here.
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.automatic_metadata_filter
     core.workflow.node_factory -> services.knowledge_fs.knowledge_retrieval_v2.entities
-    core.workflow.nodes.agent.message_transformer -> services
     core.workflow.nodes.agent_v2.agent_node -> services.agent.knowledge_citations
     core.workflow.nodes.agent_v2.agent_node -> services.agent.prompt_mentions
-    core.workflow.nodes.agent_v2.dify_tools_builder -> services
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.prompt_mentions
     core.workflow.nodes.agent_v2.runtime_request_builder -> services.agent.knowledge_runtime_config
     core.workflow.nodes.agent_v2.session_store -> services.agent.workspace_service
@@ -1536,6 +1531,48 @@ forbidden_modules =
     repositories
     services.enterprise
     services.rbac.gateways
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:model-config-service]
+name = Classic model configuration publication uses detached inputs and scoped validation and credential ports
+type = forbidden
+source_modules =
+    services.app.model_config
+    services.app.model_config_contracts
+    runtime_contracts.agent_tool
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    events
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:model-config-controller]
+name = Console model configuration uses App admission and the composed publication service
+type = forbidden
+source_modules =
+    controllers.console.app.model_config
+    controllers.console.app.model_config_payload
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    events
+    extensions.ext_database
+    libs.login
+    models
+    repositories
     sqlalchemy
     tasks
 allow_indirect_imports = True

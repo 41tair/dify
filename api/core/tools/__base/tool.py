@@ -11,12 +11,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from models.model import File
 
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import (
-    ToolEntity,
-    ToolInvokeMessage,
-    ToolParameter,
-    ToolProviderType,
-)
+from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolParameter
+from enums.tool import ToolProviderType
 
 
 class Tool(ABC):

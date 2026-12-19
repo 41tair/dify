@@ -21,13 +21,13 @@ from flask import Flask, current_app
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from adapters.app.features.file_upload import FileUploadConfigManager
 from clients.agent_backend import AgentBackendRunEventAdapter
 from clients.agent_backend.factory import create_agent_backend_run_client
 from configs import dify_config
 from constants import UUID_NIL
 from core.agent.workspace import WorkspaceOwnerScope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.agent_app.app_config_manager import AgentAppConfigManager
 from core.app.apps.agent_app.app_runner import AgentAppRunner
 from core.app.apps.agent_app.generate_response_converter import AgentAppGenerateResponseConverter

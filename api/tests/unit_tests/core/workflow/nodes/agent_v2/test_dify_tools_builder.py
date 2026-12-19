@@ -6,7 +6,7 @@ from typing import Any, override
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.entities import AgentToolEntity
+from adapters.tools.runtime_parameters import convert_tool_parameters
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -16,7 +16,6 @@ from core.tools.entities.tool_entities import (
     ToolIdentity,
     ToolInvokeMessage,
     ToolParameter,
-    ToolProviderType,
 )
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
@@ -27,8 +26,10 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import (
     _list_provider_tool_names,
     _resolve_mcp_provider_id,
 )
+from enums.tool import ToolProviderType
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulToolsConfig
 from models.tools import MCPToolProvider
+from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 
@@ -64,7 +65,7 @@ class FakeRuntimeProvider:
         if isinstance(self.tool, Exception):
             raise self.tool
         if self.tool.runtime is not None:
-            runtime_parameters = ToolManager._convert_tool_parameters_type(
+            runtime_parameters = convert_tool_parameters(
                 self.tool.get_merged_runtime_parameters(),
                 variable_pool,
                 agent_tool.tool_parameters,

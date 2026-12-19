@@ -1,16 +1,13 @@
 from __future__ import annotations
 
-import importlib
 import json
-import os
-from collections.abc import Callable
+from contextlib import nullcontext
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from inspect import unwrap
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import DEFAULT, MagicMock
-from uuid import uuid4
 
 import pytest
 import yaml
@@ -18,23 +15,22 @@ from flask import Flask
 from flask.testing import FlaskClient
 from flask_restx import Resource
 from sqlalchemy import func, select
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, object_session, scoped_session, sessionmaker
+from sqlalchemy.orm import Session
 
-from controllers.common import session as controller_session
+from adapters.app import model_selection as model_config_manager_module
+from adapters.app.model_config import validate_model_config
+from adapters.tools import agent_runtime
 from controllers.console.app import model_config as model_config_module
 from controllers.console.app.model_config_payload import AppAgentToolPayload
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
-from core.app.app_config.easy_ui_based_app.model_config import manager as model_config_manager_module
-from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfigManager
-from core.app.apps.chat.app_config_manager import ChatAppConfigManager
-from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
+from events.app_event import app_model_config_was_updated
+from extensions.ext_application_services import ApplicationServices
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.external_api import ExternalApi
-from models.model import App, AppMode, AppModelConfig, AppModelConfigDict
+from machinery.context import AppRequestContext, RequestContext
+from models.model import App, AppMode, AppModelConfig
 from models.provider_ids import ModelProviderID
-
-app_wraps_module = importlib.import_module("controllers.console.app.wraps")
+from tests.helpers.unit.model_factories import make_app
 
 
 def _model_config_payload(**fields: object) -> dict[str, object]:
@@ -124,31 +120,34 @@ class _ModelConfigHttp:
 
 
 @pytest.fixture
-def model_config_http(sqlite_session: Session, monkeypatch: pytest.MonkeyPatch) -> _ModelConfigHttp:
-    app_model = App(
-        id="app-1",
-        mode=AppMode.CHAT,
-        app_model_config_id="config-0",
-        updated_by=None,
-    )
+def model_config_http(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> _ModelConfigHttp:
+    """Bind real short-session publication to the HTTP parser and record its validation and signal boundaries."""
+    app_model = make_app(app_id="app-1", tenant_id="t1", mode=AppMode.CHAT, app_model_config_id="config-0")
     original_config = AppModelConfig(app_id=app_model.id, created_by="u1", updated_by="u1")
     original_config.id = "config-0"
-    sqlite_session.add(original_config)
+    sqlite_session.add_all([app_model, original_config])
     sqlite_session.commit()
-    validate_configuration = MagicMock(
-        wraps=model_config_module.AppModelConfigService.validate_configuration,
-        return_value={"pre_prompt": "Validated prompt"},
-    )
-    monkeypatch.setattr(model_config_module.AppModelConfigService, "validate_configuration", validate_configuration)
+    service = application_service_graph.apps.model_config
+    validate_configuration = MagicMock(wraps=service.validate, return_value={"pre_prompt": "Validated prompt"})
+    apps = replace(application_service_graph.apps, model_config=replace(service, validate=validate_configuration))
+    graph = replace(application_service_graph, apps=apps)
+    monkeypatch.setattr(model_config_module, "application_services", lambda: graph)
     signal = MagicMock()
-    monkeypatch.setattr(model_config_module.app_model_config_was_updated, "send", signal)
+    monkeypatch.setattr(app_model_config_was_updated, "send", signal)
 
     class ModelConfigHttpResource(Resource):
         def post(self) -> dict[str, str]:
-            # Admission is supplied by this harness; parsing and HTTP errors use the real controller and API.
-            return unwrap(model_config_module.ModelConfigResource.post)(
-                model_config_module.ModelConfigResource(), sqlite_session, "t1", "u1", app_model=app_model
+            """Model route admission with a stable identity, exercising real HTTP errors and version persistence."""
+            sqlite_session.commit()
+            result = unwrap(model_config_module.ModelConfigResource.post)(
+                model_config_module.ModelConfigResource(),
+                RequestContext("request", None, "u1", "t1"),
+                AppRequestContext(tenant_id="t1", app_id=app_model.id),
             )
+            sqlite_session.refresh(app_model)
+            return result
 
     http_app = Flask(__name__)
     http_app.config.update(TESTING=True)
@@ -166,7 +165,7 @@ def real_model_config_validation(model_config_http: _ModelConfigHttp, monkeypatc
     monkeypatch.setattr(model_config_manager_module, "create_plugin_model_assembly", lambda **_kwargs: assembly)
     monkeypatch.setattr(DatasetConfigManager, "is_dataset_exists", lambda *_args: True)
     monkeypatch.setattr(
-        model_config_module.ToolManager,
+        agent_runtime,
         "get_agent_tool_runtime",
         MagicMock(side_effect=ValueError("Tool provider is unavailable in this test")),
     )
@@ -265,12 +264,12 @@ def test_post_preserves_configuration_wire_for_business_validation(model_config_
     assert response.status_code == 200, response.get_json()
     assert response.get_json() == {"result": "success"}
     model_config_http.validate_configuration.assert_called_once_with(
-        tenant_id="t1", config=payload, app_mode=AppMode.CHAT, session=model_config_http.session
+        tenant_id="t1", config=payload, app_mode=AppMode.CHAT
     )
     stored_config = model_config_http.session.get(AppModelConfig, model_config_http.app_model.app_model_config_id)
     assert stored_config is not None
     assert stored_config.pre_prompt == "Validated prompt"
-    assert model_config_http.signal.call_args.kwargs["session"] is model_config_http.session
+    assert model_config_http.signal.call_args.kwargs["app_model_config"].id == stored_config.id
 
 
 @pytest.mark.parametrize(
@@ -323,16 +322,16 @@ def test_post_preserves_existing_publish_results(
     ]
     monkeypatch.setattr(model_config_manager_module, "create_plugin_model_assembly", lambda **_kwargs: assembly)
     monkeypatch.setattr(
-        model_config_module.ToolManager,
+        agent_runtime,
         "get_agent_tool_runtime",
         MagicMock(side_effect=ValueError("Tool provider is unavailable in this test")),
     )
-    config_manager = {
-        AppMode.CHAT: ChatAppConfigManager,
-        AppMode.COMPLETION: CompletionAppConfigManager,
-        AppMode.AGENT_CHAT: AgentChatAppConfigManager,
-    }[app_mode]
-    expected_config = config_manager.config_validate("t1", deepcopy(payload), model_config_http.session)
+    expected_config = validate_model_config(
+        tenant_id="t1",
+        app_mode=app_mode,
+        config=deepcopy(payload),
+        session_scope=lambda: nullcontext(model_config_http.session),
+    )
     expected_record = AppModelConfig(app_id="app-1", created_by="u1", updated_by="u1").from_model_config_dict(
         expected_config
     )
@@ -350,7 +349,7 @@ def test_post_preserves_existing_publish_results(
     assert stored_config.to_dict(annotation_reply={"enabled": False}) == expected_record.to_dict(
         annotation_reply={"enabled": False}
     ), case_name
-    assert model_config_http.signal.call_args.kwargs["session"] is model_config_http.session
+    assert model_config_http.signal.call_args.kwargs["app_model_config"].id == stored_config.id
 
 
 @pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT])
@@ -652,254 +651,3 @@ def test_post_keeps_business_validation_as_the_configuration_policy_owner(model_
     model_config_http.signal.assert_not_called()
     assert model_config_http.app_model.app_model_config_id == "config-0"
     assert model_config_http.session.scalar(select(func.count()).select_from(AppModelConfig)) == 1
-
-
-def _assert_no_implicit_app_config_properties() -> None:
-    # `App.is_agent` and `App.app_model_config` used to be poisoned here with a
-    # raising property. Neither exists as an implicit accessor any more, so their
-    # absence enforces the same thing outright — assert it instead of
-    # monkeypatching an attribute that is gone.
-    assert not hasattr(App, "is_agent")
-    assert not hasattr(App, "app_model_config")
-
-
-@pytest.mark.parametrize("app_mode", [AppMode.CHAT, AppMode.COMPLETION])
-@pytest.mark.parametrize("sqlite_session", [(AppModelConfig,)], indirect=True)
-def test_post_updates_non_agent_model_config_without_implicit_properties(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    app_mode: AppMode,
-    sqlite_session: Session,
-) -> None:
-    """Flush a non-agent config through the injected session without legacy model properties."""
-    api = model_config_module.ModelConfigResource()
-    method = unwrap(api.post)
-
-    app_model = App(
-        id="app-1",
-        mode=app_mode,
-        app_model_config_id="config-0",
-        updated_by=None,
-    )
-    original_config = AppModelConfig(app_id="app-1", created_by="u1", updated_by="u1")
-    original_config.id = "config-0"
-    original_config.agent_mode = None
-    sqlite_session.add(original_config)
-    sqlite_session.commit()
-    _assert_no_implicit_app_config_properties()
-    monkeypatch.setattr(
-        model_config_module.AppModelConfigService,
-        "validate_configuration",
-        lambda **_kwargs: {"pre_prompt": "hi"},
-    )
-
-    def _from_model_config_dict(self: AppModelConfig, model_config: AppModelConfigDict) -> AppModelConfig:
-        self.pre_prompt = model_config["pre_prompt"]
-        self.id = "config-1"
-        return self
-
-    monkeypatch.setattr(AppModelConfig, "from_model_config_dict", _from_model_config_dict)
-    send_mock = MagicMock()
-    monkeypatch.setattr(model_config_module.app_model_config_was_updated, "send", send_mock)
-
-    with app.test_request_context(
-        "/console/api/apps/app-1/model-config", method="POST", json=_model_config_payload(pre_prompt="hi")
-    ):
-        response = method(api, sqlite_session, "t1", "u1", app_model=app_model)
-
-    assert send_mock.call_args.kwargs["session"] is sqlite_session
-    assert app_model.app_model_config_id == "config-1"
-    assert app_model.mode == app_mode
-    persisted_config = sqlite_session.get(AppModelConfig, "config-1")
-    assert persisted_config is not None
-    assert persisted_config.pre_prompt == "hi"
-    assert response["result"] == "success"
-
-
-def test_post_uses_one_session_and_rolls_back_when_signal_fails(
-    app: Flask,
-    sqlite_engine: Engine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    make_session = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-    app_id = str(uuid4())
-    tenant_id = str(uuid4())
-    user_id = str(uuid4())
-
-    with make_session.begin() as setup_session:
-        original_config = AppModelConfig(app_id=app_id, created_by=user_id, updated_by=user_id)
-        original_config.agent_mode = json.dumps({"tools": []})
-        setup_session.add(original_config)
-        setup_session.flush()
-        original_config_id = original_config.id
-        setup_session.add(
-            App(
-                id=app_id,
-                tenant_id=tenant_id,
-                name="Atomic app",
-                description="",
-                mode=AppMode.AGENT_CHAT,
-                icon_type=None,
-                icon=None,
-                icon_background=None,
-                app_model_config_id=original_config_id,
-                enable_site=True,
-                enable_api=True,
-                max_active_requests=None,
-                created_by=user_id,
-            )
-        )
-
-    monkeypatch.setattr(controller_session.session_factory, "create_session", make_session)
-    monkeypatch.setattr(
-        model_config_module.AppModelConfigService,
-        "validate_configuration",
-        lambda **_kwargs: {"agent_mode": {"tools": []}},
-    )
-
-    captured: dict[str, object] = {}
-
-    def load_app_model(session: Session | scoped_session[Session], requested_app_id: str) -> App | None:
-        loaded_app = session.get(App, requested_app_id)
-        captured["load_session"] = session
-        return loaded_app
-
-    def fail_signal(sender: App, **kwargs: object) -> None:
-        signal_session = kwargs["session"]
-        assert object_session(sender) is signal_session
-        assert signal_session is captured["load_session"]
-        raise RuntimeError("signal failed")
-
-    monkeypatch.setattr(app_wraps_module, "_load_app_model", load_app_model)
-    monkeypatch.setattr(model_config_module.app_model_config_was_updated, "send", fail_signal)
-
-    # `with_session` sits in the middle of the decorator chain (controllers/common/session.py),
-    # not at its end, so unwrap only down to that layer and take the wrapped view below it.
-    def is_controller_session_layer(candidate: Callable[..., object]) -> bool:
-        return os.path.normpath(candidate.__code__.co_filename).endswith(
-            os.path.join("controllers", "common", "session.py")
-        )
-
-    method: Callable[..., object] = unwrap(
-        model_config_module.ModelConfigResource.post, stop=is_controller_session_layer
-    )
-    assert is_controller_session_layer(method)
-    wrapped_view = vars(method)["__wrapped__"]
-    assert callable(wrapped_view)
-    assert os.path.normpath(wrapped_view.__code__.co_filename).endswith(
-        os.path.join("controllers", "console", "app", "wraps.py")
-    )
-
-    api = model_config_module.ModelConfigResource()
-    with (
-        app.test_request_context(
-            f"/console/api/apps/{app_id}/model-config", method="POST", json=_model_config_payload()
-        ),
-        pytest.raises(RuntimeError, match="signal failed"),
-    ):
-        method(
-            api,
-            current_tenant_id=tenant_id,
-            current_user_id=user_id,
-            app_id=app_id,
-        )
-
-    with make_session() as verification_session:
-        persisted_app = verification_session.get(App, app_id)
-        assert persisted_app is not None
-        assert persisted_app.app_model_config_id == original_config_id
-        config_count = verification_session.scalar(select(func.count()).select_from(AppModelConfig))
-        assert config_count == 1
-
-
-@pytest.mark.parametrize("sqlite_session", [(AppModelConfig,)], indirect=True)
-def test_post_encrypts_agent_tool_parameters(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    """Agent parameter encryption reads and writes persisted model configurations."""
-    api = model_config_module.ModelConfigResource()
-    method = unwrap(api.post)
-
-    app_model = App(
-        id="app-1",
-        mode=AppMode.AGENT_CHAT,
-        app_model_config_id="config-0",
-        updated_by=None,
-    )
-    _assert_no_implicit_app_config_properties()
-
-    original_config = AppModelConfig(app_id="app-1", created_by="u1", updated_by="u1")
-    original_config.id = "config-0"
-    original_config.agent_mode = json.dumps(
-        {
-            "enabled": True,
-            "strategy": "function-calling",
-            "tools": [
-                {
-                    "provider_id": "provider",
-                    "provider_type": "builtin",
-                    "tool_name": "tool",
-                    "tool_parameters": {"secret": "masked"},
-                }
-            ],
-            "prompt": None,
-        }
-    )
-
-    sqlite_session.add(original_config)
-    sqlite_session.commit()
-
-    monkeypatch.setattr(
-        model_config_module.AppModelConfigService,
-        "validate_configuration",
-        lambda **_kwargs: {
-            "pre_prompt": "hi",
-            "agent_mode": {
-                "enabled": True,
-                "strategy": "function-calling",
-                "tools": [
-                    {
-                        "provider_id": "provider",
-                        "provider_type": "builtin",
-                        "tool_name": "tool",
-                        "tool_parameters": {"secret": "masked"},
-                    }
-                ],
-                "prompt": None,
-            },
-        },
-    )
-    monkeypatch.setattr(model_config_module.ToolManager, "get_agent_tool_runtime", lambda **_kwargs: object())
-
-    class _ParamManager:
-        def __init__(self, **_kwargs: object) -> None:
-            self.delete_called = False
-
-        def decrypt_tool_parameters(self, _value: dict[str, object]) -> dict[str, object]:
-            return {"secret": "decrypted"}
-
-        def mask_tool_parameters(self, _value: dict[str, object]) -> dict[str, object]:
-            return {"secret": "masked"}
-
-        def encrypt_tool_parameters(self, _value: dict[str, object]) -> dict[str, object]:
-            return {"secret": "encrypted"}
-
-        def delete_tool_parameters_cache(self) -> None:
-            self.delete_called = True
-
-    monkeypatch.setattr(model_config_module, "ToolParameterConfigurationManager", _ParamManager)
-    send_mock = MagicMock()
-    monkeypatch.setattr(model_config_module.app_model_config_was_updated, "send", send_mock)
-
-    with app.test_request_context(
-        "/console/api/apps/app-1/model-config", method="POST", json=_model_config_payload(pre_prompt="hi")
-    ):
-        response = method(api, sqlite_session, "t1", "u1", app_model=app_model)
-
-    stored_config = sqlite_session.get(AppModelConfig, app_model.app_model_config_id)
-    assert stored_config is not None
-    assert stored_config.agent_mode is not None
-    stored_agent_mode = json.loads(stored_config.agent_mode)
-    assert app_model.mode == AppMode.AGENT_CHAT
-    assert stored_agent_mode["tools"][0]["tool_parameters"]["secret"] == "encrypted"
-    assert response["result"] == "success"

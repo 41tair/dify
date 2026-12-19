@@ -22,9 +22,9 @@ from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
-from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.errors import ApiToolProviderNotFoundError
 from core.tools.tool_manager import ApiToolProviderDetail
+from enums.tool import ToolProviderType
 from services.tools.api_tools_manage_service import ApiToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 

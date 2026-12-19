@@ -20,8 +20,8 @@ from core.tools.entities.tool_entities import (
     ToolIdentity,
     ToolProviderEntity,
     ToolProviderIdentity,
-    ToolProviderType,
 )
+from enums.tool import ToolProviderType
 from models.tools import ApiToolProvider
 
 

@@ -12,8 +12,8 @@ from core.model_context import get_credit_usage_metadata, with_credit_usage_crea
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.plugin.impl.plugin import PluginInstaller
-from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.utils.model_invocation_utils import ModelInvocationUtils
+from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import (
     LLMResult,
     LLMResultChunkWithStructuredOutput,

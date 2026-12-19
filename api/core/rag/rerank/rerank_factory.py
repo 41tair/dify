@@ -1,7 +1,7 @@
 from core.rag.rerank.rerank_base import BaseRerankRunner
 from core.rag.rerank.rerank_model import RerankModelRunner
-from core.rag.rerank.rerank_type import RerankMode
 from core.rag.rerank.weight_rerank import WeightRerankRunner
+from enums.knowledge import RerankMode
 
 
 class RerankRunnerFactory:

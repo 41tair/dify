@@ -60,14 +60,10 @@ from core.tools.entities.api_entities import (
 )
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_bundle import ApiToolBundle
-from core.tools.entities.tool_entities import (
-    ApiProviderSchemaType,
-    ToolLabel,
-    ToolProviderType,
-    WorkflowToolParameterConfiguration,
-)
+from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolLabel, WorkflowToolParameterConfiguration
 from enums import DeploymentEdition
 from enums.credentials import CredentialType
+from enums.tool import ToolProviderType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses

@@ -5,12 +5,12 @@ import pytest
 from pytest_mock import MockerFixture
 from redis.exceptions import ConnectionError
 
-from core.helper.tool_parameter_cache import CachedToolParameters, ToolParameterCache, ToolParameterCacheType
+from adapters.tools.parameter_cache import CachedToolParameters, ToolParameterCache, ToolParameterCacheType
 from extensions.ext_redis import RedisClientWrapper
 
 
 def test_tool_parameter_cache_get_returns_decoded_dict(mocker: MockerFixture) -> None:
-    redis_client_mock = mocker.patch("core.helper.tool_parameter_cache.redis_client")
+    redis_client_mock = mocker.patch("adapters.tools.parameter_cache.redis_client")
     cache = ToolParameterCache(
         tenant_id="tenant",
         provider="provider",
@@ -28,7 +28,7 @@ def test_tool_parameter_cache_get_returns_decoded_dict(mocker: MockerFixture) ->
 
 
 def test_tool_parameter_cache_get_returns_none_for_invalid_json(mocker: MockerFixture) -> None:
-    redis_client_mock = mocker.patch("core.helper.tool_parameter_cache.redis_client")
+    redis_client_mock = mocker.patch("adapters.tools.parameter_cache.redis_client")
     cache = ToolParameterCache(
         tenant_id="tenant",
         provider="provider",
@@ -43,7 +43,7 @@ def test_tool_parameter_cache_get_returns_none_for_invalid_json(mocker: MockerFi
 
 
 def test_tool_parameter_cache_get_returns_none_for_invalid_utf8(mocker: MockerFixture) -> None:
-    redis_client_mock = mocker.patch("core.helper.tool_parameter_cache.redis_client")
+    redis_client_mock = mocker.patch("adapters.tools.parameter_cache.redis_client")
     cache = ToolParameterCache(
         tenant_id="tenant",
         provider="provider",
@@ -58,7 +58,7 @@ def test_tool_parameter_cache_get_returns_none_for_invalid_utf8(mocker: MockerFi
 
 
 def test_tool_parameter_cache_get_returns_none_when_key_is_missing(mocker: MockerFixture) -> None:
-    redis_client_mock = mocker.patch("core.helper.tool_parameter_cache.redis_client")
+    redis_client_mock = mocker.patch("adapters.tools.parameter_cache.redis_client")
     cache = ToolParameterCache(
         tenant_id="tenant",
         provider="provider",
@@ -73,7 +73,7 @@ def test_tool_parameter_cache_get_returns_none_when_key_is_missing(mocker: Mocke
 
 
 def test_tool_parameter_cache_set_and_delete(mocker: MockerFixture) -> None:
-    redis_client_mock = mocker.patch("core.helper.tool_parameter_cache.redis_client")
+    redis_client_mock = mocker.patch("adapters.tools.parameter_cache.redis_client")
     cache = ToolParameterCache(
         tenant_id="tenant",
         provider="provider",

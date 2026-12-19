@@ -1,4 +1,4 @@
-from core.entities.agent_entities import PlanningStrategy
+from enums.agent import PlanningStrategy
 
 
 def test_planning_strategy_values_are_stable() -> None:

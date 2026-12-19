@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.app.features.text_to_speech import TextToSpeechConfigManager
 from adapters.files import remote_fetcher
 from configs import dify_config
 from constants.app import DEFAULT_ICON, DEFAULT_ICON_TYPE
@@ -21,7 +22,6 @@ from constants.trigger import (
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
 )
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 from core.plugin.entities.plugin import PluginDependency
 from core.workflow.llm_environment_variable import (
     LLMEnvironmentVariable,

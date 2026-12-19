@@ -6,6 +6,8 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.model_config import validate_model_config
+from adapters.tools.agent_parameters import agent_tool_parameters
 from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
@@ -50,6 +52,7 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.model_config import AppModelConfigService
 from services.app.query_service import AppDiscoveryService
 from services.app.service_api_admission import ServiceApiAdmission
 from services.app.service_api_contracts import ServiceApiAppRecord
@@ -106,6 +109,7 @@ def build_service_api_services(
 @dataclass(frozen=True, slots=True)
 class AppServices:
     admission: ConsoleAppAdmission
+    model_config: AppModelConfigService
     classic_logs: ClassicAgentLogs
     audio: AppAudioService
     imports: AppImportService
@@ -184,6 +188,11 @@ def build_app_services(
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
     return AppServices(
         admission=ConsoleAppAdmission(apps=repository),
+        model_config=AppModelConfigService(
+            store=repository,
+            validate=partial(validate_model_config, session_scope=database_client),
+            parameters=agent_tool_parameters,
+        ),
         classic_logs=ClassicAgentLogs(reader=repository, tools=AgentService),
         audio=AppAudioService(
             apps=repository,

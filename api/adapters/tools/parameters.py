@@ -2,13 +2,11 @@ import contextlib
 from copy import deepcopy
 from typing import Any
 
+from adapters.tools.parameter_cache import ToolParameterCache, ToolParameterCacheType
 from core.helper import encrypter
-from core.helper.tool_parameter_cache import ToolParameterCache, ToolParameterCacheType
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import (
-    ToolParameter,
-    ToolProviderType,
-)
+from core.tools.entities.tool_entities import ToolParameter
+from enums.tool import ToolProviderType
 
 
 class ToolParameterConfigurationManager:
@@ -48,14 +46,17 @@ class ToolParameterConfigurationManager:
         # override parameters
         current_parameters = tool_parameters.copy()
         for runtime_parameter in runtime_parameters:
-            found = False
-            for index, parameter in enumerate(current_parameters):
-                if parameter.name == runtime_parameter.name and parameter.form == runtime_parameter.form:
-                    current_parameters[index] = runtime_parameter
-                    found = True
-                    break
-
-            if not found and runtime_parameter.form == ToolParameter.ToolParameterForm.FORM:
+            index = next(
+                (
+                    index
+                    for index, item in enumerate(current_parameters)
+                    if item.name == runtime_parameter.name and item.form == runtime_parameter.form
+                ),
+                None,
+            )
+            if index is not None:
+                current_parameters[index] = runtime_parameter
+            elif runtime_parameter.form == ToolParameter.ToolParameterForm.FORM:
                 current_parameters.append(runtime_parameter)
 
         return current_parameters

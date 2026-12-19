@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from pytest_mock import MockerFixture
 
+from adapters.app.model_selection import ModelSelectionValidator
 from adapters.model_catalog.models import ProviderConfigurations
 from core.app.app_config.easy_ui_based_app.model_config.manager import ModelConfigManager
 from core.app.app_config.entities import ModelConfigEntity
@@ -105,7 +106,7 @@ class TestModelConfigManagerCases:
             mocker.patch.object(assembly.provider_manager, "get_configurations", new=get_configurations)
             mocker.patch.object(ProviderConfigurations, "get_models", new=get_models)
             mocker.patch(
-                "core.app.app_config.easy_ui_based_app.model_config.manager.create_plugin_model_assembly",
+                "adapters.app.model_selection.create_plugin_model_assembly",
                 new=create_assembly,
             )
             return assembly
@@ -148,22 +149,22 @@ class TestModelConfigManagerCases:
         )
         def test_validate_model_completion_params_invalid_type(self, invalid_cp: object) -> None:
             with pytest.raises(ValueError, match="must be of object type"):
-                ModelConfigManager.validate_model_completion_params(invalid_cp)  # pyrefly: ignore[bad-argument-type]
+                ModelSelectionValidator.validate_model_completion_params(invalid_cp)  # pyrefly: ignore[bad-argument-type]
 
         def test_validate_model_completion_params_default_stop(self) -> None:
             cp = {"temperature": 0.2}
-            result = ModelConfigManager.validate_model_completion_params(cp)
+            result = ModelSelectionValidator.validate_model_completion_params(cp)
             assert result["stop"] == []
 
         def test_validate_model_completion_params_invalid_stop_type(self) -> None:
             cp = {"stop": "invalid"}
             with pytest.raises(ValueError, match="must be of list type"):
-                ModelConfigManager.validate_model_completion_params(cp)
+                ModelSelectionValidator.validate_model_completion_params(cp)
 
         def test_validate_model_completion_params_stop_length_exceeded(self) -> None:
             cp = {"stop": [1, 2, 3, 4, 5]}
             with pytest.raises(ValueError, match="less than 4"):
-                ModelConfigManager.validate_model_completion_params(cp)
+                ModelSelectionValidator.validate_model_completion_params(cp)
 
         # ==========================================================
         # validate_and_set_defaults
@@ -182,18 +183,18 @@ class TestModelConfigManagerCases:
                 model_list=valid_model_list,
             )
 
-            updated_config, keys = ModelConfigManager.validate_and_set_defaults("tenant1", valid_config)
+            updated_config, keys = ModelSelectionValidator.validate_and_set_defaults("tenant1", valid_config)
 
             assert updated_config["model"]["mode"] == "chat"
             assert keys == ["model"]
 
         def test_validate_and_set_defaults_missing_model(self) -> None:
             with pytest.raises(ValueError, match="model is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", {})
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", {})
 
         def test_validate_and_set_defaults_model_not_dict(self) -> None:
             with pytest.raises(ValueError, match="object type"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", {"model": "invalid"})
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", {"model": "invalid"})
 
         def test_validate_and_set_defaults_missing_provider(
             self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
@@ -202,7 +203,7 @@ class TestModelConfigManagerCases:
             self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
 
             with pytest.raises(ValueError, match="model.provider is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
         def test_validate_and_set_defaults_invalid_provider(
             self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
@@ -213,7 +214,7 @@ class TestModelConfigManagerCases:
             self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
 
             with pytest.raises(ValueError, match="model.provider is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
         def test_validate_and_set_defaults_missing_name(
             self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
@@ -222,7 +223,7 @@ class TestModelConfigManagerCases:
             self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
 
             with pytest.raises(ValueError, match="model.name is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
         def test_validate_and_set_defaults_empty_models(
             self, mocker: MockerFixture, provider_entities: list[ProviderEntity]
@@ -237,7 +238,7 @@ class TestModelConfigManagerCases:
             self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[])
 
             with pytest.raises(ValueError, match="must be in the specified model list"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
         def test_validate_and_set_defaults_invalid_model_name(
             self,
@@ -259,7 +260,7 @@ class TestModelConfigManagerCases:
             )
 
             with pytest.raises(ValueError, match="must be in the specified model list"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
         def test_validate_and_set_defaults_default_mode_when_missing(
             self,
@@ -279,7 +280,7 @@ class TestModelConfigManagerCases:
             }
             self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=[model])
 
-            updated_config, _ = ModelConfigManager.validate_and_set_defaults("tenant1", config)
+            updated_config, _ = ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
             assert updated_config["model"]["mode"] == "completion"
 
@@ -297,7 +298,7 @@ class TestModelConfigManagerCases:
             )
 
             with pytest.raises(ValueError, match="completion_params is required"):
-                ModelConfigManager.validate_and_set_defaults("tenant1", config)
+                ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
         def test_validate_and_set_defaults_provider_without_slash_converted(
             self,
@@ -319,7 +320,7 @@ class TestModelConfigManagerCases:
 
             self._patch_model_assembly(mocker, provider_entities=provider_entities, model_list=valid_model_list)
 
-            updated_config, _ = ModelConfigManager.validate_and_set_defaults("tenant1", config)
+            updated_config, _ = ModelSelectionValidator.validate_and_set_defaults("tenant1", config)
 
             assert updated_config["model"]["provider"] == "langgenius/openai/openai"
 
@@ -330,10 +331,10 @@ class TestEasyUiModelConfigManagerCases:
         provider_name = str(ModelProviderID("openai"))
         provider_entity = SimpleNamespace(provider=provider_name)
         model = SimpleNamespace(model="gpt-4o-mini", model_properties={ModelPropertyKey.MODE: "chat"})
-        provider_configurations = SimpleNamespace(get_models=lambda **kwargs: [model])
+        provider_configurations = SimpleNamespace(get_models=lambda **_kwargs: [model])
         assembly = SimpleNamespace(
             model_provider_factory=SimpleNamespace(get_providers=lambda: [provider_entity]),
-            provider_manager=SimpleNamespace(get_configurations=lambda tenant_id: provider_configurations),
+            provider_manager=SimpleNamespace(get_configurations=lambda _tenant_id: provider_configurations),
         )
         config = {
             "model": {
@@ -344,10 +345,10 @@ class TestEasyUiModelConfigManagerCases:
         }
 
         with patch(
-            "core.app.app_config.easy_ui_based_app.model_config.manager.create_plugin_model_assembly",
+            "adapters.app.model_selection.create_plugin_model_assembly",
             return_value=assembly,
         ) as mock_assembly:
-            result, keys = ModelConfigManager.validate_and_set_defaults("tenant-1", config)
+            result, keys = ModelSelectionValidator.validate_and_set_defaults("tenant-1", config)
 
         assert result["model"]["provider"] == provider_name
         assert result["model"]["mode"] == "chat"

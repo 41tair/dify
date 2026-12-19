@@ -14,7 +14,7 @@ from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.mcp.types import OAuthClientInformation, OAuthClientMetadata, OAuthTokens
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import to_utc_timestamp
 

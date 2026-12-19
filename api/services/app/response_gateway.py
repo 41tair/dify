@@ -7,7 +7,7 @@ from typing import cast
 
 from pydantic import JsonValue
 
-from core.agent.tool_configuration import mask_agent_tool_parameters
+from adapters.tools.agent_parameters import mask_agent_tool_parameters
 from core.plugin.plugin_service import PluginService
 from core.tools.tool_manager import ToolManager
 from machinery.context import RequestContext

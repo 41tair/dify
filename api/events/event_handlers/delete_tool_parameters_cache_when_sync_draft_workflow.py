@@ -1,11 +1,11 @@
 import logging
 
-from core.helper.tool_parameter_cache import ToolParameterCache, ToolParameterCacheType
-from core.tools.entities.tool_entities import ToolProviderType
+from adapters.tools.parameter_cache import ToolParameterCache, ToolParameterCacheType
+from adapters.tools.parameters import ToolParameterConfigurationManager
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.tool_manager import ToolManager
-from core.tools.utils.configuration import ToolParameterConfigurationManager
 from core.workflow.human_input_adapter import adapt_node_config_for_graph
+from enums.tool import ToolProviderType
 from events.app_event import app_draft_workflow_was_synced
 from graphon.nodes import BuiltinNodeTypes
 from graphon.nodes.tool.entities import ToolEntity

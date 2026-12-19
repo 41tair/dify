@@ -14,9 +14,9 @@ from pydantic import (
     model_validator,
 )
 
-from core.tools.entities.tool_entities import ToolProviderType
 from domain.agent.config_names import validate_config_name, validate_config_skill_name
 from domain.agent.declared_output import DeclaredOutputType
+from enums.tool import ToolProviderType
 from graphon.file import FileTransferMethod, FileType
 from runtime_contracts.file_reference import is_canonical_file_reference
 from services.knowledge.entities.metadata import (

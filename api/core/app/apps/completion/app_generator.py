@@ -3,15 +3,17 @@ import logging
 import threading
 import uuid
 from collections.abc import Generator, Mapping
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from flask import Flask, copy_current_request_context, current_app
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.features.file_upload import FileUploadConfigManager
+from adapters.app.model_config import validate_model_config
 from configs import dify_config
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from core.app.apps.completion.app_runner import CompletionAppRunner
@@ -23,6 +25,7 @@ from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import extract_trace_session_id_from_args
+from enums.app import AppMode
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
 from factories import file_factory
@@ -120,8 +123,11 @@ class CompletionAppGenerator(MessageBasedAppGenerator):
                 raise ValueError("Only in App debug mode can override model config")
 
             # validate config
-            override_model_config_dict = CompletionAppConfigManager.config_validate(
-                tenant_id=app_model.tenant_id, config=args.get("model_config", {}), session=session
+            override_model_config_dict = validate_model_config(
+                app_mode=AppMode.COMPLETION,
+                tenant_id=app_model.tenant_id,
+                config=args.get("model_config", {}),
+                session_scope=lambda: nullcontext(session),
             )
 
         if override_model_config_dict:

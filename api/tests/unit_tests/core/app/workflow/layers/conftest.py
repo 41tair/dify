@@ -60,7 +60,7 @@ def mock_llm_node() -> MagicMock:
 @pytest.fixture
 def mock_tool_node() -> MagicMock:
     """Create a mock Tool Node with tool-specific attributes."""
-    from core.tools.entities.tool_entities import ToolProviderType
+    from enums.tool import ToolProviderType
     from graphon.nodes.tool.entities import ToolNodeData
 
     node = MagicMock()

@@ -345,7 +345,7 @@ class QueueNodeStartedEvent(AppQueueEvent):
     agent_strategy: AgentStrategyInfo | None = None
 
     # FIXME(-LAN-): only for ToolNode, need to refactor
-    provider_type: str  # should be a core.tools.entities.tool_entities.ToolProviderType
+    provider_type: str  # should be a enums.tool.ToolProviderType
     provider_id: str
 
 

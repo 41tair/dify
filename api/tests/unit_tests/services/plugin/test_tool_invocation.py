@@ -10,14 +10,9 @@ from sqlalchemy.pool import QueuePool
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolEntity,
-    ToolIdentity,
-    ToolInvokeMessage,
-    ToolParameter,
-    ToolProviderType,
-)
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolParameter
 from core.tools.tool_manager import ToolManager
+from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from models.model import EndUser
 from tests.helpers.unit.model_factories import make_end_user

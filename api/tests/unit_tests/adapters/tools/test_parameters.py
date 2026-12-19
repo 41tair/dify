@@ -1,24 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from typing import Any, override
+from typing import override
 from unittest.mock import patch
 
-import pytest
 from sqlalchemy.orm import Session
 
-from core.helper.tool_parameter_cache import ToolParameterCache
+from adapters.tools.parameter_cache import ToolParameterCache
+from adapters.tools.parameters import ToolParameterConfigurationManager
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolEntity,
-    ToolIdentity,
-    ToolInvokeMessage,
-    ToolParameter,
-    ToolProviderType,
-)
-from core.tools.utils.configuration import ToolParameterConfigurationManager
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolParameter
+from enums.tool import ToolProviderType
 from runtime_contracts.generation import InvokeFrom
 
 
@@ -37,7 +31,7 @@ class _DummyTool(Tool):
         self,
         session: Session,
         user_id: str,
-        tool_parameters: dict[str, Any],
+        tool_parameters: dict[str, object],
         conversation_id: str | None = None,
         app_id: str | None = None,
         message_id: str | None = None,
@@ -109,14 +103,14 @@ def test_merge_and_mask_parameters() -> None:
 def test_encrypt_tool_parameters() -> None:
     manager = _build_manager()
 
-    with patch("core.tools.utils.configuration.encrypter.encrypt_token", return_value="enc"):
+    with patch("adapters.tools.parameters.encrypter.encrypt_token", return_value="enc"):
         encrypted = manager.encrypt_tool_parameters({"secret": "raw", "plain": "x"})
 
     assert encrypted["secret"] == "enc"
     assert encrypted["plain"] == "x"
 
 
-def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_decrypt_tool_parameters_cache_hit_and_miss() -> None:
     manager = _build_manager()
 
     with (
@@ -129,7 +123,7 @@ def test_decrypt_tool_parameters_cache_hit_and_miss(monkeypatch: pytest.MonkeyPa
     with (
         patch.object(ToolParameterCache, "get", return_value=None),
         patch.object(ToolParameterCache, "set") as mock_set,
-        patch("core.tools.utils.configuration.encrypter.decrypt_token", return_value="dec"),
+        patch("adapters.tools.parameters.encrypter.decrypt_token", return_value="dec"),
     ):
         decrypted = manager.decrypt_tool_parameters({"secret": "enc", "plain": "x"})
         assert decrypted["secret"] == "dec"
@@ -145,11 +139,11 @@ def test_delete_tool_parameters_cache() -> None:
     mock_delete.assert_called_once()
 
 
-def test_configuration_manager_decrypt_suppresses_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_configuration_manager_decrypt_suppresses_errors() -> None:
     manager = _build_manager()
     with (
         patch.object(ToolParameterCache, "get", return_value=None),
-        patch("core.tools.utils.configuration.encrypter.decrypt_token", side_effect=RuntimeError("boom")),
+        patch("adapters.tools.parameters.encrypter.decrypt_token", side_effect=RuntimeError("boom")),
     ):
         decrypted = manager.decrypt_tool_parameters({"secret": "enc"})
     # decryption failure is suppressed, original value is retained.

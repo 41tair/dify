@@ -121,7 +121,8 @@ def test_native_draft_cache_receiver_deletes_exact_key_without_resolving_runtime
     key/deletion remain in the call path. Only Redis is an external double;
     sensitive runtime owners are fail-fast observers, not policy substitutes.
     """
-    from core.helper import provider_encryption, tool_parameter_cache
+    from adapters.tools import parameter_cache
+    from core.helper import provider_encryption
     from core.plugin.impl.oauth import OAuthHandler
     from core.plugin.impl.tool import PluginToolManager
 
@@ -141,7 +142,7 @@ def test_native_draft_cache_receiver_deletes_exact_key_without_resolving_runtime
 
         return fail
 
-    monkeypatch.setattr(tool_parameter_cache, "redis_client", RedisBoundary())
+    monkeypatch.setattr(parameter_cache, "redis_client", RedisBoundary())
     for owner, name in (
         (handler_module.ToolManager, "get_tool_runtime"),
         (handler_module.ToolManager, "get_builtin_provider"),

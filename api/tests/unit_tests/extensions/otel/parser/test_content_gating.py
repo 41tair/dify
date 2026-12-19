@@ -14,8 +14,8 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.util.types import Attributes
 
-from core.tools.entities.tool_entities import ToolProviderType
 from enums import DeploymentEdition
+from enums.tool import ToolProviderType
 from extensions.otel.parser import LLMNodeOTelParser, NodeOTelParser, RetrievalNodeOTelParser, ToolNodeOTelParser
 from graphon.engine_events import NodeRunSucceededEvent
 from graphon.entities.base_node_data import BaseNodeData

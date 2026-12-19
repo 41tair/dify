@@ -28,8 +28,9 @@ from controllers.console.workspace.plugin_catalog import (
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallation
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity, ToolProviderType
+from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from domain.plugins.catalog import CategoryFilter
+from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from services.plugin.catalog_contracts import CatalogPage, CatalogRequestError, CategoryPage, LatestPluginCache

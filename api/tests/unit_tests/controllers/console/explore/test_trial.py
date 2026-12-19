@@ -35,6 +35,7 @@ import controllers.console.wraps as console_wraps
 import libs.login as login_module
 import services.file_adapters as file_adapters_module
 from adapters.files import remote_fetcher
+from adapters.tools import agent_runtime
 from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
@@ -44,7 +45,6 @@ from controllers.console.app import agent_config_inspector as inspector
 from controllers.console.app import preview_admission as _trial_preview_admission_module
 from controllers.console.app import preview_admission as _trial_preview_details_admission_module
 from controllers.console.explore import trial
-from core.agent.entities import AgentToolEntity
 from core.helper import encrypter
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
@@ -107,6 +107,7 @@ from repositories.app_definition_query_repository import AppDefinitionQueryRepos
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from repositories.trial_app_repository import TrialAppRepository
 from runtime_contracts.agent_app import AgentAppNotPublishedError
+from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer import redact_published_agent_composer
@@ -2989,7 +2990,7 @@ class TestTrialPreviewDetailsCases:
         io = _TrialPreviewDetailsExternalio(sqlite_engine, owner.id, viewer_workspace.id)
         monkeypatch.setattr(encrypter, "encrypt_token", io.encrypt)
         monkeypatch.setattr(encrypter, "decrypt_token", io.decrypt)
-        monkeypatch.setattr(ToolManager, "get_agent_tool_runtime", io.tool_runtime)
+        monkeypatch.setattr(agent_runtime, "get_agent_tool_runtime", io.tool_runtime)
         monkeypatch.setattr(ToolManager, "get_hardcoded_provider", lambda _provider_id: object())
         with sqlite_session_factory.begin() as session:
             session.add_all([owner, viewer_workspace, viewer, author, updater, target, config, site])
@@ -3234,7 +3235,7 @@ class TestTrialPreviewDetailsCases:
             return [False] * len(provider_ids)
 
         monkeypatch.setattr(ToolManager, "get_hardcoded_provider", hardcoded_provider)
-        monkeypatch.setattr(ToolManager, "get_agent_tool_runtime", tool_runtime)
+        monkeypatch.setattr(agent_runtime, "get_agent_tool_runtime", tool_runtime)
         monkeypatch.setattr(PluginService, "check_tools_existence", check_plugins)
 
         response = harness.get()
@@ -3315,7 +3316,7 @@ class TestTrialPreviewDetailsCases:
                 return "plain-secret"
             return harness.io.decrypt(tenant_id, token)
 
-        monkeypatch.setattr(ToolManager, "get_agent_tool_runtime", tool_runtime)
+        monkeypatch.setattr(agent_runtime, "get_agent_tool_runtime", tool_runtime)
         monkeypatch.setattr(encrypter, "decrypt_token", decrypt)
 
         response = harness.get()

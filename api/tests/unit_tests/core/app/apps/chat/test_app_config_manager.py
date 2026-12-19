@@ -1,9 +1,7 @@
 import json
-from collections.abc import Callable
 from unittest.mock import patch
 
 import pytest
-from sqlalchemy.orm import Session
 
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.chat.app_config_manager import ChatAppConfigManager
@@ -103,75 +101,3 @@ class TestChatAppConfigManager:
                 app_model_config=_app_model_config(),
                 annotation_reply=None,
             )
-
-    def test_config_validate_filters_related_keys(self, unbound_session: Session) -> None:
-        config = {"extra": 1}
-
-        def _add_key(key: str, value: object) -> Callable[..., tuple[dict[str, object], list[str]]]:
-            def _inner[**P](*args: P.args, **kwargs: P.kwargs) -> tuple[dict[str, object], list[str]]:
-                config = args[-1]
-                assert isinstance(config, dict)
-                config_dict = {**config, key: value}
-                return config_dict, [key]
-
-            return _inner
-
-        with (
-            patch(
-                "core.app.apps.chat.app_config_manager.ModelConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("model", 1),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.BasicVariablesConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("inputs", 2),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.FileUploadConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("file_upload", 3),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.PromptTemplateConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("prompt", 4),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.DatasetConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("dataset", 5),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.OpeningStatementConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("opening_statement", 6),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("suggested_questions_after_answer", 7),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.SpeechToTextConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("speech_to_text", 8),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.TextToSpeechConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("text_to_speech", 9),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.RetrievalResourceConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("retriever_resource", 10),
-            ),
-            patch(
-                "core.app.apps.chat.app_config_manager.SensitiveWordAvoidanceConfigManager.validate_and_set_defaults",
-                side_effect=_add_key("sensitive_word_avoidance", 11),
-            ),
-        ):
-            filtered = ChatAppConfigManager.config_validate(session=unbound_session, tenant_id="t1", config=config)
-
-        assert filtered["model"] == 1
-        assert filtered["inputs"] == 2
-        assert filtered["file_upload"] == 3
-        assert filtered["prompt"] == 4
-        assert filtered["dataset"] == 5
-        assert filtered["opening_statement"] == 6
-        assert filtered["suggested_questions_after_answer"] == 7
-        assert filtered["speech_to_text"] == 8
-        assert filtered["text_to_speech"] == 9
-        assert filtered["retriever_resource"] == 10
-        assert filtered["sensitive_word_avoidance"] == 11
