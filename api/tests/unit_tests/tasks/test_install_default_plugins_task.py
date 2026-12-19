@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Protocol, cast
 from unittest.mock import MagicMock, call, patch
@@ -6,8 +7,13 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 from celery.exceptions import Retry
 
+from adapters.model_catalog.settings import ProviderCommands
 from extensions.ext_application_services import ApplicationServices
-from runtime_contracts.plugin.installation import PluginInstallTaskStartResponse
+from runtime_contracts.plugin.installation import (
+    PluginInstallTask,
+    PluginInstallTaskStartResponse,
+    PluginInstallTaskStatus,
+)
 from services.plugin.lifecycle import PluginLifecycleService
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -78,6 +84,19 @@ def test_install_default_plugins_task_skips_missing_plugins(
     assert "Default plugins not found in marketplace: missing/plugin" in caplog.text
 
 
+def _installation(status: PluginInstallTaskStatus) -> PluginInstallTask:
+    created = datetime(2026, 1, 1)
+    return PluginInstallTask(
+        id="install-task-1",
+        created_at=created,
+        updated_at=created,
+        status=status,
+        total_plugins=1,
+        completed_plugins=int(status == PluginInstallTaskStatus.Success),
+        plugins=[],
+    )
+
+
 @pytest.mark.parametrize("configured_models", ["", "llm:provider:model"])
 @pytest.mark.parametrize("all_installed", [False, True])
 def test_install_default_plugins_task_queues_model_configuration_after_daemon_install(
@@ -114,14 +133,13 @@ def test_configure_default_models_task_retries_while_plugins_are_installing(
     monkeypatch: pytest.MonkeyPatch,
     configured_models: str,
 ) -> None:
-    import tasks.install_default_plugins_task as task_module
     from tasks.install_default_plugins_task import configure_default_models_task
 
     apply_config_overrides(monkeypatch, NEW_USER_DEFAULT_MODELS=configured_models)
     monkeypatch.setattr(
         PluginLifecycleService,
         "fetch_install_task",
-        MagicMock(return_value=SimpleNamespace(status=task_module.PluginInstallTaskStatus.Running)),
+        lambda *args: _installation(PluginInstallTaskStatus.Running),
     )
     retry = MagicMock(side_effect=Retry())
     monkeypatch.setattr(configure_default_models_task, "retry", retry)
@@ -132,7 +150,9 @@ def test_configure_default_models_task_retries_while_plugins_are_installing(
     retry.assert_called_once_with()
 
 
-def test_configure_default_models_task_sets_each_explicit_model(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_configure_default_models_task_sets_each_explicit_model(
+    monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> None:
     import tasks.install_default_plugins_task as task_module
     from tasks.install_default_plugins_task import configure_default_models_task
 
@@ -142,23 +162,18 @@ def test_configure_default_models_task_sets_each_explicit_model(monkeypatch: pyt
             "llm:langgenius/openai/openai:gpt-4o-mini,text-embedding:langgenius/openai/openai:text-embedding-3-small"
         ),
     )
-    fetch_install_task = MagicMock(
-        return_value=SimpleNamespace(
-            status=task_module.PluginInstallTaskStatus.Success,
-            plugins=[],
-        )
-    )
-    monkeypatch.setattr(PluginLifecycleService, "fetch_install_task", fetch_install_task)
-    model_provider_service = MagicMock()
-    graph = MagicMock()
-    graph.model_settings.providers = model_provider_service
-    monkeypatch.setattr(task_module, "application_services", lambda: graph)
-    monkeypatch.setattr(task_module, "ModelProviderService", MagicMock(return_value=model_provider_service))
-
-    configure_default_models_task.run("tenant-1", "install-task-1")
+    monkeypatch.setattr(task_module, "application_services", lambda: application_service_graph)
+    with (
+        patch.object(
+            PluginLifecycleService, "fetch_install_task", return_value=_installation(PluginInstallTaskStatus.Success)
+        ) as fetch_install_task,
+        patch.object(ProviderCommands, "update_default_model_of_model_type") as update,
+        patch.object(task_module.ModelProviderService, "initialize_default_llm") as initialize,
+    ):
+        configure_default_models_task.run("tenant-1", "install-task-1")
 
     fetch_install_task.assert_called_once_with("tenant-1", "install-task-1")
-    assert model_provider_service.update_default_model_of_model_type.call_args_list == [
+    assert update.call_args_list == [
         call(
             tenant_id="tenant-1",
             model_type="llm",
@@ -172,7 +187,7 @@ def test_configure_default_models_task_sets_each_explicit_model(monkeypatch: pyt
             model="text-embedding-3-small",
         ),
     ]
-    model_provider_service.initialize_default_llm.assert_not_called()
+    initialize.assert_not_called()
 
 
 @pytest.mark.parametrize("configured_models", ["", "text-embedding:provider:embedding-model"])
