@@ -11,11 +11,12 @@ from decimal import Decimal
 from functools import partial
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation, TraceEvent
+from flask import Flask
 from pydantic import BaseModel, ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine as _app_generator_Engine
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.app.apps.advanced_chat.app_generator as app_generator_module
 import domain.human_input.node  # noqa: F401
+from adapters.conversation import background
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from adapters.human_input_v2.submissions import grant_submitted_file_access
@@ -44,7 +46,6 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.apps.workflow import app_generator as wf_app_gen_module
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent
-from core.app.task_pipeline import message_cycle_manager
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
@@ -89,6 +90,7 @@ from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFor
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import ContainerNodeRun
+from services.entities.generation_task import WorkflowTaskState
 from services.errors.conversation import ConversationNotExistsError
 from services.file_service import UploadFileCreator
 from services.workflow_run_agg import WorkflowRunAgg
@@ -2127,35 +2129,20 @@ def test_generate_falls_back_to_new_conversation_when_conversation_missing(
     ]
 
 
-def test_message_cycle_manager_uses_new_conversation_flag(monkeypatch: pytest.MonkeyPatch):
+def test_message_cycle_manager_uses_new_conversation_flag(app: Flask) -> None:
+    """Schedule naming for a newly created conversation even after it receives an ID."""
     app_config = _make_app_config()
     entity = _make_generate_entity(app_config)
     entity.conversation_id = "existing-conversation-id"
     entity.is_new_conversation = True
     entity.extras = {"auto_generate_conversation_name": True}
 
-    captured = {}
+    manager = MessageCycleManager(application_generate_entity=entity, task_state=WorkflowTaskState())
+    with app.app_context(), patch.object(background.Timer, "start", autospec=True) as start:
+        thread = manager.generate_conversation_name(conversation_id="existing-conversation-id", query="hello")
 
-    class DummyThread:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-            self.started = False
-
-        def start(self):
-            self.started = True
-
-    def fake_thread[**P](*args: P.args, **kwargs: P.kwargs):
-        thread = DummyThread(**kwargs)
-        captured["thread"] = thread
-        return thread
-
-    monkeypatch.setattr(message_cycle_manager, "Timer", fake_thread)
-
-    manager = MessageCycleManager(application_generate_entity=entity, task_state=MagicMock())
-    thread = manager.generate_conversation_name(conversation_id="existing-conversation-id", query="hello")
-
-    assert thread is captured["thread"]
-    assert thread.started is True
+    assert isinstance(thread, background.Timer)
+    start.assert_called_once_with(thread)
     assert entity.is_new_conversation is False
 
 

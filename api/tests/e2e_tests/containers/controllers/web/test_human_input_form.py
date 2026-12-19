@@ -33,6 +33,7 @@ from models.workflow import WorkflowRun, WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.feature_entities import FeatureModel
+from services.feature_service import FeatureService
 
 
 def _create_app_with_site(session: Session) -> tuple[App, Account]:
@@ -220,10 +221,7 @@ def test_get_human_input_form_resolves_runtime_select_options(
         features = FeatureModel(can_replace_logo=True, webapp_copyright_enabled=True)
         return features
 
-    monkeypatch.setattr(
-        "controllers.web.human_input_form.FeatureService.get_features",
-        mock_get_features,
-    )
+    monkeypatch.setattr(FeatureService, "get_features", mock_get_features)
 
     response = test_client_with_containers.get(f"/api/form/human_input/{access_token}")
 

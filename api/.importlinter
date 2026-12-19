@@ -3262,7 +3262,6 @@ forbidden_modules =
     services.agent.build_session_service
     adapters.app.debug_config
     adapters.app.console_runtime
-    services.agent.dsl_service
     services.agent.knowledge_gateway
     services.agent.knowledge_spaces
     services.agent.roster_package
@@ -3270,6 +3269,7 @@ forbidden_modules =
     services.agent.version_service
     services.agent.workflow_publish_service
     services.agent.workspace_service
+    services.app_dsl_service
     services.app_service
     sqlalchemy
 allow_indirect_imports = True

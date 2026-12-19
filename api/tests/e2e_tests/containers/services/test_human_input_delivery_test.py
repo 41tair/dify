@@ -9,7 +9,7 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-import services.remote_file_service as remote_file_service_module
+from adapters.files import remote_fetcher
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from domain.human_input.delivery import EmailDeliveryConfig, EmailDeliveryMethod, EmailRecipients, ExternalRecipient
 from domain.human_input.enums import HumanInputFormKind
@@ -255,7 +255,7 @@ def test_human_input_delivery_test_form_accepts_remote_file_upload(
         content=remote_content,
     )
     request_mock = MagicMock(side_effect=[head_response, get_response])
-    monkeypatch.setattr(remote_file_service_module.remote_fetcher, "make_request", request_mock)
+    monkeypatch.setattr(remote_fetcher, "make_request", request_mock)
 
     upload_response = test_client_with_containers.post(
         "/api/human-input-forms/files",

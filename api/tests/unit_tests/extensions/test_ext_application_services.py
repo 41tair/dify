@@ -193,6 +193,10 @@ from services.rag_pipeline.dsl.adapters import (
 )
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService
 from services.rag_pipeline.dsl.importing import PipelineDslImportService
+from services.retention.workflow_run.archive_download_adapters import (
+    dispatch_workflow_run_archive_download_task,
+    sign_workflow_run_archive_download_url,
+)
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.tag_application_service import TagApplicationService
@@ -726,8 +730,8 @@ def test_build_application_services_wires_workflow_run_archives(
     assert workflow_run_archives._bundles._session_factory is sqlite_session_factory
     assert isinstance(workflow_run_archives._tasks, WorkflowRunArchiveDownloadTaskCache)
     assert workflow_run_archives._tasks._redis is redis
-    assert workflow_run_archives._dispatcher is ext_application_services.dispatch_workflow_run_archive_download_task
-    assert workflow_run_archives._sign_download_url is ext_application_services.sign_workflow_run_archive_download_url
+    assert workflow_run_archives._dispatcher is dispatch_workflow_run_archive_download_task
+    assert workflow_run_archives._sign_download_url is sign_workflow_run_archive_download_url
 
 
 def test_build_application_services_wires_human_input_file_uploads(
