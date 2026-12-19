@@ -1318,70 +1318,8 @@ class TestWorkflowService:
                 app_model=app, account=account, args=conversion_args, session=db_session_with_containers
             )
 
-    def test_validate_features_structure_advanced_chat(self, db_session_with_containers: Session):
-        """
-        Test feature structure validation for advanced chat mode apps.
-
-        This test verifies that the service can correctly validate feature
-        structures for advanced chat applications, ensuring proper configuration.
-        """
-        # Arrange
-        fake = Faker()
-        app = self._create_test_app(db_session_with_containers, fake)
-        app.mode = AppMode.ADVANCED_CHAT
-
-        db_session_with_containers.commit()
-
-        workflow_service = WorkflowService()
-        features = {
-            "opening_statement": "Hello!",
-            "suggested_questions": ["Question 1", "Question 2"],
-            "more_like_this": True,
-        }
-
-        # Act
-        result = workflow_service.validate_features_structure(app_model=app, features=features)
-
-        # Assert
-        # The validation should return the validated config or raise an error
-        # The exact behavior depends on the AdvancedChatAppConfigManager implementation
-        assert result is not None or isinstance(result, dict)
-
-    def test_validate_features_structure_workflow(self, db_session_with_containers: Session):
-        """
-        Test feature structure validation for workflow mode apps.
-
-        This test verifies that the service can correctly validate feature
-        structures for workflow applications, ensuring proper configuration.
-        """
-        # Arrange
-        fake = Faker()
-        app = self._create_test_app(db_session_with_containers, fake)
-        app.mode = AppMode.WORKFLOW
-
-        db_session_with_containers.commit()
-
-        workflow_service = WorkflowService()
-        features = {"workflow_config": {"max_steps": 10, "timeout": 300}}
-
-        # Act
-        result = workflow_service.validate_features_structure(app_model=app, features=features)
-
-        # Assert
-        # The validation should return the validated config or raise an error
-        # The exact behavior depends on the WorkflowAppConfigManager implementation
-        assert result is not None or isinstance(result, dict)
-
-    def test_validate_features_structure_invalid_mode(self, db_session_with_containers: Session):
-        """
-        Test error when validating features for invalid app mode.
-
-        This test ensures that the service correctly handles feature validation
-        for unsupported app modes, preventing invalid operations.
-        With EnumText, invalid values are rejected at the DB level during flush,
-        raising StatementError wrapping ValueError.
-        """
-        # Arrange
+    def test_invalid_app_mode_rejected_on_commit(self, db_session_with_containers: Session):
+        """EnumText rejects an invalid app mode when the session flushes."""
         fake = Faker()
         app = self._create_test_app(db_session_with_containers, fake)
         app.mode = "invalid_mode"  # Invalid mode

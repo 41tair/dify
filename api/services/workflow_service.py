@@ -112,7 +112,7 @@ from services.system_feature_service import SystemFeatureService
 from services.workflow.draft_contracts import DraftChanges
 from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.draft_preparation import check_draft_agent_access
-from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
+from services.workflow.draft_validation import validate_graph_structure
 from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credential_validation import check_tool_credentials
@@ -1556,11 +1556,6 @@ class WorkflowService:
         return new_app
 
     validate_graph_structure = staticmethod(validate_graph_structure)
-
-    @staticmethod
-    def validate_features_structure(app_model: App, features: dict[str, Any]) -> dict[str, Any]:
-        """Validate a caller-owned App's workflow features using the shared draft rules."""
-        return validate_features_structure(mode=app_model.mode, tenant_id=app_model.tenant_id, features=features)
 
     update_workflow = staticmethod(update_workflow)
     delete_workflow = staticmethod(delete_workflow)

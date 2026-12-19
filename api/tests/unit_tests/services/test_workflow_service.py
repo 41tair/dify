@@ -99,6 +99,7 @@ from services.errors.workflow_service import (
 )
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
+from services.workflow.draft_validation import validate_features_structure
 from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.reference import WorkflowRef
 from services.workflow.version_contracts import RevisionKind
@@ -1309,23 +1310,21 @@ class TestWorkflowServiceCases:
                 workflow_service.validate_graph_structure(graph)
 
         @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
-        def test_validate_features_structure_filters_by_mode(
-            self, workflow_service: WorkflowService, mode: AppMode
-        ) -> None:
+        def test_validate_features_structure_filters_by_mode(self, mode: AppMode) -> None:
             app = TestWorkflowAssociatedDataFactory.create_app(mode=mode)
             features = {"file_upload": {"enabled": False}, "opening_statement": "Hello", "unknown": True}
-            filtered = workflow_service.validate_features_structure(app, features)
+            filtered = validate_features_structure(mode=app.mode, tenant_id=app.tenant_id, features=features)
             assert "unknown" not in filtered
             assert "file_upload" in filtered
             assert ("opening_statement" in filtered) == (mode == AppMode.ADVANCED_CHAT)
 
-        def test_validate_features_structure_invalid_mode_raises_error(self, workflow_service: WorkflowService):
+        def test_validate_features_structure_invalid_mode_raises_error(self) -> None:
             """Test validate_features_structure raises error for invalid mode."""
             app = TestWorkflowAssociatedDataFactory.create_app(mode=AppMode.COMPLETION)
             features = {}
 
             with pytest.raises(ValueError, match="Invalid app mode"):
-                workflow_service.validate_features_structure(app, features)
+                validate_features_structure(mode=app.mode, tenant_id=app.tenant_id, features=features)
 
         def test_publish_rejects_incomplete_end_user_auth_before_creating_version(
             self, workflow_service: WorkflowService, sqlite_session: Session

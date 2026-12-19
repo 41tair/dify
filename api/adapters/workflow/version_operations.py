@@ -13,15 +13,16 @@ from models import WorkflowRunTriggeredFrom
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.workflow.app_versions import read_dsl_revision, require_version_app
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
-from repositories.workflow.version_repository import active_version, find_draft_workflow
+from repositories.workflow.version_repository import active_version, find_draft_workflow, find_published_version
 from services.agent.retirement_service import WorkflowAgentRetirementService
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.errors.app import WorkflowNotFoundError
+from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
 from services.workflow.graph_check import check_graph
 from services.workflow.graph_contracts import WorkflowSnapshot
+from services.workflow.reference import WorkflowRef
 from services.workflow.version_contracts import DraftTest, ReleaseInputs, RestoredDraft, RevisionKind
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
-from services.workflow_service import WorkflowService
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,14 +81,17 @@ class VersionOperations:
         The transaction commits graph, serialized secrets, upload references and agent bindings together.
         Notify listeners only after commit and agent retirement. Never change the live pointer.
         """
-        validator = WorkflowService(self.sessions)
         with self.sessions.begin() as session:
             owner = require_version_app(session, app, lock=True)
-            source = validator.get_published_workflow_by_id(owner, version_id, session=session, for_update=True)
+            source = find_published_version(
+                session, WorkflowRef(owner.tenant_id, owner.id, version_id), for_update=True
+            )
             if source is None:
                 raise WorkflowNotFoundError("Workflow not found.")
-            validator.validate_features_structure(app_model=owner, features=source.normalized_features_dict)
-            validator.validate_graph_structure(graph=source.graph_dict)
+            validate_features_structure(
+                mode=owner.mode, tenant_id=owner.tenant_id, features=source.normalized_features_dict
+            )
+            validate_graph_structure(graph=source.graph_dict)
             draft = find_draft_workflow(session, tenant_id=app.tenant_id, app_id=app.app_id, for_update=True)
             previous = (draft.graph, draft._conversation_variables) if draft else ()
             draft, created = apply_published_workflow_snapshot_to_draft(

@@ -1117,6 +1117,16 @@ class TestAppGenerateServiceCases:
             expected = draft if source == InvokeFrom.DEBUGGER else published
             assert AppGenerateService._get_workflow(app, source, session=sqlite_session) is expected
 
+        def test_current_pointer_to_draft_cannot_publish_it(self, sqlite_session: Session) -> None:
+            app = _make_app(AppMode.WORKFLOW)
+            draft = _make_workflow()
+            app.workflow_id = draft.id
+            sqlite_session.add_all([app, draft])
+            sqlite_session.commit()
+            with pytest.raises(WorkflowNotPublishedError):
+                AppGenerateService._get_workflow(app, InvokeFrom.SERVICE_API, session=sqlite_session)
+            assert AppGenerateService._get_workflow(app, InvokeFrom.DEBUGGER, session=sqlite_session) is draft
+
         def test_missing_workflow_errors(self, sqlite_session: Session) -> None:
             app = _make_app(AppMode.WORKFLOW)
             with pytest.raises(ValueError, match="Workflow not initialized"):
