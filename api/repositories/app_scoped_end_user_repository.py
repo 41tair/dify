@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
-from models.model import AppMCPServer, EndUser
+from models.model import App, AppMCPServer, EndUser
 from services.app_scoped_end_user_query_service import AppScopedEndUserQuery
 from services.app_scoped_end_user_service import AppScopedEndUserRepository
 from services.entities.app_scoped_end_user_entities import (
@@ -46,6 +46,7 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
 
     @override
     def find_by_id(self, *, tenant_id: str, app_id: str, end_user_id: str) -> AppScopedEndUserRecord | None:
+        """Return a detached record only while the admitted tenant still owns the referenced app."""
         statement = (
             select(
                 EndUser.id,
@@ -59,7 +60,9 @@ class AppScopedEndUserRepo(AppScopedEndUserQuery, AppScopedEndUserRepository[End
                 EndUser.created_at,
                 EndUser.updated_at,
             )
+            .join(App, App.id == EndUser.app_id)
             .where(
+                App.tenant_id == tenant_id,
                 EndUser.id == end_user_id,
                 EndUser.tenant_id == tenant_id,
                 EndUser.app_id == app_id,

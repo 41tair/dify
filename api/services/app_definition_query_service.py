@@ -197,7 +197,14 @@ class AppDefinitionQueryService:
                 try:
                     if tool.provider_icon is None:
                         raise ValueError("API tool provider not found")
-                    tool_icons[tool.tool_name] = json.loads(tool.provider_icon)
+                    icon = json.loads(tool.provider_icon)
+                    match icon:
+                        case str():
+                            tool_icons[tool.tool_name] = icon
+                        case {"background": str(background), "content": str(content)}:
+                            tool_icons[tool.tool_name] = {"background": background, "content": content}
+                        case _:
+                            raise ValueError("Invalid API tool provider icon")
                 except (TypeError, ValueError):
                     tool_icons[tool.tool_name] = _API_TOOL_FALLBACK_ICON.copy()
 

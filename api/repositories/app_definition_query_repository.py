@@ -1,15 +1,17 @@
 """Database repository for externally visible app definitions."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any, cast, override
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, String, and_, or_, select
 from sqlalchemy import cast as sql_cast
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.agent.app_variables import agent_app_variables_to_user_input_form
+from libs.uuid_utils import filter_uuid_strings, uuid_value
 from machinery.context import AppRequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import AgentScope, AgentStatus
@@ -56,6 +58,23 @@ from services.web_app_runtime_query_service import WebAppRuntimeRecord
 from services.workflow.entities import TriggerWorkflowSnapshot
 from services.workflow.tool_credentials import requires_end_user_connections
 from services.workflow_test_credentials import BuilderScope, BuilderTestMembership
+
+
+def _read_provider_icons(session: Session, tenant_id: str, provider_ids: Iterable[str]) -> dict[str, str]:
+    """Batch only the public icons of the workspace's providers, skipping invalid and missing references."""
+    ids = {value: uuid_value(value) for value in filter_uuid_strings(provider_ids)}
+    if not ids:
+        return {}
+    icons = dict(
+        session.execute(
+            select(ApiToolProvider.id, ApiToolProvider.icon).where(
+                ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.id.in_(set(ids.values()))
+            )
+        )
+        .tuples()
+        .all()
+    )
+    return {raw: icons[key] for raw, key in ids.items() if key in icons}
 
 
 def _get_scoped_app(session: Session, context: AppRequestContext) -> App | None:
@@ -551,34 +570,22 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             if app is None:
                 return None
 
-            records: list[AppToolIconSource] = []
-            for tool in (item for item in self._get_tools(session, app) if len(item) >= 4):
-                provider_type = str(tool.get("provider_type", ""))
-                provider_id = str(tool.get("provider_id", ""))
-                tool_name = str(tool.get("tool_name", ""))
-                provider_icon: str | None = None
-                if provider_type == "api":
-                    try:
-                        provider = session.scalar(
-                            select(ApiToolProvider).where(
-                                ApiToolProvider.id == provider_id, ApiToolProvider.tenant_id == context.tenant_id
-                            )
-                        )
-                        provider_icon = provider.icon if provider is not None else None
-                    except Exception:
-                        # Preserve the legacy response fallback when a provider cannot be loaded.
-                        provider_icon = None
-
-                records.append(
-                    AppToolIconSource(
-                        provider_type=provider_type,
-                        provider_id=provider_id,
-                        tool_name=tool_name,
-                        provider_icon=provider_icon,
-                    )
+            tools = [
+                (str(item.get("provider_type", "")), str(item.get("provider_id", "")), str(item.get("tool_name", "")))
+                for item in self._get_tools(session, app)
+                if isinstance(item, dict) and len(item) >= 4
+            ]
+            try:
+                icons = _read_provider_icons(
+                    session, context.tenant_id, (provider_id for kind, provider_id, _ in tools if kind == "api")
                 )
-
-            return tuple(records)
+            except SQLAlchemyError:
+                # Optional icons must not prevent the rest of the metadata from loading.
+                icons = {}
+            return tuple(
+                AppToolIconSource(kind, provider_id, name, icons.get(provider_id) if kind == "api" else None)
+                for kind, provider_id, name in tools
+            )
 
     @override
     def get_summary(self, context: AppRequestContext) -> AppDefinitionSummary | None:

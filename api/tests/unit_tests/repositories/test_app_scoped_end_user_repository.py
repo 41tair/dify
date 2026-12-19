@@ -7,6 +7,7 @@ from models.model import EndUser
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.entities.app_scoped_end_user_entities import AppScopedEndUserRecord, NewAppScopedEndUser
+from tests.helpers.unit.model_factories import make_app
 
 _END_USER_ID = "11111111-1111-1111-1111-111111111111"
 _TENANT_ID = "22222222-2222-2222-2222-222222222222"
@@ -27,7 +28,7 @@ def _persist_end_user(session: Session) -> None:
     )
     end_user.created_at = timestamp
     end_user.updated_at = timestamp
-    session.add(end_user)
+    session.add_all([make_app(app_id=_APP_ID, tenant_id=_TENANT_ID), end_user])
     session.commit()
 
 
