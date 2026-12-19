@@ -32,8 +32,9 @@ class KnowledgeFSDownloadUnavailableError(RuntimeError):
 
 
 class KnowledgeFSDownloadService:
-    def __init__(self, *, object_storage: KnowledgeFSObjectStorageService | None = None) -> None:
-        self._object_storage = object_storage or KnowledgeFSObjectStorageService()
+    def __init__(self, *, object_storage: KnowledgeFSObjectStorageService) -> None:
+        """Use the supplied logical object store for every authorized descriptor."""
+        self._object_storage = object_storage
 
     def load_stream(self, descriptor: KnowledgeFSDocumentDownloadDescriptor) -> Generator[bytes]:
         try:

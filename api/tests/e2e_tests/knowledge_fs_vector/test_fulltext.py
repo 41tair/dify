@@ -8,8 +8,9 @@ from uuid import uuid4
 import pytest
 
 from configs import dify_config
-from services.knowledge_fs.text_store import TextPayload, configured_text_client, execute_text_request
-from services.knowledge_fs.text_store_native import ElasticsearchTextStore, QdrantTextStore
+from services.knowledge_fs.index_contracts import TextPayload
+from services.knowledge_fs.text_store import configured_text_client, execute_text_request
+from services.knowledge_fs.text_store_native import ElasticsearchTextStore, QdrantTextStore, WeaviateTextStore
 
 pytestmark = pytest.mark.skipif(
     os.getenv("KNOWLEDGE_FS_VECTOR_INTEGRATION") != "1", reason="Requires CI vector services"
@@ -100,4 +101,5 @@ def test_fulltext_native_write_search_isolation_retry_and_delete(monkeypatch, ba
             elif isinstance(store, QdrantTextStore):
                 store.client.delete_collection(name)
             else:
+                assert isinstance(store, WeaviateTextStore)
                 store.client.collections.delete(name.capitalize())

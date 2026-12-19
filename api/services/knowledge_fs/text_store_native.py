@@ -10,8 +10,13 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
-from services.knowledge_fs.text_store import TextMatch, TextPayload, TextPoint, TextResult
-from services.knowledge_fs.vector_store import VectorStoreUnavailableError
+from services.knowledge_fs.index_contracts import (
+    TextMatch,
+    TextPayload,
+    TextPoint,
+    TextResult,
+    VectorStoreUnavailableError,
+)
 
 if TYPE_CHECKING:
     from elasticsearch import Elasticsearch

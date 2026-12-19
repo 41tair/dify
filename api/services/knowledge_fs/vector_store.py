@@ -9,11 +9,17 @@ import json
 import math
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
-
-from services.knowledge_fs.search_ids import NATIVE_WINDOW, AuthorizedIds, Identifier, search_windows
+from services.knowledge_fs.index_contracts import (
+    VectorCollectionPendingError,
+    VectorMatch,
+    VectorPoint,
+    VectorRequest,
+    VectorResult,
+    VectorStoreUnavailableError,
+)
+from services.knowledge_fs.search_ids import NATIVE_WINDOW, search_windows
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -26,95 +32,6 @@ if TYPE_CHECKING:
     from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
 
 TIDB_POINT_ID_FIELD = "knowledgefs_point_id"
-
-
-class VectorScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    tenant_id: Identifier
-    knowledge_space_id: Identifier
-    vector_space_id: str = Field(min_length=1, max_length=256)
-    kind: Literal["dense", "visual", "graph-entity", "graph-relation"]
-    dimension: int = Field(ge=1, le=16384)
-
-    @property
-    def collection_name(self) -> str:
-        # TiDB-on-Qdrant accepts longer names on write/search but its point
-        # deletion endpoint rejects names over 56 characters. Keep the full kind
-        # and as much scope identity as fits (at least 104 bits for relations).
-        prefix = f"knowledgefs_v1_{self.kind.replace('-', '_')}_"
-        return f"{prefix}{self._identity_hash[: min(32, 56 - len(prefix))]}"
-
-    @property
-    def legacy_collection_name(self) -> str:
-        """Pre-type names remain readable/deletable until their data is retired."""
-        return f"knowledgefs_v1_{self._identity_hash[:40]}"
-
-    @property
-    def _identity_hash(self) -> str:
-        identity = json.dumps(self.model_dump(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(identity.encode()).hexdigest()
-
-
-class VectorPoint(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: Identifier
-    generation_id: Identifier
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    vector: list[FiniteFloat] = Field(min_length=1, max_length=16384)
-
-
-class VectorRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    operation: Literal["upsert", "get", "search", "delete"]
-    scope: VectorScope
-    points: list[VectorPoint] = Field(default_factory=list, max_length=64)
-    ids: AuthorizedIds = Field(default_factory=list)
-    query_vector: list[FiniteFloat] = Field(default_factory=list, max_length=16384)
-    limit: int = Field(default=10, ge=1, le=256)
-
-    @model_validator(mode="after")
-    def validate_operation(self) -> "VectorRequest":
-        if self.operation == "upsert":
-            if not self.points or self.ids or self.query_vector:
-                raise ValueError("Upsert requires only points")
-            if len({point.id for point in self.points}) != len(self.points):
-                raise ValueError("Duplicate point IDs")
-            for point in self.points:
-                self._validate_vector(point.vector)
-        else:
-            if not self.ids or self.points or len(set(self.ids)) != len(self.ids):
-                raise ValueError("A bounded set of unique point IDs is required")
-            if self.operation == "search":
-                self._validate_vector(self.query_vector)
-            elif self.query_vector or (self.operation == "get" and len(self.ids) > 64):
-                raise ValueError("Invalid vector read or delete")
-        return self
-
-    def _validate_vector(self, vector: list[float]) -> None:
-        if len(vector) != self.scope.dimension or not any(vector) or max(map(abs, vector)) > 1e10:
-            raise ValueError("Invalid vector dimension or magnitude")
-
-
-class VectorStoreUnavailableError(Exception):
-    """Safe error; must not include native exceptions containing backend secrets."""
-
-
-class VectorCollectionPendingError(VectorStoreUnavailableError):
-    """Another writer owns collection initialization; retry the same admitted batch."""
-
-
-class VectorMatch(TypedDict):
-    id: str
-    score: float
-
-
-class VectorResult(TypedDict):
-    points: list[dict[str, Any]]
-    matches: list[VectorMatch]
-    match_batches: NotRequired[list[list[VectorMatch]]]
 
 
 @contextmanager

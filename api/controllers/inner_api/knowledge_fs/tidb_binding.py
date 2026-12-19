@@ -8,17 +8,18 @@ from werkzeug.exceptions import BadRequest, Forbidden, NotFound, RequestEntityTo
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
-from services.knowledge_fs.tidb_binding import (
+from services.knowledge_fs.binding_contracts import (
+    BindingAuthorizationUnavailableError,
+    BindingDisabledError,
+    BindingPendingError,
+    BindingUnavailableError,
     InvalidBindingSignatureError,
     TidbBindingRequest,
-    authenticate_lookup,
-    binding_key,
-    sealed_lookup,
 )
-from services.tidb_binding_service import TidbBindingPendingError
-from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
+from services.knowledge_fs.index_contracts import IndexQuotaExceededError, IndexQuotaUnavailableError
 
 
 class TidbBindingResponse(ResponseModel):
@@ -54,31 +55,33 @@ class KnowledgeFSTidbBindingApi(Resource):
     def post(self) -> dict[str, object]:
         """Accept only signed control messages. Retry is safe solely for an explicitly pending cluster."""
         after_this_request(_no_store)
-        key = binding_key()
-        if key is None:
-            raise NotFound
-        request.max_content_length = 4096
-        raw = request.get_data()
-        if len(raw) > 4096:
-            raise RequestEntityTooLarge
         try:
-            payload = authenticate_lookup(key, raw, request.headers.get("X-Knowledge-FS-Signature", ""))
+            sealed = application_services().knowledge_fs.inner.binding(_read_lookup)
+        except BindingDisabledError:
+            raise NotFound from None
         except InvalidBindingSignatureError:
             raise Forbidden from None
         except ValidationError:
             raise BadRequest("Invalid KnowledgeFS tenant binding request") from None
-        except Exception:
+        except BindingAuthorizationUnavailableError:
             raise ServiceUnavailable("Tenant binding authorization unavailable") from None
-        try:
-            sealed = sealed_lookup(key, payload)
-        except TidbBindingPendingError:
+        except BindingPendingError as error:
             raise ServiceUnavailable(
-                "Tenant cluster is being provisioned", retry_after=5 if payload.allow_create else None
+                "Tenant cluster is being provisioned", retry_after=5 if error.allow_create else None
             ) from None
-        except VectorSpaceAdmissionUnavailableError:
+        except IndexQuotaUnavailableError:
             raise ServiceUnavailable("Vector storage admission unavailable") from None
-        except VectorSpaceAdmissionError:
+        except IndexQuotaExceededError:
             raise RequestEntityTooLarge("Vector storage quota exceeded") from None
-        except Exception:
+        except BindingUnavailableError:
             raise ServiceUnavailable("Tenant binding unavailable") from None
         return dump_response(TidbBindingResponse, {"sealed": sealed})
+
+
+def _read_lookup() -> tuple[bytes, str]:
+    """Read the exact signed bytes only for enabled endpoints, rejecting oversized messages."""
+    request.max_content_length = 4096
+    raw = request.get_data()
+    if len(raw) > 4096:
+        raise RequestEntityTooLarge
+    return raw, request.headers.get("X-Knowledge-FS-Signature", "")

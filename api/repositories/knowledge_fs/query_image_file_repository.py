@@ -2,16 +2,20 @@
 
 from collections.abc import Sequence
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import naive_utc_now
+from models import ToolFile
 from repositories.file.upload_file_repository import get_upload_files_in_session
 from services.knowledge_fs.errors import QUERY_IMAGE_MAX_TOTAL_BYTES, KnowledgeFSQueryImageError
+from services.knowledge_fs.image_contracts import QueryImageRecord, WorkflowQueryImageGrant
 from services.knowledge_fs.query_images import (
     KnowledgeFSQueryImageMetadata,
     KnowledgeFSQueryImagePreview,
+    _validate_image_metadata,
     assert_active_service_image_actor,
     assert_actor_owned,
     image_actor,
@@ -25,6 +29,34 @@ class SQLAlchemyQueryImageFileRepository:
 
     def __init__(self, *, session_maker: sessionmaker[Session]) -> None:
         self._session_maker = session_maker
+
+    def image_record(self, *, tenant_id: str, file_id: str, owner: str | WorkflowQueryImageGrant) -> QueryImageRecord:
+        """Read one tenant file in a short session, rechecking account or service ownership.
+
+        Only verified workflow grants can select tool files.
+        Missing and foreign files have the same public error. No stream is opened here.
+        """
+        with self._session_maker() as session:
+            if isinstance(owner, str):
+                assert_active_service_image_actor(session, tenant_id=tenant_id, account_id=owner)
+            elif owner.tenant_id != tenant_id or owner.file_id != file_id:
+                raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
+            elif owner.file_kind == "tool_file":
+                tool = session.scalar(select(ToolFile).where(ToolFile.id == file_id, ToolFile.tenant_id == tenant_id))
+                if tool is None:
+                    raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
+                return QueryImageRecord(
+                    key=tool.file_key,
+                    mime_type=_validate_image_metadata(mime_type=tool.mimetype, size=tool.size),
+                    size=tool.size,
+                )
+            lookup_id = file_id.strip() if isinstance(owner, str) else file_id
+            upload = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=[lookup_id]).get(file_id)
+            if upload is None or upload.tenant_id != tenant_id:
+                raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
+            if isinstance(owner, str):
+                assert_actor_owned(upload, account_id=owner)
+            return QueryImageRecord(key=upload.key, mime_type=validated_image_mime_type(upload), size=upload.size)
 
     def check_references(
         self, *, tenant_id: str, account_id: str, upload_file_ids: Sequence[str], mark_used: bool

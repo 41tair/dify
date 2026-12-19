@@ -27,6 +27,7 @@ from models.enums import TidbAuthBindingStatus
 from services import tidb_binding_service
 from services.knowledge_fs import tidb_binding
 from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
+from tests.helpers.unit.knowledge_fs_inner import bind_inner
 from tests.helpers.unit.redis_commands import RedisCommandEmulator
 
 TENANT = "018f0d60-7a49-7cc2-9c1b-5b36f18f0001"
@@ -86,6 +87,7 @@ def client(
             )
         )
     app = Flask(__name__)
+    bind_inner(app)
     app.register_blueprint(bp)
     return app.test_client()
 

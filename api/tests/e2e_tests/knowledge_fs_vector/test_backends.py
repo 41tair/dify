@@ -6,12 +6,9 @@ from uuid import uuid4
 import pytest
 
 from configs import dify_config
-from services.knowledge_fs.vector_store import (
-    VectorRequest,
-    VectorStoreUnavailableError,
-    configured_vector_client,
-    execute_vector_request,
-)
+from services.knowledge_fs.index_contracts import VectorRequest, VectorStoreUnavailableError
+from services.knowledge_fs.vector_store import configured_vector_client, execute_vector_request
+from services.knowledge_fs.vector_store_elasticsearch import ElasticsearchVectorStore
 from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
 
 pytestmark = pytest.mark.skipif(
@@ -42,18 +39,19 @@ def test_native_store_write_retry_authorization_isolation_and_delete(monkeypatch
     with configured_vector_client(scope["tenant_id"]) as store:
         try:
             # A retried write must keep identities and metadata without duplicate points.
+            write = request("upsert", points=points)
             for _ in range(2):
-                execute_vector_request(store, request("upsert", points=points))
+                execute_vector_request(store, write)
             readback = execute_vector_request(store, request("get", ids=[first, nearest]))["points"]
             assert {point["id"] for point in readback} == {first, nearest}
             for point in readback:
-                original = next(p for p in points if p["id"] == point["id"])
+                original = next(p for p in write.points if p.id == point["id"])
                 assert point["generation_id"] == generation
-                assert point["content_hash"] == original["content_hash"]
+                assert point["content_hash"] == original.content_hash
                 norm = sum(x * x for x in point["vector"]) ** 0.5
-                expected_norm = sum(x * x for x in original["vector"]) ** 0.5
+                expected_norm = sum(x * x for x in original.vector) ** 0.5
                 assert [x / norm for x in point["vector"]] == pytest.approx(
-                    [x / expected_norm for x in original["vector"]], abs=1e-5
+                    [x / expected_norm for x in original.vector], abs=1e-5
                 )
 
             # The globally nearest point is unauthorized and cannot crowd out the allowed one.
@@ -103,6 +101,7 @@ def test_native_store_write_retry_authorization_isolation_and_delete(monkeypatch
             if isinstance(store, WeaviateVectorStore):
                 store.client.collections.delete(store.collection_name(request("get", ids=[first]).scope))
             else:
+                assert isinstance(store, ElasticsearchVectorStore)
                 store.client.indices.delete(
                     index=request("get", ids=[first]).scope.collection_name, ignore_unavailable=True
                 )

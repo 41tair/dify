@@ -115,3 +115,12 @@ class KnowledgeFSWorkflowQueryImageReference:
     access_grant: str = field(repr=False)
     byte_size: int
     mime_type: str
+
+
+class KnowledgeFSRemoteImageError(ValueError):
+    """Safe, classified failure returned across the trusted KnowledgeFS bridge."""
+
+    def __init__(self, code: str, message: str, *, retryable: bool) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable

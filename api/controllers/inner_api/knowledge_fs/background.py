@@ -10,8 +10,8 @@ from werkzeug.exceptions import BadRequest, RequestEntityTooLarge, ServiceUnavai
 from controllers.common.schema import register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
+from extensions.ext_application_services import application_services
 from services.knowledge_fs.background_contract import BackgroundJobPayload
-from services.knowledge_fs.background_publisher import check_background_publisher_ready, publish_background_job
 
 register_schema_models(inner_api_ns, BackgroundJobPayload)
 
@@ -30,7 +30,7 @@ class KnowledgeFSBackgroundJobApi(Resource):
         except ValidationError as error:
             raise BadRequest("Invalid KnowledgeFS background locator") from error
         try:
-            publish_background_job(job)
+            application_services().knowledge_fs.inner.background.publish(job)
         except ValueError as error:
             raise BadRequest("Invalid KnowledgeFS background schedule") from error
         except Exception as error:
@@ -44,7 +44,7 @@ class KnowledgeFSBackgroundHealthApi(Resource):
     @knowledge_fs_inner_api_only
     def get(self) -> Response:
         try:
-            check_background_publisher_ready()
+            application_services().knowledge_fs.inner.background.check_ready()
         except Exception as error:
             raise ServiceUnavailable("KnowledgeFS Celery publication is unavailable") from error
         return Response(status=HTTPStatus.NO_CONTENT)

@@ -21,8 +21,6 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import NotRequired, Protocol, TypedDict
 
-from extensions.ext_storage import storage
-
 KNOWLEDGE_FS_OBJECT_MAX_BYTES = 64 * 1024 * 1024
 _MAX_KEY_BYTES = 1024
 _MAX_LIST_LIMIT = 100
@@ -112,7 +110,8 @@ class KnowledgeFSObjectStorageService:
 
     _backend: _StorageBackend
 
-    def __init__(self, *, backend: _StorageBackend = storage) -> None:
+    def __init__(self, *, backend: _StorageBackend) -> None:
+        """Bind a storage backend without performing any object I/O."""
         self._backend = backend
 
     def put_object(
@@ -219,6 +218,18 @@ class KnowledgeFSObjectStorageService:
         if stored.source_path is not None and not self._backend.exists(stored.source_path):
             raise KnowledgeFSObjectStorageCorruptError("adopted object source is missing")
         return stored.metadata
+
+    def open_object(self, *, key: str) -> tuple[KnowledgeFSObjectMetadata, Generator[bytes]] | None:
+        """Return metadata and a caller-owned stream, or None if the logical object disappeared.
+
+        Preserve the head check and the subsequent read check, including the
+        missing-sidecar and missing-adopted-source failure classifications.
+        """
+        metadata = self.head_object(key=key)
+        if metadata is None:
+            return None
+        stream = self.load_stream(key=key)
+        return (metadata, stream) if stream is not None else None
 
     def load_stream(self, *, key: str) -> Generator[bytes] | None:
         """Return the configured backend's stream for one logical object."""

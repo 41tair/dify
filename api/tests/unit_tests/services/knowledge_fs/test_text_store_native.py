@@ -10,9 +10,9 @@ from elasticsearch import BadRequestError
 from weaviate.classes.config import Configure, ConsistencyLevel, Tokenization
 from weaviate.classes.query import BM25Operator
 
-from services.knowledge_fs.text_store import TextScope, execute_text_request
+from services.knowledge_fs.index_contracts import TextScope, VectorStoreUnavailableError
+from services.knowledge_fs.text_store import execute_text_request
 from services.knowledge_fs.text_store_native import ElasticsearchTextStore, WeaviateTextStore
-from services.knowledge_fs.vector_store import VectorStoreUnavailableError
 from tests.unit_tests.services.knowledge_fs.test_text_store import SCOPE, A, point, request
 
 if TYPE_CHECKING:

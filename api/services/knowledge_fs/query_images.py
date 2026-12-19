@@ -9,7 +9,7 @@ import json
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, runtime_checkable
+from typing import Literal
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -20,18 +20,16 @@ from core.app.file_access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
 from core.workflow.file_reference import parse_file_reference
 from enums.creator import CreatorUserRole
-from extensions.ext_storage import storage
 from graphon.file import File, FileTransferMethod, FileType
-from models import ToolFile
 from models.enums import ApiTokenType
 from models.model import ApiToken, UploadFile
-from repositories.file.upload_file_repository import get_upload_files_in_session
 from services.knowledge_fs.errors import (
     QUERY_IMAGE_MAX_COUNT,
     QUERY_IMAGE_MAX_TOTAL_BYTES,
     KnowledgeFSQueryImageError,
     KnowledgeFSWorkflowQueryImageReference,
 )
+from services.knowledge_fs.image_contracts import WorkflowQueryImageGrant
 
 QUERY_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 QUERY_IMAGE_MIME_TYPES = frozenset({"image/gif", "image/jpeg", "image/png", "image/webp"})
@@ -49,12 +47,6 @@ class KnowledgeFSQueryImageMetadata:
 
 
 @dataclass(frozen=True)
-class KnowledgeFSResolvedQueryImage(KnowledgeFSQueryImageMetadata):
-    body: bytes
-    sha256: str
-
-
-@dataclass(frozen=True)
 class KnowledgeFSQueryImagePreview:
     """Display metadata and a short-lived signed URL for one persisted query-image reference."""
 
@@ -63,22 +55,6 @@ class KnowledgeFSQueryImagePreview:
     mime_type: str | None
     byte_size: int
     preview_url: str
-
-
-@dataclass(frozen=True)
-class _QueryImageStorageRecord:
-    key: str
-    mime_type: str
-    size: int
-
-
-@dataclass(frozen=True)
-class _WorkflowQueryImageGrant:
-    expires_at: int
-    file_id: str
-    file_kind: Literal["tool_file", "upload_file"]
-    subject_id: str
-    tenant_id: str
 
 
 def issue_workflow_query_image_reference(
@@ -136,7 +112,7 @@ def issue_workflow_query_image_reference(
             )
 
     issued_at = int(time.time()) if now is None else now
-    grant = _WorkflowQueryImageGrant(
+    grant = WorkflowQueryImageGrant(
         expires_at=issued_at + WORKFLOW_QUERY_IMAGE_GRANT_TTL_SECONDS,
         file_id=reference.record_id,
         file_kind=file_kind,
@@ -151,89 +127,6 @@ def issue_workflow_query_image_reference(
         byte_size=byte_size,
         mime_type=mime_type,
     )
-
-
-def load_query_image(
-    *,
-    tenant_id: str,
-    upload_file_id: str,
-    account_id: str | None = None,
-    access_grant: str | None = None,
-    subject_id: str | None = None,
-) -> KnowledgeFSResolvedQueryImage:
-    """Load and sniff one actor-owned or workflow-granted image from configured storage."""
-
-    normalized_ids = normalized_reference_ids([upload_file_id])
-    if access_grant:
-        grant = _decode_workflow_query_image_grant(
-            access_grant,
-            expected_file_id=upload_file_id,
-            expected_subject_id=subject_id,
-            expected_tenant_id=tenant_id,
-        )
-        record = _load_granted_query_image_record(grant)
-    else:
-        if not account_id:
-            raise KnowledgeFSQueryImageError("QUERY_IMAGE_SUBJECT_INVALID", "Query image subject is invalid")
-        with session_factory.create_session() as session:
-            assert_active_service_image_actor(session, tenant_id=tenant_id, account_id=account_id)
-            upload_file = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=normalized_ids).get(
-                upload_file_id
-            )
-            if upload_file is None or upload_file.tenant_id != tenant_id:
-                raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
-            assert_actor_owned(upload_file, account_id=account_id)
-            record = _QueryImageStorageRecord(
-                key=upload_file.key,
-                mime_type=validated_image_mime_type(upload_file),
-                size=upload_file.size,
-            )
-
-    body = _load_bounded_body(object_key=record.key, expected_size=record.size)
-    if not body:
-        raise KnowledgeFSQueryImageError("QUERY_IMAGE_EMPTY", "Query image is empty")
-    detected_mime_type = _detect_image_mime_type(body)
-    if detected_mime_type != record.mime_type:
-        raise KnowledgeFSQueryImageError(
-            "QUERY_IMAGE_MIME_MISMATCH", "Query image content does not match its MIME type"
-        )
-
-    return KnowledgeFSResolvedQueryImage(
-        upload_file_id=upload_file_id,
-        byte_size=len(body),
-        mime_type=detected_mime_type,
-        body=body,
-        sha256=hashlib.sha256(body).hexdigest(),
-    )
-
-
-@runtime_checkable
-class _ClosableStream(Protocol):
-    def close(self) -> None: ...
-
-
-def _load_bounded_body(*, object_key: str, expected_size: int) -> bytes:
-    chunks: list[bytes] = []
-    total_bytes = 0
-    stream = storage.load(object_key, stream=True)
-    try:
-        for chunk in stream:
-            if not isinstance(chunk, (bytes, bytearray, memoryview)):
-                raise KnowledgeFSQueryImageError("QUERY_IMAGE_SIZE_INVALID", "Query image stream is invalid")
-            body_chunk = bytes(chunk)
-            total_bytes += len(body_chunk)
-            if total_bytes > QUERY_IMAGE_MAX_BYTES or total_bytes > expected_size:
-                raise KnowledgeFSQueryImageError(
-                    "QUERY_IMAGE_SIZE_INVALID", "Query image size does not match its metadata"
-                )
-            chunks.append(body_chunk)
-    finally:
-        if isinstance(stream, _ClosableStream):
-            stream.close()
-
-    if total_bytes != expected_size:
-        raise KnowledgeFSQueryImageError("QUERY_IMAGE_SIZE_INVALID", "Query image size does not match its metadata")
-    return b"".join(chunks)
 
 
 def normalized_reference_ids(upload_file_ids: Sequence[str]) -> list[str]:
@@ -302,30 +195,7 @@ def _validate_image_metadata(*, mime_type: str | None, size: int) -> str:
     return mime_type
 
 
-def _load_granted_query_image_record(grant: _WorkflowQueryImageGrant) -> _QueryImageStorageRecord:
-    with session_factory.create_session() as session:
-        if grant.file_kind == "tool_file":
-            tool_file = session.get(ToolFile, grant.file_id)
-            if tool_file is None or tool_file.tenant_id != grant.tenant_id:
-                raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
-            return _QueryImageStorageRecord(
-                key=tool_file.file_key,
-                mime_type=_validate_image_metadata(mime_type=tool_file.mimetype, size=tool_file.size),
-                size=tool_file.size,
-            )
-        upload_file = get_upload_files_in_session(
-            session, tenant_id=grant.tenant_id, upload_file_ids=[grant.file_id]
-        ).get(grant.file_id)
-        if upload_file is None:
-            raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
-        return _QueryImageStorageRecord(
-            key=upload_file.key,
-            mime_type=validated_image_mime_type(upload_file),
-            size=upload_file.size,
-        )
-
-
-def _encode_workflow_query_image_grant(grant: _WorkflowQueryImageGrant) -> str:
+def _encode_workflow_query_image_grant(grant: WorkflowQueryImageGrant) -> str:
     payload = json.dumps(
         {
             "exp": grant.expires_at,
@@ -347,13 +217,14 @@ def _encode_workflow_query_image_grant(grant: _WorkflowQueryImageGrant) -> str:
     return f"{encoded_payload}.{_base64url_encode(signature)}"
 
 
-def _decode_workflow_query_image_grant(
+def decode_workflow_query_image_grant(
     value: str,
     *,
     expected_file_id: str,
     expected_subject_id: str | None,
     expected_tenant_id: str,
-) -> _WorkflowQueryImageGrant:
+) -> WorkflowQueryImageGrant:
+    """Verify a signed, unexpired grant against the exact tenant, subject and file or reject it."""
     if not expected_subject_id or len(value) > 2_048:
         raise KnowledgeFSQueryImageError("QUERY_IMAGE_GRANT_INVALID", "Workflow query image grant is invalid")
     try:
@@ -370,7 +241,7 @@ def _decode_workflow_query_image_grant(
         raw = json.loads(payload)
         if not isinstance(raw, dict):
             raise ValueError("payload must be an object")
-        grant = _WorkflowQueryImageGrant(
+        grant = WorkflowQueryImageGrant(
             expires_at=int(raw["exp"]),
             file_id=str(raw["fileId"]),
             file_kind=raw["fileKind"],
@@ -404,6 +275,7 @@ def _base64url_decode(value: str) -> bytes:
 
 
 def _detect_image_mime_type(body: bytes) -> str:
+    """Identify supported image bytes or reject an unsupported signature."""
     if body.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if body.startswith(b"\xff\xd8\xff"):
@@ -424,8 +296,6 @@ __all__ = [
     "KnowledgeFSQueryImageError",
     "KnowledgeFSQueryImageMetadata",
     "KnowledgeFSQueryImagePreview",
-    "KnowledgeFSResolvedQueryImage",
     "KnowledgeFSWorkflowQueryImageReference",
     "issue_workflow_query_image_reference",
-    "load_query_image",
 ]

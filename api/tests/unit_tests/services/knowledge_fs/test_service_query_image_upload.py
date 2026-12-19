@@ -8,12 +8,14 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 
+from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.enums import ApiTokenType, CreatorUserRole
 from models.model import ApiToken, UploadFile
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.knowledge_fs import query_images, service_query_image_upload
 from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError, KnowledgeFSQueryImageError
+from services.knowledge_fs.query_image_service import QueryImageService
 from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
 from tests.helpers.unit.config_override import apply_config_overrides
 
@@ -31,7 +33,7 @@ def _install(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     objects: dict[str, bytes] = {}
     monkeypatch.setattr(service_query_image_upload.storage, "save", lambda key, body: objects.__setitem__(key, body))
     monkeypatch.setattr(service_query_image_upload.storage, "delete", lambda key: objects.pop(key, None))
-    monkeypatch.setattr(query_images.storage, "load", lambda key, **_kwargs: iter([objects[key]]))
+    monkeypatch.setattr(storage, "load", lambda key, **_kwargs: iter([objects[key]]))
     apply_config_overrides(monkeypatch, STORAGE_TYPE="local")
     return objects
 
@@ -70,7 +72,7 @@ def _record(*, role: CreatorUserRole = CreatorUserRole.DATASET_API_KEY, owner: s
 
 
 def test_upload_admission_and_inner_load_use_same_active_key_owner(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    image_reader: QueryImageService, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     objects = _install(monkeypatch)
     _seed_token(sqlite_session)
@@ -94,7 +96,7 @@ def test_upload_admission_and_inner_load_use_same_active_key_owner(
     assert marked.used_by == TOKEN_ID  # StringUUID receives the bare token id, never the subject prefix.
     assert marked.used
 
-    result = query_images.load_query_image(tenant_id=TENANT_ID, account_id=SUBJECT, upload_file_id=upload.id)
+    result = image_reader.load(tenant_id=TENANT_ID, access_grant=None, subject_id=SUBJECT, upload_file_id=upload.id)
     assert result.body == PNG
 
 
@@ -109,6 +111,7 @@ def test_upload_admission_and_inner_load_use_same_active_key_owner(
     ],
 )
 def test_query_images_never_cross_creator_role_key_or_tenant(
+    image_reader: QueryImageService,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -133,7 +136,7 @@ def test_query_images_never_cross_creator_role_key_or_tenant(
             mark_used=True,
         )
     with pytest.raises(KnowledgeFSQueryImageError, match="not found"):
-        query_images.load_query_image(tenant_id=TENANT_ID, account_id=actor, upload_file_id=FILE_ID)
+        image_reader.load(tenant_id=TENANT_ID, access_grant=None, subject_id=actor, upload_file_id=FILE_ID)
 
     sqlite_session.expire_all()
     persisted = sqlite_session.get(UploadFile, FILE_ID)
@@ -142,12 +145,14 @@ def test_query_images_never_cross_creator_role_key_or_tenant(
 
 
 @pytest.mark.parametrize("subject", [SUBJECT, "dify-dataset-api-key:", "dify-dataset-api-key:invalid"])
-def test_revoked_or_invalid_service_subject_cannot_read(monkeypatch: pytest.MonkeyPatch, subject: str) -> None:
+def test_revoked_or_invalid_service_subject_cannot_read(
+    image_reader: QueryImageService, monkeypatch: pytest.MonkeyPatch, subject: str
+) -> None:
     _install(monkeypatch)
     # No ApiToken row: deleted credentials are revoked, so admission fails before any file lookup.
 
     with pytest.raises(KnowledgeFSQueryImageError, match="not found"):
-        query_images.load_query_image(tenant_id=TENANT_ID, account_id=subject, upload_file_id=FILE_ID)
+        image_reader.load(tenant_id=TENANT_ID, access_grant=None, subject_id=subject, upload_file_id=FILE_ID)
 
 
 @pytest.mark.parametrize(

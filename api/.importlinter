@@ -3562,6 +3562,73 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:inner-knowledge-fs-application-boundary]
+name = KnowledgeFS inner operations and contracts are independent of HTTP, storage providers and broker configuration
+type = forbidden
+source_modules =
+    services.knowledge_fs.background_contract
+    services.knowledge_fs.background_service
+    services.knowledge_fs.binding_contracts
+    services.knowledge_fs.image_contracts
+    services.knowledge_fs.index_contracts
+    services.knowledge_fs.object_storage
+    services.knowledge_fs.query_image_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    redis
+    repositories
+    services.knowledge_fs.background_publisher
+    services.knowledge_fs.index_gateway
+    services.knowledge_fs.query_images
+    services.knowledge_fs.remote_images
+    services.knowledge_fs.text_store
+    services.knowledge_fs.tidb_binding
+    services.knowledge_fs.vector_store
+    services.tidb_binding_service
+    services.vector_space_admission_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:inner-knowledge-fs-controller-boundary]
+name = KnowledgeFS inner handlers use contracts and composed operations without direct provider access
+type = forbidden
+source_modules =
+    controllers.inner_api.knowledge_fs
+forbidden_modules =
+    adapters
+    celery
+    configs
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    redis
+    repositories
+    services.knowledge_fs.background_publisher
+    services.knowledge_fs.index_gateway
+    services.knowledge_fs.query_images
+    services.knowledge_fs.remote_images
+    services.knowledge_fs.search_deadline
+    services.knowledge_fs.text_search_deadline
+    services.knowledge_fs.text_store
+    services.knowledge_fs.text_store_diagnostics
+    services.knowledge_fs.tidb_binding
+    services.knowledge_fs.vector_store
+    services.tidb_binding_service
+    services.vector_space_admission_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:console-knowledge-fs-controller-boundary]
 name = Console KnowledgeFS handlers reach KnowledgeFS only through slice contracts and the composition root
 type = forbidden

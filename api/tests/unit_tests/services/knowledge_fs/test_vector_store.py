@@ -16,14 +16,8 @@ from weaviate.classes.query import Filter
 
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
-from services.knowledge_fs.vector_store import (
-    TIDB_POINT_ID_FIELD,
-    VectorRequest,
-    VectorScope,
-    VectorStoreUnavailableError,
-    configured_vector_client,
-    execute_vector_request,
-)
+from services.knowledge_fs.index_contracts import VectorRequest, VectorScope, VectorStoreUnavailableError
+from services.knowledge_fs.vector_store import TIDB_POINT_ID_FIELD, configured_vector_client, execute_vector_request
 from services.knowledge_fs.vector_store_elasticsearch import ElasticsearchVectorStore
 from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
 from tests.helpers import billing_builders as builders
@@ -799,7 +793,7 @@ if TYPE_CHECKING:
     from qdrant_client import QdrantClient as QdrantClientType
     from qdrant_client.http.models import CollectionInfo, FilterSelector, PointIdsList, PointStruct
 
-    from services.knowledge_fs.vector_store import VectorResult
+    from services.knowledge_fs.index_contracts import VectorResult
 
 QdrantClient = pytest.importorskip("qdrant_client").QdrantClient
 models = pytest.importorskip("qdrant_client.http.models")

@@ -9,6 +9,7 @@ from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
 from controllers.inner_api.knowledge_fs.vectors import KnowledgeFSVectorApi, KnowledgeFSVectorQuotaExceededError
 from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
+from tests.helpers.unit.knowledge_fs_inner import bind_inner
 
 PAYLOAD = {
     "operation": "get",
@@ -33,7 +34,7 @@ def test_vector_controller_validates_before_opening_backend(app: Flask) -> None:
     handler = KnowledgeFSVectorApi()
     with (
         app.test_request_context(json={**PAYLOAD, "endpoint": "http://untrusted"}),
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client") as client,
+        patch("services.knowledge_fs.index_gateway.configured_vector_client") as client,
     ):
         with pytest.raises(BadRequest):
             inspect.unwrap(handler.post)(handler)
@@ -45,7 +46,7 @@ def test_vector_controller_hides_provider_credentials(app: Flask) -> None:
     with (
         app.test_request_context(json=PAYLOAD),
         patch(
-            "controllers.inner_api.knowledge_fs.vectors.configured_vector_client",
+            "services.knowledge_fs.index_gateway.configured_vector_client",
             side_effect=RuntimeError("private-api-key"),
         ),
     ):
@@ -60,8 +61,8 @@ def test_vector_controller_serializes_successful_response(app: Flask) -> None:
     result: dict[str, list[dict[str, object]]] = {"points": [], "matches": [{"id": PAYLOAD["ids"][0], "score": 0.75}]}
     with (
         app.test_request_context(json=PAYLOAD),
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client"),
-        patch("controllers.inner_api.knowledge_fs.vectors.execute_vector_request", return_value=result),
+        patch("services.knowledge_fs.index_gateway.configured_vector_client"),
+        patch("services.knowledge_fs.index_gateway.execute_vector_request", return_value=result),
     ):
         assert inspect.unwrap(handler.post)(handler) == result
 
@@ -69,9 +70,9 @@ def test_vector_controller_serializes_successful_response(app: Flask) -> None:
 def test_vector_controller_accepts_only_configured_inner_key(app: Flask, config_overrides: Callable[..., None]) -> None:
     config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
     with (
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client") as client,
+        patch("services.knowledge_fs.index_gateway.configured_vector_client") as client,
         patch(
-            "controllers.inner_api.knowledge_fs.vectors.execute_vector_request",
+            "services.knowledge_fs.index_gateway.execute_vector_request",
             return_value={"points": [], "matches": []},
         ),
     ):
@@ -89,9 +90,9 @@ def test_vector_controller_reports_quota_failure(app: Flask) -> None:
     handler = KnowledgeFSVectorApi()
     with (
         app.test_request_context(json=PAYLOAD),
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client"),
+        patch("services.knowledge_fs.index_gateway.configured_vector_client"),
         patch(
-            "controllers.inner_api.knowledge_fs.vectors.execute_vector_request",
+            "services.knowledge_fs.index_gateway.execute_vector_request",
             side_effect=VectorSpaceAdmissionError("vector quota exceeded"),
         ),
     ):
@@ -112,10 +113,10 @@ def test_only_admitted_writes_can_provision(app: Flask, operation: str) -> None:
         ]
     with (
         app.test_request_context(json=payload),
-        patch("controllers.inner_api.knowledge_fs.vectors.admit_vector_request") as admit,
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client") as client,
+        patch("services.knowledge_fs.index_gateway.admit_vector_request") as admit,
+        patch("services.knowledge_fs.index_gateway.configured_vector_client") as client,
         patch(
-            "controllers.inner_api.knowledge_fs.vectors.execute_vector_request",
+            "services.knowledge_fs.index_gateway.execute_vector_request",
             return_value={"points": [], "matches": []},
         ) as execute,
     ):
@@ -135,10 +136,10 @@ def test_quota_rejection_cannot_allocate_a_cluster(app: Flask) -> None:
     with (
         app.test_request_context(json=PAYLOAD),
         patch(
-            "controllers.inner_api.knowledge_fs.vectors.admit_vector_request",
+            "services.knowledge_fs.index_gateway.admit_vector_request",
             side_effect=VectorSpaceAdmissionError("quota"),
         ),
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client") as client,
+        patch("services.knowledge_fs.index_gateway.configured_vector_client") as client,
     ):
         with pytest.raises(KnowledgeFSVectorQuotaExceededError):
             inspect.unwrap(handler.post)(handler)
@@ -159,6 +160,7 @@ def test_http_quota_failure_cannot_allocate_a_cluster(
 
     config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
     http_app = Flask(__name__)
+    bind_inner(http_app)
     Api(http_app).add_resource(KnowledgeFSVectorApi, "/vectors")
     payload = {
         "operation": "upsert",
@@ -168,9 +170,9 @@ def test_http_quota_failure_cannot_allocate_a_cluster(
         ],
     }
     with (
-        patch("controllers.inner_api.knowledge_fs.vectors.admit_vector_request", side_effect=admission_error),
-        patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client") as client,
-        patch("controllers.inner_api.knowledge_fs.vectors.execute_vector_request") as execute,
+        patch("services.knowledge_fs.index_gateway.admit_vector_request", side_effect=admission_error),
+        patch("services.knowledge_fs.index_gateway.configured_vector_client") as client,
+        patch("services.knowledge_fs.index_gateway.execute_vector_request") as execute,
     ):
         response = http_app.test_client().post("/vectors", json=payload, headers={"X-Inner-Api-Key": "trusted-key"})
     assert response.status_code == status_code
@@ -187,7 +189,7 @@ def test_pending_cluster_returns_explicit_retry_after_without_secrets(app: Flask
     with (
         app.test_request_context(json=PAYLOAD),
         patch(
-            "controllers.inner_api.knowledge_fs.vectors.configured_vector_client",
+            "services.knowledge_fs.index_gateway.configured_vector_client",
             side_effect=TidbBindingPendingError("private endpoint"),
         ),
     ):
@@ -203,16 +205,17 @@ def test_http_pending_response_preserves_retry_after_header(
 ) -> None:
     from controllers.inner_api import inner_api_ns
     from libs.external_api import ExternalApi
-    from services.knowledge_fs.vector_store import VectorCollectionPendingError
+    from services.knowledge_fs.index_contracts import VectorCollectionPendingError
     from services.tidb_binding_service import TidbBindingPendingError
 
     config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
     http_app = Flask(__name__)
+    bind_inner(http_app)
     api = ExternalApi(http_app)
     api.models.update(inner_api_ns.models)
     api.add_resource(KnowledgeFSVectorApi, "/vectors")
     with patch(
-        "controllers.inner_api.knowledge_fs.vectors.configured_vector_client",
+        "services.knowledge_fs.index_gateway.configured_vector_client",
         side_effect=(TidbBindingPendingError if pending_kind == "binding" else VectorCollectionPendingError)(
             "private endpoint"
         ),

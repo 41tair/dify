@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
+from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.file import File, FileTransferMethod, FileType
 from models.model import UploadFile
@@ -14,6 +15,8 @@ from models.tools import ToolFile
 from repositories.knowledge_fs import query_image_file_repository
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
 from services.knowledge_fs import query_images
+from services.knowledge_fs.image_contracts import WorkflowQueryImageGrant
+from services.knowledge_fs.query_image_service import QueryImageService
 
 
 def _upload(
@@ -186,20 +189,21 @@ def test_validate_query_images_rejects_missing_and_oversized_aggregate(
 
 
 def test_load_query_image_sniffs_bytes_and_hashes_content(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    image_reader: QueryImageService, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     body = b"\x89PNG\r\n\x1a\nrest"
     upload = _upload(size=len(body))
     _persist_files(sqlite_session, [upload])
     monkeypatch.setattr(
-        query_images.storage,
+        storage,
         "load",
         lambda _key, *, stream=False: iter((body[:8], body[8:])) if stream else body,
     )
 
-    result = query_images.load_query_image(
+    result = image_reader.load(
         tenant_id="tenant-1",
-        account_id="account-1",
+        access_grant=None,
+        subject_id="account-1",
         upload_file_id=upload.id,
     )
 
@@ -209,29 +213,43 @@ def test_load_query_image_sniffs_bytes_and_hashes_content(
 
 
 def test_load_query_image_stops_when_stream_exceeds_declared_size(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    image_reader: QueryImageService, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     upload = _upload(size=8)
     _persist_files(sqlite_session, [upload])
-    image_stream = iter((b"\x89PNG\r\n\x1a\n", b"unexpected"))
+    closed = False
+
+    def chunks() -> Iterator[bytes]:
+        nonlocal closed
+        try:
+            yield b"\x89PNG\r\n\x1a\n"
+            yield b"unexpected"
+            pytest.fail("Reader must stop at the first oversized chunk")
+        finally:
+            closed = True
+
+    image_stream = chunks()
 
     def load(_key: str, *, stream: bool = False) -> Iterator[bytes]:
         assert stream is True
         return image_stream
 
-    monkeypatch.setattr(query_images.storage, "load", load)
+    monkeypatch.setattr(storage, "load", load)
 
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as error:
-        query_images.load_query_image(
+        image_reader.load(
             tenant_id="tenant-1",
-            account_id="account-1",
+            access_grant=None,
+            subject_id="account-1",
             upload_file_id=upload.id,
         )
 
     assert error.value.code == "QUERY_IMAGE_SIZE_INVALID"
+    assert closed
 
 
 def test_workflow_grant_is_file_tenant_subject_scoped_and_loads_without_actor_ownership(
+    image_reader: QueryImageService,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     sqlite_session: Session,
@@ -242,7 +260,7 @@ def test_workflow_grant_is_file_tenant_subject_scoped_and_loads_without_actor_ow
 
     config_overrides(SECRET_KEY="test-secret")
     monkeypatch.setattr(query_images.time, "time", lambda: 1_001)
-    monkeypatch.setattr(query_images.storage, "load", lambda _key, **_kwargs: iter((body,)))
+    monkeypatch.setattr(storage, "load", lambda _key, **_kwargs: iter((body,)))
     reference = query_images.issue_workflow_query_image_reference(
         app_id="app-1",
         file=File(
@@ -255,7 +273,7 @@ def test_workflow_grant_is_file_tenant_subject_scoped_and_loads_without_actor_ow
         tenant_id="tenant-1",
     )
 
-    resolved = query_images.load_query_image(
+    resolved = image_reader.load(
         access_grant=reference.access_grant,
         subject_id="dify-app:app-1",
         tenant_id="tenant-1",
@@ -264,7 +282,7 @@ def test_workflow_grant_is_file_tenant_subject_scoped_and_loads_without_actor_ow
 
     assert resolved.body == body
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as wrong_subject:
-        query_images.load_query_image(
+        image_reader.load(
             access_grant=reference.access_grant,
             subject_id="dify-app:app-2",
             tenant_id="tenant-1",
@@ -274,6 +292,7 @@ def test_workflow_grant_is_file_tenant_subject_scoped_and_loads_without_actor_ow
 
 
 def test_workflow_grant_loads_tool_files(
+    image_reader: QueryImageService,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     sqlite_session: Session,
@@ -292,7 +311,7 @@ def test_workflow_grant_loads_tool_files(
     _persist_files(sqlite_session, [tool_file])
     config_overrides(SECRET_KEY="test-secret")
     monkeypatch.setattr(query_images.time, "time", lambda: 1_001)
-    monkeypatch.setattr(query_images.storage, "load", lambda _key, **_kwargs: iter((body,)))
+    monkeypatch.setattr(storage, "load", lambda _key, **_kwargs: iter((body,)))
 
     reference = query_images.issue_workflow_query_image_reference(
         app_id="app-1",
@@ -305,7 +324,7 @@ def test_workflow_grant_loads_tool_files(
         now=1_000,
         tenant_id="tenant-1",
     )
-    resolved = query_images.load_query_image(
+    resolved = image_reader.load(
         access_grant=reference.access_grant,
         subject_id="dify-app:app-1",
         tenant_id="tenant-1",
@@ -372,7 +391,7 @@ def test_workflow_grant_rejects_cross_tenant_files_and_expiry(
     assert cross_tenant.value.code == "QUERY_IMAGE_NOT_FOUND"
 
     grant = query_images._encode_workflow_query_image_grant(
-        query_images._WorkflowQueryImageGrant(
+        WorkflowQueryImageGrant(
             expires_at=1_000,
             file_id=upload.id,
             file_kind="upload_file",
@@ -382,7 +401,7 @@ def test_workflow_grant_rejects_cross_tenant_files_and_expiry(
     )
     monkeypatch.setattr(query_images.time, "time", lambda: 1_000)
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as expired:
-        query_images._decode_workflow_query_image_grant(
+        query_images.decode_workflow_query_image_grant(
             grant,
             expected_file_id=upload.id,
             expected_subject_id="dify-app:app-1",
@@ -402,6 +421,7 @@ def test_reference_shape_rejects_duplicates_and_over_count() -> None:
 @pytest.mark.parametrize("file_kind", ["upload_file", "tool_file"])
 @pytest.mark.parametrize("unavailable", ["deleted", "other_tenant"])
 def test_workflow_grant_rechecks_persisted_file_availability(
+    image_reader: QueryImageService,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     sqlite_session: Session,
@@ -441,7 +461,7 @@ def test_workflow_grant_rechecks_persisted_file_availability(
     sqlite_session.commit()
 
     with pytest.raises(query_images.KnowledgeFSQueryImageError) as error:
-        query_images.load_query_image(
+        image_reader.load(
             access_grant=reference.access_grant,
             subject_id="dify-app:app-1",
             tenant_id="tenant-1",

@@ -15,22 +15,21 @@ from qdrant_client.http.models import CollectionInfo
 from weaviate import WeaviateClient
 from weaviate.connect import ConnectionParams
 
-from services.knowledge_fs.text_store import (
+from services.knowledge_fs.index_contracts import (
     TextMatch,
     TextPayload,
     TextPoint,
     TextResult,
     TextScope,
-    configured_text_client,
-    execute_text_request,
+    VectorStoreUnavailableError,
 )
+from services.knowledge_fs.text_store import configured_text_client, execute_text_request
 from services.knowledge_fs.text_store_native import (
     ElasticsearchTextStore,
     QdrantTextStore,
     WeaviateTextStore,
     lexical_sparse_vector,
 )
-from services.knowledge_fs.vector_store import VectorStoreUnavailableError
 from services.knowledge_fs.vector_store_elasticsearch import ElasticsearchVectorStore
 from services.knowledge_fs.vector_store_weaviate import WeaviateVectorStore
 

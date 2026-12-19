@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from services.knowledge_fs.vector_store import (
+from services.knowledge_fs.index_contracts import (
     VectorMatch,
     VectorPoint,
     VectorRequest,
