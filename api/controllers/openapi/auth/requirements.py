@@ -335,17 +335,15 @@ class CheckWorkspaceRole(Requirement):
 
 
 class CheckPluginInstallSetting(Requirement):
-    """OpenAPI only enforces explicitly stored workspace settings when RBAC is off."""
+    """When RBAC is off, apply the same effective install policy as Console, including its admin default."""
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        """For workspace accounts, check the stored policy and load the role only for admins-only installs."""
+        """For workspace accounts, load the role only for admins-only installs and deny before side effects."""
         if subject.caller_role is not CreatorUserRole.ACCOUNT or dify_config.RBAC_ENABLED:
             return
         load_workspace(ctx)
-        setting = application_services().workspaces.plugin_permissions.get_stored_permission(ctx.request_context)
-        if setting is None:
-            return
+        setting = application_services().workspaces.plugin_permissions.get_permission(ctx.request_context)
         admins_only = setting.install_permission == TenantPluginInstallPermission.ADMINS
         if setting.allows(
             PluginAction.INSTALL, is_admin_or_owner=admins_only and load_workspace_role(ctx) in ADMIN_ROLES

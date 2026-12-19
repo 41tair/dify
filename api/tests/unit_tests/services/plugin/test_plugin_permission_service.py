@@ -1,6 +1,7 @@
 import pytest
 
 from domain.plugins.permissions import PluginAction, PluginPermissions, TenantPluginDebugPermission
+from enums.account import TenantAccountRole
 from machinery.context import RequestContext
 from services.plugin.plugin_permission_service import PluginPermissionDeniedError, PluginPermissionService
 
@@ -20,16 +21,17 @@ def test_missing_settings_are_not_persisted_and_only_admins_can_change_them() ->
     context = RequestContext("request", None, "account", "workspace")
     store = InMemoryPermissions()
     service = PluginPermissionService(store=store)
-    assert service.get_stored_permission(context) is None
     assert service.get_permission(context) == PluginPermissions()
+    assert store.settings == {}
     service.require_permission(context, PluginAction.INSTALL, is_admin_or_owner=True)
     with pytest.raises(PluginPermissionDeniedError):
         service.require_permission(context, PluginAction.INSTALL, is_admin_or_owner=False)
     settings = PluginPermissions(debug_permission=TenantPluginDebugPermission.NOBODY)
-    with pytest.raises(PluginPermissionDeniedError):
-        service.change_permission(context, settings, is_admin_or_owner=False)
+    for role in (TenantAccountRole.NORMAL, TenantAccountRole.EDITOR, TenantAccountRole.DATASET_OPERATOR, None):
+        with pytest.raises(PluginPermissionDeniedError):
+            service.change_permission(context, settings, role=role)
     assert store.settings == {}
-    service.change_permission(context, settings, is_admin_or_owner=True)
+    service.change_permission(context, settings, role=TenantAccountRole.OWNER)
     assert store.settings == {"workspace": settings}
     with pytest.raises(PluginPermissionDeniedError):
         service.require_permission(context, PluginAction.DEBUG, is_admin_or_owner=True)
