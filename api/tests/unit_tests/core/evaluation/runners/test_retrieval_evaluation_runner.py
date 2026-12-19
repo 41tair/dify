@@ -1,11 +1,11 @@
-from core.evaluation.entities.evaluation_entity import (
+from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
+from domain.evaluation.evaluation_entity import (
     DefaultMetric,
     EvaluationDatasetInput,
     NodeInfo,
 )
-from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from graphon.node_events import NodeRunResult
-from tests.helpers.unit.core.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
+from tests.helpers.unit.adapters.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
 
 
 def test_retrieval_runner_resolves_expected_output_by_node_title() -> None:

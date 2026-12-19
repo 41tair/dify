@@ -6,6 +6,7 @@ from flask_restx import Resource
 
 from controllers.console import bp as console_bp
 from controllers.console import evaluation as evaluation_controller
+from controllers.console import evaluation_dataset
 from enums import DeploymentEdition
 
 
@@ -33,9 +34,10 @@ def test_disabled_evaluation_routes_return_not_found(config_overrides: Callable[
 def test_all_evaluation_resources_require_a_supported_edition() -> None:
     resource_classes = [
         value
-        for value in vars(evaluation_controller).values()
+        for module in (evaluation_controller, evaluation_dataset)
+        for value in vars(module).values()
         if isinstance(value, type)
-        and value.__module__ == evaluation_controller.__name__
+        and value.__module__ == module.__name__
         and issubclass(value, Resource)
         and value is not evaluation_controller.EvaluationEditionResource
     ]
@@ -50,9 +52,10 @@ def test_all_evaluation_resources_require_a_supported_edition() -> None:
 def test_all_evaluation_methods_check_plan_after_account_initialization() -> None:
     resource_classes = [
         value
-        for value in vars(evaluation_controller).values()
+        for module in (evaluation_controller, evaluation_dataset)
+        for value in vars(module).values()
         if isinstance(value, type)
-        and value.__module__ == evaluation_controller.__name__
+        and value.__module__ == module.__name__
         and issubclass(value, evaluation_controller.EvaluationEditionResource)
         and value is not evaluation_controller.EvaluationEditionResource
     ]

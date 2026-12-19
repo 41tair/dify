@@ -16,11 +16,15 @@ from openpyxl import load_workbook
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.evaluation.base_evaluation_instance import get_evaluation_credit_usage_metadata
+from adapters.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunner
+from adapters.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequest
 from core.app.entities.task_entities import WorkflowAppBlockingResponse
-from core.evaluation.base_evaluation_instance import get_evaluation_credit_usage_metadata
-from core.evaluation.entities.evaluation_entity import (
+from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
+from core.model_context import get_credit_usage_metadata
+from domain.evaluation.evaluation_entity import (
     AgentEvaluationItem,
     CustomizedMetricOutputField,
     CustomizedMetrics,
@@ -33,17 +37,13 @@ from core.evaluation.entities.evaluation_entity import (
     EvaluationRunData,
     NodeInfo,
 )
-from core.evaluation.entities.judgment_entity import JudgmentCondition, JudgmentConfig, JudgmentResult
-from core.evaluation.exceptions import (
+from domain.evaluation.exceptions import (
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
     WorkflowTargetFailure,
     safe_evaluation_error_text,
 )
-from core.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunner
-from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
-from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
-from core.model_context import get_credit_usage_metadata
+from domain.evaluation.judgment_entity import JudgmentCondition, JudgmentConfig, JudgmentResult
 from domain.model_runtime.errors import AppInvokeQuotaWaitTimeoutError
 from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
@@ -111,7 +111,7 @@ from tasks.evaluation_task import (
     reconcile_stale_evaluation_runs,
     run_evaluation,
 )
-from tests.helpers.unit.core.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
+from tests.helpers.unit.adapters.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant, make_workflow
 
 

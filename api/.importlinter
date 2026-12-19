@@ -6156,3 +6156,48 @@ forbidden_modules =
     services.skills.reads
     services.skills.writes
     services.skills.assistant
+
+[importlinter:contract:evaluation-console-service]
+name = Evaluation admission and run orchestration depend on scoped ports and plain values
+type = forbidden
+source_modules =
+    services.evaluation
+    domain.evaluation
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.evaluation_service
+    services.workflow_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:evaluation-console-controller]
+name = Non-dataset evaluation routes use admitted identity and registered evaluation services
+type = forbidden
+source_modules =
+    controllers.console.evaluation
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    controllers.console.evaluation_dataset
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    services.app.access
+    services.evaluation_service
+    services.workflow_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True

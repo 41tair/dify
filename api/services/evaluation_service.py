@@ -16,17 +16,18 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
-from configs import dify_config
-from core.app.features.rate_limiting.rate_limit import RateLimit
-from core.db.session_factory import session_factory
-from core.evaluation.agent.customized_workflow_adapter import (
+from adapters.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
     AGENT_CUSTOM_EVALUATOR_OUTPUT_TYPES,
 )
-from core.evaluation.base_evaluation_instance import BaseEvaluationInstance
-from core.evaluation.entities.config_entity import EvaluationFrameworkEnum
-from core.evaluation.entities.evaluation_entity import (
+from adapters.evaluation.base_evaluation_instance import BaseEvaluationInstance
+from adapters.evaluation.evaluation_manager import EvaluationManager
+from configs import dify_config
+from core.app.features.rate_limiting.rate_limit import RateLimit
+from core.db.session_factory import session_factory
+from domain.evaluation.config_entity import EvaluationFrameworkEnum
+from domain.evaluation.evaluation_entity import (
     METRIC_NODE_TYPE_MAPPING,
     METRIC_VALUE_TYPE_MAPPING,
     NATIVE_AGENT_METRIC_NAMES,
@@ -41,15 +42,14 @@ from core.evaluation.entities.evaluation_entity import (
     EvaluationRunSnapshot,
     NodeInfo,
 )
-from core.evaluation.entities.judgment_entity import JudgmentConfig
-from core.evaluation.evaluation_manager import EvaluationManager
-from core.evaluation.exceptions import (
+from domain.evaluation.exceptions import (
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
     WorkflowTargetError,
     WorkflowTargetFailure,
     new_public_evaluation_error,
 )
+from domain.evaluation.judgment_entity import JudgmentConfig
 from domain.model_runtime.errors import AppInvokeQuotaWaitTimeoutError
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enums import QuotaType
@@ -59,7 +59,7 @@ from graphon.node_events.base import NodeRunResult
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from libs.datetime_utils import naive_utc_now
 from models.account import Tenant
-from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentScope, AgentStatus
+from models.agent import Agent
 from models.dataset import Dataset
 from models.evaluation import (
     EvaluationConfiguration,
@@ -156,83 +156,8 @@ class EvaluationService:
     FALSE_DATASET_VALUES = {"false", "0", "no", "n", "off"}
 
     @staticmethod
-    def get_console_target(
-        session: Session, tenant_id: str, target_type: str, target_id: str
-    ) -> App | CustomizedSnippet | Agent | None:
-        """Resolve a tenant-scoped target after the controller enforces its RBAC policy."""
-        if target_type == EvaluationTargetType.APPS.value:
-            return session.scalar(
-                select(App).where(App.id == target_id, App.tenant_id == tenant_id, App.status == "normal")
-            )
-        if target_type == EvaluationTargetType.SNIPPETS.value:
-            return session.scalar(
-                select(CustomizedSnippet).where(
-                    CustomizedSnippet.id == target_id, CustomizedSnippet.tenant_id == tenant_id
-                )
-            )
-        if target_type == EvaluationTargetType.AGENTS.value:
-            return session.scalar(
-                select(Agent).where(
-                    Agent.id == target_id,
-                    Agent.tenant_id == tenant_id,
-                    Agent.scope == AgentScope.ROSTER,
-                    Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-                    Agent.status == AgentStatus.ACTIVE,
-                    Agent.app_id.is_not(None),
-                )
-            )
-        return None
-
-    @staticmethod
     def get_dataset_upload_file(session: Session, tenant_id: str, file_id: str) -> UploadFile | None:
         return session.scalar(select(UploadFile).where(UploadFile.id == file_id, UploadFile.tenant_id == tenant_id))
-
-    @staticmethod
-    def get_workflow_app_names(session: Session, tenant_id: str, app_ids: set[str]) -> dict[str, str]:
-        if not app_ids:
-            return {}
-        apps = session.scalars(select(App).where(App.tenant_id == tenant_id, App.id.in_(app_ids))).all()
-        return {app.id: app.name for app in apps}
-
-    @staticmethod
-    def get_published_evaluator_workflow(session: Session, tenant_id: str, app_id: str) -> Workflow | None:
-        app = session.scalar(select(App).where(App.id == app_id, App.tenant_id == tenant_id, App.status == "normal"))
-        if app is None:
-            return None
-        workflow = WorkflowService().get_published_workflow(app_model=app, session=session)
-        if (
-            workflow is None
-            or workflow.type != WorkflowType.WORKFLOW
-            or workflow.resolved_kind != WorkflowKind.EVALUATION
-        ):
-            return None
-        return workflow
-
-    @staticmethod
-    def get_associated_target_names(
-        session: Session, tenant_id: str, ids_by_type: Mapping[str, set[str]]
-    ) -> dict[tuple[str, str], str]:
-        names: dict[tuple[str, str], str] = {}
-        app_ids = ids_by_type.get(EvaluationTargetType.APPS.value, set())
-        if app_ids:
-            for app in session.scalars(select(App).where(App.tenant_id == tenant_id, App.id.in_(app_ids))).all():
-                names[(EvaluationTargetType.APPS.value, app.id)] = app.name
-        snippet_ids = ids_by_type.get(EvaluationTargetType.SNIPPETS.value, set())
-        if snippet_ids:
-            for snippet in session.scalars(
-                select(CustomizedSnippet).where(
-                    CustomizedSnippet.tenant_id == tenant_id,
-                    CustomizedSnippet.id.in_(snippet_ids),
-                )
-            ).all():
-                names[(EvaluationTargetType.SNIPPETS.value, snippet.id)] = snippet.name
-        dataset_ids = ids_by_type.get(EvaluationTargetType.KNOWLEDGE_BASE.value, set())
-        if dataset_ids:
-            for dataset in session.scalars(
-                select(Dataset).where(Dataset.tenant_id == tenant_id, Dataset.id.in_(dataset_ids))
-            ).all():
-                names[(EvaluationTargetType.KNOWLEDGE_BASE.value, dataset.id)] = dataset.name
-        return names
 
     @classmethod
     def generate_dataset_template(
@@ -528,25 +453,6 @@ class EvaluationService:
         config.updated_by = account_id
         session.flush()
         return config
-
-    @classmethod
-    def list_targets_by_customized_workflow(
-        cls,
-        session: Session,
-        tenant_id: str,
-        customized_workflow_id: str,
-    ) -> list[EvaluationConfiguration]:
-        """Return all evaluation configs that reference the given workflow as customized metrics."""
-        from sqlalchemy import select
-
-        return list(
-            session.scalars(
-                select(EvaluationConfiguration).where(
-                    EvaluationConfiguration.tenant_id == tenant_id,
-                    EvaluationConfiguration.evaluator_app_id == customized_workflow_id,
-                )
-            ).all()
-        )
 
     @classmethod
     def resolve_run_request_config(
@@ -1278,7 +1184,11 @@ class EvaluationService:
             input_list=items,
         )
 
-        # Dispatch Celery task
+        # The refresh and workflow projection above open a read transaction after the durable write.
+        # Release it before waiting on the broker. A dispatch failure still records the public error.
+        if target_type != EvaluationTargetType.KNOWLEDGE_BASE.value:
+            session.commit()
+
         from tasks.evaluation_task import run_evaluation
 
         try:
@@ -2783,8 +2693,8 @@ class EvaluationService:
         quota guards; every acquired App slot is released on success or failure.
         """
         from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-        from core.evaluation.runners import get_service_account_for_app, get_service_account_for_snippet
         from extensions.ext_application_services import application_services
+        from repositories.evaluation.sources import get_service_account_for_app, get_service_account_for_snippet
         from runtime_contracts.generation import InvokeFrom
         from services.workflow_execution_identity import build_workflow_execution_identity
         from services.workflow_run_agg import WorkflowRunAgg
@@ -2961,21 +2871,11 @@ class EvaluationService:
         evaluation deliberately scores the last successful execution, matching
         the final value visible to downstream workflow nodes.
         """
-        from sqlalchemy import asc, select
+        from repositories.sqlalchemy_api_workflow_node_execution_repository import load_run_nodes
 
-        from models.workflow import WorkflowNodeExecutionModel
-
-        stmt = (
-            WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel))
-            .where(
-                WorkflowNodeExecutionModel.tenant_id == tenant_id,
-                WorkflowNodeExecutionModel.app_id == app_id,
-                WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
-            )
-            .order_by(asc(WorkflowNodeExecutionModel.created_at))
+        node_models = load_run_nodes(
+            session, tenant_id=tenant_id, app_id=app_id, run_id=workflow_run_id, include_tool_runs=True
         )
-
-        node_models: list[WorkflowNodeExecutionModel] = list(session.execute(stmt).scalars().all())
 
         failed_node: _FailedTargetNode | None = None
         if workflow_failed:

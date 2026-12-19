@@ -21,6 +21,17 @@ from sqlalchemy import select, update
 from sqlalchemy.engine import CursorResult, Result
 from sqlalchemy.orm import Session
 
+from adapters.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
+from adapters.evaluation.agent.customized_workflow_adapter import (
+    AGENT_CUSTOM_EVALUATOR_NODE_ID,
+    build_agent_custom_evaluator_node_result,
+)
+from adapters.evaluation.base_evaluation_instance import BaseEvaluationInstance
+from adapters.evaluation.evaluation_manager import EvaluationManager
+from adapters.evaluation.judgment.processor import JudgmentProcessor
+from adapters.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunner
+from adapters.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
+from adapters.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from clients.agent_backend import (
     AgentBackendRunCancelledInternalEvent,
     AgentBackendRunEventAdapter,
@@ -32,14 +43,10 @@ from clients.agent_backend.factory import allocate_execution_binding
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
-from core.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
-from core.evaluation.agent.customized_workflow_adapter import (
-    AGENT_CUSTOM_EVALUATOR_NODE_ID,
-    build_agent_custom_evaluator_node_result,
-)
-from core.evaluation.base_evaluation_instance import BaseEvaluationInstance
-from core.evaluation.entities.config_entity import EvaluationFrameworkEnum
-from core.evaluation.entities.evaluation_entity import (
+from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
+from core.model_context import use_credit_usage_metadata
+from domain.evaluation.config_entity import EvaluationFrameworkEnum
+from domain.evaluation.evaluation_entity import (
     AgentEvaluationItem,
     AgentToolDefinition,
     CustomizedMetrics,
@@ -50,9 +57,7 @@ from core.evaluation.entities.evaluation_entity import (
     EvaluationRunData,
     NodeInfo,
 )
-from core.evaluation.entities.judgment_entity import JudgmentConfig, JudgmentResult
-from core.evaluation.evaluation_manager import EvaluationManager
-from core.evaluation.exceptions import (
+from domain.evaluation.exceptions import (
     WORKFLOW_TARGET_FAILURE_METADATA_KEY,
     EvaluationErrorCode,
     EvaluationWorkflowVersionNotFoundError,
@@ -62,12 +67,7 @@ from core.evaluation.exceptions import (
     new_public_evaluation_error,
     safe_evaluation_error_text,
 )
-from core.evaluation.judgment.processor import JudgmentProcessor
-from core.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunner
-from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
-from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
-from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
-from core.model_context import use_credit_usage_metadata
+from domain.evaluation.judgment_entity import JudgmentConfig, JudgmentResult
 from domain.model_runtime.errors import AppInvokeQuotaWaitTimeoutError
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
@@ -137,8 +137,8 @@ def _evaluate_with_customized_workflow(
     input positions, and cancellation is checked before and after each row.
     """
     from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-    from core.evaluation.runners import get_service_account_for_app
     from models.model import App
+    from repositories.evaluation.sources import get_service_account_for_app
     from runtime_contracts.generation import InvokeFrom
     from services.workflow_execution_identity import build_workflow_execution_identity
     from services.workflow_run_agg import WorkflowRunAgg

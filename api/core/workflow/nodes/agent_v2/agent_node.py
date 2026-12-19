@@ -93,7 +93,7 @@ from .tool_activity import (
 )
 
 if TYPE_CHECKING:
-    from core.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
+    from adapters.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
     from graphon.runtime import InitParams, RuntimeState
 
     from .tool_snapshot import AgentRuntimeToolDefinition
@@ -841,8 +841,8 @@ class DifyAgentNode(Node[DifyAgentNodeData]):
         if not enabled:
             return None
 
-        from core.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
-        from core.evaluation.entities.evaluation_entity import AgentToolDefinition
+        from adapters.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
+        from domain.evaluation.evaluation_entity import AgentToolDefinition
 
         return AgentV2TraceCollector(
             [
