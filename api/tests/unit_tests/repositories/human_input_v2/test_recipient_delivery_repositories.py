@@ -18,15 +18,10 @@ from sqlalchemy.exc import IntegrityError, MultipleResultsFound, OperationalErro
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import ConnectionPoolEntry
 
-from core.workflow.nodes.human_input_v2.entities import (
-    AllWorkspaceContacts,
-    Contact,
-    DynamicEmail,
-    Initiator,
-    OnetimeEmail,
-)
 from domain.human_input_v2.delivery import (
+    DeliveryAttemptCreateParams,
     DeliveryCreateParams,
+    DeliveryStatus,
     EmailTargetSnapshot,
     IMMessageType,
     IMUserTargetSnapshot,
@@ -36,6 +31,18 @@ from domain.human_input_v2.delivery import (
 )
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import MessageLocator
+from domain.human_input_v2.recipients import (
+    AllWorkspaceContacts,
+    Contact,
+    ContactRecipientSubject,
+    DynamicEmail,
+    EmailRecipientSubject,
+    EndUserRecipientSubject,
+    Initiator,
+    OnetimeEmail,
+    Recipient,
+    RecipientCreateParams,
+)
 from domain.human_input_v2.values import ContactId, IMBindingId, NormalizedEmail, RecipientId, TenantId
 from models.human_input_v2 import (
     HumanInputDelivery,
@@ -44,14 +51,6 @@ from models.human_input_v2 import (
     RecipientSnapshot,
     RecipientSources,
     RecipientSubjectType,
-)
-from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
-from repositories.human_input_v2.recipient_repository import (
-    ContactRecipientSubject,
-    EmailRecipientSubject,
-    EndUserRecipientSubject,
-    Recipient,
-    RecipientCreateParams,
 )
 from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository

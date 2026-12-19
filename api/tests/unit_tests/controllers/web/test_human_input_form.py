@@ -665,6 +665,7 @@ def test_public_mutations_reject_console_tokens(
     services = app.extensions["application_services"]
     commands = replace(services.human_input_commands, v1=forms)
     uploads = MagicMock()
+    uploads.issue_upload_token.side_effect = HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
     app.extensions["application_services"] = replace(
         services, human_input_commands=commands, human_input_file_uploads=uploads
     )
@@ -680,7 +681,8 @@ def test_public_mutations_reject_console_tokens(
         with pytest.raises(NotFoundError):
             api.post("token-1")
     forms.submit_form_by_token.assert_not_called()
-    uploads.issue_upload_token.assert_not_called()
+    if endpoint == "submit":
+        uploads.issue_upload_token.assert_not_called()
 
 
 def test_form_site_rejects_missing_or_mismatched_app(

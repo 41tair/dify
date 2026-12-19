@@ -4,28 +4,13 @@ import logging
 from collections.abc import Callable
 from contextlib import closing
 
-from kombu.exceptions import OperationalError
-from sqlalchemy.orm import Session
-
-from adapters.human_input_v2.im_provider import factory as im_adapter_factory_module
-from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
-from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
-from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.delivery import IMMessageType, IMUserTargetSnapshot
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.im_provider import ReplacementErrorKind, StaticCardIntent
 from domain.human_input_v2.values import TenantId
-from extensions.ext_key_provider import key_provider_manager
-from factories.human_input_v2_form_presentation import render_filled_content
-from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
-from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
-    DeploymentIMChannelReader,
-    WorkspaceIMChannelReader,
-)
-from services.feature_service import FeatureService
+from services.human_input_v2.delivery_contracts import CardReads
 from services.human_input_v2.im_channel_contracts import IMChannel
-from services.human_input_v2.im_credential_codec import IMCredentialCodec, IMCredentialError
 
 logger = logging.getLogger(__name__)
 
@@ -35,16 +20,21 @@ class IMCardUpdateRetryableError(Exception):
 
 
 class HumanInputIMCardService:
-    def __init__(self, *, session_factory: Callable[[], Session]) -> None:
-        self._session_factory = session_factory
+    def __init__(
+        self,
+        *,
+        reads: CardReads,
+        publish: Callable[[Form, str], None],
+        adapter: Callable[[TenantId, IMChannel], IMProviderAdapter],
+        render: Callable[[Form], str],
+    ) -> None:
+        self._reads = reads
+        self._publish = publish
+        self._adapter = adapter
+        self._render = render
 
     def enqueue_updates(self, form: Form) -> None:
-        from tasks.human_input_im_card_tasks import update_human_input_im_card_task
-
-        with self._session_factory() as session:
-            deliveries = SQLAlchemyDeliveryRepository(session).list_deliveries(
-                tenant_id=form.tenant_id, form_id=form.id
-            )
+        deliveries = self._reads.list_deliveries(form)
         for delivery in deliveries:
             target = delivery.target_snapshot
             if (
@@ -53,45 +43,15 @@ class HumanInputIMCardService:
                 or target.message_locator is None
             ):
                 continue
-            try:
-                update_human_input_im_card_task.apply_async(
-                    kwargs={"tenant_id": str(form.tenant_id), "form_id": form.id, "delivery_id": delivery.id}
-                )
-            except OperationalError:
-                # One unavailable publication must not suppress other deliveries
-                # or prevent the already accepted workflow from resuming.
-                logger.exception(
-                    "Failed to enqueue Human Input IM card update tenant_id=%s form_id=%s delivery_id=%s",
-                    form.tenant_id,
-                    form.id,
-                    delivery.id,
-                )
+            self._publish(form, delivery.id)
 
     def update_card(self, *, tenant_id: TenantId, form_id: str, delivery_id: str) -> None:
-        with self._session_factory() as session:
-            repository = SQLAlchemyFormRepository.for_existing_form(session, tenant_id=tenant_id, form_id=form_id)
-            if repository is None:
-                return
-            form = repository.get_form_by_id(form_id)
-            if form is None or form.status != HumanInputFormStatus.SUBMITTED:
-                return
-            delivery = SQLAlchemyDeliveryRepository(session).get_delivery(
-                tenant_id=tenant_id, form_id=form_id, delivery_id=delivery_id
-            )
-            if delivery is None:
-                return
-            target = delivery.target_snapshot
-            if (
-                not isinstance(target, IMUserTargetSnapshot)
-                or target.message_type != IMMessageType.CARD
-                or target.message_locator is None
-            ):
-                return
-            channel = (
-                DeploymentIMChannelReader(session).get()
-                if FeatureService.is_im_centrally_managed()
-                else WorkspaceIMChannelReader(session, tenant_id).get()
-            )
+        current = self._reads.submitted_card(tenant_id, form_id, delivery_id)
+        if current is None:
+            return
+        form, target, channel = current
+        if target.message_locator is None:
+            return
         if (
             channel is None
             or channel.provider != target.im_provider
@@ -105,8 +65,8 @@ class HumanInputIMCardService:
             )
             return
 
-        intent = _submitted_card_intent(form)
-        with closing(self._build_adapter(tenant_id, channel)) as adapter:
+        intent = _submitted_card_intent(form, self._render(form))
+        with closing(self._adapter(tenant_id, channel)) as adapter:
             cards = adapter.dynamic_card_messaging
             if cards is None:
                 return
@@ -131,19 +91,10 @@ class HumanInputIMCardService:
             if failure.kind == ReplacementErrorKind.UNKNOWN:
                 raise IMCardUpdateRetryableError(f"Human Input IM card update failed delivery_id={delivery_id}")
 
-    def _build_adapter(self, tenant_id: TenantId, channel: IMChannel) -> IMProviderAdapter:
-        if FeatureService.is_im_centrally_managed():
-            # Deployment credentials must never be decrypted with a workspace key.
-            raise IMCredentialError("Deployment IM credentials are unavailable")
-        cipher = TenantBoundCredentialCipher(key_provider_manager.provider, str(tenant_id))
-        credentials = IMCredentialCodec(cipher).load(channel.provider, channel.encrypted_credentials)
-        return im_adapter_factory_module.build_im_provider_adapter(credentials)
 
-
-def _submitted_card_intent(form: Form) -> StaticCardIntent:
+def _submitted_card_intent(form: Form, content: str) -> StaticCardIntent:
     submission = form.submission
     assert submission is not None, "A submitted form must retain its accepted submission"
-    content = render_filled_content(form.resolved_form, submission.normalized_submission_data)
     action = next(action for action in form.resolved_form.actions if action.id == submission.selected_action_id)
     sections = [form.resolved_form.title, content, f"Submitted: {action.title}"]
     return StaticCardIntent("\n\n".join(section for section in sections if section))

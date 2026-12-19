@@ -16,7 +16,7 @@ from extensions.application_services.files import build_remote_file_service
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.model import UploadFile
-from services.entities.remote_file import FileInfo
+from services.entities.remote_file import FileInfo, RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import FileTooLargeError
 from services.file_adapters import build_file_service
@@ -30,7 +30,6 @@ from services.remote_file_service import (
     RemoteFileNotFoundError,
     RemoteFileService,
     RemoteFileUnavailableError,
-    RemoteFileUploadResult,
     RemoteFileUrlBlockedError,
 )
 

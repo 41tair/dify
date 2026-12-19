@@ -7,9 +7,10 @@ from collections.abc import Mapping
 import opentelemetry.metrics
 import pytest
 
+from adapters.human_input_v2.inbox_metrics import OpenTelemetryIMInboxMetrics
 from configs import dify_config
 from domain.human_input_v2.entities import IMProvider
-from services.human_input_v2.im_message_inbox.telemetry import IMInboxMetricKind, OpenTelemetryIMInboxMetrics
+from services.human_input_v2.im_message_inbox.telemetry import IMInboxMetricKind
 
 
 class _RecordingCounter:

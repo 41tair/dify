@@ -8,9 +8,10 @@ from typing import Annotated, Literal
 import sqlalchemy as sa
 from pydantic import Field, RootModel, TypeAdapter
 from sqlalchemy.engine import CursorResult, Result
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.human_input_v2.im_message_inbox import InboxPersistenceError
 from domain.human_input_v2.values import AccountId, DeploymentScope, IMChannelId, TenantId, WorkspaceScope
 from models.human_input_v2 import HumanInputIMChannel
 from services.human_input_v2.im_channel_contracts import (
@@ -44,6 +45,15 @@ class _DeploymentOwner(RootModel[Literal["deployment"]]):
 
 
 _OWNER_SCOPE = TypeAdapter(_WorkspaceOwner | _DeploymentOwner)
+
+
+def read_webhook_route(sessions: sessionmaker[Session], webhook_id: WebhookId) -> IMWebhookChannelRoute | None:
+    """Detach the current credential envelope before invoking a provider."""
+    try:
+        with sessions() as session:
+            return SQLAlchemyIMWebhookChannelRepository(session).find_by_webhook_id(webhook_id)
+    except SQLAlchemyError as error:
+        raise InboxPersistenceError("failed to read IM callback route") from error
 
 
 class SQLAlchemyIMWebhookChannelRepository:

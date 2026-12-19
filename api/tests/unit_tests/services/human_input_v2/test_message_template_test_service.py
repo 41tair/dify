@@ -18,7 +18,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from configs import dify_config
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
@@ -26,6 +25,7 @@ from domain.human_input_v2.channel_credentials import ChannelEncryptedCredential
 from domain.human_input_v2.delivery import EmailTargetSnapshot, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.email_channel import ResendCredentials
 from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
+from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, MessageSendingError
 from domain.human_input_v2.resolved_form import ParagraphInput, SelectInput
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId

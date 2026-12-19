@@ -12,7 +12,6 @@ from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from configs import dify_config
 from controllers.console import bp as console_bp
@@ -20,6 +19,7 @@ from controllers.console.app import workflow_human_input_v2 as controller
 from controllers.console.human_input_v2 import channel as channel_controller
 from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
+from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.values import AccountId, TenantId
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices

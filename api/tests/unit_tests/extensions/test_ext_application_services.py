@@ -747,6 +747,12 @@ def test_build_application_services_wires_human_input_file_uploads(
     assert human_input_file_uploads._uploads._session_factory is sqlite_session_factory
     assert human_input_file_uploads._remote_files is services.remote_files
     assert human_input_file_uploads._files is services.files
+    assert human_input_file_uploads._workflow_run_repository is services.workflow_run_reader
+    v2 = services.human_input_v2_file_uploads
+    assert v2._forms is services.human_input_commands.frozen.transactions
+    assert v2._runs is services.workflow_run_reader
+    assert v2._files is services.files
+    assert v2._remote_files is services.remote_files
     assert services.remote_files._files is services.files
 
 

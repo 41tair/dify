@@ -14,11 +14,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import sign_tool_file, verify_tool_file_signature
 from controllers.console.human_input_v2 import form as controller
-from core.workflow.nodes.human_input_v2.entities import Contact
 from dify_app import DifyApp
 from domain.human_input.enums import ButtonStyle, HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.recipients import Contact, ContactRecipientSubject, Recipient, RecipientCreateParams
 from domain.human_input_v2.resolved_form import (
     MarkdownFragment,
     ParagraphDefaultConfig,
@@ -41,7 +41,6 @@ from models.human_input_v2 import (
     HumanInputPlatformContactWorkspaceEntry,
 )
 from repositories.human_input_v2.form_repository import FormCreateParams
-from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, Recipient, RecipientCreateParams
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository

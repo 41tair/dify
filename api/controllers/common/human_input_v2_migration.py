@@ -18,16 +18,16 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema, PydanticCustomError
 
-from core.workflow.human_input_adapter import (
-    EmailDeliveryMethod,
-    WebAppDeliveryMethod,
-    adapt_human_input_node_data_for_graph,
-)
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input_v2.migration import (
     LegacyDeliveryParseIssue,
     LegacyNodeDataPreflight,
     MigrationBlockerCode,
+)
+from domain.human_input.delivery import (
+    EmailDeliveryMethod,
+    WebAppDeliveryMethod,
+    adapt_human_input_node_data_for_graph,
 )
 from graphon.entities.base_node_data import DefaultValue
 from graphon.entities.exc import DefaultValueTypeError

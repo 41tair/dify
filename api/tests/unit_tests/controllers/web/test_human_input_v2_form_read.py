@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import sign_tool_file, verify_tool_file_signature
 from controllers.web import human_input_form_access_request as controller
-from core.workflow.nodes.human_input_v2.entities import Contact, DynamicEmail, OnetimeEmail
 from domain.human_input.enums import ButtonStyle, HumanInputFormKind, HumanInputFormStatus
 from domain.human_input_v2.delivery import (
     DeliveryCreateParams,
@@ -24,6 +23,15 @@ from domain.human_input_v2.delivery import (
     SubmissionAuthType,
 )
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.recipients import (
+    Contact,
+    ContactRecipientSubject,
+    DynamicEmail,
+    EmailRecipientSubject,
+    OnetimeEmail,
+    Recipient,
+    RecipientCreateParams,
+)
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
@@ -49,12 +57,6 @@ from models.human_input_v2 import (
 )
 from models.model import App, AppMode
 from repositories.human_input_v2.form_repository import FormCreateParams
-from repositories.human_input_v2.recipient_repository import (
-    ContactRecipientSubject,
-    EmailRecipientSubject,
-    Recipient,
-    RecipientCreateParams,
-)
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository

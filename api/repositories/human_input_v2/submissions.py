@@ -17,18 +17,18 @@ from domain.human_input_v2.delivery import (
     SubmissionAuthType,
 )
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.recipients import (
+    ContactRecipientSubject,
+    EmailRecipientSubject,
+    EndUserRecipientSubject,
+    Recipient,
+)
 from domain.human_input_v2.values import AccountId, WorkspaceScope
 from graphon.enums import WorkflowExecutionStatus
 from graphon.variables.segments import Segment
 from libs.datetime_utils import naive_utc_now
 from repositories.human_input_v2.email_proof import record_verified_submission
 from repositories.human_input_v2.form_repository import FormSubmissionFailure
-from repositories.human_input_v2.recipient_repository import (
-    ContactRecipientSubject,
-    EmailRecipientSubject,
-    EndUserRecipientSubject,
-    Recipient,
-)
 from repositories.human_input_v2.sqlalchemy_audit_repository import SQLAlchemyAuditRepository
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository

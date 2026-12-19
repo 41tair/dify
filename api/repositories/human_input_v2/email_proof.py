@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 
 from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.delivery import Delivery, EmailTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.recipients import ContactRecipientSubject, EmailRecipientSubject
 from domain.human_input_v2.values import TenantId
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputAuditEvent, HumanInputForm, OtpVerificationEvent
 from models.model import App
 from models.workflow import WorkflowRun
-from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
 from repositories.human_input_v2.sqlalchemy_audit_repository import SQLAlchemyAuditRepository
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository

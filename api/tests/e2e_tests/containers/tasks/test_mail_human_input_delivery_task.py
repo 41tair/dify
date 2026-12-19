@@ -11,14 +11,14 @@ from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
-from core.workflow.human_input_adapter import (
+from core.workflow.nodes.human_input.entities import HumanInputNodeData
+from domain.human_input.delivery import (
     EmailDeliveryConfig,
     EmailDeliveryMethod,
     EmailRecipients,
     ExternalRecipient,
     MemberRecipient,
 )
-from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus

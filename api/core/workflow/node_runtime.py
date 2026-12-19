@@ -41,6 +41,15 @@ from core.workflow.nodes.human_input.entities import (
     FormInputConfig,
     HumanInputNodeData,
 )
+from domain.human_input.delivery import (
+    BoundRecipient,
+    DeliveryChannelConfig,
+    DeliveryMethodType,
+    EmailDeliveryMethod,
+    EmailRecipients,
+    is_human_input_webapp_enabled,
+    parse_human_input_delivery_methods,
+)
 from enums.tool import ToolProviderType as CoreToolProviderType
 from extensions.ext_database import db
 from factories import file_factory
@@ -80,15 +89,6 @@ from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
-from .human_input_adapter import (
-    BoundRecipient,
-    DeliveryChannelConfig,
-    DeliveryMethodType,
-    EmailDeliveryMethod,
-    EmailRecipients,
-    is_human_input_webapp_enabled,
-    parse_human_input_delivery_methods,
-)
 from .system_variables import SystemVariableKey, get_system_text
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 

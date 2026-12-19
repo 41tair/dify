@@ -119,3 +119,7 @@ class EmailChannelRepository(Protocol):
         *,
         expected: EmailConfigurationSnapshot,
     ) -> DeleteEmailConfigurationResult: ...
+
+
+class EmailClient(Protocol):
+    def send(self, *, to: str, subject: str, html: str) -> None: ...

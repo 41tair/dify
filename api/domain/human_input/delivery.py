@@ -1,11 +1,4 @@
-"""Workflow-to-Graphon adapters for persisted node payloads.
-
-Stored workflow graphs and editor payloads still contain a small set of
-Dify-owned field spellings and value shapes. Adapt them here before handing the
-payload to Graphon so Graphon-owned models only see current contracts.
-"""
-
-# TODO(QuantumGhost): This should be migrated back to human_input.HumanInputNodeData.
+"""Human Input delivery configuration, persisted recipient normalization and message rendering."""
 
 from __future__ import annotations
 
@@ -19,8 +12,6 @@ import markdown
 from markdown.extensions.tables import TableExtension
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, TypeAdapter
 
-from domain.workflow.agent_node import is_dify_agent_node_data
-from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
 from graphon.variables.consts import SELECTORS_LENGTH
@@ -254,7 +245,7 @@ DeliveryChannelConfig = Annotated[
 _DELIVERY_METHODS_ADAPTER = TypeAdapter(list[DeliveryChannelConfig])
 
 
-def _copy_mapping(value: object) -> dict[str, Any] | None:
+def copy_node_mapping(value: object) -> dict[str, Any] | None:
     if isinstance(value, BaseModel):
         return value.model_dump(mode="python")
     if isinstance(value, Mapping):
@@ -263,7 +254,7 @@ def _copy_mapping(value: object) -> dict[str, Any] | None:
 
 
 def adapt_human_input_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[str, Any]:
-    normalized = _copy_mapping(node_data)
+    normalized = copy_node_mapping(node_data)
     if normalized is None:
         raise TypeError(f"human-input node data must be a mapping, got {type(node_data).__name__}")
 
@@ -273,15 +264,15 @@ def adapt_human_input_node_data_for_graph(node_data: Mapping[str, Any] | BaseMod
 
     normalized_methods: list[Any] = []
     for method in delivery_methods:
-        method_mapping = _copy_mapping(method)
+        method_mapping = copy_node_mapping(method)
         if method_mapping is None:
             normalized_methods.append(method)
             continue
 
-        config_mapping = _copy_mapping(method_mapping.get("config"))
+        config_mapping = copy_node_mapping(method_mapping.get("config"))
         if config_mapping is not None:
             if method_mapping.get("type") == DeliveryMethodType.EMAIL:
-                recipients_mapping = _copy_mapping(config_mapping.get("recipients"))
+                recipients_mapping = copy_node_mapping(config_mapping.get("recipients"))
                 if recipients_mapping is not None:
                     config_mapping["recipients"] = _normalize_email_recipients(recipients_mapping)
             method_mapping["config"] = config_mapping
@@ -307,139 +298,6 @@ def is_human_input_webapp_enabled(node_data: Mapping[str, Any] | BaseModel) -> b
     return False
 
 
-def adapt_node_data_for_graph(node_data: Mapping[str, Any] | BaseModel) -> dict[str, Any]:
-    """Return a new node payload with persisted editor spellings normalized for Graphon."""
-    normalized = _copy_mapping(node_data)
-    if normalized is None:
-        raise TypeError(f"node data must be a mapping, got {type(node_data).__name__}")
-
-    node_type = normalized.get("type")
-    if node_type == BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR:
-        normalized["type"] = BuiltinNodeTypes.VARIABLE_AGGREGATOR
-    if node_type == "agent-v2":
-        agent_data = {**normalized, "type": BuiltinNodeTypes.AGENT}
-        if is_dify_agent_node_data(agent_data):
-            return agent_data
-    if node_type == BuiltinNodeTypes.HUMAN_INPUT:
-        return adapt_human_input_node_data_for_graph(normalized)
-    if node_type == BuiltinNodeTypes.TOOL:
-        return _adapt_tool_node_data_for_graph(normalized)
-    return normalized
-
-
-def adapt_node_config_for_graph(node_config: Mapping[str, Any] | BaseModel) -> dict[str, Any]:
-    normalized = _copy_mapping(node_config)
-    if normalized is None:
-        raise TypeError(f"node config must be a mapping, got {type(node_config).__name__}")
-
-    data_mapping = _copy_mapping(normalized.get("data"))
-    if data_mapping is None:
-        return normalized
-
-    normalized["data"] = adapt_node_data_for_graph(data_mapping)
-    return normalized
-
-
-def _adapt_tool_node_data_for_graph(node_data: Mapping[str, Any]) -> dict[str, Any]:
-    normalized = dict(node_data)
-
-    # The editor saves an input left in variable mode with no variable picked as "" or [].
-    # That input is unset, so drop it here like the graph drops inputs whose value is None.
-    for key in ("tool_parameters", "tool_configurations"):
-        tool_inputs = normalized.get(key)
-        if isinstance(tool_inputs, Mapping):
-            normalized[key] = {
-                name: value for name, value in tool_inputs.items() if not _is_unset_variable_tool_input(value)
-            }
-
-    raw_tool_configurations = normalized.get("tool_configurations")
-    if not isinstance(raw_tool_configurations, Mapping):
-        return normalized
-
-    existing_tool_parameters = normalized.get("tool_parameters")
-    normalized_tool_parameters = dict(existing_tool_parameters) if isinstance(existing_tool_parameters, Mapping) else {}
-    normalized_tool_configurations: dict[str, Any] = {}
-    found_legacy_tool_inputs = False
-
-    for name, value in raw_tool_configurations.items():
-        if not isinstance(value, Mapping):
-            normalized_tool_configurations[name] = value
-            continue
-
-        selector_value = _extract_selector_configuration(value)
-        if selector_value is not None:
-            # Model/app selectors are dictionaries even when they come through the legacy tool configuration path.
-            # Move them to tool_parameters so graph validation does not flatten them as primitive constants.
-            found_legacy_tool_inputs = True
-            normalized_tool_parameters.setdefault(name, {"type": "constant", "value": selector_value})
-            continue
-
-        input_type = value.get("type")
-        input_value = value.get("value")
-        if input_type not in {"mixed", "variable", "constant"}:
-            normalized_tool_configurations[name] = value
-            continue
-
-        found_legacy_tool_inputs = True
-        normalized_tool_parameters.setdefault(name, dict(value))
-
-        flattened_value = _flatten_legacy_tool_configuration_value(
-            input_type=input_type,
-            input_value=input_value,
-        )
-        if flattened_value is not None:
-            normalized_tool_configurations[name] = flattened_value
-
-    if not found_legacy_tool_inputs:
-        return normalized
-
-    normalized["tool_parameters"] = normalized_tool_parameters
-    normalized["tool_configurations"] = normalized_tool_configurations
-    return normalized
-
-
-def _is_unset_variable_tool_input(tool_input: Any) -> bool:
-    return (
-        isinstance(tool_input, Mapping) and tool_input.get("type") == "variable" and tool_input.get("value") in ("", [])
-    )
-
-
-def _flatten_legacy_tool_configuration_value(*, input_type: Any, input_value: Any) -> str | int | float | bool | None:
-    if input_type in {"mixed", "constant"} and isinstance(input_value, str | int | float | bool):
-        return input_value
-
-    if (
-        input_type == "variable"
-        and isinstance(input_value, list)
-        and all(isinstance(item, str) for item in input_value)
-    ):
-        return "{{#" + ".".join(input_value) + "#}}"
-
-    return None
-
-
-def _extract_selector_configuration(value: Mapping[str, Any]) -> dict[str, Any] | None:
-    input_value = value.get("value")
-    if isinstance(input_value, Mapping) and _is_selector_configuration(input_value):
-        return dict(input_value)
-
-    if _is_selector_configuration(value):
-        selector_value = dict(value)
-        selector_value.pop("type", None)
-        selector_value.pop("value", None)
-        return selector_value
-
-    return None
-
-
-def _is_selector_configuration(value: Mapping[str, Any]) -> bool:
-    return (
-        isinstance(value.get("provider"), str)
-        and isinstance(value.get("model"), str)
-        and isinstance(value.get("model_type"), str)
-    ) or isinstance(value.get("app_id"), str)
-
-
 def _normalize_email_recipients(recipients: Mapping[str, Any]) -> dict[str, Any]:
     normalized = dict(recipients)
 
@@ -453,7 +311,7 @@ def _normalize_email_recipients(recipients: Mapping[str, Any]) -> dict[str, Any]
 
     normalized_items: list[Any] = []
     for item in items:
-        item_mapping = _copy_mapping(item)
+        item_mapping = copy_node_mapping(item)
         if item_mapping is None:
             normalized_items.append(item)
             continue
@@ -487,8 +345,7 @@ __all__ = [
     "WebAppDeliveryMethod",
     "_WebAppDeliveryConfig",
     "adapt_human_input_node_data_for_graph",
-    "adapt_node_config_for_graph",
-    "adapt_node_data_for_graph",
+    "copy_node_mapping",
     "is_human_input_webapp_enabled",
     "parse_human_input_delivery_methods",
 ]

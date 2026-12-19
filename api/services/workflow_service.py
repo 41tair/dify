@@ -17,11 +17,6 @@ from constants.trigger import is_trigger_node_type
 from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
-from core.workflow.human_input_adapter import (
-    DeliveryChannelConfig,
-    adapt_human_input_node_data_for_graph,
-    parse_human_input_delivery_methods,
-)
 from core.workflow.llm_environment_variable import (
     parse_llm_model_selector,
     resolve_llm_model_config,
@@ -53,6 +48,11 @@ from core.workflow.system_variables import (
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.human_input.delivery import (
+    DeliveryChannelConfig,
+    adapt_human_input_node_data_for_graph,
+    parse_human_input_delivery_methods,
+)
 from domain.human_input.enums import HumanInputFormKind
 from domain.workflow.agent_execution import (
     WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY,

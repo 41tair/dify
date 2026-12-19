@@ -9,18 +9,18 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_message_inbox import (
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_message_inbox import (
     AcceptanceKind,
     IMInboxRecordId,
     InboxEventValidationError,
     InboxPersistenceError,
 )
-from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import AuthenticatedIMEvent, IMEventIngressKind
 from domain.human_input_v2.values import IMChannelId
 from models.human_input_v2 import IMMessageEvent
 from repositories.human_input_v2.im_message_inbox.repository import SQLAlchemyIMMessageInboxRepository
-from services.human_input_v2.im_message_inbox.storage import IMInboxStorage
+from repositories.human_input_v2.im_message_inbox.storage import IMInboxStorage
 
 _NOW = datetime(2026, 8, 2, 8, tzinfo=UTC)
 _RECEIVED_AT = datetime(2026, 8, 2, 8)

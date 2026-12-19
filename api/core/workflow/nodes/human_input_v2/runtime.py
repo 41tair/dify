@@ -27,10 +27,6 @@ class PreparedForm:
     form_token: SecretStr | None = field(repr=False)
 
 
-class HumanInputDeliveryError(Exception):
-    """No delivery succeeded; the node must emit failed execution, not pause."""
-
-
 class HumanInputRuntime(Protocol):
     """Run-bound approval lifecycle composing transaction-owning services.
 

@@ -14,10 +14,15 @@ import pytest
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
 from domain.human_input.enums import HumanInputFormKind
 from domain.human_input_v2.delivery import Delivery, DeliveryCreateParams, EmailTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.recipients import (
+    ContactRecipientSubject,
+    EmailRecipientSubject,
+    OnetimeEmail,
+    RecipientCreateParams,
+)
 from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
 from extensions.application_services.human_input_otp import compose_email_proof
@@ -38,11 +43,6 @@ from models.human_input_v2 import (
 from models.model import App, AppMode
 from repositories.human_input_v2.email_proof import record_verified_submission
 from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmissionFailure
-from repositories.human_input_v2.recipient_repository import (
-    ContactRecipientSubject,
-    EmailRecipientSubject,
-    RecipientCreateParams,
-)
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository

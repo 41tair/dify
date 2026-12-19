@@ -19,7 +19,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.human_input_adapter import DeliveryMethodType
+from domain.human_input.delivery import DeliveryMethodType
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from extensions.application_services import external_agent_lifecycle

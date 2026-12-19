@@ -6,15 +6,15 @@ from urllib.parse import urlsplit
 import pytest
 import sqlalchemy as sa
 
-from core.workflow.nodes.human_input_v2.entities import Contact, HumanInputNodeData
+from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from domain.human_input.enums import HumanInputFormStatus
-from domain.human_input_v2.delivery import IMMessageType, IMUserTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.delivery import DeliveryStatus, IMMessageType, IMUserTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.recipients import Contact
+from extensions.application_services.human_input_delivery import compose_delivery_service
 from extensions.application_services.human_input_forms import build_submission_service
 from graphon.enums import WorkflowExecutionStatus
 from models.human_input_v2 import HumanInputDelivery, HumanInputForm
 from models.workflow import WorkflowPause, WorkflowRun
-from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-from services.human_input_v2.delivery_service import HumanInputDeliveryService
 from services.human_input_v2.form_service import CreatedForm
 from tests.helpers.unit.core.human_input_v2.slack import SlackApiServer, make_slack_adapter
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
@@ -60,7 +60,7 @@ def test_slack_markdown_limit_selects_delivery_and_preserves_approval(
     slack_api_server.state.enqueue(
         "chat.postMessage", {"ok": True, "channel": "sanitized-channel", "ts": "1000.000001"}
     )
-    service = HumanInputDeliveryService(
+    service = compose_delivery_service(
         session_factory=context.sessions, email_client=None, im_adapter_factory=lambda _channel: adapter
     )
 

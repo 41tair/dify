@@ -28,6 +28,7 @@ from controllers.common.errors import (
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
+from controllers.common.human_input_reads import form_state_error
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models, register_schema_models
 from controllers.web import web_ns
 from extensions.ext_application_services import application_services
@@ -35,13 +36,14 @@ from fields.file_fields import FileResponse, FileWithSignedUrl
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from services.human_input_file_upload_service import (
+from services.human_input_file_upload_service import HumanInputFileUploadService
+from services.human_input_service import FormExpiredError, FormSubmittedError
+from services.human_input_v2.form_errors import FormStateError
+from services.human_input_v2.upload_contracts import (
     HITL_UPLOAD_TOKEN_PREFIX,
-    HumanInputFileUploadService,
     HumanInputUploadContext,
     InvalidUploadTokenError,
 )
-from services.human_input_service import FormExpiredError, FormSubmittedError
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
 )
@@ -110,6 +112,8 @@ def _extract_hitl_upload_token() -> str:
 def _validate_context(service: HumanInputFileUploadService, token: str) -> HumanInputUploadContext:
     try:
         return service.validate_upload_token(token)
+    except FormStateError as error:
+        raise form_state_error(error) from error
     except InvalidUploadTokenError as exc:
         raise InvalidUploadTokenForbiddenError() from exc
 
@@ -245,6 +249,8 @@ class HumanInputFileUploadApi(Resource):
                 )
             else:
                 response = _upload_local_file(service=upload_service, context=context)
+        except FormStateError as error:
+            raise form_state_error(error) from error
         except InvalidUploadTokenError as exc:
             # The form/token owner is rechecked after the potentially slow file
             # write. A deletion in that window is still an invalid capability,

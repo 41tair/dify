@@ -24,13 +24,13 @@ from controllers.console.human_input_form import (
     _jsonify_form_definition,
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
-from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import (
     FormDefinition,
     SelectInputConfig,
     StringListSource,
     UserActionConfig,
 )
+from domain.human_input.delivery import DeliveryMethodType
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from domain.human_input.recipients import HumanInputSurface, RecipientType
 from domain.rbac.permissions import AppAgentBinding, RBACPermission, RBACResourceScope

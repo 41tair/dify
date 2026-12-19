@@ -2,99 +2,60 @@ from __future__ import annotations
 
 import logging
 import secrets
-from collections.abc import Callable
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Protocol
 
-from configs import dify_config
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import ensure_naive_utc, naive_utc_now
-from models.account import Account
-from models.model import EndUser
-from repositories.api_workflow_run_repository import APIWorkflowRunRepository
+from machinery.context import AppRequestContext
+from services.entities.remote_file import RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
-from services.file_service import FileService
-from services.human_input_service import FormExpiredError, FormNotFoundError, FormSubmittedError
-from services.remote_file_service import RemoteFileService, RemoteFileUploadResult
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
+from services.human_input_v2.upload_contracts import (
+    HITL_UPLOAD_TOKEN_PREFIX,
+    HumanInputFileUploadRepository,
+    HumanInputUploadContext,
+    HumanInputUploadFormRecord,
+    HumanInputUploadToken,
+    InvalidUploadTokenError,
+    RemoteUploads,
+    UploadFiles,
+    UploadOwners,
+)
+from services.workflow.run_queries import RunReader
 
-HITL_UPLOAD_TOKEN_PREFIX = "hitl_upload_"
 _TOKEN_RANDOM_BYTES = 32
-_TOKEN_GENERATION_ATTEMPTS = 10
-
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class HumanInputUploadToken:
-    upload_token: str
-    expires_at: datetime
+class UploadForm(Protocol):
+    @property
+    def app_id(self) -> str: ...
+    @property
+    def tenant_id(self) -> str: ...
+    @property
+    def workflow_run_id(self) -> str | None: ...
+    @property
+    def form_kind(self) -> HumanInputFormKind: ...
 
 
-@dataclass(frozen=True)
-class HumanInputUploadFormRecord:
-    form_id: str
-    recipient_id: str
-    tenant_id: str
-    app_id: str
-    workflow_run_id: str | None
-    form_kind: HumanInputFormKind
-    status: HumanInputFormStatus
-    submitted_at: datetime | None
-    expiration_time: datetime
-    created_at: datetime
-
-
-@dataclass(frozen=True)
-class HumanInputUploadGrantRecord:
-    upload_token_id: str
-    form: HumanInputUploadFormRecord
-
-
-@dataclass(frozen=True)
-class HumanInputUploadContext:
-    tenant_id: str
-    app_id: str
-    form_id: str
-    recipient_id: str
-    upload_token_id: str
-    owner: Account | EndUser
-
-
-class InvalidUploadTokenError(Exception):
-    pass
-
-
-class HumanInputFileUploadRepository(Protocol):
-    def get_form_by_recipient_token(self, form_token: str) -> HumanInputUploadFormRecord | None: ...
-
-    def create_upload_token(self, *, form: HumanInputUploadFormRecord, upload_token: str) -> None: ...
-
-    def get_upload_grant(self, upload_token: str) -> HumanInputUploadGrantRecord | None: ...
-
-    def get_upload_owner(
-        self,
-        *,
-        owner_id: str,
-        owner_role: CreatorUserRole,
-        tenant_id: str,
-        app_id: str,
-    ) -> Account | EndUser | None: ...
-
-    def get_delivery_test_upload_owner(self, *, tenant_id: str, app_id: str) -> Account | None: ...
-
-    def add_file(
-        self,
-        *,
-        tenant_id: str,
-        app_id: str,
-        form_id: str,
-        recipient_id: str,
-        upload_token_id: str,
-        file_id: str,
-        validate_form: Callable[[HumanInputUploadFormRecord], None],
-    ) -> None: ...
+def resolve_upload_owner(form: UploadForm, runs: RunReader, owners: UploadOwners) -> FileUploadActor:
+    """Resolve an admitted form to its persisted initiator or test app creator, never the link visitor."""
+    if form.workflow_run_id is not None:
+        run = runs.run(AppRequestContext(tenant_id=form.tenant_id, app_id=form.app_id), form.workflow_run_id)
+        if run is None or run.created_by_role not in {CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER}:
+            raise InvalidUploadTokenError()
+        owner = owners.get_upload_owner(
+            owner_id=run.created_by, owner_role=run.created_by_role, tenant_id=form.tenant_id, app_id=form.app_id
+        )
+    elif form.form_kind == HumanInputFormKind.DELIVERY_TEST:
+        owner = owners.get_delivery_test_upload_owner(tenant_id=form.tenant_id, app_id=form.app_id)
+    else:
+        owner = None
+    if owner is None:
+        raise InvalidUploadTokenError()
+    return owner
 
 
 class HumanInputFileUploadService:
@@ -107,18 +68,20 @@ class HumanInputFileUploadService:
     """
 
     _uploads: HumanInputFileUploadRepository
-    _workflow_run_repository: APIWorkflowRunRepository
-    _files: FileService
-    _remote_files: RemoteFileService
+    _workflow_run_repository: RunReader
+    _files: UploadFiles
+    _remote_files: RemoteUploads
 
     def __init__(
         self,
         *,
         uploads: HumanInputFileUploadRepository,
-        workflow_run_repository: APIWorkflowRunRepository,
-        files: FileService,
-        remote_files: RemoteFileService,
+        workflow_run_repository: RunReader,
+        files: UploadFiles,
+        remote_files: RemoteUploads,
+        global_timeout_seconds: int,
     ) -> None:
+        self._global_timeout_seconds = global_timeout_seconds
         self._uploads = uploads
         self._workflow_run_repository = workflow_run_repository
         self._files = files
@@ -129,7 +92,7 @@ class HumanInputFileUploadService:
 
         form = self._uploads.get_form_by_recipient_token(form_token)
         if form is None:
-            raise FormNotFoundError()
+            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
 
         self._ensure_form_active(form)
         upload_token = self._generate_unique_upload_token()
@@ -145,7 +108,7 @@ class HumanInputFileUploadService:
 
         form = grant.form
         self._ensure_form_active(form)
-        owner = self._resolve_upload_owner(form=form)
+        owner = resolve_upload_owner(form, self._workflow_run_repository, self._uploads)
         return HumanInputUploadContext(
             tenant_id=form.tenant_id,
             app_id=form.app_id,
@@ -176,20 +139,16 @@ class HumanInputFileUploadService:
         content: bytes,
         mimetype: str,
     ) -> UploadFileRecord:
-        actor = FileUploadActor(
-            id=context.owner.id,
-            creator_role=CreatorUserRole.ACCOUNT if isinstance(context.owner, Account) else CreatorUserRole.END_USER,
-        )
         upload_file = self._files.upload_file(
             filename=filename,
             content=content,
             mimetype=mimetype,
-            actor=actor,
+            actor=context.owner,
             tenant_id=context.tenant_id,
         )
         try:
             self.record_upload_file(context=context, file_id=upload_file.id)
-        except (InvalidUploadTokenError, FormExpiredError, FormSubmittedError):
+        except (InvalidUploadTokenError, FormStateError):
             self._reclaim_definite_publication_failure(context=context, file_id=upload_file.id)
             raise
         return upload_file
@@ -200,18 +159,14 @@ class HumanInputFileUploadService:
         context: HumanInputUploadContext,
         url: str,
     ) -> RemoteFileUploadResult:
-        actor = FileUploadActor(
-            id=context.owner.id,
-            creator_role=CreatorUserRole.ACCOUNT if isinstance(context.owner, Account) else CreatorUserRole.END_USER,
-        )
         upload_file = self._remote_files.upload_from_url(
             url=url,
-            actor=actor,
+            actor=context.owner,
             tenant_id=context.tenant_id,
         )
         try:
             self.record_upload_file(context=context, file_id=upload_file.id)
-        except (InvalidUploadTokenError, FormExpiredError, FormSubmittedError):
+        except (InvalidUploadTokenError, FormStateError):
             self._reclaim_definite_publication_failure(context=context, file_id=upload_file.id)
             raise
         return upload_file
@@ -233,57 +188,19 @@ class HumanInputFileUploadService:
     def _generate_unique_upload_token(self) -> str:
         return f"{HITL_UPLOAD_TOKEN_PREFIX}{secrets.token_urlsafe(_TOKEN_RANDOM_BYTES)}"
 
-    def _resolve_upload_owner(
-        self,
-        *,
-        form: HumanInputUploadFormRecord,
-    ) -> Account | EndUser:
-        if form.workflow_run_id is None:
-            if form.form_kind == HumanInputFormKind.DELIVERY_TEST:
-                owner = self._uploads.get_delivery_test_upload_owner(
-                    tenant_id=form.tenant_id,
-                    app_id=form.app_id,
-                )
-                if owner is not None:
-                    return owner
-            raise InvalidUploadTokenError()
-
-        workflow_run = self._workflow_run_repository.get_workflow_run_by_id(
-            tenant_id=form.tenant_id,
-            app_id=form.app_id,
-            run_id=form.workflow_run_id,
-        )
-        if workflow_run is None:
-            raise InvalidUploadTokenError()
-
-        owner_role = workflow_run.created_by_role
-        if owner_role not in {CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER}:
-            raise InvalidUploadTokenError()
-
-        owner = self._uploads.get_upload_owner(
-            owner_id=workflow_run.created_by,
-            owner_role=owner_role,
-            tenant_id=workflow_run.tenant_id,
-            app_id=workflow_run.app_id,
-        )
-        if owner is None:
-            raise InvalidUploadTokenError()
-        return owner
-
-    @staticmethod
-    def _ensure_form_active(form: HumanInputUploadFormRecord) -> None:
+    def _ensure_form_active(self, form: HumanInputUploadFormRecord) -> None:
         if form.submitted_at is not None or form.status == HumanInputFormStatus.SUBMITTED:
-            raise FormSubmittedError(form.form_id)
+            raise FormStateError(HumanInputFormErrorCode.ALREADY_SUBMITTED, form_id=form.form_id)
         if form.status in {HumanInputFormStatus.TIMEOUT, HumanInputFormStatus.EXPIRED}:
-            raise FormExpiredError(form.form_id)
+            raise FormStateError(HumanInputFormErrorCode.EXPIRED, form_id=form.form_id)
 
         now = naive_utc_now()
         if ensure_naive_utc(form.expiration_time) <= now:
-            raise FormExpiredError(form.form_id)
+            raise FormStateError(HumanInputFormErrorCode.EXPIRED, form_id=form.form_id)
 
-        global_timeout_seconds = dify_config.HUMAN_INPUT_GLOBAL_TIMEOUT_SECONDS
+        global_timeout_seconds = self._global_timeout_seconds
         if global_timeout_seconds <= 0 or form.workflow_run_id is None:
             return
         global_deadline = ensure_naive_utc(form.created_at) + timedelta(seconds=global_timeout_seconds)
         if global_deadline <= now:
-            raise FormExpiredError(form.form_id)
+            raise FormStateError(HumanInputFormErrorCode.EXPIRED, form_id=form.form_id)

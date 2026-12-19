@@ -8,18 +8,17 @@ from typing import assert_never, override
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from domain.human_input_v2.values import ContactId, NormalizedEmail, RecipientId, TenantId
-from models.human_input_v2 import HumanInputRecipient, RecipientSnapshot, RecipientSources, RecipientSubjectType
-
-from .recipient_repository import (
+from domain.human_input_v2.recipients import (
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
     Recipient,
     RecipientCreateParams,
-    RecipientRepository,
     RecipientSubject,
 )
+from domain.human_input_v2.values import ContactId, NormalizedEmail, RecipientId, TenantId
+from models.human_input_v2 import HumanInputRecipient, RecipientSnapshot, RecipientSources, RecipientSubjectType
+from repositories.human_input_v2.recipient_repository import RecipientRepository
 
 
 def _subject_columns(subject: RecipientSubject) -> tuple[RecipientSubjectType, str]:

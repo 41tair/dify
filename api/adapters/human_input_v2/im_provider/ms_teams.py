@@ -56,15 +56,6 @@ from requests.exceptions import Timeout as RequestsTimeout
 from adapters.human_input_v2.im_provider._provider_logging import log_provider_failure
 from adapters.human_input_v2.im_provider.avatar import AvatarReadError, read_avatars
 from adapters.human_input_v2.im_provider.message_locator import _Base64JSONLocatorPayload
-from adapters.human_input_v2.im_provider.protocols import (
-    IMCardEventDecoder,
-    IMDirectory,
-    IMDynamicCardMessaging,
-    IMEventConsumer,
-    IMEventStream,
-    IMMessaging,
-    IMWebhookHandler,
-)
 from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
@@ -77,6 +68,15 @@ from domain.human_input_v2.credential_test import (
 from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_credentials import MSTeamsCredentials
+from domain.human_input_v2.im_protocols import (
+    IMCardEventDecoder,
+    IMDirectory,
+    IMDynamicCardMessaging,
+    IMEventConsumer,
+    IMEventStream,
+    IMMessaging,
+    IMWebhookHandler,
+)
 from domain.human_input_v2.im_provider import (
     AuthenticatedIMEvent,
     CardAssessment,

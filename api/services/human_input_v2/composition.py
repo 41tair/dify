@@ -13,9 +13,11 @@ from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
-from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, HumanInputRuntime, PreparedForm
+from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime, PreparedForm
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.human_input_v2.delivery import HumanInputDeliveryError
 from domain.human_input_v2.values import AccountId, TenantId
+from extensions.application_services.human_input_delivery import compose_delivery_service
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from libs.datetime_utils import ensure_naive_utc
 from models.workflow import WorkflowRun
@@ -32,7 +34,7 @@ from .runtime import DifyHumanInputRuntime
 def build_human_input_delivery_service(
     *, tenant_id: TenantId, session_factory: Callable[[], Session]
 ) -> HumanInputDeliveryService:
-    return HumanInputDeliveryService(
+    return compose_delivery_service(
         session_factory=session_factory,
         email_client=build_email_client(tenant_id=tenant_id, session_factory=session_factory),
     )

@@ -7,7 +7,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from core.db.session_factory import session_factory
 from domain.human_input_v2.values import TenantId
-from services.human_input_v2.im_card_service import HumanInputIMCardService, IMCardUpdateRetryableError
+from extensions.application_services.human_input_delivery import build_card_service
+from services.human_input_v2.im_card_service import IMCardUpdateRetryableError
 from services.human_input_v2.im_credential_codec import IMCredentialError
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,6 @@ def update_human_input_im_card_task(tenant_id: str, form_id: str, delivery_id: s
     logger.info(
         "Human Input IM card update received tenant_id=%s form_id=%s delivery_id=%s", tenant_id, form_id, delivery_id
     )
-    HumanInputIMCardService(session_factory=session_factory.get_session_maker()).update_card(
+    build_card_service(session_factory=session_factory.get_session_maker()).update_card(
         tenant_id=TenantId(tenant_id), form_id=form_id, delivery_id=delivery_id
     )

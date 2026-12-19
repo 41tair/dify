@@ -1,10 +1,9 @@
 """Fetch a validated remote file, persist it for its admitted owner and sign only after publication."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Protocol
 
-from services.entities.remote_file import FileInfo
+from services.entities.remote_file import FileInfo, RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor
 from services.file_service import FileURLSigner, UploadFileCreator
 
@@ -13,18 +12,6 @@ from services.file_service import FileURLSigner, UploadFileCreator
 class RemoteFileInfoResult:
     content_type: str
     content_length: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class RemoteFileUploadResult:
-    id: str
-    name: str
-    size: int
-    extension: str
-    url: str
-    mime_type: str | None
-    created_by: str
-    created_at: datetime
 
 
 class RemoteFileError(Exception):

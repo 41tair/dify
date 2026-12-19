@@ -27,13 +27,12 @@ from models.human_input import (
     StandaloneWebAppRecipientPayload,
 )
 from models.model import AppMode, ConversationFromSource
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.file_service import FileService
-from services.human_input_file_upload_service import (
+from services.human_input_file_upload_service import HumanInputFileUploadService
+from services.human_input_v2.upload_contracts import (
     HITL_UPLOAD_TOKEN_PREFIX,
-    HumanInputFileUploadService,
     HumanInputUploadContext,
     InvalidUploadTokenError,
 )
@@ -127,6 +126,7 @@ def test_issue_upload_token_returns_expiration_with_default_session_expiry(
 
     service = HumanInputFileUploadService(
         uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=sessionmaker(bind=db.engine)),
+        global_timeout_seconds=0,
         workflow_run_repository=MagicMock(),
         files=MagicMock(),
         remote_files=MagicMock(),
@@ -214,7 +214,8 @@ def test_conversation_cleanup_serializes_with_final_upload_owner_check(
     files = _RecordingFiles(_upload_record(file_id=upload_file_id, tenant_id=tenant_id, created_by=account.id))
     service = HumanInputFileUploadService(
         uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=sessions),
-        workflow_run_repository=DifyAPISQLAlchemyWorkflowRunRepository(sessions),
+        global_timeout_seconds=0,
+        workflow_run_repository=MagicMock(),
         files=files,
         remote_files=build_remote_file_service(files=files),
     )
@@ -224,7 +225,7 @@ def test_conversation_cleanup_serializes_with_final_upload_owner_check(
         form_id=form_id,
         recipient_id=recipient_id,
         upload_token_id=upload_token_id,
-        owner=account,
+        owner=FileUploadActor(id=account.id, creator_role=CreatorUserRole.ACCOUNT),
     )
     cleanup_holds_form = Event()
     allow_cleanup = Event()
