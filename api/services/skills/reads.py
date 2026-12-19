@@ -4,7 +4,8 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from domain.skills import SkillFileStorage, validate_skill_name
+from domain.skills import SkillFileStorage
+from services.agent.workspace_skills import validate_skill_name
 from services.skills.archives import ZIP_MIME_TYPE, SkillArchiveCodec, decode_text_payload, guess_mime_type
 from services.skills.contracts import (
     BoundSkill,

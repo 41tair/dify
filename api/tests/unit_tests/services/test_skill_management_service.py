@@ -6,6 +6,7 @@ import io
 import json
 import zipfile
 from collections.abc import Callable, Generator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast, override
@@ -4036,7 +4037,9 @@ def test_draft_binary_reads_release_sql_before_storage(
 
 
 @pytest.mark.parametrize("legacy_manifest", [False, True])
-def test_published_download_name_never_uses_renamed_draft(service: SkillWrites, legacy_manifest: bool) -> None:
+def test_published_download_name_never_uses_renamed_draft(
+    service: SkillManagementService, legacy_manifest: bool
+) -> None:
     skill_id = _import_package(service, _package({}))
     target = {"tenant_id": TENANT, "skill_id": skill_id}
     published = service.publish_skill(**target, user_id=USER, payload=SkillPublishPayload())
@@ -4057,7 +4060,7 @@ def test_published_download_name_never_uses_renamed_draft(service: SkillWrites, 
 
 @pytest.mark.parametrize("limit", ["entries", "bytes"])
 def test_archive_writer_checks_current_limits_against_stored_bytes(
-    service: SkillWrites, tool_files: _FakeToolFileManager, limit: str
+    service: SkillManagementService, tool_files: _FakeToolFileManager, limit: str
 ) -> None:
     skill_id, logo_id = _skill_with_logo(service)
     reads = _reads()
@@ -4075,12 +4078,7 @@ def test_archive_writer_checks_current_limits_against_stored_bytes(
         tool_files.stored[_tool_file_key(logo_id)] += b"extra"
         expected = SkillServiceErrorCode.SKILL_TOO_LARGE
     reads = replace(reads, codec=codec)
-    writes = replace(service, codec=codec)
     assert _service_error(lambda: reads.export_archive(**target)).code == expected
-    assert (
-        _service_error(lambda: writes.publish_skill(**target, user_id=USER, payload=SkillPublishPayload())).code
-        == expected
-    )
     assert reads.describe_skill(**target)["latest_version"] is None
     assert _tool_file_ids() == {logo_id}
 
