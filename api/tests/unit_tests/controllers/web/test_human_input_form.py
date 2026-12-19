@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
 from flask import Flask
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden
 
@@ -24,7 +24,7 @@ from machinery.context import AppRequestContext
 from models import Tenant
 from models.account import TenantStatus
 from models.enums import CustomizeTokenStrategy
-from models.human_input import RecipientType
+from models.human_input import HumanInputForm, HumanInputFormRecipient, HumanInputFormUploadToken, RecipientType
 from models.model import App, AppMode, IconType, Site
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord
 from services.entities.feature_entities import FeatureModel
@@ -35,7 +35,7 @@ from services.human_input_v2.form_errors import FormStateError, HumanInputFormEr
 HumanInputFormApi = human_input_module.HumanInputFormApi
 HumanInputFormUploadTokenApi = human_input_module.HumanInputFormUploadTokenApi
 
-SQLITE_MODELS = (Tenant, App, Site)
+SQLITE_MODELS = (Tenant, App, Site, HumanInputForm, HumanInputFormRecipient, HumanInputFormUploadToken)
 pytestmark = [
     pytest.mark.usefixtures("sqlite_session"),
     pytest.mark.parametrize("sqlite_session", [SQLITE_MODELS], indirect=True),
@@ -170,7 +170,7 @@ def test_get_form_includes_site(
         def get_definition(self) -> _FakeDefinition:
             return _FakeDefinition()
 
-    form = _FakeForm(expiration_time)
+    form = _FakeForm(expiration_time.replace(tzinfo=None))
     limiter_mock = MagicMock()
     limiter_mock.is_rate_limited.return_value = False
     monkeypatch.setattr(human_input_module, "_FORM_ACCESS_RATE_LIMITER", limiter_mock)
@@ -322,6 +322,36 @@ def test_get_form_uses_runtime_select_options(
     service_mock.resolve_form_inputs.assert_called_once_with(form)
 
 
+def _persist_recipient(session: Session, recipient_type: RecipientType) -> datetime:
+    expiration = datetime(2099, 1, 1, tzinfo=UTC)
+    session.add_all(
+        [
+            HumanInputForm(
+                id="form-id",
+                tenant_id="tenant-id",
+                app_id="app-id",
+                node_id="node-id",
+                form_kind=HumanInputFormKind.DELIVERY_TEST,
+                expiration_time=expiration,
+                form_definition=FormDefinition(
+                    form_content="Approve", rendered_content="Approve", expiration_time=expiration
+                ).model_dump_json(),
+                rendered_content="Approve",
+            ),
+            HumanInputFormRecipient(
+                id="recipient-id",
+                form_id="form-id",
+                delivery_id="delivery-id",
+                recipient_type=recipient_type,
+                recipient_payload="{}",
+                access_token="token-1",
+            ),
+        ]
+    )
+    session.commit()
+    return expiration
+
+
 @pytest.mark.parametrize(
     "recipient_type",
     [
@@ -336,38 +366,21 @@ def test_create_upload_token_returns_token_and_form_expiration(
 ) -> None:
     """POST returns a HITL upload token for an active form token."""
 
-    form = _public_form(recipient_type)
-    forms = MagicMock()
-    forms.get_form_by_token.return_value = form
-    services = app.extensions["application_services"]
-    commands = replace(services.human_input_commands, v1=forms)
-    expiration_time = datetime(2099, 1, 1, tzinfo=UTC)
-    service_mock = MagicMock()
-    service_mock.issue_upload_token.return_value = SimpleNamespace(
-        upload_token="hitl_upload_token-1",
-        expires_at=expiration_time,
-    )
-    monkeypatch.setattr(
-        human_input_module,
-        "application_services",
-        lambda: replace(services, human_input_file_uploads=service_mock, human_input_commands=commands),
-    )
-
-    limiter_mock = MagicMock()
-    limiter_mock.is_rate_limited.return_value = False
-    monkeypatch.setattr(human_input_module, "_FORM_UPLOAD_TOKEN_RATE_LIMITER", limiter_mock)
+    expiration_time = _persist_recipient(database_session, recipient_type)
+    attempts: list[str] = []
+    limiter = human_input_module._FORM_UPLOAD_TOKEN_RATE_LIMITER
+    monkeypatch.setattr(limiter, "is_rate_limited", lambda address: False)
+    monkeypatch.setattr(limiter, "increment_rate_limit", attempts.append)
     monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
 
     with app.test_request_context("/api/form/human_input/token-1/upload-token", method="POST"):
         result, status = HumanInputFormUploadTokenApi().post("token-1")
 
+    token = database_session.scalars(select(HumanInputFormUploadToken)).one()
+    assert (token.recipient_id, token.form_id) == ("recipient-id", "form-id")
     assert status == 200
-    assert result == {
-        "upload_token": "hitl_upload_token-1",
-        "expires_at": int(expiration_time.timestamp()),
-    }
-    service_mock.issue_upload_token.assert_called_once_with("token-1")
-    limiter_mock.increment_rate_limit.assert_called_once_with("203.0.113.10")
+    assert result == {"upload_token": token.token, "expires_at": int(expiration_time.timestamp())}
+    assert attempts == ["203.0.113.10"]
 
 
 def test_get_form_rejects_console_tokens(
@@ -649,22 +662,15 @@ def test_get_form_raises_expired(monkeypatch: pytest.MonkeyPatch, app: Flask) ->
 
 
 @pytest.mark.parametrize("endpoint", ["submit", "upload-token"])
-def test_public_mutations_reject_console_tokens(
+@pytest.mark.parametrize("recipient_type", [RecipientType.CONSOLE, RecipientType.INSTANT_MESSAGE])
+def test_public_mutations_reject_private_tokens(
     monkeypatch: pytest.MonkeyPatch,
     app: Flask,
     database_session: Session,
     endpoint: str,
+    recipient_type: RecipientType,
 ) -> None:
-    form = _public_form(RecipientType.CONSOLE)
-    forms = MagicMock()
-    forms.get_form_by_token.return_value = form
-    services = app.extensions["application_services"]
-    commands = replace(services.human_input_commands, v1=forms)
-    uploads = MagicMock()
-    uploads.issue_upload_token.side_effect = HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
-    app.extensions["application_services"] = replace(
-        services, human_input_commands=commands, human_input_file_uploads=uploads
-    )
+    _persist_recipient(database_session, recipient_type)
     for limiter in [human_input_module._FORM_SUBMIT_RATE_LIMITER, human_input_module._FORM_UPLOAD_TOKEN_RATE_LIMITER]:
         monkeypatch.setattr(limiter, "is_rate_limited", lambda address: False)
         monkeypatch.setattr(limiter, "increment_rate_limit", lambda address: None)
@@ -676,9 +682,8 @@ def test_public_mutations_reject_console_tokens(
         api = HumanInputFormApi() if endpoint == "submit" else HumanInputFormUploadTokenApi()
         with pytest.raises(NotFoundError):
             api.post("token-1")
-    forms.submit_form_by_token.assert_not_called()
-    if endpoint == "submit":
-        uploads.issue_upload_token.assert_not_called()
+    assert database_session.scalar(select(HumanInputFormUploadToken)) is None
+    assert database_session.get_one(HumanInputForm, "form-id").status == HumanInputFormStatus.WAITING
 
 
 def test_form_site_rejects_missing_or_mismatched_app(

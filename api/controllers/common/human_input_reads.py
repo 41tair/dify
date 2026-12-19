@@ -8,8 +8,8 @@ from werkzeug.exceptions import BadRequest
 
 from controllers.common.human_input import stringify_form_default_values
 from domain.human_input.submission import HumanInputSubmissionValidationError
+from libs.datetime_utils import to_utc_timestamp
 from libs.exception import BaseHTTPException
-from libs.helper import to_timestamp
 from services.human_input_v2.form_contracts import FormDefinitionV1
 from services.human_input_v2.form_errors import (
     FormStateError,
@@ -67,7 +67,7 @@ def serialize_form_v1(form: FormDefinitionV1) -> dict[str, Any]:
         "inputs": form.payload["inputs"],
         "resolved_default_values": stringify_form_default_values(form.payload["default_values"]),
         "user_actions": form.payload["user_actions"],
-        "expiration_time": to_timestamp(form.expiration_time),
+        "expiration_time": to_utc_timestamp(form.expiration_time),
     }
 
 
