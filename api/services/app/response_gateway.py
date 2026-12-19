@@ -14,16 +14,17 @@ from core.tools.tool_manager import ToolManager
 from machinery.context import RequestContext
 from models.model import AppMode
 from models.provider_ids import GenericProviderID
-from services.app_definition_query_service import AppDefinitionUnavailableError
+from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.app_entities import AppRecord, AppToolReference
+from services.plugin.catalog_service import PluginContent
 
 
 class AppResponseGateway:
     @staticmethod
-    def read_plugin_asset(tenant_id: str, identifier: str, file_name: str) -> bytes:
+    def read_plugin_asset(content: PluginContent, tenant_id: str, identifier: str, file_name: str) -> bytes:
         """Read an authorized package asset and hide plugin-client diagnostics on lookup failure."""
         try:
-            return PluginService.extract_asset(tenant_id, identifier, file_name)
+            return content.extract_asset(tenant_id, identifier, file_name)
         except PluginDaemonClientSideError:
             raise AppDefinitionUnavailableError() from None
 

@@ -29,6 +29,7 @@ from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.entities.provider_entities import (
@@ -250,8 +251,12 @@ class _ConfigSessionContext:
 
 @pytest.fixture
 def config_session_context(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    application_service_graph: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
 ) -> Iterator[_ConfigSessionContext]:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
     with config_overrides_context(LOGIN_DISABLED=True):
         with sqlite_session_factory.begin() as seed_session:
             tenant = Tenant(name="Load Balancing Workspace")

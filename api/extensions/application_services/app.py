@@ -50,6 +50,7 @@ from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
 from services.app.query_service import AppDiscoveryService
+from services.app.response_gateway import AppResponseGateway
 from services.app.service_api_admission import ServiceApiAdmission
 from services.app.service_api_contracts import ServiceApiAppRecord
 from services.app_definition_query_service import AppDefinitionQuery, AppDefinitionQueryService
@@ -254,7 +255,7 @@ def build_app_definitions(
         definitions=definitions,
         plugin_verified=PluginService.is_plugin_verified,
         plugin_readme=content.fetch_plugin_readme,
-        plugin_asset=content.extract_asset,
+        plugin_asset=partial(AppResponseGateway.read_plugin_asset, content),
         connection_revisions=PluginConnectionRevisions(
             providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
             snapshots=build_connection_store(session_factory=database_client),
