@@ -1,4 +1,5 @@
 """Short-lived workflow run reads over the existing SQL and configurable node repositories."""
+
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any

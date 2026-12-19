@@ -1,4 +1,3 @@
-
 """Composition root for application services used by transport adapters."""
 
 import logging

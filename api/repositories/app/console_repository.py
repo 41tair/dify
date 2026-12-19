@@ -212,9 +212,7 @@ def find_console_debug_target(
     return app, binding
 
 
-def find_console_app(
-    session: Session, *, workspace_id: str, app_id: str, for_update: bool = False
-) -> App | None:
+def find_console_app(session: Session, *, workspace_id: str, app_id: str, for_update: bool = False) -> App | None:
     """Shared normal-app lookup, including the hidden workflow backing-app gate."""
     target = _console_app_with_binding(session, workspace_id=workspace_id, app_id=app_id, for_update=for_update)
     return target[0] if target else None

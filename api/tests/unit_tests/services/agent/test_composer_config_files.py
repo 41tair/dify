@@ -5,9 +5,9 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
-from services.agent.composer_service import AgentComposerService
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.debug_config import resolve_debug_draft
 from adapters.files.agent_config import AgentConfigFileSigner
 from adapters.files.tool_file_manager import ToolFileManager
 from configs import dify_config
@@ -323,7 +323,7 @@ def test_locking_the_latest_draft_keeps_pending_agent_profile_edits(
         assert agent is not None
         agent.name = "Renamed in this transaction"
         assets.push_file_for_console(selection=asset_target(target), upload_file_id=target.upload_ids[0])
-        draft = AgentComposerService.get_or_create_normal_agent_draft(
+        draft = resolve_debug_draft(
             session=session,
             tenant_id=target.tenant_id,
             agent=agent,
