@@ -195,18 +195,12 @@ class AgentConfigService:
         result = self.request_download(selection=selection, kind="skill", name=name)
         return self._signer.console_url(result.download_uri)
 
-    def inspect_skill(
-        self,
-        *,
-        selection: AgentConfigSelection,
-        name: str,
-    ) -> dict[str, object]:
-        """Inspect the selected Skill's files and matching metadata, raising a config error if unavailable."""
-        target = self.resolve_target(selection=selection)
+    def _skill_archive_for_target(self, target: AgentConfigTarget, *, name: str) -> tuple[dict[str, object], bytes]:
+        """Use the same attachment precedence and version-bound workspace fallback for inspection and member reads."""
         try:
             skill = self._require_skill(target.agent_soul, name=name)
             file_id = self._available_skill_file_id(skill)
-            archive_bytes, _mime_type = self._load_tool_file_bytes(tenant_id=selection.tenant_id, file_id=file_id)
+            archive_bytes, _mime_type = self._load_tool_file_bytes(tenant_id=target.tenant_id, file_id=file_id)
             skill_item = self._serialize_skill_item(skill)
         except AgentConfigServiceError as exc:
             if exc.code != "config_skill_not_found":
@@ -222,6 +216,17 @@ class AgentConfigService:
                     status_code=404,
                 ) from skill_exc
             skill_item = workspace_skill.as_config_item()
+        return skill_item, archive_bytes
+
+    def inspect_skill(
+        self,
+        *,
+        selection: AgentConfigSelection,
+        name: str,
+    ) -> dict[str, object]:
+        """Inspect the selected Skill's files and matching metadata, raising a config error if unavailable."""
+        target = self.resolve_target(selection=selection)
+        skill_item, archive_bytes = self._skill_archive_for_target(target, name=name)
         try:
             archive_items, skill_md = self._inspect_skill_archive(archive_bytes)
         except (OSError, ValueError, zipfile.BadZipFile) as exc:
@@ -245,15 +250,10 @@ class AgentConfigService:
         name: str,
         path: str,
     ) -> dict[str, object]:
+        """Preview a validated member of the selected version using the same archive as inspection."""
         target = self.resolve_target(selection=selection)
-        skill = self._require_skill(target.agent_soul, name=name)
-        file_id = self._available_skill_file_id(skill)
         member_path = self._normalize_archive_member_path(path)
-        payload = self._load_skill_archive_member(
-            tenant_id=selection.tenant_id,
-            file_id=file_id,
-            path=member_path,
-        )
+        payload = self._load_skill_archive_member(target, name=name, path=member_path)
         return self._preview_bytes(path=member_path, size=len(payload), payload=payload)
 
     def pull_skill_file(
@@ -263,15 +263,10 @@ class AgentConfigService:
         name: str,
         path: str,
     ) -> ConfigDownload:
+        """Return one file from the authorized archive or fail when the member is absent."""
         target = self.resolve_target(selection=selection)
-        skill = self._require_skill(target.agent_soul, name=name)
-        file_id = self._available_skill_file_id(skill)
         member_path = self._normalize_archive_member_path(path)
-        payload = self._load_skill_archive_member(
-            tenant_id=selection.tenant_id,
-            file_id=file_id,
-            path=member_path,
-        )
+        payload = self._load_skill_archive_member(target, name=name, path=member_path)
         return ConfigDownload(
             filename=member_path.rsplit("/", 1)[-1],
             mime_type="application/octet-stream",
@@ -285,15 +280,10 @@ class AgentConfigService:
         name: str,
         path: str,
     ) -> str:
+        """Verify the requested member exists before returning a normalized path for the download URL."""
         target = self.resolve_target(selection=selection)
-        skill = self._require_skill(target.agent_soul, name=name)
-        file_id = self._available_skill_file_id(skill)
         member_path = self._normalize_archive_member_path(path)
-        self._load_skill_archive_member(
-            tenant_id=selection.tenant_id,
-            file_id=file_id,
-            path=member_path,
-        )
+        self._load_skill_archive_member(target, name=name, path=member_path)
         return member_path
 
     def download_file_url(
@@ -885,14 +875,14 @@ class AgentConfigService:
         files = sorted([*directory_items, *members], key=itemgetter("path", "type"))
         return files, skill_md_preview
 
-    def _load_skill_archive_member(self, *, tenant_id: str, file_id: str, path: str) -> bytes:
-        archive_bytes, _mime_type = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=file_id)
-        normalized_path = self._normalize_archive_member_path(path)
+    def _load_skill_archive_member(self, target: AgentConfigTarget, *, name: str, path: str) -> bytes:
+        """Read one normalized member path from the selected Skill or report an unavailable file."""
+        _, archive_bytes = self._skill_archive_for_target(target, name=name)
         try:
             with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
                 for info in archive.infolist():
                     candidate_path = self._normalize_archive_member_path(info.filename)
-                    if candidate_path != normalized_path:
+                    if candidate_path != path:
                         continue
                     if info.is_dir():
                         raise AgentConfigServiceError(

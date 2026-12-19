@@ -982,7 +982,13 @@ def test_workspace_skill_assets_use_the_selected_bindings(
     with _observe_config_storage_reads(tmp_path, sqlite_session_factory) as (local_storage, read_transactions):
         local_storage.save(file.file_key, archive)
         result = service.inspect_skill(selection=target, name="workspace-skill")
-    assert read_transactions == [False]
+        path = service.resolve_skill_file_member_path(
+            selection=target, name="workspace-skill", path="references/policy.md"
+        )
+        preview = service.preview_skill_file(selection=target, name="workspace-skill", path=path)
+        member = service.pull_skill_file(selection=target, name="workspace-skill", path=path)
+        assert (preview["text"], member.filename, member.payload) == ("Policy", "policy.md", b"Policy")
+    assert read_transactions == [False] * 4
     assert {key: result[key] for key in item} == item
     assert result["source"] == "config_skill_zip"
     assert isinstance(result["skill_md"], dict)
@@ -994,6 +1000,8 @@ def test_workspace_skill_assets_use_the_selected_bindings(
         service.request_download(selection=target, kind="skill", name="active-only")
     with pytest.raises(AgentConfigServiceError, match="config skill not found"):
         service.inspect_skill(selection=target, name="active-only")
+    with pytest.raises(AgentConfigServiceError, match="config skill not found"):
+        service.pull_skill_file(selection=target, name="active-only", path="SKILL.md")
 
 
 def test_manifest_uses_items_shape_without_download_urls(sqlite_session: Session) -> None:
