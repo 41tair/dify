@@ -161,7 +161,7 @@ class WorkflowLogValidationError(BaseHTTPException):
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-app-logs")
 class WorkflowAppLogApi(Resource):
-    @error_responses(WorkflowLogValidationError)
+    @error_responses(AppNotFoundError, WorkflowLogValidationError)
     @console_ns.doc("get_workflow_app_logs")
     @console_ns.doc(description="Get workflow application execution logs")
     @console_ns.doc(params={"app_id": "Application ID"})

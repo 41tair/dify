@@ -166,7 +166,7 @@ class ToolWorkflowProviderCreateApi(Resource):
     @with_current_tenant_id
     @model_validate(WorkflowToolCreatePayload)
     def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user_id: str):
-        """Pin the admitted publication or reject personal credentials without saving changes."""
+        # Pin the admitted publication or reject personal credentials without saving changes.
         try:
             application_services().workflow_tools.save(
                 tenant_id, NewWorkflowTool(req_data.workflow_app_id, user_id), req_data.settings()
@@ -188,7 +188,7 @@ class ToolWorkflowProviderUpdateApi(Resource):
     @with_current_tenant_id
     @model_validate(WorkflowToolUpdatePayload)
     def post(self, req_data: WorkflowToolUpdatePayload, tenant_id: str):
-        """Pin the admitted publication or reject personal credentials without saving changes."""
+        # Pin the admitted publication or reject personal credentials without saving changes.
         try:
             application_services().workflow_tools.save(
                 tenant_id, ExistingWorkflowTool(req_data.workflow_tool_id), req_data.settings()
@@ -210,7 +210,7 @@ class ToolWorkflowProviderDeleteApi(Resource):
     @with_current_tenant_id
     @model_validate(WorkflowToolDeletePayload)
     def post(self, req_data: WorkflowToolDeletePayload, tenant_id: str):
-        """Remove the workspace tool if present. Repeated deletes succeed."""
+        # Remove the workspace tool if present. Repeated deletes succeed.
         application_services().workflow_tools.delete(tenant_id, req_data.workflow_tool_id, require_available=False)
         return {"result": "success"}
 
@@ -223,7 +223,7 @@ class ToolWorkflowProviderGetApi(Resource):
     )
     @console_account_admission()
     def get(self, context: RequestContext):
-        """Resolve by tool or app within the active workspace and expose synchronization status."""
+        # Resolve by tool or app within the active workspace and expose synchronization status.
         query = query_params_from_request(WorkflowToolGetQuery)
         tool = application_services().workflow_tools.describe(
             context.active_workspace_id, tool_id=query.workflow_tool_id, app_id=query.workflow_app_id
@@ -239,7 +239,7 @@ class ToolWorkflowProviderListToolApi(Resource):
     )
     @console_account_admission()
     def get(self, context: RequestContext):
-        """Return the provider's pinned tool schema."""
+        # Return the provider's pinned tool schema.
         query = query_params_from_request(WorkflowToolListQuery)
         return dump_response(
             ToolApiListResponse,
@@ -254,7 +254,7 @@ class ToolWorkflowListApi(Resource):
     )
     @console_account_admission()
     def get(self, context: RequestContext):
-        """Return all usable workflow providers with their expanded tool schemas."""
+        # Return all usable workflow providers with their expanded tool schemas.
         providers = application_services().workflow_tools.catalog_entries(
             context.active_workspace_id, include_tool=True
         )

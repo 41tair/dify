@@ -114,7 +114,7 @@ class AppDslImportApi(Resource):
         ),
     )
     def post(self, ctx: RequestContext, workspace_id: str, *, body: AppDslImportPayload):
-        """Translate validation and persistence failures using the import operation's wire contract."""
+        # Translate validation and persistence failures using the import operation's wire contract.
         params = DraftGuardedImportParams.model_validate(body.model_dump())
         try:
             result = application_services().apps.imports.import_checked(ctx, params)
@@ -161,7 +161,7 @@ class AppDslCheckApi(Resource):
         returns=(HTTPStatus.OK, DslCheckResponse, "Check result"),
     )
     def post(self, ctx: RequestContext, workspace_id: str, *, body: DslCheckPayload):
-        """Serialize the graph findings returned for the selected target."""
+        # Serialize the graph findings returned for the selected target.
         try:
             result = application_services().apps.dsl_imports.check(ctx, body.yaml_content, body.app_id)
         except DslNotCheckableError as error:
@@ -244,7 +244,7 @@ class AppDslExportApi(Resource):
         returns=(200, AppDslExportResponse, "Export successful"),
     )
     def get(self, ctx: AppRequestContext, app_id: str, *, query: AppDslExportQuery):
-        """Return the selected DSL with the current draft revision observed during export."""
+        # Return the selected DSL with the current draft revision observed during export.
         try:
             result = application_services().apps.exports.export_app(
                 ctx, AppExportOptions(include_secret=query.include_secret, workflow_id=query.workflow_id)
@@ -279,7 +279,7 @@ class AppDslCheckDependenciesApi(Resource):
         returns=(HTTPStatus.OK, CheckDependenciesResponse, "Dependencies checked"),
     )
     def get(self, ctx: RequestContext, app_id: str):
-        """Offer an installation hint only for identifiers supplied by the dependency check."""
+        # Offer an installation hint only for identifiers supplied by the dependency check.
         result = application_services().apps.imports.check_dependencies(ctx, str(UUID(app_id)))
         missing = result.missing_marketplace_ids
         hints = (

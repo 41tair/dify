@@ -20,7 +20,6 @@ import yaml
 from flask import Flask, Response
 from flask_restx import Resource
 from pydantic import ValidationError
-from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 from werkzeug.datastructures import MultiDict
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
@@ -51,9 +50,6 @@ from controllers.console.app import (
 from controllers.console.app import (
     workflow_app_log as workflow_app_log_module,
 )
-from controllers.console.app import (
-    wraps as wraps_module,
-)
 from controllers.console.app.app import CreateAppPayload
 from controllers.console.app.completion import ChatMessagePayload, CompletionMessagePayload
 from controllers.console.app.error import (
@@ -75,7 +71,7 @@ from fields import app_fields
 from fields.app_model_config_response import AppModelConfigResponse
 from libs.login import AccountWithTenant
 from libs.pagination import PaginatedResult
-from machinery.context import RequestContext
+from machinery.context import AppRequestContext, RequestContext
 from models import App as _app_apis_App
 from models import Site as _app_apis_Site
 from models.account import Account, AccountStatus, TenantAccountRole
@@ -87,6 +83,7 @@ from models.model import Site as _app_response_models_Site
 from models.workflow import Workflow, WorkflowType
 from repositories.app.response import app_record
 from services.agent.roster_package_entities import RosterAgentPackageExport
+from services.app.console_generation import DebugResponse
 from services.app.console_service import (
     AppExportPaidPlanRequiredError,
     ConsoleAppNotFoundError,
@@ -163,17 +160,17 @@ class _CompletionGenerationFake:
     result: dict[str, str] | None = None
     error: Exception | None = None
 
-    def generate(self, **_kwargs: object) -> dict[str, str]:
+    def generate(self, _context: RequestContext, _app: AppRequestContext, **_kwargs: object) -> DebugResponse:
         if self.error is not None:
             raise self.error
         if self.result is None:
             raise AssertionError("the test must configure a completion result or error")
-        return self.result
+        return DebugResponse(output=self.result, preflight_agent_stream=False)
 
 
 @dataclass(frozen=True)
 class _CompletionServices:
-    app_generation: _CompletionGenerationFake
+    console_generation: _CompletionGenerationFake
 
 
 class TestAppApisCases:
@@ -203,16 +200,14 @@ class TestAppApisCases:
             )
             assert payload.query == "hi"
 
-        def test_completion_api_success(
-            self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-        ) -> None:
+        def test_completion_api_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
             generation = _CompletionGenerationFake(result={"text": "ok"})
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
-                lambda: _CompletionServices(app_generation=generation),
+                lambda: _CompletionServices(console_generation=generation),
             )
             monkeypatch.setattr(
                 completion_module.helper,
@@ -221,94 +216,78 @@ class TestAppApisCases:
             )
 
             with (
-                Session(sqlite_engine) as session,
                 app.test_request_context("/", json={"inputs": {}, "model_config": {}, "query": "hi"}),
             ):
                 resp = method(
                     api,
                     CompletionMessagePayload(inputs={}, model_config={}, query="hi"),
-                    session,
-                    _make_account(),
-                    app_model=_make_app(),
+                    _make_request_context(),
+                    AppRequestContext(tenant_id=_APP_APIS_TENANT_ID, app_id="app-1"),
                 )
 
             assert resp == {"result": {"text": "ok"}}
 
-        def test_completion_api_conversation_not_exists(
-            self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-        ) -> None:
+        def test_completion_api_conversation_not_exists(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
-            generation = _CompletionGenerationFake(
-                error=completion_module.services.errors.conversation.ConversationNotExistsError()
-            )
+            generation = _CompletionGenerationFake(error=completion_module.conversation.ConversationNotExistsError())
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
-                lambda: _CompletionServices(app_generation=generation),
+                lambda: _CompletionServices(console_generation=generation),
             )
 
             with (
-                Session(sqlite_engine) as session,
                 app.test_request_context("/", json={"inputs": {}, "model_config": {}, "query": "hi"}),
                 pytest.raises(NotFound),
             ):
                 method(
                     api,
                     CompletionMessagePayload(inputs={}, model_config={}, query="hi"),
-                    session,
-                    _make_account(),
-                    app_model=_make_app(),
+                    _make_request_context(),
+                    AppRequestContext(tenant_id=_APP_APIS_TENANT_ID, app_id="app-1"),
                 )
 
-        def test_completion_api_provider_not_initialized(
-            self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-        ) -> None:
+        def test_completion_api_provider_not_initialized(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
             generation = _CompletionGenerationFake(error=completion_module.ProviderTokenNotInitError("x"))
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
-                lambda: _CompletionServices(app_generation=generation),
+                lambda: _CompletionServices(console_generation=generation),
             )
 
             with (
-                Session(sqlite_engine) as session,
                 app.test_request_context("/", json={"inputs": {}, "model_config": {}, "query": "hi"}),
                 pytest.raises(completion_module.ProviderNotInitializeError),
             ):
                 method(
                     api,
                     CompletionMessagePayload(inputs={}, model_config={}, query="hi"),
-                    session,
-                    _make_account(),
-                    app_model=_make_app(),
+                    _make_request_context(),
+                    AppRequestContext(tenant_id=_APP_APIS_TENANT_ID, app_id="app-1"),
                 )
 
-        def test_completion_api_quota_exceeded(
-            self, app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine
-        ) -> None:
+        def test_completion_api_quota_exceeded(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
             api = completion_module.CompletionMessageApi()
             method = unwrap(api.post)
             generation = _CompletionGenerationFake(error=completion_module.QuotaExceededError())
             monkeypatch.setattr(
                 completion_module,
                 "application_services",
-                lambda: _CompletionServices(app_generation=generation),
+                lambda: _CompletionServices(console_generation=generation),
             )
 
             with (
-                Session(sqlite_engine) as session,
                 app.test_request_context("/", json={"inputs": {}, "model_config": {}, "query": "hi"}),
                 pytest.raises(completion_module.ProviderQuotaExceededError),
             ):
                 method(
                     api,
                     CompletionMessagePayload(inputs={}, model_config={}, query="hi"),
-                    session,
-                    _make_account(),
-                    app_model=_make_app(),
+                    _make_request_context(),
+                    AppRequestContext(tenant_id=_APP_APIS_TENANT_ID, app_id="app-1"),
                 )
 
     class TestOpsTraceEndpoints:
@@ -591,10 +570,6 @@ class TestAppApisCases:
         def test_environment_variable_patch_payload_rejects_ambiguous_mutations(self, payload: dict) -> None:
             with pytest.raises(ValidationError):
                 EnvironmentVariableUpdatePayload.model_validate(payload)
-
-    class TestWrapsEndpoints:
-        def test_get_app_model_context(self):
-            assert hasattr(wraps_module, "get_app_model")
 
     class TestMCPServerEndpoints:
         def test_mcp_server_connection(self):
