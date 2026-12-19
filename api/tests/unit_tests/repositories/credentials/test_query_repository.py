@@ -112,6 +112,7 @@ def test_model_aliases_preserve_visibility_and_tenant_scope(
     assert [record.name for record in records] == ["shared", "legacy", "mine", "team"]
     internal = repository.list_models(workspace_id=tenant, provider=provider, actor_id=None)
     assert {record.id for record in internal} == {row.id for row in rows}
+    assert not repository.list_models(workspace_id=tenant, provider="langgenius/other/openai", actor_id=actor)
 
 
 def test_datasource_hidden_default_and_complete_owner_scope(

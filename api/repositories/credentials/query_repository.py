@@ -8,6 +8,7 @@ from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
 
+from domain.plugins.model_credentials import configured_provider_names
 from enums.credentials import PluginCredentialType
 from libs.datetime_utils import naive_utc_now
 from models.credential_permission import CredentialPermission, CredentialType
@@ -339,13 +340,9 @@ class CredentialQueryRepository(CredentialQuery):
             )
 
     @staticmethod
-    def _model_provider_names(provider: str) -> list[str]:
-        """Accept the short alias only for first-party providers."""
-        names = [provider]
-        provider_id = ModelProviderID(provider)
-        if provider_id.is_langgenius():
-            names.append(provider_id.provider_name if "/" in provider else str(provider_id))
-        return names
+    def _model_provider_names(provider: str) -> tuple[str, ...]:
+        """Resolve shorthand before applying the same owner scope as trusted runtime reads."""
+        return configured_provider_names(provider if "/" in provider else str(ModelProviderID(provider)))
 
     def list_custom_model_credentials(
         self, tenant_id: str, provider: str, model_type: str, model: str

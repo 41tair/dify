@@ -9,9 +9,11 @@ import pytest
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from core.tools.tool_manager import ToolManager
 from services.credentials.query import ToolRuntimeCredential
+from services.credentials.runtime_adapters import load_tool_decryptor
 from services.credentials.tool_cache import ToolProviderCredentialsCache
-from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
+from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime, tool_snapshot_cache
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
@@ -123,7 +125,7 @@ def test_oauth_cache_reuses_only_matching_snapshots_and_invalidates_both_entries
     assert len(decryptions) == 4
 
     # A reader of the old snapshot may finish its cache write after a refresh.
-    runtime._cache(old).set(old_plaintext)
+    tool_snapshot_cache(old.provider, old).set(old_plaintext)
     assert runtime.decrypt(latest) == new_plaintext
     assert len(decryptions) == 6
     assert runtime.decrypt(latest) == new_plaintext
@@ -138,6 +140,22 @@ def test_oauth_cache_reuses_only_matching_snapshots_and_invalidates_both_entries
         legacy.delete()
     assert redis.values == {}
     assert redis.ttls == {}
+
+
+def test_app_runner_reads_the_current_oauth_snapshot_after_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The trusted reader never refreshes OAuth, but must see a concurrent refresh's stored token."""
+    redis = CredentialCacheRedis()
+    monkeypatch.setattr("core.helper.provider_cache.redis_client", redis)
+    monkeypatch.setattr("core.helper.encrypter.decrypt_token", lambda _tenant, value: f"plain:{value}")
+    provider = "org/plugin/provider"
+    monkeypatch.setattr(ToolManager, "_hardcoded_providers", {provider: _controller()})
+    decrypt = load_tool_decryptor("workspace", provider)
+    snapshot = ToolRuntimeCredential(
+        "credential", "workspace", "owner", provider, "oauth2", '{"access_token":"old"}', -1
+    )
+    assert decrypt(snapshot) == {"access_token": "plain:old"}
+    rotated = replace(snapshot, encrypted_credentials='{"access_token":"new"}')
+    assert decrypt(rotated) == {"access_token": "plain:new"}
 
 
 def test_oauth_cache_ignores_a_malformed_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
