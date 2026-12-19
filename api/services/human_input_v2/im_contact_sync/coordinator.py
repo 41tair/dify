@@ -14,9 +14,8 @@ from pydantic import NaiveDatetime
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_v2.im_provider import IMProviderAdapter
 from configs import dify_config
-from core.human_input_v2.im_integration.adapters import IMProviderAdapter
-from core.human_input_v2.im_integration.adapters.entities import DirectoryReadFailure
 from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
 from domain.human_input_v2.entities import IMProvider, IMSyncRemovalReason, IMSyncResultType, IMSyncRunStatus
 from domain.human_input_v2.im_integration import (
@@ -42,6 +41,7 @@ from domain.human_input_v2.im_integration import (
 )
 from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
 from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator
+from domain.human_input_v2.im_provider import DirectoryReadFailure
 from domain.human_input_v2.values import (
     AccountId,
     ContactId,
@@ -62,7 +62,6 @@ from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import CreatorUserRole
 from models.human_input_v2 import HumanInputIMBinding, HumanInputIMChannel, HumanInputIMSyncRun
 from models.model import UploadFile
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.im_integration.mappers import (
     reconciliation_change_to_record,
     sync_result_to_record,
@@ -73,6 +72,7 @@ from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlch
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.identity_contracts import IMIdentity, IMIdentityObservation
+from services.human_input_v2.im_channel_contracts import IMChannel
 from services.human_input_v2.im_contact_sync.errors import IMSyncRunNotFoundError
 from services.human_input_v2.im_credential_codec import IMCredentialError
 

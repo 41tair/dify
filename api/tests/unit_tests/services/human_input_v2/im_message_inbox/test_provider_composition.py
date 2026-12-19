@@ -17,16 +17,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_integration.adapters import (
-    AuthenticatedIMEvent,
-    EventAcceptance,
-    SlackCredentials,
-    WebhookRequest,
-)
-from core.human_input_v2.im_integration.adapters import slack as slack_adapter_module
-from core.human_input_v2.im_integration.adapters.slack import SlackIMProviderAdapter
+from adapters.human_input_v2.im_provider import slack as slack_adapter_module
+from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
 from core.human_input_v2.im_message_inbox import IMInboxRecordId
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import SlackCredentials
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent, EventAcceptance, WebhookRequest
 from domain.human_input_v2.values import IMChannelId
 from models.human_input_v2 import IMMessageEvent
 from services.human_input_v2.im_message_inbox.sink import IMMessageInboxSink

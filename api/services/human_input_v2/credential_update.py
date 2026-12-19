@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal
 
-from core.human_input_v2.im_integration.adapters.credentials import (
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import (
     DingTalkCredentials,
     FeishuCredentials,
     IMProviderCredentials,
@@ -13,7 +14,6 @@ from core.human_input_v2.im_integration.adapters.credentials import (
     SlackCredentials,
     WeComCredentials,
 )
-from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.values import NormalizedEmail
 from services.human_input_v2.errors import ReplacementRequiredError
 

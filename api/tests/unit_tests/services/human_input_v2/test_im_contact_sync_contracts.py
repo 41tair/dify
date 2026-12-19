@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TypeAliasType, get_args, get_origin, get_type_hints
 
-from core.human_input_v2.im_integration.adapters import IMProviderAdapter
+from adapters.human_input_v2.im_provider import IMProviderAdapter
 from services.human_input_v2.im_contact_sync import composition, coordinator
 
 

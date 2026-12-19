@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.console.human_input_v2 import contact as human_input
 from controllers.console.human_input_v2.contact import WorkspaceContactIMBindingsApi
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import HumanInputContactType, IMBindingScope, IMProvider
 from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
 from domain.human_input_v2.values import (
@@ -43,9 +44,7 @@ from models.human_input_v2 import (
     HumanInputIMBindingWorkspaceOverride,
     HumanInputPlatformContactWorkspaceEntry,
 )
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.contact_transactions import SQLAlchemyContactTransactions
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_contact_repository import (
     SQLAlchemyContactIMBindingRepository,
     SQLAlchemyContactRepository,
@@ -61,6 +60,7 @@ from services.human_input_v2.contact_contracts import (
 )
 from services.human_input_v2.contact_service import ContactManagementService
 from services.human_input_v2.identity_contracts import IMIdentityObservation
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.im_contact_sync.binding_service import ContactIMBindingService
 
 _NOW = datetime(2026, 8, 11, 8)

@@ -6,7 +6,6 @@ from contextlib import contextmanager
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.human_input_v2.values import DirectoryScope
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.sqlalchemy_contact_repository import (
     SQLAlchemyContactIMBindingRepository,
     SQLAlchemyContactRepository,
@@ -14,6 +13,7 @@ from repositories.human_input_v2.sqlalchemy_contact_repository import (
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 from services.human_input_v2.contact_contracts import ChannelBindings, ContactStores
+from services.human_input_v2.im_channel_contracts import IMChannel
 
 type ChannelResolver = Callable[[Session, DirectoryScope], IMChannel | None]
 

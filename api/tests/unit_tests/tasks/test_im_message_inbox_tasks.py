@@ -7,10 +7,10 @@ from celery.exceptions import Retry
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
-from core.human_input_v2.im_integration.adapters import AuthenticatedIMEvent, IMEventIngressKind
 from core.human_input_v2.im_message_inbox import IMInboxRecord, IMInboxRecordId
 from dify_app import DifyApp
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent, IMEventIngressKind
 from domain.human_input_v2.values import IMChannelId
 from services.human_input_v2.im_message_inbox.processor import IMInboxProcessor
 from services.human_input_v2.im_message_inbox.storage import IMInboxStorage

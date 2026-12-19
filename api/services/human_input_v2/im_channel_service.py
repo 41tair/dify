@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import secrets
-from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import override
+from dataclasses import dataclass
 from urllib.parse import quote
 
 from pydantic import NaiveDatetime
-from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
-from configs import dify_config
-from configs.deploy import IMEventTransportMode
-from core.human_input_v2.im_integration.adapters.credentials import (
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.credential_test import (
+    CredentialTestFailure,
+    CredentialTestRejectedError,
+    CredentialTestSuccess,
+)
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import (
     DingTalkCredentials,
     FeishuCredentials,
     IMProviderCredentials,
@@ -24,31 +26,9 @@ from core.human_input_v2.im_integration.adapters.credentials import (
     SlackCredentials,
     WeComCredentials,
 )
-from core.human_input_v2.im_integration.adapters.entities import (
-    CredentialTestFailure,
-    CredentialTestRejectedError,
-    CredentialTestSuccess,
-)
-from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
-from domain.human_input_v2.entities import IMProvider
-from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
+from domain.human_input_v2.values import IMChannelId
 from libs.datetime_utils import naive_utc_now
-from libs.key_providers.base import BaseKeyProvider
 from libs.uuid_utils import uuidv7
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelAlreadyConfiguredError,
-    IMChannelReader,
-    IMChannelStatus,
-    IMChannelWriter,
-    StaleIMChannelWriteError,
-    WebhookId,
-)
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
-    WorkspaceIMChannelReader,
-    WorkspaceIMChannelWriter,
-)
 from services.human_input_v2.credential_update import (
     IMCredentialsUpdate,
     merge_im_credentials,
@@ -59,8 +39,17 @@ from services.human_input_v2.errors import (
     ProviderConfigurationUpdatedError,
     ReplacementRequiredError,
 )
+from services.human_input_v2.im_channel_contracts import (
+    IMChannel,
+    IMChannelAlreadyConfiguredError,
+    IMChannelDetailView,
+    IMChannelStatus,
+    IMChannelStore,
+    IMChannelView,
+    StaleIMChannelWriteError,
+    WebhookId,
+)
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
-from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 
 _AVAILABLE_PROVIDERS = (
     IMProvider.SLACK,
@@ -74,10 +63,10 @@ _INITIAL_CONFIG_VERSION = 1
 _IM_CALLBACK_PATH = "/callbacks/human-input/v2/im"
 
 
-def _generate_im_provider_webhook_url(webhook_id: WebhookId) -> str:
+def im_provider_webhook_url(trigger_url: str, webhook_id: WebhookId) -> str:
     """Build a Human Input callback URL from the current public Trigger base URL."""
 
-    base_url = URL(dify_config.TRIGGER_URL)
+    base_url = URL(trigger_url)
     escaped_webhook_id = quote(str(webhook_id), safe="")
     callback_path = f"{base_url.raw_path.rstrip('/')}{_IM_CALLBACK_PATH}/{escaped_webhook_id}"
     return str(base_url.with_path(callback_path, encoded=True).with_query(None).with_fragment(None))
@@ -103,53 +92,21 @@ class _PreparedIMChannelConfiguration:
         object.__setattr__(self, "provider_tenant_id", provider_tenant_id)
 
 
-@dataclass(frozen=True, slots=True)
-class IMChannelView:
-    """Immutable credential-free projection returned to management callers.
-
-    Persisted ``IMChannel`` values contain protected credentials and routing
-    metadata, so only ``IMChannelService._to_view`` may expose their safe facts.
-    """
-
-    id: IMChannelId
-    created_at: NaiveDatetime
-    updated_at: NaiveDatetime
-    provider: IMProvider
-    status: IMChannelStatus
-    status_reason: str | None
-    app_identifier: str
-    webhook_url: str | None
-    config_version: int
-
-
-@dataclass(frozen=True, slots=True)
-class IMChannelDetailView:
-    summary: IMChannelView
-    credentials: IMProviderCredentials = field(repr=False)
-
-
-class IMChannelService(ABC):
+class IMChannelService:
     """Shared IM Channel management implementation bound to one owner."""
 
     def __init__(
         self,
-        session_factory: sessionmaker[Session],
+        store: IMChannelStore,
         credential_codec: IMCredentialCodec,
-        event_transport_mode: IMEventTransportMode,
+        check_credentials: Callable[[IMProviderCredentials], CredentialTestSuccess | CredentialTestFailure],
+        webhook_url: Callable[[WebhookId], str] | None,
     ) -> None:
-        self._session_factory = session_factory
+        """Bind persistence and credential checks to one owner. Stream mode supplies no webhook builder."""
+        self._store = store
         self._credential_codec = credential_codec
-        self._event_transport_mode = event_transport_mode
-
-    @abstractmethod
-    def _new_reader(self, session: Session) -> IMChannelReader:
-        """Bind a caller-owned Session to this service's owner."""
-        ...
-
-    @abstractmethod
-    def _new_writer(self, session: Session) -> IMChannelWriter:
-        """Bind writes and audit metadata to this service's owner context."""
-        ...
+        self._check_credentials = check_credentials
+        self._webhook_url = webhook_url
 
     def available_providers(self) -> tuple[IMProvider, ...]:
         """Return provider discriminators accepted by complete credentials."""
@@ -159,7 +116,7 @@ class IMChannelService(ABC):
     def get_current(self) -> IMChannelView | None:
         """Read the current owner-bound Channel without Provider I/O."""
 
-        current = self._read_current()
+        current = self._store.get()
         return self._to_view(current) if current is not None else None
 
     def get(self, channel_id: IMChannelId) -> IMChannelView:
@@ -194,14 +151,14 @@ class IMChannelService(ABC):
     def create(self, credentials: IMProviderCredentials) -> IMChannelView:
         """Validate and persist the first Channel after an owner-slot precheck."""
 
-        if self._read_current() is not None:
+        if self._store.get() is not None:
             raise ChannelAlreadyConfiguredError("IM channel is already configured")
 
         prepared = self._prepare_configuration(credentials)
         now = self._now()
         channel = self._new_channel(prepared, now)
         try:
-            persisted = self._write(lambda writer: writer.create(channel))
+            persisted = self._store.write(lambda writer: writer.create(channel))
         except IMChannelAlreadyConfiguredError:
             raise ChannelAlreadyConfiguredError("IM channel is already configured") from None
         return self._to_view(persisted)
@@ -237,7 +194,7 @@ class IMChannelService(ABC):
             status_reason=None,
         )
         try:
-            persisted = self._write(lambda writer: writer.update(updated, expected_config_version))
+            persisted = self._store.write(lambda writer: writer.update(updated, expected_config_version))
         except StaleIMChannelWriteError:
             raise ProviderConfigurationUpdatedError("IM configuration was updated") from None
         return self._to_view(persisted)
@@ -278,7 +235,9 @@ class IMChannelService(ABC):
         now = self._now()
         replacement = self._new_channel(prepared, now)
         try:
-            persisted = self._write(lambda writer: writer.replace(current.id, expected_config_version, replacement))
+            persisted = self._store.write(
+                lambda writer: writer.replace(current.id, expected_config_version, replacement)
+            )
         except StaleIMChannelWriteError:
             raise ProviderConfigurationUpdatedError("IM configuration was updated") from None
         return self._to_view(persisted)
@@ -293,7 +252,7 @@ class IMChannelService(ABC):
         current = self._load_addressed(channel_id)
         self._require_current_version(current, expected_config_version)
         try:
-            self._write(lambda writer: writer.delete(current.id, expected_config_version))
+            self._store.write(lambda writer: writer.delete(current.id, expected_config_version))
         except StaleIMChannelWriteError:
             raise ProviderConfigurationUpdatedError("IM configuration was updated") from None
         return current.id
@@ -319,13 +278,8 @@ class IMChannelService(ABC):
         self,
         credentials: IMProviderCredentials,
     ) -> CredentialTestSuccess:
-        """Test resolved credentials and close the adapter; provider errors propagate unchanged to the API."""
-        adapter = build_im_provider_adapter(credentials)
-        try:
-            tested = adapter.test_credentials()
-        finally:
-            adapter.close()
-
+        """Check resolved credentials outside persistence and reject mismatched provider results."""
+        tested = self._check_credentials(credentials)
         if isinstance(tested, CredentialTestFailure):
             raise CredentialTestRejectedError(tested)
         if tested.provider is not credentials.provider:
@@ -350,8 +304,8 @@ class IMChannelService(ABC):
 
     def _to_view(self, channel: IMChannel) -> IMChannelView:
         webhook_url = (
-            _generate_im_provider_webhook_url(channel.webhook_id)
-            if self._event_transport_mode is IMEventTransportMode.WEBHOOK and channel.provider.supports_webhook()
+            self._webhook_url(channel.webhook_id)
+            if self._webhook_url is not None and channel.provider.supports_webhook()
             else None
         )
         return IMChannelView(
@@ -366,12 +320,8 @@ class IMChannelService(ABC):
             config_version=channel.config_version,
         )
 
-    def _read_current(self) -> IMChannel | None:
-        with self._session_factory() as session:
-            return self._new_reader(session).get()
-
     def _load_addressed(self, channel_id: IMChannelId) -> IMChannel:
-        current = self._read_current()
+        current = self._store.get()
         if current is None or current.id != channel_id:
             raise ChannelNotFoundError("IM channel was not found")
         return current
@@ -380,12 +330,6 @@ class IMChannelService(ABC):
     def _require_current_version(channel: IMChannel, expected_config_version: int) -> None:
         if channel.config_version != expected_config_version:
             raise ProviderConfigurationUpdatedError("IM configuration was updated")
-
-    def _write[T](self, mutation: Callable[[IMChannelWriter], T]) -> T:
-        with self._session_factory() as session:
-            with session.begin():
-                persisted = mutation(self._new_writer(session))
-            return persisted
 
     def _new_channel(
         self,
@@ -417,33 +361,3 @@ class IMChannelService(ABC):
     @staticmethod
     def _new_webhook_id() -> WebhookId:
         return WebhookId(secrets.token_urlsafe(24))
-
-
-class WorkspaceIMChannelService(IMChannelService):
-    """IM Channel management bound to one trusted Workspace and Account."""
-
-    def __init__(
-        self,
-        session_factory: sessionmaker[Session],
-        tenant_id: TenantId,
-        account_id: AccountId,
-        key_provider: BaseKeyProvider,
-    ) -> None:
-        super().__init__(
-            session_factory,
-            IMCredentialCodec(TenantBoundCredentialCipher(key_provider, str(tenant_id))),
-            dify_config.HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE,
-        )
-        self._tenant_id = tenant_id
-        self._account_id = account_id
-
-    @override
-    def _new_reader(self, session: Session) -> IMChannelReader:
-        return WorkspaceIMChannelReader(session, self._tenant_id)
-
-    @override
-    def _new_writer(self, session: Session) -> IMChannelWriter:
-        return WorkspaceIMChannelWriter(session, self._tenant_id, self._account_id)
-
-
-__all__ = ["IMChannelService", "IMChannelView", "WorkspaceIMChannelService"]

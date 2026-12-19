@@ -16,13 +16,21 @@ from slack_sdk.signature import SignatureVerifier
 from slack_sdk.socket_mode.request import SocketModeRequest
 from slack_sdk.web import WebClient
 
+from adapters.human_input_v2.im_provider import slack as slack_module
+from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
 from core.human_input import ButtonStyle
-from core.human_input_v2.im_integration.adapters import (
-    AuthenticatedIMEvent,
-    CorrelationToken,
+from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
     CredentialTestSuccess,
+)
+from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import SlackCredentials
+from domain.human_input_v2.im_provider import (
+    AuthenticatedIMEvent,
+    CorrelationToken,
     Directory,
     DynamicCardMessagingError,
     EventAcceptance,
@@ -32,22 +40,16 @@ from core.human_input_v2.im_integration.adapters import (
     IMStreamStartError,
     MessageAccepted,
     MessageSendingError,
-    SlackCredentials,
     StaticCardIntent,
     UnrecognizedIMEvent,
     WebhookRequest,
 )
-from core.human_input_v2.im_integration.adapters import slack as slack_module
-from core.human_input_v2.im_integration.adapters.slack import SlackIMProviderAdapter
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
-from domain.human_input_v2.directory import ProviderUserId
-from domain.human_input_v2.entities import IMProvider
 
 _SLACK_DIRECTORY_REFERENCE_PAGE_SIZE = 1
 _MINIMUM_EXPECTED_SLACK_DIRECTORY_USERS = 2
 _RAW_JSON_EXTRA_PLACEHOLDER = "__raw_json_extra_placeholder__"
 _RECEIVED_AT = datetime(2026, 8, 11, 12, 0, 0)
-_FIXTURE_DIRECTORY = Path(__file__).resolve().parents[5] / "unit_tests/core/human_input_v2/im_provider/fixtures"
+_FIXTURE_DIRECTORY = Path(__file__).resolve().parents[5] / "unit_tests/adapters/human_input_v2/im_provider/fixtures"
 
 
 class _RecordingConsumer:

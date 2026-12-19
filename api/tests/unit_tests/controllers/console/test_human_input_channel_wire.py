@@ -13,13 +13,14 @@ from controllers.console import bp as console_bp
 from controllers.console.human_input_v2 import channel as channel_controller
 from controllers.console.human_input_v2.config_version import encode_im_config_version
 from controllers.console.wraps import _is_setup_completed
-from core.human_input_v2.im_integration.adapters.entities import (
+from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
     CredentialTestRejectedError,
 )
 from domain.human_input_v2.values import IMChannelId
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from libs.login import AccountWithTenant
 from models.account import Account, AccountStatus, TenantAccountRole
 from services.human_input_v2.errors import (
@@ -30,6 +31,7 @@ from services.human_input_v2.errors import (
     ProviderFailureKind,
     ReplacementRequiredError,
 )
+from services.human_input_v2.workspace_channels import WorkspaceChannels
 
 _CHANNEL_ID = "00000000-0000-0000-0000-000000000001"
 _BASE_PATH = "/console/api/workspaces/current/human-input/v2"
@@ -54,6 +56,13 @@ _SLACK_CREDENTIALS = {
     "bot_token": "xoxb-bot-token",
     "app_token": "xapp-app-token",
 }
+
+
+@pytest.fixture
+def channels(application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> WorkspaceChannels:
+    """Expose the real channel selector with test-specific provider and store boundaries."""
+    monkeypatch.setattr(channel_controller, "application_services", lambda: application_service_graph)
+    return application_service_graph.human_input_channels
 
 
 @pytest.fixture(scope="module")
@@ -100,16 +109,7 @@ def test_legacy_management_paths_are_route_level_not_found(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     build_calls: list[str] = []
-    monkeypatch.setattr(
-        channel_controller,
-        "build_human_input_email_channel_management_service",
-        lambda: build_calls.append("email"),
-    )
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        lambda: build_calls.append("im"),
-    )
+    monkeypatch.setattr(channel_controller, "application_services", lambda: build_calls.append("channels"))
 
     client = wire_app.test_client()
     responses = [
@@ -129,6 +129,7 @@ def test_legacy_management_paths_are_route_level_not_found(
     ],
 )
 def test_im_update_conflicts_have_stable_wire_codes(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
@@ -138,11 +139,7 @@ def test_im_update_conflicts_have_stable_wire_codes(
         def update(self, *_args: object) -> Never:
             raise error
 
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        lambda *_args: IMOwner(),
-    )
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     response = wire_app.test_client().put(
         f"{_BASE_PATH}/channels/im/{_CHANNEL_ID}",
@@ -167,6 +164,7 @@ def test_im_update_conflicts_have_stable_wire_codes(
 
 
 def test_kind_mismatch_is_a_detail_free_wire_not_found(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -174,11 +172,7 @@ def test_kind_mismatch_is_a_detail_free_wire_not_found(
         def get(self, *_args: object) -> Never:
             raise ChannelNotFoundError("the channel belongs to another kind and scope")
 
-    monkeypatch.setattr(
-        channel_controller,
-        "build_human_input_email_channel_management_service",
-        EmailOwner,
-    )
+    monkeypatch.setattr(channels, "email", EmailOwner())
 
     response = wire_app.test_client().get(f"{_BASE_PATH}/channels/email/{_CHANNEL_ID}")
 
@@ -190,6 +184,7 @@ def test_kind_mismatch_is_a_detail_free_wire_not_found(
 
 
 def test_existing_im_create_is_a_generic_conflict_without_a_third_code(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -197,11 +192,7 @@ def test_existing_im_create_is_a_generic_conflict_without_a_third_code(
         def create(self, *_args: object) -> Never:
             raise ChannelAlreadyConfiguredError("persistence-conflict-detail")
 
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        lambda *_args: IMOwner(),
-    )
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     response = wire_app.test_client().post(
         f"{_BASE_PATH}/channels/im",
@@ -217,6 +208,7 @@ def test_existing_im_create_is_a_generic_conflict_without_a_third_code(
 
 
 def test_unexpected_candidate_failure_is_a_detail_free_wire_internal_error(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -226,11 +218,7 @@ def test_unexpected_candidate_failure_is_a_detail_free_wire_internal_error(
         def test(self, *_args: object) -> Never:
             raise service_error
 
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        lambda *_args: IMOwner(),
-    )
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     response = wire_app.test_client().post(
         f"{_BASE_PATH}/channels/im/test",
@@ -249,6 +237,7 @@ def test_unexpected_candidate_failure_is_a_detail_free_wire_internal_error(
     [ProviderFailureKind.INVALID_CREDENTIALS, ProviderFailureKind.CONNECTION_FAILURE],
 )
 def test_candidate_provider_failures_are_credential_free_test_outcomes(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     failure_kind: ProviderFailureKind,
@@ -257,11 +246,7 @@ def test_candidate_provider_failures_are_credential_free_test_outcomes(
         def test(self, *_args: object) -> Never:
             raise ChannelProviderError(failure_kind, f"Safe {failure_kind.value} description.")
 
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        lambda *_args: IMOwner(),
-    )
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     response = wire_app.test_client().post(
         f"{_BASE_PATH}/channels/im/test",
@@ -280,7 +265,11 @@ def test_candidate_provider_failures_are_credential_free_test_outcomes(
 @pytest.mark.parametrize("operation", ["test", "saved_test", "create", "update", "replacement"])
 @pytest.mark.parametrize("request_id", [None, "9592fb05-8aaa-4210-a062-a51cb6198185"])
 def test_adapter_error_diagnostics_reach_the_final_api_response(
-    wire_app: Flask, monkeypatch: pytest.MonkeyPatch, operation: str, request_id: str | None
+    channels: WorkspaceChannels,
+    wire_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    request_id: str | None,
 ) -> None:
     error = CredentialTestRejectedError(
         CredentialTestFailure(
@@ -301,7 +290,7 @@ def test_adapter_error_diagnostics_reach_the_final_api_response(
         update = test
         replace = test
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: IMOwner())
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
     paths = {
         "test": ("POST", "/test"),
         "saved_test": ("POST", f"/{_CHANNEL_ID}/test"),
@@ -370,7 +359,7 @@ def test_community_rejects_email_management_before_authentication_and_dispatch(
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", authenticated)
     monkeypatch.setattr("libs.login._resolve_current_user", unexpected_authentication)
-    monkeypatch.setattr(channel_controller, "build_human_input_email_channel_management_service", unexpected_service)
+    monkeypatch.setattr(channel_controller, "application_services", unexpected_service)
 
     response = wire_app.test_client().open(path, method=method, json={"unexpected": "invalid-candidate"})
 
@@ -380,14 +369,14 @@ def test_community_rejects_email_management_before_authentication_and_dispatch(
 @pytest.mark.parametrize("path", ["channel-providers", "channels"])
 @pytest.mark.parametrize("mail_type", [None, "resend"])
 def test_community_discovery_exposes_only_im_channels(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     path: str,
     mail_type: str | None,
 ) -> None:
     from domain.human_input_v2.entities import IMProvider
-    from repositories.human_input_v2.im_channel_repository import IMChannelStatus
-    from services.human_input_v2.im_channel_service import IMChannelView
+    from services.human_input_v2.im_channel_contracts import IMChannelStatus, IMChannelView
 
     im_channel = IMChannelView(
         id=IMChannelId(_CHANNEL_ID),
@@ -413,10 +402,9 @@ def test_community_discovery_exposes_only_im_channels(
 
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
     monkeypatch.setattr(dify_config, "MAIL_TYPE", mail_type)
-    monkeypatch.setattr(
-        channel_controller, "build_human_input_email_channel_management_service", unexpected_email_owner
-    )
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: IMOwner())
+    monkeypatch.setattr(channels.email, "available_providers", unexpected_email_owner)
+    monkeypatch.setattr(channels.email, "get_current", unexpected_email_owner)
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     response = wire_app.test_client().get(f"{_BASE_PATH}/{path}")
 
@@ -427,8 +415,8 @@ def test_community_discovery_exposes_only_im_channels(
             "im_providers": [{"provider": "feishu", "connection_mode": "custom_app"}],
         }
     else:
-        channels = response.get_json()["channels"]
-        assert [(channel["kind"], channel["id"]) for channel in channels] == [("im", _CHANNEL_ID)]
+        listed = response.get_json()["channels"]
+        assert [(channel["kind"], channel["id"]) for channel in listed] == [("im", _CHANNEL_ID)]
 
 
 @pytest.mark.parametrize(("method", "path"), _CANONICAL_REQUESTS)
@@ -447,12 +435,7 @@ def test_enterprise_rejects_every_canonical_path_before_auth_dto_and_service(
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.ENTERPRISE)
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", False)
     monkeypatch.setattr("libs.login._resolve_current_user", unexpected_authentication)
-    monkeypatch.setattr(
-        channel_controller,
-        "build_human_input_email_channel_management_service",
-        unexpected_service,
-    )
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", unexpected_service)
+    monkeypatch.setattr(channel_controller, "application_services", unexpected_service)
 
     response = wire_app.test_client().open(path, method=method, json={"event_transport_mode": "STREAM"})
 
@@ -476,11 +459,11 @@ def test_workspace_editions_continue_to_the_existing_authentication_stack(
 
 @pytest.mark.parametrize("kind", ["im", "email"])
 def test_saved_connection_test_accepts_retention_without_saving(
-    wire_app: Flask, monkeypatch: pytest.MonkeyPatch, kind: str
+    channels: WorkspaceChannels, wire_app: Flask, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     from controllers.console.human_input_v2.config_version import encode_email_config_version
+    from domain.human_input_v2.email_channel import EmailConfigurationSnapshot
     from domain.human_input_v2.values import EmailProviderId
-    from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
     tested: list[object] = []
 
@@ -488,8 +471,8 @@ def test_saved_connection_test_accepts_retention_without_saving(
         def test_saved(self, *args: object) -> None:
             tested.append(args[-1])
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: Owner())
-    monkeypatch.setattr(channel_controller, "build_human_input_email_channel_management_service", Owner)
+    monkeypatch.setattr(channels, "im", lambda *_args: Owner())
+    monkeypatch.setattr(channels, "email", Owner())
     credentials = (
         {name: value if name == "provider" else {"type": "unchanged"} for name, value in _SLACK_CREDENTIALS.items()}
         if kind == "im"
@@ -532,6 +515,7 @@ def test_saved_connection_test_accepts_retention_without_saving(
     ],
 )
 def test_saved_connection_test_translates_failures_safely(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
@@ -540,15 +524,15 @@ def test_saved_connection_test_translates_failures_safely(
     expected_code: str | None,
 ) -> None:
     from controllers.console.human_input_v2.config_version import encode_email_config_version
+    from domain.human_input_v2.email_channel import EmailConfigurationSnapshot
     from domain.human_input_v2.values import EmailProviderId
-    from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
     class Owner:
         def test_saved(self, *_args: object) -> Never:
             raise failure
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: Owner())
-    monkeypatch.setattr(channel_controller, "build_human_input_email_channel_management_service", Owner)
+    monkeypatch.setattr(channels, "im", lambda *_args: Owner())
+    monkeypatch.setattr(channels, "email", Owner())
     credentials = (
         _SLACK_CREDENTIALS
         if kind == "im"
@@ -584,15 +568,15 @@ def test_saved_connection_test_translates_failures_safely(
 
 
 def test_im_detail_returns_identifiers_and_redacted_secret_states(
+    channels: WorkspaceChannels,
     wire_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from datetime import datetime
 
-    from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials
     from domain.human_input_v2.entities import IMProvider
-    from repositories.human_input_v2.im_channel_repository import IMChannelStatus
-    from services.human_input_v2.im_channel_service import IMChannelDetailView, IMChannelView
+    from domain.human_input_v2.im_credentials import FeishuCredentials
+    from services.human_input_v2.im_channel_contracts import IMChannelDetailView, IMChannelStatus, IMChannelView
 
     view = IMChannelView(
         id=IMChannelId(_CHANNEL_ID),
@@ -619,7 +603,7 @@ def test_im_detail_returns_identifiers_and_redacted_secret_states(
                 ),
             )
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: Owner())
+    monkeypatch.setattr(channels, "im", lambda *_args: Owner())
     response = wire_app.test_client().get(f"{_BASE_PATH}/channels/im/{_CHANNEL_ID}")
 
     assert response.status_code == 200
@@ -635,13 +619,13 @@ def test_im_detail_returns_identifiers_and_redacted_secret_states(
 
 
 def test_saved_im_test_rejects_provider_mismatch_as_bad_request(
-    wire_app: Flask, monkeypatch: pytest.MonkeyPatch
+    channels: WorkspaceChannels, wire_app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Owner:
         def test_saved(self, *_args: object) -> Never:
             raise ReplacementRequiredError("private-provider-mismatch")
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: Owner())
+    monkeypatch.setattr(channels, "im", lambda *_args: Owner())
     response = wire_app.test_client().post(
         f"{_BASE_PATH}/channels/im/{_CHANNEL_ID}/test",
         json={
@@ -665,11 +649,16 @@ def test_saved_im_test_rejects_provider_mismatch_as_bad_request(
 @pytest.mark.parametrize("saved", [False, True])
 @pytest.mark.parametrize("request_id", ["DT-Request:ABC/42", "  vendor\nrequest\x00  ", None])
 def test_provider_diagnostics_are_structured_test_results(
-    wire_app: Flask, monkeypatch: pytest.MonkeyPatch, kind: str, saved: bool, request_id: str | None
+    channels: WorkspaceChannels,
+    wire_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    saved: bool,
+    request_id: str | None,
 ) -> None:
     from controllers.console.human_input_v2.config_version import encode_email_config_version
+    from domain.human_input_v2.email_channel import EmailConfigurationSnapshot
     from domain.human_input_v2.values import EmailProviderId
-    from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
     failure = ChannelProviderError(
         ProviderFailureKind.CONNECTION_FAILURE,
@@ -686,8 +675,8 @@ def test_provider_diagnostics_are_structured_test_results(
         def test_saved(self, *_args: object) -> Never:
             raise failure
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: Owner())
-    monkeypatch.setattr(channel_controller, "build_human_input_email_channel_management_service", Owner)
+    monkeypatch.setattr(channels, "im", lambda *_args: Owner())
+    monkeypatch.setattr(channels, "email", Owner())
     credentials = _SLACK_CREDENTIALS if kind == "im" else {"provider": "resend", "api_key": "fake-secret"}
     body: dict[str, object] = {"credentials": credentials}
     if kind == "email":
@@ -716,7 +705,11 @@ def test_provider_diagnostics_are_structured_test_results(
 @pytest.mark.parametrize("operation", ["create", "update", "replace"])
 @pytest.mark.parametrize("request_id", ["DT-Request:ABC/42", "  vendor\nrequest\x00  ", None])
 def test_im_mutation_errors_expose_original_provider_diagnostics(
-    wire_app: Flask, monkeypatch: pytest.MonkeyPatch, operation: str, request_id: str | None
+    channels: WorkspaceChannels,
+    wire_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    request_id: str | None,
 ) -> None:
     failure = ChannelProviderError(
         ProviderFailureKind.CONNECTION_FAILURE,
@@ -735,7 +728,7 @@ def test_im_mutation_errors_expose_original_provider_diagnostics(
         def replace(self, *_args: object) -> Never:
             raise failure
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", lambda *_args: Owner())
+    monkeypatch.setattr(channels, "im", lambda *_args: Owner())
     body: dict[str, object] = {"credentials": _SLACK_CREDENTIALS}
     path = f"{_BASE_PATH}/channels/im"
     if operation != "create":

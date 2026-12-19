@@ -62,12 +62,12 @@ def make_form_node(*recipients: Contact | DynamicEmail | Initiator | OnetimeEmai
 
 
 def add_slack_channel(context: FormRuntimeContext) -> None:
+    from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
     from domain.human_input_v2.values import IMChannelId
     from libs.datetime_utils import naive_utc_now
     from models.human_input_v2 import IMIdentityRawPayload
-    from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-    from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
     from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+    from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 
     now = naive_utc_now()
     channel_id = IMChannelId(str(uuid4()))

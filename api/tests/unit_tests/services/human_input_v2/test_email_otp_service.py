@@ -557,9 +557,9 @@ def test_redis_verification_outage_is_audited_without_logging_its_command(
 
 
 def test_deleted_tenant_email_channel_does_not_block_deployment_otp(context: Context) -> None:
+    from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
     from domain.human_input_v2.entities import EmailProviderType
     from models.human_input_v2 import HumanInputEmailProvider
-    from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 
     with context.sessions.begin() as session:
         channel = HumanInputEmailProvider(

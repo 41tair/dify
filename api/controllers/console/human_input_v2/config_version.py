@@ -6,9 +6,9 @@ import base64
 import json
 from typing import Literal
 
+from domain.human_input_v2.email_channel import EmailConfigurationSnapshot
 from domain.human_input_v2.entities import ChannelKind
 from domain.human_input_v2.values import EmailProviderId, IMChannelId
-from repositories.human_input_v2.email_channel import EmailConfigurationSnapshot
 
 _FORMAT_VERSION = 1
 type _ConfigVersionChannel = Literal[

@@ -6,13 +6,13 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session
 
+from adapters.human_input_v2.email_credential_codec import load_email_credentials
+from adapters.human_input_v2.resend_channel import ResendProviderGateway
+from domain.human_input_v2.email_channel import EmailChannelConfiguration, ResendCandidate
 from domain.human_input_v2.values import TenantId
 from extensions.ext_mail import mail
-from repositories.human_input_v2.email_channel.entities import EmailChannelConfiguration, ResendCandidate
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
 from services.feature_service import FeatureService
-from services.human_input_v2.email_credential_codec import load_email_credentials
-from services.human_input_v2.resend_channel import ResendProviderGateway
 
 
 class EmailClient(Protocol):

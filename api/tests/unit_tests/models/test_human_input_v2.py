@@ -6,6 +6,7 @@ import pytest
 from pydantic import BaseModel, JsonValue, ValidationError
 from sqlalchemy.dialects import postgresql
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from models.human_input_v2 import (
     HumanInputAuditEvent,
     HumanInputIMReconciliationChange,
@@ -13,7 +14,6 @@ from models.human_input_v2 import (
     HumanInputRecipient,
 )
 from models.types import FrozenPydanticModelColumn
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 
 
 @pytest.mark.parametrize(

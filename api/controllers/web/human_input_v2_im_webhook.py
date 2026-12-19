@@ -6,10 +6,10 @@ from flask import Blueprint, Response, request
 from pydantic import BaseModel, Field, ValidationError
 
 from configs import dify_config
-from core.human_input_v2.im_integration.adapters.entities import WebhookRequest
+from domain.human_input_v2.im_provider import WebhookRequest
 from libs.datetime_utils import naive_utc_now
 from libs.helper import extract_remote_ip
-from repositories.human_input_v2.im_channel_repository import WebhookId
+from services.human_input_v2.im_channel_contracts import WebhookId
 from services.human_input_v2.im_webhook_runtime import build_im_webhook_ingress_service
 
 bp = Blueprint("im_provider_webhook", __name__, url_prefix="/callbacks/human-input/v2/im")

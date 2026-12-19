@@ -7,28 +7,28 @@ from dataclasses import replace
 from typing import Protocol
 
 from pydantic import NaiveDatetime
-from sqlalchemy.orm import Session
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.email_channel import (
+    EmailChannelConfiguration,
+    EmailChannelView,
+    EmailConfigurationSnapshot,
+    ResendCandidate,
+    ResendCredentials,
+)
 from domain.human_input_v2.entities import EmailProviderType
 from domain.human_input_v2.values import AccountId, EmailProviderId, TenantId, WorkspaceScope
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
-from repositories.human_input_v2.email_channel import (
+from services.human_input_v2.credential_update import ResendChannelUpdate, updated_value
+from services.human_input_v2.email_channel_contracts import (
     CreateEmailConfigurationStatus,
     DeleteEmailConfigurationStatus,
-    EmailChannelConfiguration,
     EmailChannelRepository,
-    EmailChannelView,
-    EmailConfigurationSnapshot,
     EmailProviderOperationError,
     EmailProviderValidationError,
-    ResendCandidate,
     UpdateEmailConfigurationStatus,
 )
-from repositories.human_input_v2.email_channel.entities import ResendCredentials
-from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
-from services.human_input_v2.credential_update import ResendChannelUpdate, updated_value
-from services.human_input_v2.email_credential_codec import load_email_credentials, seal_email_credentials
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
@@ -57,13 +57,16 @@ class HumanInputEmailChannelManagementService:
         self,
         provider_gateway: _ResendProviderGateway,
         *,
-        session_factory: Callable[[], Session],
-        repository_factory: Callable[[Session], EmailChannelRepository] = SQLAlchemyEmailChannelRepository,
+        repository: EmailChannelRepository,
+        seal: Callable[[TenantId, ResendCredentials], ChannelEncryptedCredentials],
+        load: Callable[[TenantId, ChannelEncryptedCredentials], ResendCredentials],
         clock: Callable[[], NaiveDatetime] = naive_utc_now,
         id_factory: Callable[[], str] = lambda: str(uuidv7()),
     ) -> None:
-        self._repositories = repository_factory
-        self._sessions = session_factory
+        """Inject tenant-scoped storage and credential protection. Construction performs no I/O."""
+        self._repository = repository
+        self._seal = seal
+        self._load = load
         self._provider_gateway = provider_gateway
         self._clock = clock
         self._id_factory = id_factory
@@ -72,7 +75,7 @@ class HumanInputEmailChannelManagementService:
         return (EmailProviderType.RESEND,)
 
     def get_current(self, scope: WorkspaceScope) -> EmailChannelView | None:
-        configuration = self._load_current(scope.id)
+        configuration = self._repository.load(scope.id)
         return self._view(configuration) if configuration is not None else None
 
     def get(self, scope: WorkspaceScope, channel_id: EmailProviderId) -> EmailChannelView:
@@ -106,10 +109,11 @@ class HumanInputEmailChannelManagementService:
         actor_account_id: AccountId | None,
         candidate: ResendCandidate,
     ) -> EmailChannelView:
-        if self._load_current(scope.id) is not None:
+        """Seal the tenant credentials and commit the first configuration or report a slot conflict."""
+        if self._repository.load(scope.id) is not None:
             raise ChannelAlreadyConfiguredError("email channel is already configured")
 
-        encrypted_credentials = seal_email_credentials(scope.id, candidate.credentials)
+        encrypted_credentials = self._seal(scope.id, candidate.credentials)
         now = self._clock()
         configuration = EmailChannelConfiguration(
             id=EmailProviderId(self._id_factory()),
@@ -121,8 +125,7 @@ class HumanInputEmailChannelManagementService:
             created_at=now,
             updated_at=now,
         )
-        with self._sessions() as session, session.begin():
-            create_result = self._repositories(session).create(configuration)
+        create_result = self._repository.create(configuration)
         if create_result.status is CreateEmailConfigurationStatus.CONFLICT or create_result.configuration is None:
             raise ChannelAlreadyConfiguredError("email channel is already configured")
         return self._view(create_result.configuration)
@@ -135,6 +138,7 @@ class HumanInputEmailChannelManagementService:
         actor_account_id: AccountId | None,
         candidate: ResendCandidate | ResendChannelUpdate,
     ) -> EmailChannelView:
+        """Merge only the addressed revision, then commit under the same ID and version guard."""
         current = self._load_addressed(scope, channel_id)
         self._ensure_current_revision(current, expected_revision)
         if isinstance(candidate, ResendChannelUpdate):
@@ -143,25 +147,25 @@ class HumanInputEmailChannelManagementService:
             current,
             sender_email=candidate.sender_email,
             sender_name=candidate.sender_name,
-            encrypted_credentials=seal_email_credentials(scope.id, candidate.credentials),
+            encrypted_credentials=self._seal(scope.id, candidate.credentials),
             configured_by_account_id=actor_account_id,
         )
-        with self._sessions() as session, session.begin():
-            update_result = self._repositories(session).update(
-                replacement,
-                expected=expected_revision,
-                now=self._clock(),
-            )
+        update_result = self._repository.update(
+            replacement,
+            expected=expected_revision,
+            now=self._clock(),
+        )
         if update_result.status is UpdateEmailConfigurationStatus.STALE or update_result.configuration is None:
             raise ProviderConfigurationUpdatedError("email configuration was updated")
         return self._view(update_result.configuration)
 
-    @staticmethod
     def _merge_candidate(
+        self,
         current: EmailChannelConfiguration,
         credentials: ResendChannelUpdate,
     ) -> ResendCandidate:
-        saved = load_email_credentials(current.tenant_id, current.encrypted_credentials)
+        """Resolve retained fields against the checked snapshot without storing the submitted changes."""
+        saved = self._load(current.tenant_id, current.encrypted_credentials)
         return ResendCandidate(
             sender_email=updated_value(credentials.sender_email, current.sender_email),
             sender_name=updated_value(credentials.sender_name, current.sender_name),
@@ -176,10 +180,10 @@ class HumanInputEmailChannelManagementService:
         channel_id: EmailProviderId,
         expected_revision: EmailConfigurationSnapshot,
     ) -> EmailProviderId:
+        """Remove the addressed tenant revision or reject a missing or stale configuration."""
         current = self._load_addressed(scope, channel_id)
         self._ensure_current_revision(current, expected_revision)
-        with self._sessions() as session, session.begin():
-            delete_result = self._repositories(session).delete(scope.id, expected=expected_revision)
+        delete_result = self._repository.delete(scope.id, expected=expected_revision)
         if delete_result.status is not DeleteEmailConfigurationStatus.DELETED:
             raise ProviderConfigurationUpdatedError("email configuration was updated")
         return current.id
@@ -211,14 +215,10 @@ class HumanInputEmailChannelManagementService:
         scope: WorkspaceScope,
         channel_id: EmailProviderId,
     ) -> EmailChannelConfiguration:
-        current = self._load_current(scope.id)
+        current = self._repository.load(scope.id)
         if current is None or current.id != channel_id:
             raise ChannelNotFoundError("email channel was not found")
         return current
-
-    def _load_current(self, tenant_id: TenantId) -> EmailChannelConfiguration | None:
-        with self._sessions() as session:
-            return self._repositories(session).load(tenant_id)
 
     @staticmethod
     def _ensure_current_revision(

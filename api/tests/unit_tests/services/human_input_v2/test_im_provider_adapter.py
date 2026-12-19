@@ -6,26 +6,26 @@ import inspect
 
 import pytest
 
-from core.human_input_v2.im_integration.adapters import (
+from adapters.human_input_v2 import im_provider as adapters
+from adapters.human_input_v2.im_provider.dingtalk import DingTalkIMProviderAdapter
+from adapters.human_input_v2.im_provider.factory import build_im_provider_adapter
+from adapters.human_input_v2.im_provider.feishu_lark import (
+    FeishuIMProviderAdapter,
+    LarkIMProviderAdapter,
+)
+from adapters.human_input_v2.im_provider.ms_teams import MSTeamsIMProviderAdapter
+from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
+from adapters.human_input_v2.im_provider.wecom import WeComIMProviderAdapter
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import (
     DingTalkCredentials,
     FeishuCredentials,
+    IMProviderCredentials,
     LarkCredentials,
     MSTeamsCredentials,
     SlackCredentials,
     WeComCredentials,
 )
-from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentials
-from core.human_input_v2.im_integration.adapters.dingtalk import DingTalkIMProviderAdapter
-from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
-from core.human_input_v2.im_integration.adapters.feishu_lark import (
-    FeishuIMProviderAdapter,
-    LarkIMProviderAdapter,
-)
-from core.human_input_v2.im_integration.adapters.ms_teams import MSTeamsIMProviderAdapter
-from core.human_input_v2.im_integration.adapters.slack import SlackIMProviderAdapter
-from core.human_input_v2.im_integration.adapters.wecom import WeComIMProviderAdapter
-from domain.human_input_v2.entities import IMProvider
-from domain.human_input_v2.im_integration import adapters
 
 _CASES: tuple[tuple[IMProviderCredentials, type[object]], ...] = (
     (

@@ -6,14 +6,14 @@ from collections.abc import Callable, Sequence
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_integration.adapters import IMProviderAdapter
-from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentials
-from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
+from adapters.human_input_v2.im_provider import IMProviderAdapter
+from adapters.human_input_v2.im_provider.factory import build_im_provider_adapter
+from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
+from domain.human_input_v2.im_credentials import IMProviderCredentials
 from domain.human_input_v2.values import DeploymentScope, DirectoryScope, IMSyncRunId, TenantId, WorkspaceScope
 from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.im_integration.sync_store import SQLAlchemyIMSyncStore
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
@@ -21,9 +21,9 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     WorkspaceIMChannelReader,
 )
 from services.human_input_v2.contact_contracts import Contact, ContactQuery, ContactType
+from services.human_input_v2.im_channel_contracts import IMChannel
 from services.human_input_v2.im_contact_sync.errors import IMChannelNotConfiguredError
 from services.human_input_v2.im_credential_codec import BoundCredentialCipher, IMCredentialCodec, IMCredentialError
-from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 
 from .coordinator import (
     BoundContactReader,

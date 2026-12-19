@@ -4,6 +4,7 @@ from datetime import datetime
 
 from pydantic import NaiveDatetime
 
+from domain.human_input_v2.email_channel import EmailChannelConfiguration
 from domain.human_input_v2.values import (
     AccountId,
     EmailProviderId,
@@ -12,8 +13,6 @@ from domain.human_input_v2.values import (
 )
 from libs.datetime_utils import ensure_naive_utc
 from models.human_input_v2 import HumanInputEmailProvider
-
-from .entities import EmailChannelConfiguration
 
 
 def _timestamp(value: datetime) -> NaiveDatetime:

@@ -20,8 +20,6 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from werkzeug.test import TestResponse
 
-from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, StaticCardIntent
-from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -34,7 +32,9 @@ from core.workflow.nodes.human_input_v2.entities import (
 )
 from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
 from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from domain.human_input_v2.email_channel import ResendCandidate, ResendCredentials
 from domain.human_input_v2.entities import EmailProviderType, IMProvider
+from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, StaticCardIntent
 from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
@@ -63,7 +63,6 @@ from models.human_input_v2 import (
 from models.model import EndUser
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot, SubmissionAuthType
-from repositories.human_input_v2.email_channel.entities import ResendCandidate, ResendCredentials
 from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
@@ -424,16 +423,15 @@ def test_concurrent_entries_have_one_initial_delivery_owner(context: Context) ->
 def providers(context: Context, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, EmailOutbox]:
     from cryptography.fernet import Fernet
 
+    from adapters.human_input_v2.im_provider import factory
+    from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
+    from adapters.human_input_v2.resend_channel import ResendProviderGateway
     from configs import dify_config
     from core.helper import encrypter
-    from core.human_input_v2.im_integration.adapters import factory
-    from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
-    from core.human_input_v2.im_integration.adapters.entities import CardAssessment, MessageAccepted
-    from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-    from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
+    from domain.human_input_v2.im_credentials import SlackCredentials
+    from domain.human_input_v2.im_provider import CardAssessment, MessageAccepted, MessageLocator
     from enums import DeploymentEdition
     from services.human_input_v2.im_credential_codec import IMCredentialCodec
-    from services.human_input_v2.resend_channel import ResendProviderGateway
 
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
     monkeypatch.setattr(dify_config, "APP_WEB_URL", "https://app.example.com")
@@ -441,7 +439,7 @@ def providers(context: Context, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, 
     cipher = Fernet(Fernet.generate_key())
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant, token: cipher.encrypt(token.encode()).decode())
     monkeypatch.setattr(encrypter, "decrypt_token", lambda _tenant, token: cipher.decrypt(token.encode()).decode())
-    from services.human_input_v2.email_credential_codec import seal_email_credentials
+    from adapters.human_input_v2.email_credential_codec import seal_email_credentials
 
     credentials = seal_email_credentials(_TENANT, ResendCredentials(api_key="email-key"))
     with context.sessions.begin() as session:
@@ -573,7 +571,7 @@ def test_initiator_token_is_encrypted_and_recovered_without_another_delivery(
 def test_im_assessment_controls_message_form_and_auth_without_losing_email(
     context: Context, providers: tuple[Mock, EmailOutbox], supports_card: bool, workspace_override: bool
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.entities import CardAssessment
+    from domain.human_input_v2.im_provider import CardAssessment
     from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot, SubmissionAuthType
     from services.human_input_v2.composition import build_human_input_delivery_service
 
@@ -636,7 +634,7 @@ def test_im_assessment_controls_message_form_and_auth_without_losing_email(
 def test_im_link_subject_stays_literal_like_email_while_body_renders_markdown(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.entities import CardAssessment
+    from domain.human_input_v2.im_provider import CardAssessment
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     _add_im(context)
@@ -673,7 +671,7 @@ def test_account_contact_notifications_use_console_form_page(
     app_web_url: str,
 ) -> None:
     from configs import dify_config
-    from core.human_input_v2.im_integration.adapters.entities import CardAssessment
+    from domain.human_input_v2.im_provider import CardAssessment
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     monkeypatch.setattr(dify_config, "APP_WEB_URL", app_web_url)
@@ -729,8 +727,8 @@ def test_email_failure_is_recorded_without_discarding_im_success(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
 
     _add_im(context)
     providers[1].failure = EmailProviderOperationError("provider_timeout")
@@ -770,7 +768,7 @@ def test_runtime_delivers_mixed_recipients_with_current_owner_scoped_targets(
     monkeypatch: pytest.MonkeyPatch,
     centrally_managed: bool,
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
+    from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
     from models.human_input_v2 import (
         ContactSubjectType,
         HumanInputContactIdentity,
@@ -778,11 +776,11 @@ def test_runtime_delivers_mixed_recipients_with_current_owner_scoped_targets(
         IMIdentityRawPayload,
     )
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from repositories.human_input_v2.im_channel_repository import IMChannel
     from services.feature_service import FeatureService
     from services.human_input_v2.contact_contracts import ExternalContact
     from services.human_input_v2.delivery_service import HumanInputDeliveryService
     from services.human_input_v2.email_client import build_email_client
+    from services.human_input_v2.im_channel_contracts import IMChannel
     from services.human_input_v2.runtime import DifyHumanInputRuntime
 
     recipient_count = 3
@@ -970,8 +968,8 @@ def test_delivery_skips_subjects_unavailable_when_the_round_starts(
 def test_all_provider_failures_fail_node_but_do_not_rollback_committed_form(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
     from services.human_input_v2.runtime import DifyHumanInputRuntime
 
     providers[1].failure = EmailProviderOperationError("provider_timeout")
@@ -1645,8 +1643,8 @@ def test_reentry_reads_initialization_without_sending_notifications(
 
 
 def test_reentry_does_not_retry_failed_notifications(context: Context, providers: tuple[Mock, EmailOutbox]) -> None:
-    from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
     from services.human_input_v2.composition import build_human_input_delivery_service
+    from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
     from services.human_input_v2.runtime import DifyHumanInputRuntime
 
     sends = []
@@ -2124,7 +2122,7 @@ def test_cloud_without_workspace_email_configuration_does_not_use_default_mail(
 def test_card_send_failure_does_not_change_saved_auth_or_send_an_im_link(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.entities import MessageSendingError
+    from domain.human_input_v2.im_provider import MessageSendingError
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot, SubmissionAuthType
     from services.human_input_v2.composition import build_human_input_delivery_service
@@ -2197,7 +2195,7 @@ def console_approval(context: Context) -> tuple[str, str]:
 def test_submission_fans_out_each_created_im_card_after_commit(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
+    from domain.human_input_v2.im_provider import MessageLocator
     from domain.human_input_v2.values import IMBindingId
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.delivery_repository import (
@@ -2296,8 +2294,7 @@ def created_im_cards(
     providers: tuple[Mock, EmailOutbox],
     monkeypatch: pytest.MonkeyPatch,
 ) -> CreatedIMCards:
-    from core.human_input_v2.im_integration.adapters.entities import MessageAccepted
-    from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
+    from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator
     from models.model import App, AppMode
     from repositories.human_input_v2.delivery_repository import IMUserTargetSnapshot
     from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
@@ -2689,7 +2686,7 @@ def test_card_publication_failure_keeps_other_deliveries_and_workflow_resume(
 def test_im_card_update_failure_is_an_independent_follow_up(
     context: Context, created_im_cards: CreatedIMCards, failure_kind: str
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.entities import ReplacementError, ReplacementErrorKind
+    from domain.human_input_v2.im_provider import ReplacementError, ReplacementErrorKind
     from services.human_input_v2.im_card_service import HumanInputIMCardService, IMCardUpdateRetryableError
     from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
@@ -2726,7 +2723,7 @@ def test_im_card_update_failure_is_an_independent_follow_up(
 def test_im_card_task_retries_unknown_outcome_with_the_same_static_content(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.entities import ReplacementError, ReplacementErrorKind
+    from domain.human_input_v2.im_provider import ReplacementError, ReplacementErrorKind
     from services.human_input_v2.submission_service import HumanInputSubmissionService
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
@@ -3208,8 +3205,8 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from graphon.nodes.start.entities import StartNodeData
     from graphon.runtime import InitParams, RuntimeState
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
     from runtime_contracts.generation import InvokeFrom, UserFrom
+    from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     provider_accept = providers[1].on_send

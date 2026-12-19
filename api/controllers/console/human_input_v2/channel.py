@@ -23,13 +23,14 @@ from controllers.console.wraps import (
     account_initialization_required,
     setup_required,
     with_current_tenant_id,
-    with_current_user,
+    with_current_user_id,
 )
-from core.human_input_v2.im_integration.adapters.entities import (
+from domain.human_input_v2.credential_test import (
     CredentialTestFailureKind,
     CredentialTestRejectedError,
     IMProviderError,
 )
+from domain.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot, ResendCandidate
 from domain.human_input_v2.entities import (
     ChannelKind,
     DebugChannel,
@@ -44,19 +45,12 @@ from domain.human_input_v2.values import (
     TenantId,
     WorkspaceScope,
 )
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.timestamp import Timestamp
 from libs.helper import EmailStr
 from libs.login import login_required
-from models.account import Account
-from repositories.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot
-from repositories.human_input_v2.email_channel.entities import ResendCandidate
-from repositories.human_input_v2.im_channel_repository import IMChannelStatus
-from services.feature_service import FeatureService
 from services.human_input_v2.credential_update import ResendChannelUpdate, Unchanged
-from services.human_input_v2.email_channel_management_composition import (
-    build_human_input_email_channel_management_service,
-)
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
@@ -64,11 +58,7 @@ from services.human_input_v2.errors import (
     ProviderConfigurationUpdatedError,
     ReplacementRequiredError,
 )
-from services.human_input_v2.im_channel_service import IMChannelView, WorkspaceIMChannelService
-from services.human_input_v2.im_channel_service_composition import (
-    build_workspace_im_channel_service,
-)
-from services.human_input_v2.message_template_test_composition import build_message_template_test_service
+from services.human_input_v2.im_channel_contracts import IMChannelStatus, IMChannelView
 
 from ._common import StrictModel
 from ._decorators import (
@@ -301,10 +291,6 @@ def _workspace_scope(tenant_id: str) -> WorkspaceScope:
     return WorkspaceScope(id=TenantId(tenant_id))
 
 
-def _actor_id(account: Account) -> AccountId:
-    return AccountId(account.id)
-
-
 def _channel_provider_response(provider: EmailProviderType | IMProvider) -> ChannelProvider:
     return ChannelProvider(provider=provider)
 
@@ -368,23 +354,6 @@ def _im_config_version(value: str, channel_id: IMChannelId) -> int:
         raise ChannelProviderConfigurationUpdatedHttpError() from error
 
 
-def _workspace_im_channel_service(tenant_id: str, account: Account) -> WorkspaceIMChannelService:
-    return build_workspace_im_channel_service(TenantId(tenant_id), _actor_id(account))
-
-
-def _configured_channel_views(tenant_id: str, account: Account) -> tuple[EmailChannelView | None, IMChannelView | None]:
-    """Read supported channel views for the server-resolved Workspace.
-
-    Credentials are not decrypted and providers are not called.
-    """
-    email = (
-        build_human_input_email_channel_management_service().get_current(_workspace_scope(tenant_id))
-        if FeatureService.use_tenant_scoped_email_config()
-        else None
-    )
-    return email, _workspace_im_channel_service(tenant_id, account).get_current()
-
-
 def _provider_failure_response(error: ChannelProviderError | IMProviderError) -> ChannelTestResponse:
     """Map a safe provider failure at the API boundary without dropping supplied diagnostics."""
     if isinstance(error, CredentialTestRejectedError):
@@ -422,16 +391,13 @@ def _provider_failure_response(error: ChannelProviderError | IMProviderError) ->
 class ListChannelProvidersApi(WorkspaceChannelResource):
     @console_ns.response(200, "Success", console_ns.models[ListChannelProvidersResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    def get(self, tenant_id: str, account_id: str) -> ResponseReturnValue:
         """List supported providers for the admitted administrator without accessing disabled owners."""
-        email_providers = (
-            build_human_input_email_channel_management_service().available_providers()
-            if FeatureService.use_tenant_scoped_email_config()
-            else ()
+        email_providers, im_providers = application_services().human_input_channels.available_providers(
+            TenantId(tenant_id), AccountId(account_id)
         )
-        im_providers = _workspace_im_channel_service(tenant_id, current_user).available_providers()
         return ListChannelProvidersResponse(
             email_providers=[_channel_provider_response(provider) for provider in email_providers],
             im_providers=[_channel_provider_response(provider) for provider in im_providers],
@@ -442,11 +408,11 @@ class ListChannelProvidersApi(WorkspaceChannelResource):
 class ListChannelsApi(WorkspaceChannelResource):
     @console_ns.response(200, "Success", console_ns.models[ListChannelsResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    def get(self, tenant_id: str, account_id: str) -> ResponseReturnValue:
         """List supported configured channels for the admitted administrator without reading disabled owners."""
-        email, im = _configured_channel_views(tenant_id, current_user)
+        email, im = application_services().human_input_channels.configured(TenantId(tenant_id), AccountId(account_id))
         channels: list[ChannelSummary] = []
         if email is not None:
             channels.append(_email_channel_summary_response(email))
@@ -463,18 +429,14 @@ class ListTestChannelsApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
     @with_current_tenant_id
-    def get(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    def get(self, tenant_id: str) -> ResponseReturnValue:
         """List test identifiers for an authenticated workspace member in every edition.
 
         Discovery grants no channel-management or app-execution permissions and
         performs no writes or provider I/O. Storage failures propagate normally.
         """
-        service = build_message_template_test_service(
-            tenant_id=tenant_id, account_id=current_user.id, account_email=current_user.email
-        )
-        channels = service.list_channels()
+        channels = application_services().human_input_channels.test_channels(TenantId(tenant_id))
         return HumanInputTestChannelsResponse(channels=channels).model_dump(mode="json")
 
 
@@ -488,17 +450,12 @@ class EmailChannelTestApi(_WorkspaceEmailChannelResource):
         request_body = EmailChannelTestPayload.model_validate(console_ns.payload or {})
         candidate = request_body.to_owner_candidate()
         try:
-            build_human_input_email_channel_management_service().test(
+            application_services().human_input_channels.email.test(
                 _workspace_scope(tenant_id),
                 candidate,
             )
         except ChannelProviderError as error:
-            return ChannelTestResponse(
-                status=ChannelStatus(error.kind.value),
-                status_description=error.status_description,
-                provider_error_code=error.provider_error_code,
-                provider_request_id=error.provider_request_id,
-            ).model_dump(mode="json")
+            return _provider_failure_response(error).model_dump(mode="json")
         return ChannelTestResponse(
             status=ChannelStatus.CONNECTED,
             status_description="",
@@ -516,7 +473,7 @@ class EmailChannelSavedTestApi(_WorkspaceEmailChannelResource):
         request_body = EmailChannelUpdatePayload.model_validate(console_ns.payload or {})
         addressed_id = EmailProviderId(str(channel_id))
         try:
-            build_human_input_email_channel_management_service().test_saved(
+            application_services().human_input_channels.email.test_saved(
                 _workspace_scope(tenant_id),
                 addressed_id,
                 _email_revision(request_body.expected_config_version, addressed_id),
@@ -527,12 +484,7 @@ class EmailChannelSavedTestApi(_WorkspaceEmailChannelResource):
         except ProviderConfigurationUpdatedError as error:
             raise ChannelProviderConfigurationUpdatedHttpError() from error
         except ChannelProviderError as error:
-            return ChannelTestResponse(
-                status=ChannelStatus(error.kind.value),
-                status_description=error.status_description,
-                provider_error_code=error.provider_error_code,
-                provider_request_id=error.provider_request_id,
-            ).model_dump(mode="json")
+            return _provider_failure_response(error).model_dump(mode="json")
         return ChannelTestResponse(status=ChannelStatus.CONNECTED, status_description="").model_dump(mode="json")
 
 
@@ -544,14 +496,14 @@ class EmailChannelCreateApi(_WorkspaceEmailChannelResource):
         400, "Provider configuration rejected", console_ns.models[ChannelProviderBadRequestResponse.__name__]
     )
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def post(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    def post(self, tenant_id: str, account_id: str) -> ResponseReturnValue:
         request_body = EmailChannelCreatePayload.model_validate(console_ns.payload or {})
         try:
-            snapshot = build_human_input_email_channel_management_service().create(
+            snapshot = application_services().human_input_channels.email.create(
                 _workspace_scope(tenant_id),
-                _actor_id(current_user),
+                AccountId(account_id),
                 request_body.to_owner_candidate(),
             )
         except ChannelAlreadyConfiguredError as error:
@@ -572,7 +524,7 @@ class EmailChannelApi(_WorkspaceEmailChannelResource):
     @with_current_tenant_id
     def get(self, tenant_id: str, channel_id: UUID) -> ResponseReturnValue:
         try:
-            snapshot = build_human_input_email_channel_management_service().get(
+            snapshot = application_services().human_input_channels.email.get(
                 _workspace_scope(tenant_id),
                 EmailProviderId(str(channel_id)),
             )
@@ -592,17 +544,17 @@ class EmailChannelApi(_WorkspaceEmailChannelResource):
     )
     @console_ns.response(409, "Configuration conflict", console_ns.models[ChannelConflictResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def put(self, tenant_id: str, current_user: Account, channel_id: UUID) -> ResponseReturnValue:
+    def put(self, tenant_id: str, account_id: str, channel_id: UUID) -> ResponseReturnValue:
         request_body = EmailChannelUpdatePayload.model_validate(console_ns.payload or {})
         addressed_id = EmailProviderId(str(channel_id))
         try:
-            snapshot = build_human_input_email_channel_management_service().update(
+            snapshot = application_services().human_input_channels.email.update(
                 _workspace_scope(tenant_id),
                 addressed_id,
                 _email_revision(request_body.expected_config_version, addressed_id),
-                _actor_id(current_user),
+                AccountId(account_id),
                 request_body.to_owner_update(),
             )
         except ChannelNotFoundError as error:
@@ -626,7 +578,7 @@ class EmailChannelApi(_WorkspaceEmailChannelResource):
         query = ChannelDeleteQuery.model_validate(request.args.to_dict(flat=True))
         addressed_id = EmailProviderId(str(channel_id))
         try:
-            deleted_id = build_human_input_email_channel_management_service().delete(
+            deleted_id = application_services().human_input_channels.email.delete(
                 _workspace_scope(tenant_id),
                 addressed_id,
                 _email_revision(query.expected_config_version, addressed_id),
@@ -643,12 +595,14 @@ class IMChannelTestApi(WorkspaceChannelResource):
     @console_ns.expect(console_ns.models[IMChannelTestPayload.__name__])
     @console_ns.response(200, "Success", console_ns.models[ChannelTestResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def post(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    def post(self, tenant_id: str, account_id: str) -> ResponseReturnValue:
         request_body = IMChannelTestPayload.model_validate(console_ns.payload or {})
         try:
-            _workspace_im_channel_service(tenant_id, current_user).test(request_body.credentials.to_owner_credentials())
+            application_services().human_input_channels.im(TenantId(tenant_id), AccountId(account_id)).test(
+                request_body.credentials.to_owner_credentials()
+            )
         except (ChannelProviderError, IMProviderError) as error:
             return _provider_failure_response(error).model_dump(mode="json")
         return ChannelTestResponse(
@@ -668,13 +622,13 @@ class IMChannelSavedTestApi(WorkspaceChannelResource):
     )
     @console_ns.response(409, "Configuration conflict", console_ns.models[ChannelConflictResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def post(self, tenant_id: str, current_user: Account, channel_id: UUID) -> ResponseReturnValue:
+    def post(self, tenant_id: str, account_id: str, channel_id: UUID) -> ResponseReturnValue:
         request_body = IMChannelUpdatePayload.model_validate(console_ns.payload or {})
         addressed_id = IMChannelId(str(channel_id))
         try:
-            _workspace_im_channel_service(tenant_id, current_user).test_saved(
+            application_services().human_input_channels.im(TenantId(tenant_id), AccountId(account_id)).test_saved(
                 addressed_id,
                 _im_config_version(request_body.expected_config_version, addressed_id),
                 request_body.credentials.to_owner_update(),
@@ -698,13 +652,15 @@ class IMChannelCreateApi(WorkspaceChannelResource):
         400, "Provider configuration rejected", console_ns.models[ChannelProviderBadRequestResponse.__name__]
     )
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def post(self, tenant_id: str, current_user: Account) -> ResponseReturnValue:
+    def post(self, tenant_id: str, account_id: str) -> ResponseReturnValue:
         request_body = IMChannelCreatePayload.model_validate(console_ns.payload or {})
         try:
-            snapshot = _workspace_im_channel_service(tenant_id, current_user).create(
-                request_body.credentials.to_owner_credentials()
+            snapshot = (
+                application_services()
+                .human_input_channels.im(TenantId(tenant_id), AccountId(account_id))
+                .create(request_body.credentials.to_owner_credentials())
             )
         except ChannelAlreadyConfiguredError as error:
             raise ChannelAlreadyConfiguredHttpError() from error
@@ -722,11 +678,15 @@ class IMChannelCreateApi(WorkspaceChannelResource):
 class IMChannelApi(WorkspaceChannelResource):
     @console_ns.response(200, "Success", console_ns.models[IMChannelDetailResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, current_user: Account, channel_id: UUID) -> ResponseReturnValue:
+    def get(self, tenant_id: str, account_id: str, channel_id: UUID) -> ResponseReturnValue:
         try:
-            detail = _workspace_im_channel_service(tenant_id, current_user).get_detail(IMChannelId(str(channel_id)))
+            detail = (
+                application_services()
+                .human_input_channels.im(TenantId(tenant_id), AccountId(account_id))
+                .get_detail(IMChannelId(str(channel_id)))
+            )
         except ChannelNotFoundError as error:
             raise ChannelNotFoundHttpError() from error
         return IMChannelDetailResponse(
@@ -741,16 +701,20 @@ class IMChannelApi(WorkspaceChannelResource):
     )
     @console_ns.response(409, "Configuration conflict", console_ns.models[ChannelConflictResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def put(self, tenant_id: str, current_user: Account, channel_id: UUID) -> ResponseReturnValue:
+    def put(self, tenant_id: str, account_id: str, channel_id: UUID) -> ResponseReturnValue:
         request_body = IMChannelUpdatePayload.model_validate(console_ns.payload or {})
         addressed_id = IMChannelId(str(channel_id))
         try:
-            snapshot = _workspace_im_channel_service(tenant_id, current_user).update(
-                addressed_id,
-                _im_config_version(request_body.expected_config_version, addressed_id),
-                request_body.credentials.to_owner_update(),
+            snapshot = (
+                application_services()
+                .human_input_channels.im(TenantId(tenant_id), AccountId(account_id))
+                .update(
+                    addressed_id,
+                    _im_config_version(request_body.expected_config_version, addressed_id),
+                    request_body.credentials.to_owner_update(),
+                )
             )
         except ChannelNotFoundError as error:
             raise ChannelNotFoundHttpError() from error
@@ -771,15 +735,19 @@ class IMChannelApi(WorkspaceChannelResource):
     @console_ns.response(200, "Success", console_ns.models[ChannelDeleteResponse.__name__])
     @console_ns.response(409, "Configuration conflict", console_ns.models[ChannelConflictResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def delete(self, tenant_id: str, current_user: Account, channel_id: UUID) -> ResponseReturnValue:
+    def delete(self, tenant_id: str, account_id: str, channel_id: UUID) -> ResponseReturnValue:
         query = ChannelDeleteQuery.model_validate(request.args.to_dict(flat=True))
         addressed_id = IMChannelId(str(channel_id))
         try:
-            deleted_id = _workspace_im_channel_service(tenant_id, current_user).delete(
-                addressed_id,
-                _im_config_version(query.expected_config_version, addressed_id),
+            deleted_id = (
+                application_services()
+                .human_input_channels.im(TenantId(tenant_id), AccountId(account_id))
+                .delete(
+                    addressed_id,
+                    _im_config_version(query.expected_config_version, addressed_id),
+                )
             )
         except ChannelNotFoundError as error:
             raise ChannelNotFoundHttpError() from error
@@ -797,16 +765,20 @@ class IMChannelReplacementApi(WorkspaceChannelResource):
     )
     @console_ns.response(409, "Configuration conflict", console_ns.models[ChannelConflictResponse.__name__])
     @require_admin_or_owner
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def post(self, tenant_id: str, current_user: Account, channel_id: UUID) -> ResponseReturnValue:
+    def post(self, tenant_id: str, account_id: str, channel_id: UUID) -> ResponseReturnValue:
         request_body = IMChannelReplacementPayload.model_validate(console_ns.payload or {})
         addressed_id = IMChannelId(str(channel_id))
         try:
-            snapshot = _workspace_im_channel_service(tenant_id, current_user).replace(
-                addressed_id,
-                _im_config_version(request_body.expected_config_version, addressed_id),
-                request_body.credentials.to_owner_credentials(),
+            snapshot = (
+                application_services()
+                .human_input_channels.im(TenantId(tenant_id), AccountId(account_id))
+                .replace(
+                    addressed_id,
+                    _im_config_version(request_body.expected_config_version, addressed_id),
+                    request_body.credentials.to_owner_credentials(),
+                )
             )
         except ChannelNotFoundError as error:
             raise ChannelNotFoundHttpError() from error

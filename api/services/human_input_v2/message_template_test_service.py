@@ -9,38 +9,35 @@ from pydantic import JsonValue, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.im_integration.adapters.entities import MessageSendingError
-from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
+from adapters.human_input_v2.email_credential_codec import load_email_credentials
+from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
+from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
 from domain.human_input_v2.directory import ProviderUserId
+from domain.human_input_v2.email_channel import ResendCandidate
 from domain.human_input_v2.entities import DebugChannel
+from domain.human_input_v2.im_provider import MessageSendingError
 from domain.human_input_v2.values import AccountId, IMBindingId, TenantId
-from extensions.ext_mail import mail
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
 from models.workflow import NodeNotFoundError, Workflow, WorkflowDataError
 from repositories.human_input_v2.delivery_repository import EmailTargetSnapshot, IMMessageType, IMUserTargetSnapshot
-from repositories.human_input_v2.email_channel.entities import ResendCandidate
-from repositories.human_input_v2.email_channel.ports import (
+from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
+from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
+from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
+    WorkspaceIMChannelReader,
+)
+from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.email_channel_contracts import (
     EmailChannelRepository,
     EmailProviderOperationError,
     EmailProviderValidationError,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannel
-from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
-from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
-    DeploymentIMChannelReader,
-    WorkspaceIMChannelReader,
-)
-from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
-from services.feature_service import FeatureService
-from services.human_input_v2.email_credential_codec import load_email_credentials
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService, HumanInputTestFormError
+from services.human_input_v2.im_channel_contracts import IMChannel
 from services.human_input_v2.im_credential_codec import IMCredentialError
-from services.human_input_v2.resend_channel import ResendProviderGateway
 
 
 class MessageTemplateTestError(Exception):
@@ -91,34 +88,6 @@ class MessageTemplateTestService:
         self._email_gateway = email_gateway
         self._im_adapter_factory = im_adapter_factory
         self._forms = form_service
-
-    def list_channels(self) -> tuple[DebugChannel, ...]:
-        """Read the admitted workspace's test channels using the deployment's channel ownership.
-
-        Enterprise uses its deployment IM channel and initialized global mail client;
-        Cloud uses workspace IM and tenant Email, and Community uses workspace IM.
-        Return identifiers only. No credentials are decrypted, providers contacted,
-        or configuration changed; storage failures propagate to the caller.
-        """
-        centrally_managed = FeatureService.is_im_centrally_managed()
-        with self._sessions() as session:
-            im_channel = (
-                DeploymentIMChannelReader(session).get()
-                if centrally_managed
-                else WorkspaceIMChannelReader(session, self._tenant_id).get()
-            )
-            email_available = (
-                mail.is_inited()
-                if centrally_managed
-                else FeatureService.use_tenant_scoped_email_config()
-                and self._email_repositories(session).load(self._tenant_id) is not None
-            )
-        channels: list[DebugChannel] = []
-        if email_available:
-            channels.append(DebugChannel.EMAIL)
-        if im_channel is not None:
-            channels.append(DebugChannel(im_channel.provider.value))
-        return tuple(channels)
 
     def send_test(
         self,

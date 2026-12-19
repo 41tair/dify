@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime
 
-from core.human_input_v2.im_integration.adapters.entities import AuthenticatedIMEvent
 from core.human_input_v2.im_message_inbox import IMInboxRecord, IMInboxRecordId
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent
 from domain.human_input_v2.values import IMChannelId
 from models.human_input_v2 import IMMessageEvent
 

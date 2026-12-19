@@ -18,13 +18,15 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
+from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from configs import dify_config
-from core.human_input_v2.im_integration.adapters.entities import MessageAccepted, MessageSendingError
-from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
-from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
 from core.human_input_v2.resolved_form import ParagraphInput, SelectInput
 from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.email_channel import ResendCredentials
 from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
+from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, MessageSendingError
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from graphon.variables.segments import ArrayStringSegment, StringSegment
 from graphon.variables.variables import StringVariable
@@ -44,26 +46,23 @@ from models.human_input_v2 import (
     IMIdentityRawPayload,
 )
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.delivery_repository import (
     EmailTargetSnapshot,
     IMUserTargetSnapshot,
     SubmissionAuthType,
 )
-from repositories.human_input_v2.email_channel.entities import ResendCredentials
-from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.message_template_test_service import (
     MessageTemplateSendError,
     MessageTemplateTestError,
     MessageTemplateTestService,
 )
-from services.human_input_v2.resend_channel import ResendProviderGateway
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.core.human_input_v2.slack import SlackApiServer, make_slack_adapter
@@ -276,10 +275,10 @@ def test_email_template_test_uses_complete_encrypted_credentials(
 ) -> None:
     from cryptography.fernet import Fernet
 
+    from adapters.human_input_v2.email_credential_codec import seal_email_credentials
     from core.helper import encrypter
+    from domain.human_input_v2.email_channel import ResendCandidate
     from domain.human_input_v2.values import NormalizedEmail
-    from repositories.human_input_v2.email_channel.entities import ResendCandidate
-    from services.human_input_v2.email_credential_codec import seal_email_credentials
 
     cipher = Fernet(Fernet.generate_key())
     monkeypatch.setattr(encrypter, "encrypt_token", lambda _tenant, token: cipher.encrypt(token.encode()).decode())

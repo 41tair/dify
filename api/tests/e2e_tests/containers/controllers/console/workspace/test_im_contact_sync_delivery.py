@@ -15,20 +15,20 @@ from sqlalchemy.orm import Session
 from testcontainers.redis import RedisContainer
 from werkzeug.serving import make_server
 
-from core.human_input_v2.im_integration.adapters import SlackCredentials
-from core.human_input_v2.im_integration.adapters import slack as slack_adapter
+from adapters.human_input_v2.im_provider import slack as slack_adapter
+from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from dify_app import DifyApp
 from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
+from domain.human_input_v2.im_credentials import SlackCredentials
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from extensions.ext_celery import init_app as init_celery_app
 from extensions.ext_key_provider import key_provider_manager
 from libs.datetime_utils import naive_utc_now
 from libs.rsa import generate_key_pair
 from libs.uuid_utils import uuidv7
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
-from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,

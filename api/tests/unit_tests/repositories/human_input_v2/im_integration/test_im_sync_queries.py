@@ -12,20 +12,20 @@ from pydantic import JsonValue
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import IMIdentityBindingStatus, IMProvider, IMSyncResultType
 from domain.human_input_v2.im_integration import IMChannelRevision, IMSyncRun, SyncResultFact
 from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
 from domain.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
 from domain.human_input_v2.values import ContactId, IMChannelId, IMIdentityId, IMSyncResultId, IMSyncRunId
 from models.human_input_v2 import HumanInputIMSyncResult
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.mappers import sync_result_to_record, sync_run_to_record
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 from services.human_input_v2.binding_contracts import IMBindingAssignment
 from services.human_input_v2.identity_contracts import IMIdentityObservation
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 
 _NOW = datetime(2026, 8, 11, 8)
 _CHANNEL_ID = IMChannelId("00000000-0000-0000-0000-000000000101")

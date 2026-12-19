@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import IMProvider, IMSyncResultType, IMSyncRunStatus
 from domain.human_input_v2.im_integration import SyncResultFact
 from domain.human_input_v2.im_integration.records import OpaqueProviderPayload
@@ -37,8 +38,6 @@ from domain.human_input_v2.values import (
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputIMSyncRun
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.mappers import sync_result_to_record
 from repositories.human_input_v2.im_integration.sync_store import SQLAlchemyIMSyncStore
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
@@ -51,6 +50,7 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 from services.human_input_v2.binding_contracts import IMBindingAssignment
 from services.human_input_v2.identity_contracts import IMIdentityObservation
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.im_contact_sync.errors import (
     IMChannelNotConfiguredError,
     IMSyncDispatchUnavailableError,

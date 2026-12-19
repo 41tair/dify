@@ -18,11 +18,11 @@ from domain.human_input_v2.im_integration.sync_records import IMSyncInitiator
 from domain.human_input_v2.values import DeploymentScope, DirectoryScope, IMSyncRunId
 from models.human_input_v2 import HumanInputIMSyncRun
 from repositories.human_input_v2.contact_transactions import ChannelResolver
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.im_integration import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
+from services.human_input_v2.im_channel_contracts import IMChannel
 from services.human_input_v2.im_contact_sync.errors import (
     IMChannelNotConfiguredError,
 )

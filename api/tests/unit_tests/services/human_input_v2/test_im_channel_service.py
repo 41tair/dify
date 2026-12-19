@@ -8,15 +8,23 @@ from base64 import b64decode
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
-from typing import cast, override
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
+from adapters.human_input_v2.im_provider.factory import check_credentials
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.human_input_v2.im_integration.adapters.credentials import (
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.credential_test import (
+    CredentialTestFailure,
+    CredentialTestFailureKind,
+    CredentialTestRejectedError,
+    CredentialTestSuccess,
+)
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import (
     DingTalkCredentials,
     FeishuCredentials,
     IMProviderCredentials,
@@ -25,23 +33,7 @@ from core.human_input_v2.im_integration.adapters.credentials import (
     SlackCredentials,
     WeComCredentials,
 )
-from core.human_input_v2.im_integration.adapters.entities import (
-    CredentialTestFailure,
-    CredentialTestFailureKind,
-    CredentialTestRejectedError,
-    CredentialTestSuccess,
-)
-from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
-from libs.key_providers.base import BaseKeyProvider
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import (
-    IMChannel,
-    IMChannelAlreadyConfiguredError,
-    IMChannelStatus,
-    StaleIMChannelWriteError,
-    WebhookId,
-)
 from services.human_input_v2.credential_update import FeishuCredentialsUpdate, SlackCredentialsUpdate, Unchanged
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
@@ -49,11 +41,16 @@ from services.human_input_v2.errors import (
     ProviderConfigurationUpdatedError,
     ReplacementRequiredError,
 )
-from services.human_input_v2.im_channel_service import (
-    IMChannelService,
+from services.human_input_v2.im_channel_contracts import (
+    IMChannel,
+    IMChannelAlreadyConfiguredError,
+    IMChannelStatus,
     IMChannelView,
-    WorkspaceIMChannelService,
+    IMChannelWriter,
+    StaleIMChannelWriteError,
+    WebhookId,
 )
+from services.human_input_v2.im_channel_service import IMChannelService, im_provider_webhook_url
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
 
 
@@ -135,59 +132,27 @@ class _State:
     last_written: IMChannel | None = None
 
 
-class _Transaction:
-    def __init__(self, state: _State) -> None:
-        self._state = state
+class _Store:
+    """Simulate the atomic write port and record the boundary relative to provider I/O."""
 
-    def __enter__(self) -> _Transaction:
-        assert self._state.events is not None
-        self._state.events.append("transaction_begin")
-        return self
-
-    def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
-        del exc_type, traceback
-        assert self._state.events is not None
-        self._state.events.append("transaction_rollback" if exc is not None else "transaction_commit")
-        return False
-
-
-class _Session:
-    def __init__(self, state: _State) -> None:
-        self._state = state
-
-    def __enter__(self) -> _Session:
-        assert self._state.events is not None
-        self._state.events.append("session_open")
-        return self
-
-    def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
-        del exc_type, exc, traceback
-        assert self._state.events is not None
-        self._state.events.append("session_close")
-        return False
-
-    def begin(self) -> _Transaction:
-        return _Transaction(self._state)
-
-
-class _SessionFactory:
-    def __init__(self, state: _State) -> None:
-        self._state = state
-        self.calls = 0
-
-    def __call__(self) -> _Session:
-        self.calls += 1
-        return _Session(self._state)
-
-
-class _Reader:
     def __init__(self, state: _State) -> None:
         self._state = state
 
     def get(self) -> IMChannel | None:
-        assert self._state.events is not None
         self._state.events.append("reader_get")
         return self._state.current
+
+    def write[T](self, mutation: Callable[[IMChannelWriter], T]) -> T:
+        self._state.events.append("transaction_begin")
+        previous = self._state.current
+        try:
+            result = mutation(_Writer(self._state))
+        except Exception:
+            self._state.current = previous
+            self._state.events.append("transaction_rollback")
+            raise
+        self._state.events.append("transaction_commit")
+        return result
 
 
 class _Writer:
@@ -259,24 +224,15 @@ class _TestService(IMChannelService):
         cipher_error: Exception | None = None,
     ) -> None:
         self.state = state
-        self.session_factory = _SessionFactory(state)
-        assert state.events is not None
         self.cipher = _Cipher(state.events, cipher_error)
-        super().__init__(self.session_factory, IMCredentialCodec(self.cipher), mode)  # type: ignore[arg-type]
-
-    @override
-    def _new_reader(self, session: Session) -> _Reader:
-        del session
-        assert self.state.events is not None
-        self.state.events.append("new_reader")
-        return _Reader(self.state)
-
-    @override
-    def _new_writer(self, session: Session) -> _Writer:
-        del session
-        assert self.state.events is not None
-        self.state.events.append("new_writer")
-        return _Writer(self.state)
+        super().__init__(
+            _Store(state),
+            IMCredentialCodec(self.cipher),
+            check_credentials,
+            (lambda webhook_id: im_provider_webhook_url(dify_config.TRIGGER_URL, webhook_id))
+            if mode is IMEventTransportMode.WEBHOOK
+            else None,
+        )
 
 
 class _Adapter:
@@ -312,7 +268,7 @@ def _install_adapter(
     build_error: Exception | None = None,
     close_error: Exception | None = None,
 ) -> None:
-    from services.human_input_v2 import im_channel_service as service_module
+    from adapters.human_input_v2.im_provider import factory as service_module
 
     assert state.events is not None
     adapter_result = result or CredentialTestSuccess(provider, provider_tenant_id or f"{provider.value}-tenant")
@@ -372,7 +328,6 @@ def test_candidate_test_uses_no_session_reader_writer_or_cipher(monkeypatch: pyt
 
     assert service.test(_SLACK) is None
 
-    assert service.session_factory.calls == 0
     assert state.events == ["build_adapter", "test_credentials", "adapter_close"]
     assert service.cipher.plaintexts == []
 
@@ -763,7 +718,7 @@ def test_delete_performs_no_provider_work_and_returns_after_commit(monkeypatch: 
     assert "build_adapter" not in state.events
     assert state.events is not None
     assert state.events.index("writer_delete") < state.events.index("transaction_commit")
-    assert state.events[-2:] == ["transaction_commit", "session_close"]
+    assert state.events[-1] == "transaction_commit"
 
 
 @pytest.mark.parametrize("operation", ["create", "update", "replace", "delete"])
@@ -792,55 +747,34 @@ def test_unclassified_persistence_failures_propagate_and_roll_back(
 
 
 def test_workspace_service_binds_reader_writer_cipher_and_actor_to_trusted_context(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
-    from services.human_input_v2 import im_channel_service as service_module
+    """Use real workspace persistence to verify tenant isolation, attribution and encryption scope."""
+    from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
+    from extensions.application_services.human_input_channels import build_human_input_channels
+    from models.human_input_v2 import HumanInputIMChannel
 
-    tenant_id = TenantId("trusted-tenant")
-    account_id = AccountId("trusted-account")
+    tenant_id = TenantId("00000000-0000-0000-0000-000000000010")
+    account_id = AccountId("00000000-0000-0000-0000-000000000011")
     state = _State()
-    bindings: list[tuple[object, ...]] = []
-
-    class BoundCipher(_Cipher):
-        def __init__(self, key_provider: object, bound_tenant_id: str) -> None:
-            bindings.append(("cipher", key_provider, bound_tenant_id))
-            assert state.events is not None
-            super().__init__(state.events)
-
-    class BoundReader(_Reader):
-        def __init__(self, session: object, bound_tenant_id: TenantId) -> None:
-            bindings.append(("reader", session, bound_tenant_id))
-            super().__init__(state)
-
-    class BoundWriter(_Writer):
-        def __init__(
-            self,
-            session: object,
-            bound_tenant_id: TenantId,
-            bound_account_id: AccountId,
-        ) -> None:
-            bindings.append(("writer", session, bound_tenant_id, bound_account_id))
-            super().__init__(state)
-
-    key_provider = object()
-    monkeypatch.setattr(service_module, "TenantBoundCredentialCipher", BoundCipher)
-    monkeypatch.setattr(service_module, "WorkspaceIMChannelReader", BoundReader)
-    monkeypatch.setattr(service_module, "WorkspaceIMChannelWriter", BoundWriter)
-    monkeypatch.setattr(dify_config, "HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE", IMEventTransportMode.STREAM)
     _install_adapter(monkeypatch, state)
-    service = WorkspaceIMChannelService(
-        cast(sessionmaker[Session], _SessionFactory(state)),
-        tenant_id,
-        account_id,
-        cast(BaseKeyProvider, key_provider),
-    )
 
+    def encrypt(cipher: TenantBoundCredentialCipher, plaintext: str) -> bytes:
+        assert cipher._tenant_id == tenant_id
+        assert json.loads(plaintext)["provider"] == "slack"
+        return b"protected"
+
+    monkeypatch.setattr(TenantBoundCredentialCipher, "encrypt", encrypt)
+    channels = build_human_input_channels(sqlite_session_factory)
+    service = channels.im(tenant_id, account_id)
     view = service.create(_SLACK)
-
-    assert view.provider is IMProvider.SLACK
-    assert bindings[0] == ("cipher", key_provider, "trusted-tenant")
-    assert any(binding[0] == "reader" and binding[2] == tenant_id for binding in bindings)
-    assert any(binding[0] == "writer" and binding[2:] == (tenant_id, account_id) for binding in bindings)
+    assert service.get_current() == view
+    assert channels.im(TenantId("00000000-0000-0000-0000-000000000012"), account_id).get_current() is None
+    with sqlite_session_factory() as session:
+        row = session.get_one(HumanInputIMChannel, view.id)
+        assert row.owner_key == f"workspace:{tenant_id}"
+        assert row.configured_by_account_id == account_id
+        assert b64decode(row.encrypted_credentials.ciphertext) == b"protected"
 
 
 def test_partial_update_merges_then_encrypts_the_entire_credential_document(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -897,7 +831,7 @@ def test_partial_update_checks_id_and_version_before_decryption_or_provider_io(s
 
 
 def test_saved_connection_test_uses_merged_credentials_without_writing(monkeypatch: pytest.MonkeyPatch) -> None:
-    from services.human_input_v2 import im_channel_service as service_module
+    from adapters.human_input_v2.im_provider import factory as service_module
 
     credentials = _CASES[0].credentials
     state = _State()
