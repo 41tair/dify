@@ -56,7 +56,6 @@ from services.webapp_access_query_service import (
     WebAppAccessUnavailableError,
 )
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
-from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
 PASSPORT_SECRET = "test-secret-that-is-at-least-32-bytes"
@@ -347,7 +346,24 @@ class TestAppAccessMode:
 # ---------------------------------------------------------------------------
 # AppWebAuthPermission
 # ---------------------------------------------------------------------------
+def _internal_passport(user_id: str) -> dict[str, str]:
+    """Mirror the issued Enterprise Passport with its audience, source and purpose."""
+    return {
+        "sub": "Web API Passport",
+        "token_source": "webapp",
+        "app_id": "app-1",
+        "app_code": "code1",
+        "user_id": user_id,
+        "auth_type": "internal",
+    }
+
+
 class TestAppWebAuthPermission:
+    @pytest.fixture(autouse=True)
+    def configure_signer(self, config_overrides: Callable[..., None]) -> None:
+        """Set the key before the application graph constructs its shared Passport verifier."""
+        config_overrides(SECRET_KEY=PASSPORT_SECRET)
+
     def test_returns_true_without_reading_passport_when_no_permission_check_required(
         self,
         real_application_services: ApplicationServices,
@@ -410,15 +426,14 @@ class TestAppWebAuthPermission:
         )
         monkeypatch.setattr(real_application_services.webapp_access, "is_user_allowed", is_user_allowed)
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            passport = PassportService().issue({"user_id": user_id, "auth_type": "internal"})
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
-            with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
-                result = AppWebAuthPermission().get()
+        passport = PassportService().issue(_internal_passport(user_id))
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
+        with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
+            result = AppWebAuthPermission().get()
 
         assert result == {"result": allowed}
         assert permission_checks == ["app-1"]
@@ -427,16 +442,21 @@ class TestAppWebAuthPermission:
     @pytest.mark.parametrize(
         "decoded",
         [
-            pytest.param({}, id="missing-auth-type"),
-            pytest.param({"auth_type": "internal"}, id="missing-user-id"),
-            pytest.param({"user_id": "sso_external_user", "auth_type": "external"}, id="external-auth-type"),
+            pytest.param({**_internal_passport("user-1"), "app_id": "foreign"}, id="foreign-app"),
+            pytest.param({**_internal_passport("user-1"), "app_code": "foreign"}, id="foreign-code"),
+            pytest.param({**_internal_passport("user-1"), "token_source": "webapp_login_token"}, id="login-token"),
+            pytest.param({**_internal_passport("user-1"), "sub": "Console API Passport"}, id="wrong-purpose"),
+            pytest.param({**_internal_passport("user-1"), "auth_type": ""}, id="missing-auth-type"),
+            pytest.param(_internal_passport(""), id="missing-user-id"),
+            pytest.param({**_internal_passport("user-1"), "user_id": 123}, id="non-string-user-id"),
+            pytest.param({**_internal_passport("sso_external_user"), "auth_type": "external"}, id="external-auth-type"),
         ],
     )
     def test_private_app_requires_internal_identity(
         self,
         real_application_services: ApplicationServices,
         monkeypatch: pytest.MonkeyPatch,
-        decoded: dict[str, str],
+        decoded: dict[str, object],
         app: Flask,
     ) -> None:
         access_checks: list[tuple[str, str]] = []
@@ -451,16 +471,15 @@ class TestAppWebAuthPermission:
             lambda *, user_id, app_id: access_checks.append((user_id, app_id)),
         )
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            passport = PassportService().issue(decoded)
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
-            with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
-                with pytest.raises(WebAppAuthRequiredError):
-                    AppWebAuthPermission().get()
+        passport = PassportService().issue(decoded)
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
+        with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
+            with pytest.raises(WebAppAuthRequiredError):
+                AppWebAuthPermission().get()
 
         assert access_checks == []
 
@@ -491,18 +510,17 @@ class TestAppWebAuthPermission:
         )
         monkeypatch.setattr(real_application_services.webapp_access, "is_user_allowed", is_user_allowed)
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            passport = PassportService().issue({"user_id": "user-1", "auth_type": "internal"})
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
-            with (
-                app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}),
-                pytest.raises(WebAppAccessServiceUnavailableError) as raised,
-            ):
-                AppWebAuthPermission().get()
+        passport = PassportService().issue(_internal_passport("user-1"))
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
+        with (
+            app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}),
+            pytest.raises(WebAppAccessServiceUnavailableError) as raised,
+        ):
+            AppWebAuthPermission().get()
 
         assert raised.value.data == {
             "code": "web_app_access_unavailable",
@@ -569,22 +587,21 @@ class TestAppWebAuthPermission:
             lambda *, user_id, app_id: access_checks.append((user_id, app_id)),
         )
 
-        with config_overrides_context(SECRET_KEY=PASSPORT_SECRET):
-            if description == "Token has expired.":
-                passport = jwt.encode({"exp": 0}, PASSPORT_SECRET, algorithm="HS256")
-            elif description == "Invalid token signature.":
-                passport = jwt.encode({"user_id": "user-1"}, OTHER_PASSPORT_SECRET, algorithm="HS256")
-            else:
-                passport = "not-a-jwt"
-            monkeypatch.setattr(
-                import_module("controllers.web.app"),
-                "extract_webapp_passport",
-                lambda app_code, request: passport,
-            )
+        if description == "Token has expired.":
+            passport = jwt.encode({"exp": 0}, PASSPORT_SECRET, algorithm="HS256")
+        elif description == "Invalid token signature.":
+            passport = jwt.encode({"user_id": "user-1"}, OTHER_PASSPORT_SECRET, algorithm="HS256")
+        else:
+            passport = "not-a-jwt"
+        monkeypatch.setattr(
+            import_module("controllers.web.app"),
+            "extract_webapp_passport",
+            lambda app_code, request: passport,
+        )
 
-            with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
-                with pytest.raises(WebAppAuthRequiredError) as raised:
-                    AppWebAuthPermission().get()
+        with app.test_request_context("/webapp/permission?appId=app-1", headers={"X-App-Code": "code1"}):
+            with pytest.raises(WebAppAuthRequiredError) as raised:
+                AppWebAuthPermission().get()
 
         assert raised.value.data == {
             "code": "web_sso_auth_required",

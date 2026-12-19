@@ -93,6 +93,10 @@ class PassportAuth(WebPassportAuthGateway):
         if not self.allowed and grant.access_mode != WebAppAccessMode.PUBLIC:
             raise WebPassportAccessDeniedError()
 
+    def requires_permission_check(self, app_id: str) -> bool:
+        assert app_id == APP.app_id
+        return self.auth_type == WebAppAuthType.INTERNAL
+
     def is_user_allowed(self, *, app_id: str, user_id: str) -> bool:
         assert app_id == APP.app_id
         assert user_id == ACCOUNT_ID
@@ -560,3 +564,34 @@ def test_passport_rejects_mismatched_login_type(mode: WebAppAuthType) -> None:
     }
     with pytest.raises(WebPassportAuthenticationRequiredError):
         service.resolve_identity(app_code=APP.app_code, passport="token", login_token=None, user_id=None)
+
+
+@pytest.mark.parametrize("auth_type", [WebAppAuthType.PUBLIC, WebAppAuthType.EXTERNAL])
+def test_permission_probe_skips_credentials_for_non_internal_apps(auth_type: WebAppAuthType) -> None:
+    """Public and external policies bypass the internal user permission check."""
+    service, _, auth, tokens = _service()
+    auth.auth_type = auth_type
+
+    def unexpected_read() -> str:
+        raise AssertionError("unexpected credential read")
+
+    assert service.check_permission(app_id=APP.app_id, app_code=APP.app_code, read_passport=unexpected_read)
+    assert tokens.verify_calls == tokens.issue_calls == []
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_permission_probe_verifies_one_internal_identity_without_issuing_credentials(allowed: bool) -> None:
+    """Respect the policy result only after verification and leave the user's session untouched."""
+    service, _, auth, tokens = _service()
+    auth.allowed = allowed
+    tokens.claims = {
+        "sub": "Web API Passport",
+        "token_source": "webapp",
+        "app_id": APP.app_id,
+        "app_code": APP.app_code,
+        "auth_type": "internal",
+        "user_id": ACCOUNT_ID,
+    }
+    assert service.check_permission(app_id=APP.app_id, app_code=APP.app_code, read_passport=lambda: "signed") is allowed
+    assert tokens.verify_calls == ["signed"]
+    assert tokens.issue_calls == []

@@ -1,11 +1,9 @@
 import io
-import logging
 from typing import Any
 
 from flask import request, send_file
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
-from werkzeug.exceptions import Unauthorized
 
 from configs import dify_config
 from constants import HEADER_NAME_APP_CODE
@@ -28,7 +26,6 @@ from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
-from libs.passport import PassportService
 from libs.token import extract_webapp_passport
 from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
@@ -36,14 +33,12 @@ from services.app_definition_query_service import (
     WebAppConnectionRequirement,
 )
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
-from services.web_passport_service import WebAppAuthType
+from services.web_passport_service import WebPassportAuthenticationRequiredError
 from services.webapp_access_query_service import (
     WebAppAccessAppNotFoundError,
     WebAppAccessReferenceRequiredError,
     WebAppAccessUnavailableError,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class AppAccessModeQuery(BaseModel):
@@ -283,32 +278,12 @@ class AppWebAuthPermission(Resource):
         if not app_id or not app_code:
             raise ValueError("appId must be provided")
 
-        webapp_access = application_services().webapp_access
         try:
-            requires_permission_check = webapp_access.requires_permission_check(app_id)
-        except WebAppAccessUnavailableError:
-            raise WebAppAccessServiceUnavailableError() from None
-        if not requires_permission_check:
-            return dump_response(BooleanResultResponse, {"result": True})
-
-        try:
-            tk = extract_webapp_passport(app_code, request)
-            if not tk:
-                raise Unauthorized("Access token is missing.")
-            decoded = PassportService().verify(tk)
-        except Unauthorized:
+            is_allowed = application_services().web_passport.check_permission(
+                app_id=app_id, app_code=app_code, read_passport=lambda: extract_webapp_passport(app_code, request)
+            )
+        except WebPassportAuthenticationRequiredError:
             raise WebAppAuthRequiredError() from None
-        except Exception:
-            logger.exception("Unexpected error during auth verification")
-            raise
-        if decoded.get("auth_type") != WebAppAuthType.INTERNAL:
-            raise WebAppAuthRequiredError()
-        user_id = decoded.get("user_id")
-        if not user_id:
-            raise WebAppAuthRequiredError()
-
-        try:
-            is_allowed = webapp_access.is_user_allowed(user_id=str(user_id), app_id=app_id)
         except WebAppAccessUnavailableError:
             raise WebAppAccessServiceUnavailableError() from None
         return dump_response(BooleanResultResponse, {"result": is_allowed})

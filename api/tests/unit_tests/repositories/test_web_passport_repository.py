@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from unittest.mock import MagicMock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
@@ -12,6 +11,7 @@ from models.enums import CustomizeTokenStrategy, EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser, IconType, Site
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.web_passport_repository import WebPassportRepository
+from services.web_passport_service import WebPassportUserNotFoundError
 
 
 def _stable_uuid(value: str) -> str:
@@ -200,6 +200,29 @@ def test_resolve_standard_end_user_reuses_or_creates_within_webapp(
     assert persisted.app_id == app_one.app_id
 
 
+# spec: webapp-auth-and-passport/anonymous-guest-session-restoration-remains-isolated-from-account-linked-identities
+@pytest.mark.parametrize("channel", [EndUserType.SERVICE_API, EndUserType.MCP, EndUserType.OPENAPI])
+def test_web_passport_cannot_restore_non_browser_actors(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], channel: EndUserType
+) -> None:
+    """A shared session string must not expose another channel's history to a browser."""
+    app, site = _persist_webapp(sqlite_session)
+    other = EndUser(tenant_id=app.tenant_id, app_id=app.id, type=channel, session_id="shared")
+    sqlite_session.add(other)
+    sqlite_session.commit()
+    repository = _repository(sqlite_session_factory)
+    assert site.code is not None
+    active = repository.get_active_web_app(site.code)
+    assert active is not None
+    assert repository.resolve_authenticated_end_user(active, end_user_id=other.id, session_id=None).end_user is None
+    with pytest.raises(WebPassportUserNotFoundError):
+        repository.get_identity(app.id, site.code, other.id)
+    guest = repository.resolve_standard_end_user(active, other.session_id).end_user
+    assert guest is not None
+    assert guest.id != other.id
+    assert repository.resolve_standard_end_user(active, other.session_id).end_user == guest
+
+
 def test_resolve_authenticated_end_user_prefers_session_identity(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -260,7 +283,8 @@ def test_resolve_standard_end_user_retries_generated_session_id_collision(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _persist_webapp(sqlite_session)
-    generate_session_id = MagicMock(side_effect=["collision", "available"])
+    values = iter(("collision", "available"))
+    generate_session_id = values.__next__
     repository = _repository(sqlite_session_factory, generate_session_id=generate_session_id)
     app = repository.get_active_web_app("code")
     assert app is not None
@@ -269,7 +293,7 @@ def test_resolve_standard_end_user_retries_generated_session_id_collision(
     resolution = repository.resolve_standard_end_user(app, None)
 
     assert resolution.end_user is not None
-    assert generate_session_id.call_count == 2
+    assert next(values, None) is None
     persisted = sqlite_session.scalar(select(EndUser).where(EndUser.id == resolution.end_user.id))
     assert persisted is not None
     assert persisted.session_id == "available"
@@ -280,7 +304,8 @@ def test_resolve_standard_end_user_treats_empty_session_as_missing(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     _persist_webapp(sqlite_session)
-    generate_session_id = MagicMock(return_value="generated-session")
+    values = iter(("generated-session",))
+    generate_session_id = values.__next__
     repository = _repository(sqlite_session_factory, generate_session_id=generate_session_id)
     app = repository.get_active_web_app("code")
     assert app is not None
@@ -288,7 +313,7 @@ def test_resolve_standard_end_user_treats_empty_session_as_missing(
     resolution = repository.resolve_standard_end_user(app, "")
 
     assert resolution.end_user is not None
-    generate_session_id.assert_called_once_with()
+    assert next(values, None) is None
     persisted = sqlite_session.scalar(select(EndUser).where(EndUser.id == resolution.end_user.id))
     assert persisted is not None
     assert persisted.session_id == "generated-session"

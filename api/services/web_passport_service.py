@@ -94,6 +94,8 @@ class WebPassportAuthGateway(Protocol):
 
     def get_access_mode(self, *, app_id: str | None, app_code: str | None) -> WebAppAccessMode: ...
 
+    def requires_permission_check(self, app_id: str) -> bool: ...
+
     def is_user_allowed(self, *, user_id: str, app_id: str) -> bool: ...
 
     def require_passport_user(self, *, app_id: str, grant: WebAppGrant) -> None: ...
@@ -206,6 +208,34 @@ class WebPassportService:
             return WebAppGrant(mode, user_id, datetime.fromtimestamp(granted_at, tz=UTC))
         except (OSError, OverflowError, ValueError):
             raise WebPassportAccessDeniedError() from None
+
+    def check_permission(self, *, app_id: str, app_code: str, read_passport: Callable[[], str | None]) -> bool:
+        """Authorize a permission probe without issuing credentials or resolving an EndUser.
+
+        Only internal apps need a signed Web passport for this exact app and code. Reject missing or
+        invalid credentials before querying user permissions. Leave access service failures to the caller.
+        """
+        if not self._auth.requires_permission_check(app_id):
+            return True
+        passport = read_passport()
+        if not passport:
+            raise WebPassportAuthenticationRequiredError()
+        try:
+            claims = self._tokens.verify(passport)
+        except WebPassportUnauthorizedError:
+            raise WebPassportAuthenticationRequiredError() from None
+        user_id = claims.get("user_id")
+        if (
+            claims.get("sub") != "Web API Passport"
+            or claims.get("token_source") != "webapp"
+            or claims.get("app_id") != app_id
+            or claims.get("app_code") != app_code
+            or claims.get("auth_type") != WebAppAuthType.INTERNAL
+            or not isinstance(user_id, str)
+            or not user_id
+        ):
+            raise WebPassportAuthenticationRequiredError()
+        return self._auth.is_user_allowed(user_id=user_id, app_id=app_id)
 
     def issue(self, request: WebPassportRequest) -> WebPassportResult:
         """Authorize one live app and issue a passport only after required login and permission checks."""

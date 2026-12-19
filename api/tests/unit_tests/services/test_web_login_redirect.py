@@ -195,6 +195,10 @@ def test_console_rejects_absolute_redirect_outside_configured_origin(target: str
         ("https://app.test", "", "https://user@app.test", False),
         ("https://app.test:invalid", "", "https://app.test", False),
         ("https://app.test", "", "https://app.test?extra", False),
+        ("https://app.test", "", "https://app.test?", False),
+        ("https://app.test", "", "https://app.test#", False),
+        ("https://app.test", "", "https://app.test:", False),
+        ("https://app.test", "", "https://ap\tp.test", False),
     ],
 )
 def test_account_origin_precedence(app_url: str, console_url: str, origin: str, allowed: bool) -> None:
