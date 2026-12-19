@@ -248,8 +248,9 @@ class WorkflowConverter:
             tenant_id=app_model.tenant_id,
             current_payloads=(workflow.graph, workflow._conversation_variables),
         )
+        # The caller assigns the destination App before committing the draft and App together.
         session.add(workflow)
-        session.commit()
+        session.flush()
 
         return workflow
 

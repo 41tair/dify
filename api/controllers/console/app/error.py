@@ -1,6 +1,6 @@
 from http import HTTPStatus
 
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.app import AppMode
 from fields.base import ResponseModel
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -327,3 +327,6 @@ def message_model_error(
     if isinstance(error, ModelCurrentlyNotSupportError):
         return ProviderModelCurrentlyNotSupportError()
     return CompletionRequestError(error.description)
+
+
+RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE = "source workflow must be published"

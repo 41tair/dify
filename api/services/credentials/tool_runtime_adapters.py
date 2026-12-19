@@ -5,14 +5,14 @@ import logging
 from collections.abc import Mapping
 from hashlib import sha256
 
-from core.entities import PluginCredentialType
-from core.helper.credential_utils import runtime_check_credential_policy_compliance
+from adapters.credential_policy import runtime_check_credential_policy_compliance
 from core.helper.provider_encryption import ProviderConfigEncrypter, create_provider_encrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from enums.credentials import PluginCredentialType
 from models.provider_ids import ToolProviderID
 from services.credentials.query import ToolRuntimeCredential
 from services.credentials.tool_cache import ToolProviderCredentialsCache

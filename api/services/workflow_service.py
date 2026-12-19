@@ -5,7 +5,6 @@ import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import and_, inspect, or_, select
@@ -15,7 +14,6 @@ from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
 from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
-from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl
 from core.workflow.human_input_adapter import (
@@ -59,7 +57,8 @@ from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add
 from core.workflow.workflow_entry import WorkflowEntry
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enterprise.telemetry.draft_trace import enqueue_draft_node_execution_trace
-from enums import CloudPlan, DeploymentEdition
+from enums import CloudPlan
+from enums.credentials import PluginCredentialType
 from events.app_event import app_draft_workflow_was_synced, app_published_workflow_was_updated
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
@@ -126,12 +125,6 @@ from services.errors.app import (
     WorkflowHashNotEqualError,
     WorkflowNotFoundError,
 )
-from services.errors.billing import BillingError
-from services.errors.evaluation import (
-    EvaluationDisabledError,
-    EvaluationEntitlementUnavailableError,
-    EvaluationPlanRequiredError,
-)
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.external_agents.workflow_runtime import is_external_node
@@ -144,6 +137,7 @@ from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.draft_preparation import check_draft_agent_access
 from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
 from services.workflow.environment_variable_patch import merge_environment_variable_patch
+from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (
     ToolCredentialConfig,
@@ -230,6 +224,7 @@ class WorkflowService:
         """Initialize WorkflowService with repository dependencies."""
         if session_maker is None:
             session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
+        self._credential_sessions = session_maker
         self._node_execution_service_repo = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
             session_maker
         )
@@ -577,6 +572,23 @@ class WorkflowService:
         graph and Agent bindings are copied atomically; a concurrent Composer
         save cannot interleave. Validation failure commits no draft changes.
         """
+        draft_workflow, retirement_candidates = self.stage_restore(
+            session=session, app_model=app_model, workflow_id=workflow_id, account_id=account.id
+        )
+        session.commit()
+        retire_unowned_workflow_agents(
+            tenant_id=app_model.tenant_id,
+            agent_ids=retirement_candidates,
+            account_id=account.id,
+        )
+        app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=draft_workflow)
+
+        return draft_workflow
+
+    def stage_restore(
+        self, *, session: Session, app_model: App, workflow_id: str, account_id: str
+    ) -> tuple[Workflow, set[str]]:
+        """Lock and validate the source and draft. Return staged bindings for retirement after commit."""
         source_workflow = self.get_published_workflow_by_id(
             app_model=app_model,
             workflow_id=workflow_id,
@@ -598,7 +610,7 @@ class WorkflowService:
             app_id=app_model.id,
             source_workflow=source_workflow,
             draft_workflow=draft_workflow,
-            account_id=account.id,
+            account_id=account_id,
             updated_at_factory=naive_utc_now,
         )
 
@@ -619,18 +631,10 @@ class WorkflowService:
             session=session,
             source_workflow=source_workflow,
             draft_workflow=draft_workflow,
-            account_id=account.id,
+            account_id=account_id,
         )
 
-        session.commit()
-        retire_unowned_workflow_agents(
-            tenant_id=app_model.tenant_id,
-            agent_ids=retirement_candidates,
-            account_id=account.id,
-        )
-        app_draft_workflow_was_synced.send(app_model, synced_draft_workflow=draft_workflow)
-
-        return draft_workflow
+        return draft_workflow, retirement_candidates
 
     def publish_workflow(
         self,
@@ -654,30 +658,37 @@ class WorkflowService:
         generation. On Cloud each branch must fit the tenant's current depth limit;
         validation or entitlement failure publishes no version.
         """
-        workflow_kind = self._resolve_publish_workflow_kind(
+        workflow_kind = self.resolve_publish_workflow_kind(
             session=session,
             app_model=app_model,
             requested_kind=workflow_kind,
         )
-        if workflow_kind == WorkflowKind.EVALUATION and not dify_config.ENABLE_EVALUATION:
-            raise EvaluationDisabledError()
-
-        # Resolve Cloud subscription policy once before locking the draft; validate the graph we actually copy.
-        try:
-            publish_entitlement = FeatureService.get_workflow_publish_entitlement(app_model.tenant_id)
-        except BillingError as exc:
-            if workflow_kind == WorkflowKind.EVALUATION:
-                raise EvaluationEntitlementUnavailableError() from exc
-            raise
-        if workflow_kind == WorkflowKind.EVALUATION:
-            self._require_evaluation_workflow_access(
-                app_model.tenant_id,
-                plan=publish_entitlement.plan if publish_entitlement is not None else None,
-            )
-
+        publish_entitlement = FeatureService.authorize_workflow_publication(
+            app_model.tenant_id, workflow_kind == WorkflowKind.EVALUATION
+        )
         draft_workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
         if not draft_workflow:
             raise ValueError("No valid workflow found.")
+        self.validate_publication(draft_workflow, publish_entitlement, session=session)
+        return self.stage_publication(
+            session=session,
+            app_model=app_model,
+            account_id=account.id,
+            marked_name=marked_name,
+            marked_comment=marked_comment,
+            workflow_kind=workflow_kind,
+            draft_workflow=draft_workflow,
+            publish_entitlement=publish_entitlement,
+        )
+
+    def validate_publication(
+        self,
+        draft_workflow: Workflow,
+        publish_entitlement: WorkflowPublishEntitlement | None,
+        *,
+        session: Session | sessionmaker[Session],
+    ) -> None:
+        """Check graph, models and credentials. Console supplies a detached snapshot and short read factory."""
         if publish_entitlement is not None:
             validate_workflow_tree_depth(draft_workflow.graph_dict, publish_entitlement.workflow_max_tree_depth)
 
@@ -694,6 +705,20 @@ class WorkflowService:
 
         # validate graph structure
         self.validate_graph_structure(graph=draft_workflow.graph_dict)
+
+    def stage_publication(
+        self,
+        *,
+        session: Session,
+        app_model: App,
+        account_id: str,
+        marked_name: str,
+        marked_comment: str,
+        workflow_kind: WorkflowKind,
+        draft_workflow: Workflow,
+        publish_entitlement: WorkflowPublishEntitlement | None,
+    ) -> Workflow:
+        """Given the locked, prevalidated draft, stage the new version, bindings and transaction-local receivers."""
         from services.knowledge_fs.knowledge_retrieval_v2.validation import (
             validate_control_space_references,
         )
@@ -755,8 +780,8 @@ class WorkflowService:
             version=Workflow.version_from_datetime(naive_utc_now()),
             version_number=allocate_version_number(session=session, app_id=app_model.id),
             graph=draft_workflow.graph,
-            created_by=account.id,
-            environment_variables=draft_workflow.environment_variables,
+            created_by=account_id,
+            environment_variables=[],
             conversation_variables=draft_workflow.conversation_variables,
             marked_name=marked_name,
             marked_comment=marked_comment,
@@ -765,7 +790,9 @@ class WorkflowService:
             kind=workflow_kind.value,
         )
 
-        # commit db session changes
+        # Publication stays in the same tenant. Keep the approved ciphertext without a second key lookup.
+        workflow._environment_variables = draft_workflow._environment_variables
+
         lock_new_workflow_upload_file_references(
             session,
             tenant_id=app_model.tenant_id,
@@ -826,7 +853,7 @@ class WorkflowService:
                 ) from exc
 
     @staticmethod
-    def _resolve_publish_workflow_kind(
+    def resolve_publish_workflow_kind(
         *,
         session: Session,
         app_model: App,
@@ -852,98 +879,22 @@ class WorkflowService:
             else WorkflowKind.STANDARD
         )
 
-    @staticmethod
-    def _require_evaluation_workflow_access(tenant_id: str, *, plan: CloudPlan | None = None) -> None:
-        """Check deployment availability and Cloud billing for a trusted tenant.
-
-        A disabled deployment raises an error before billing. When enabled,
-        Cloud Sandbox raises a plan error and billing failures raise an unavailable
-        error. A caller that already loaded the subscription passes ``plan`` to
-        skip a second lookup. The check performs no workflow writes.
-        """
-        if not dify_config.ENABLE_EVALUATION:
-            raise EvaluationDisabledError()
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-            return
-        if plan is None:
-            try:
-                plan = FeatureService.get_workspace_plan(tenant_id)
-            except BillingError as exc:
-                raise EvaluationEntitlementUnavailableError() from exc
-        if plan is None or not plan.is_paid:
-            raise EvaluationPlanRequiredError()
-
-    def publish_evaluation_workflow(
-        self,
-        *,
-        session: Session,
-        app_model: App,
-        account: Account,
-        marked_name: str = "",
-        marked_comment: str = "",
+    def stage_kind_change(
+        self, *, session: Session, app_model: App, target_kind: WorkflowKind, account_id: str
     ) -> Workflow:
-        """Publish through the standard pipeline while marking the version as an evaluator."""
-        return self.publish_workflow(
-            session=session,
-            app_model=app_model,
-            account=account,
-            marked_name=marked_name,
-            marked_comment=marked_comment,
-            workflow_kind=WorkflowKind.EVALUATION,
-        )
-
-    def publish_evaluation_workflow_for_app(
-        self,
-        *,
-        app_model: App,
-        account: Account,
-        marked_name: str = "",
-        marked_comment: str = "",
-    ) -> datetime:
-        """Publish and activate an evaluator in one transaction."""
-        with sessionmaker(db.engine).begin() as session:
-            workflow = self.publish_evaluation_workflow(
-                session=session,
-                app_model=app_model,
-                account=account,
-                marked_name=marked_name,
-                marked_comment=marked_comment,
-            )
-            app_in_session = session.get(App, app_model.id)
-            if app_in_session is not None:
-                app_in_session.workflow_id = workflow.id
-                app_in_session.updated_by = account.id
-                app_in_session.updated_at = naive_utc_now()
-            return workflow.created_at
-
-    def convert_published_workflow_kind(
-        self,
-        *,
-        session: Session,
-        app_model: App,
-        target_kind: WorkflowKind,
-        account: Account,
-    ) -> Workflow:
-        """Convert a published version between standard and evaluation kinds.
-
-        The caller supplies a valid target kind, app, account and session. Both
-        conversion directions require Evaluation to be enabled and a paid plan on
-        Cloud. Denied requests leave the published workflow unchanged. Publication
-        receivers use the same session, so their failures do not commit a conversion.
-        """
-        if target_kind not in {WorkflowKind.STANDARD, WorkflowKind.EVALUATION}:
-            raise ValueError("target_kind must be either 'standard' or 'evaluation'")
-        self._require_evaluation_workflow_access(app_model.tenant_id)
+        """Change only the active published version after entitlement checks. Receivers share this transaction."""
         if not app_model.workflow_id:
             raise WorkflowNotFoundError("Published workflow not found")
 
         workflow = session.scalar(
-            select(Workflow).where(
+            select(Workflow)
+            .where(
                 Workflow.tenant_id == app_model.tenant_id,
                 Workflow.app_id == app_model.id,
                 Workflow.id == app_model.workflow_id,
                 Workflow.version != Workflow.VERSION_DRAFT,
             )
+            .with_for_update()
         )
         if workflow is None:
             raise WorkflowNotFoundError("Published workflow not found")
@@ -953,25 +904,10 @@ class WorkflowService:
             self._validate_evaluation_workflow_nodes(workflow)
 
         workflow.kind = target_kind
-        workflow.updated_by = account.id
+        workflow.updated_by = account_id
         workflow.updated_at = naive_utc_now()
         app_published_workflow_was_updated.send(app_model, published_workflow=workflow, session=session)
         return workflow
-
-    def convert_published_workflow_kind_for_app(
-        self, *, app_model: App, target_kind: WorkflowKind, account: Account
-    ) -> tuple[str, str, str, datetime]:
-        """Convert a published workflow kind and return its response fields."""
-        with sessionmaker(db.engine).begin() as session:
-            workflow = self.convert_published_workflow_kind(
-                session=session, app_model=app_model, target_kind=target_kind, account=account
-            )
-            return (
-                workflow.id,
-                workflow.type.value,
-                workflow.resolved_kind.value,
-                workflow.updated_at or workflow.created_at,
-            )
 
     @staticmethod
     def _validate_evaluation_workflow_nodes(workflow: Workflow) -> None:
@@ -1004,7 +940,7 @@ class WorkflowService:
         if not has_declared_output:
             raise ValueError("Evaluation workflows must declare at least one End node output.")
 
-    def _validate_workflow_credentials(self, workflow: Workflow, *, session: Session) -> None:
+    def _validate_workflow_credentials(self, workflow: Workflow, *, session: Session | sessionmaker[Session]) -> None:
         """
         Validate all credentials in workflow nodes before publishing.
 
@@ -1031,7 +967,7 @@ class WorkflowService:
         node: Mapping[str, Any],
         environment_variables: Mapping[str, VariableBase],
         *,
-        session: Session,
+        session: Session | sessionmaker[Session],
     ) -> None:
         """Publish's credential check for one node.
 
@@ -1052,12 +988,14 @@ class WorkflowService:
                 if provider:
                     if credential_id:
                         # Check specific credential
-                        from core.helper.credential_utils import check_credential_policy_compliance
+                        from adapters.credential_policy import check_credential_policy_compliance
 
                         check_credential_policy_compliance(
                             credential_id=credential_id,
                             provider=provider,
                             credential_type=PluginCredentialType.TOOL,
+                            sessions=self._credential_sessions,
+                            workspace_id=tenant_id,
                         )
                     else:
                         # Check default workspace credential for this provider
@@ -1084,9 +1022,15 @@ class WorkflowService:
                     credential_id = tool.get("credential_id")
                     if provider:
                         if credential_id:
-                            from core.helper.credential_utils import check_credential_policy_compliance
+                            from adapters.credential_policy import check_credential_policy_compliance
 
-                            check_credential_policy_compliance(credential_id, provider, PluginCredentialType.TOOL)
+                            check_credential_policy_compliance(
+                                credential_id,
+                                provider,
+                                PluginCredentialType.TOOL,
+                                sessions=self._credential_sessions,
+                                workspace_id=tenant_id,
+                            )
                         else:
                             self._check_default_tool_credential(tenant_id, provider, session=session)
 
@@ -1177,7 +1121,9 @@ class WorkflowService:
                 f"Failed to validate LLM model configuration (provider: {provider}, model: {model_name}): {str(e)}"
             ) from e
 
-    def _check_default_tool_credential(self, tenant_id: str, provider: str, *, session: Session) -> None:
+    def _check_default_tool_credential(
+        self, tenant_id: str, provider: str, *, session: Session | sessionmaker[Session]
+    ) -> None:
         """
         Check credential policy compliance for the default workspace credential of a tool provider.
 
@@ -1193,25 +1139,26 @@ class WorkflowService:
 
             # Use the same fallback logic as runtime: get the first available credential
             # ordered by is_default DESC, created_at ASC (same as tool_manager.py)
-            default_provider = session.scalar(
-                select(BuiltinToolProvider)
-                .where(
-                    BuiltinToolProvider.tenant_id == tenant_id,
-                    BuiltinToolProvider.provider == provider,
+            with session() if isinstance(session, sessionmaker) else nullcontext(session) as reader:
+                default_provider_id = reader.scalar(
+                    select(BuiltinToolProvider.id)
+                    .where(
+                        BuiltinToolProvider.tenant_id == tenant_id,
+                        BuiltinToolProvider.provider == provider,
+                    )
+                    .order_by(BuiltinToolProvider.is_default.desc(), BuiltinToolProvider.created_at.asc())
+                    .limit(1)
                 )
-                .order_by(BuiltinToolProvider.is_default.desc(), BuiltinToolProvider.created_at.asc())
-                .limit(1)
-            )
 
-            if not default_provider:
+            if not default_provider_id:
                 # plugin does not require credentials, skip
                 return
 
             # Check credential policy compliance using the default credential ID
-            from core.helper.credential_utils import check_credential_policy_compliance
+            from adapters.credential_policy import check_credential_policy_compliance
 
             check_credential_policy_compliance(
-                credential_id=default_provider.id,
+                credential_id=default_provider_id,
                 provider=provider,
                 credential_type=PluginCredentialType.TOOL,
                 check_existence=False,
@@ -1221,7 +1168,7 @@ class WorkflowService:
             raise ValueError(f"Failed to validate default credential for tool provider {provider}: {str(e)}") from e
 
     def _validate_load_balancing_credentials(
-        self, tenant_id: str, node_data: Mapping[str, Any], node_id: str, *, session: Session
+        self, tenant_id: str, node_data: Mapping[str, Any], node_id: str, *, session: Session | sessionmaker[Session]
     ) -> None:
         """
         Validate load balancing credentials for a workflow node.
@@ -1242,15 +1189,22 @@ class WorkflowService:
         # Check if this model has load balancing enabled
         if self._is_load_balancing_enabled(tenant_id, provider, model_name):
             # Get all load balancing configurations for this model
-            load_balancing_configs = self._get_load_balancing_configs(tenant_id, provider, model_name, session=session)
+            with session() if isinstance(session, sessionmaker) else nullcontext(session) as reader:
+                load_balancing_configs = self._get_load_balancing_configs(
+                    tenant_id, provider, model_name, session=reader
+                )
             # Validate each load balancing configuration
             try:
                 for config in load_balancing_configs:
                     if config.get("credential_id"):
-                        from core.helper.credential_utils import check_credential_policy_compliance
+                        from adapters.credential_policy import check_credential_policy_compliance
 
                         check_credential_policy_compliance(
-                            config["credential_id"], provider, PluginCredentialType.MODEL
+                            config["credential_id"],
+                            provider,
+                            PluginCredentialType.MODEL,
+                            sessions=self._credential_sessions,
+                            workspace_id=tenant_id,
                         )
             except Exception as e:
                 raise ValueError(f"Invalid load balancing credentials for {provider}/{model_name}: {str(e)}") from e

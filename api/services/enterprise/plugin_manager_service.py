@@ -4,7 +4,7 @@ from typing import override
 from pydantic import BaseModel
 
 from configs import dify_config
-from core.entities import PluginCredentialType
+from enums.credentials import PluginCredentialType
 from services.enterprise.base import EnterprisePluginManagerRequest
 from services.errors.base import BaseServiceError
 

@@ -6,8 +6,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
-from core.entities import PluginCredentialType
-from core.helper.credential_utils import check_credential_policy_compliance, is_credential_exists
+from adapters.credential_policy import check_credential_policy_compliance, is_credential_exists
+from enums.credentials import PluginCredentialType
 from models.provider import ProviderCredential, ProviderModelCredential
 from models.tools import BuiltinToolProvider
 
@@ -69,7 +69,7 @@ def test_check_credential_policy_compliance_raises_when_credential_missing(
         "services.system_feature_service.SystemFeatureService.is_plugin_manager_enabled",
         return_value=True,
     )
-    mocker.patch("core.helper.credential_utils.is_credential_exists", return_value=False)
+    mocker.patch("adapters.credential_policy.is_credential_exists", return_value=False)
 
     with pytest.raises(ValueError, match="Credential with id cred-1 for provider openai not found."):
         check_credential_policy_compliance("cred-1", "openai", PluginCredentialType.TOOL)
@@ -82,7 +82,7 @@ def test_check_credential_policy_compliance_calls_plugin_manager_with_request(
         "services.system_feature_service.SystemFeatureService.is_plugin_manager_enabled",
         return_value=True,
     )
-    mocker.patch("core.helper.credential_utils.is_credential_exists", return_value=True)
+    mocker.patch("adapters.credential_policy.is_credential_exists", return_value=True)
     check_call = mocker.patch(
         "services.enterprise.plugin_manager_service.PluginManagerService.check_credential_policy_compliance"
     )
@@ -103,7 +103,7 @@ def test_check_credential_policy_compliance_skips_existence_check_when_disabled(
         "services.system_feature_service.SystemFeatureService.is_plugin_manager_enabled",
         return_value=True,
     )
-    exists_call = mocker.patch("core.helper.credential_utils.is_credential_exists")
+    exists_call = mocker.patch("adapters.credential_policy.is_credential_exists")
     check_call = mocker.patch(
         "services.enterprise.plugin_manager_service.PluginManagerService.check_credential_policy_compliance"
     )
@@ -126,7 +126,7 @@ def test_check_credential_policy_compliance_returns_when_credential_id_empty(
         "services.system_feature_service.SystemFeatureService.is_plugin_manager_enabled",
         return_value=True,
     )
-    exists_call = mocker.patch("core.helper.credential_utils.is_credential_exists")
+    exists_call = mocker.patch("adapters.credential_policy.is_credential_exists")
     check_call = mocker.patch(
         "services.enterprise.plugin_manager_service.PluginManagerService.check_credential_policy_compliance"
     )
@@ -181,3 +181,18 @@ def test_is_credential_exists_uses_configured_session_factory_without_flask_app_
     result = is_credential_exists("cred-1", PluginCredentialType.MODEL)
 
     assert result is True
+
+
+@pytest.mark.parametrize("kind", [PluginCredentialType.MODEL, PluginCredentialType.TOOL])
+def test_publication_looks_up_the_credential_in_the_admitted_workspace(
+    sqlite_session: Session, kind: PluginCredentialType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _persist_credential(sqlite_session, kind)
+    sessions = sessionmaker(bind=sqlite_session.get_bind())
+
+    def unconfigured() -> NoReturn:
+        raise AssertionError("A publication supplies its own session factory")
+
+    monkeypatch.setattr(session_factory_module, "create_session", unconfigured)
+    assert is_credential_exists("cred-1", kind, sessions=sessions, workspace_id="tenant-1")
+    assert not is_credential_exists("cred-1", kind, sessions=sessions, workspace_id="tenant-2")

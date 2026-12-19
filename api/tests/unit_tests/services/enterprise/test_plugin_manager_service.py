@@ -12,7 +12,7 @@ import pytest
 from httpx import HTTPStatusError, Request, Response
 
 from configs import dify_config
-from core.entities.plugin_credential_type import PluginCredentialType
+from enums.credentials import PluginCredentialType
 from services.enterprise.plugin_manager_service import (
     CheckCredentialPolicyComplianceRequest,
     CredentialPolicyViolationError,

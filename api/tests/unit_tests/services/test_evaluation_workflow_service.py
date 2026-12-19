@@ -18,14 +18,13 @@ from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from services.app.access import AppRunAccessFilter
 from services.billing_client import billing
-from services.errors.app import WorkflowNotFoundError
 from services.errors.billing import BillingUpstreamUnavailableError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.feature_service import WorkflowPublishEntitlement
+from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow_service import WorkflowService
 from tests.helpers import billing_builders as builders
 from tests.helpers.unit.model_factories import make_account, make_app
@@ -124,7 +123,7 @@ def test_ordinary_publish_preserves_active_evaluation_kind(sqlite_session: Sessi
     sqlite_session.add_all([app, active_workflow])
     sqlite_session.flush()
 
-    kind = WorkflowService._resolve_publish_workflow_kind(
+    kind = WorkflowService.resolve_publish_workflow_kind(
         session=sqlite_session,
         app_model=app,
         requested_kind=None,
@@ -137,13 +136,13 @@ def test_publish_kind_uses_explicit_request_or_standard_default(sqlite_session: 
     app = App(id=str(uuid4()), tenant_id=str(uuid4()), mode=AppMode.WORKFLOW)
 
     assert (
-        WorkflowService._resolve_publish_workflow_kind(
+        WorkflowService.resolve_publish_workflow_kind(
             session=sqlite_session, app_model=app, requested_kind=WorkflowKind.EVALUATION
         )
         == WorkflowKind.EVALUATION
     )
     assert (
-        WorkflowService._resolve_publish_workflow_kind(session=sqlite_session, app_model=app, requested_kind=None)
+        WorkflowService.resolve_publish_workflow_kind(session=sqlite_session, app_model=app, requested_kind=None)
         == WorkflowKind.STANDARD
     )
 
@@ -518,9 +517,8 @@ def test_convert_published_workflow_kind_updates_only_active_version(
     published_signal.connect(record_published_update)
     monkeypatch.setattr("services.workflow_service.app_published_workflow_was_updated", published_signal)
     service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-    account = make_account(account_id=account_id)
-    converted = service.convert_published_workflow_kind(
-        session=sqlite_session, app_model=app, target_kind=WorkflowKind.EVALUATION, account=account
+    converted = service.stage_kind_change(
+        session=sqlite_session, app_model=app, target_kind=WorkflowKind.EVALUATION, account_id=account_id
     )
     sqlite_session.flush()
 
@@ -530,153 +528,9 @@ def test_convert_published_workflow_kind_updates_only_active_version(
     assert historical.resolved_kind == WorkflowKind.STANDARD
     assert published_updates == [(active_id, sqlite_session)]
     assert (
-        service.convert_published_workflow_kind(
-            session=sqlite_session, app_model=app, target_kind=WorkflowKind.EVALUATION, account=account
+        service.stage_kind_change(
+            session=sqlite_session, app_model=app, target_kind=WorkflowKind.EVALUATION, account_id=account_id
         )
         is active
     )
     assert published_updates == [(active_id, sqlite_session)]
-
-
-@pytest.mark.parametrize("target_kind", [WorkflowKind.EVALUATION, WorkflowKind.STANDARD])
-def test_cloud_sandbox_rejects_both_conversion_directions(
-    sqlite_session: Session,
-    config_overrides: Callable[..., None],
-    target_kind: WorkflowKind,
-) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
-    active_id = str(uuid4())
-    active_kind = WorkflowKind.STANDARD if target_kind == WorkflowKind.EVALUATION else WorkflowKind.EVALUATION
-    app = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()), workflow_id=active_id, mode=AppMode.WORKFLOW)
-    active = _workflow(
-        workflow_id=active_id,
-        tenant_id=app.tenant_id,
-        app_id=app.id,
-        kind=active_kind,
-        version="1",
-    )
-    sqlite_session.add_all([app, active])
-    sqlite_session.flush()
-    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-
-    with (
-        patch(
-            "services.workflow_service.FeatureService.get_workspace_plan",
-            return_value=CloudPlan.SANDBOX,
-        ) as get_workspace_plan,
-        pytest.raises(EvaluationPlanRequiredError),
-    ):
-        service.convert_published_workflow_kind(
-            session=sqlite_session, app_model=app, target_kind=target_kind, account=make_account()
-        )
-
-    get_workspace_plan.assert_called_once_with(app.tenant_id)
-    sqlite_session.refresh(active)
-    assert active.resolved_kind == active_kind
-
-
-@pytest.mark.parametrize("plan", ["professional", "team"])
-@pytest.mark.parametrize("target_kind", [WorkflowKind.EVALUATION, WorkflowKind.STANDARD])
-def test_cloud_paid_plan_allows_both_conversion_directions(
-    sqlite_session: Session,
-    config_overrides: Callable[..., None],
-    target_kind: WorkflowKind,
-    plan: str,
-) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
-    active_id = str(uuid4())
-    active_kind = WorkflowKind.STANDARD if target_kind == WorkflowKind.EVALUATION else WorkflowKind.EVALUATION
-    app = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()), workflow_id=active_id, mode=AppMode.WORKFLOW)
-    active = _workflow(
-        workflow_id=active_id,
-        tenant_id=app.tenant_id,
-        app_id=app.id,
-        kind=active_kind,
-        version="1",
-        nodes=[{"id": "end", "data": {"type": BuiltinNodeTypes.END, "outputs": [{"variable": "score"}]}}],
-    )
-    sqlite_session.add_all([app, active])
-    sqlite_session.flush()
-
-    with (
-        patch("services.workflow_service.FeatureService.get_workspace_plan", return_value=CloudPlan(plan)),
-        patch("services.workflow_service.app_published_workflow_was_updated.send"),
-    ):
-        converted = WorkflowService(
-            sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-        ).convert_published_workflow_kind(
-            session=sqlite_session, app_model=app, target_kind=target_kind, account=make_account()
-        )
-
-    assert converted.resolved_kind == target_kind
-
-
-def test_enterprise_conversion_skips_cloud_billing(
-    sqlite_session: Session, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=True)
-    active_id = str(uuid4())
-    app = make_app(app_id=str(uuid4()), tenant_id=str(uuid4()), workflow_id=active_id, mode=AppMode.WORKFLOW)
-    active = _workflow(
-        workflow_id=active_id,
-        tenant_id=app.tenant_id,
-        app_id=app.id,
-        kind=WorkflowKind.EVALUATION,
-        version="1",
-    )
-    sqlite_session.add_all([app, active])
-    sqlite_session.flush()
-
-    with (
-        patch("services.workflow_service.FeatureService.get_workspace_plan", side_effect=AssertionError("no billing")),
-        patch("services.workflow_service.app_published_workflow_was_updated.send"),
-    ):
-        converted = WorkflowService(
-            sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
-        ).convert_published_workflow_kind(
-            session=sqlite_session, app_model=app, target_kind=WorkflowKind.STANDARD, account=make_account()
-        )
-
-    assert converted.resolved_kind == WorkflowKind.STANDARD
-
-
-def test_cloud_conversion_propagates_billing_failure(config_overrides: Callable[..., None]) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ENABLE_EVALUATION=True)
-
-    with (
-        patch(
-            "services.workflow_service.FeatureService.get_workspace_plan",
-            side_effect=BillingUpstreamUnavailableError("billing unavailable"),
-        ),
-        pytest.raises(EvaluationEntitlementUnavailableError),
-    ):
-        WorkflowService._require_evaluation_workflow_access(str(uuid4()))
-
-
-def test_convert_published_workflow_kind_rejects_missing_active_version(
-    sqlite_session: Session, config_overrides: Callable[..., None]
-) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.ENTERPRISE, ENABLE_EVALUATION=True)
-    app = App(id=str(uuid4()), tenant_id=str(uuid4()), workflow_id=str(uuid4()), mode=AppMode.WORKFLOW)
-    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-
-    with pytest.raises(WorkflowNotFoundError, match="Published workflow not found"):
-        service.convert_published_workflow_kind(
-            session=sqlite_session,
-            app_model=app,
-            target_kind=WorkflowKind.EVALUATION,
-            account=make_account(account_id=str(uuid4())),
-        )
-
-
-def test_convert_published_workflow_kind_rejects_invalid_kind(sqlite_session: Session) -> None:
-    app = App(id=str(uuid4()), tenant_id=str(uuid4()), mode=AppMode.WORKFLOW)
-    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-
-    with pytest.raises(ValueError, match="target_kind must be either"):
-        service.convert_published_workflow_kind(
-            session=sqlite_session,
-            app_model=app,
-            target_kind=WorkflowKind.SNIPPET,
-            account=make_account(),
-        )

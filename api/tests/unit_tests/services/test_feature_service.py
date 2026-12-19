@@ -12,8 +12,9 @@ from services.account_education_service import EDUCATION_EDITIONS
 from services.billing_client import billing, transport
 from services.entities.feature_entities import FeatureModel, LimitationModel, Quota
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
-from services.feature_service import FeatureService, ProviderCatalogBilling, WorkflowPublishEntitlement
+from services.feature_service import FeatureService, ProviderCatalogBilling
 from services.system_feature_service import SystemFeatureService
+from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from tests.helpers import billing_builders as builders
 
 

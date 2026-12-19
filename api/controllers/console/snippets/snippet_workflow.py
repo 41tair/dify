@@ -15,16 +15,12 @@ from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
-from controllers.console.app.workflow import (
+from controllers.console.app.error import (
     RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
-    DefaultBlockConfigsResponse,
-    WorkflowPaginationResponse,
-    WorkflowPublishResponse,
-    WorkflowResponse,
-    WorkflowResponseSource,
-    WorkflowRestoreResponse,
+    DraftWorkflowNotExist,
+    DraftWorkflowNotSync,
 )
+from controllers.console.app.workflow import DefaultBlockConfigsResponse
 from controllers.console.snippets.payloads import (
     SnippetDraftNodeRunPayload,
     SnippetDraftRunPayload,
@@ -54,6 +50,13 @@ from fields.workflow_run_fields import (
     node_execution_response_source,
     workflow_run_pagination_response_source,
     workflow_run_response_source,
+)
+from fields.workflow_version_fields import (
+    WorkflowPaginationResponse,
+    WorkflowPublishResponse,
+    WorkflowResponse,
+    WorkflowResponseSource,
+    WorkflowRestoreResponse,
 )
 from libs import helper
 from libs.external_api import error_responses

@@ -118,6 +118,7 @@ from extensions.application_services.trigger import TriggerServices, build_trigg
 from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
 from extensions.application_services.workflow_draft import build_workflow_drafts
+from extensions.application_services.workflow_publication import build_workflow_publication
 from extensions.application_services.workflow_runs import build_workflow_runs
 from extensions.application_services.workspace import (
     WorkspaceServices,
@@ -361,6 +362,7 @@ from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow.draft import WorkflowDraftService
 from services.workflow.node_output_inspector_service import NodeOutputInspectorService
+from services.workflow.publication import WorkflowPublicationService
 from services.workflow.run_queries import RunReader
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
@@ -510,6 +512,7 @@ class ApplicationServices:
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
     workflow_drafts: WorkflowDraftService
+    workflow_publication: WorkflowPublicationService
     workflow_comments: WorkflowCommentService
     file_requests: FileRequestService
     inner_admission: InnerApiAdmission
@@ -745,6 +748,9 @@ def build_application_services(
         session_maker=database_client
     )
     workflow_service = WorkflowService(session_maker=database_client)
+    workflow_drafts = build_workflow_drafts(
+        database_client=database_client, redis=redis, retirement=workflow_agent_retirement
+    )
     snippets = SnippetService(
         session_maker=database_client,
         node_executions=workflow_node_execution_repository,
@@ -1217,8 +1223,9 @@ def build_application_services(
             write_csv=workflow_log_csv.write_csv,
             open_csv=open_log_export_csv,
         ),
-        workflow_drafts=build_workflow_drafts(
-            database_client=database_client, redis=redis, retirement=workflow_agent_retirement
+        workflow_drafts=workflow_drafts,
+        workflow_publication=build_workflow_publication(
+            database_client=database_client, workflows=workflow_service, drafts=workflow_drafts, members=rbac.members
         ),
         workflow_comments=WorkflowCommentService(
             threads=workflow_comment_repository,

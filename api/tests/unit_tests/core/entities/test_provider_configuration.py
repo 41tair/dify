@@ -258,7 +258,7 @@ class TestEntitiesProviderConfigurationCases:
             available_credentials=[],
         )
 
-        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+        with patch("adapters.credential_policy.check_credential_policy_compliance") as mock_check:
             credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
 
         assert credentials == {"api_key": "provider-key"}
@@ -278,7 +278,7 @@ class TestEntitiesProviderConfigurationCases:
             ],
         )
 
-        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+        with patch("adapters.credential_policy.check_credential_policy_compliance") as mock_check:
             credentials = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
 
         assert credentials == {"api_key": "provider-key"}
@@ -299,7 +299,7 @@ class TestEntitiesProviderConfigurationCases:
             return configuration
 
         configuration = configuration_with_current_credential()
-        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+        with patch("adapters.credential_policy.check_credential_policy_compliance") as mock_check:
             first = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
             second = configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
             # Another configuration is another request's snapshot and checks for itself.
@@ -320,7 +320,7 @@ class TestEntitiesProviderConfigurationCases:
             ],
         )
 
-        with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+        with patch("adapters.credential_policy.check_credential_policy_compliance") as mock_check:
             configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
             configuration.get_current_credentials(ModelType.LLM, "gpt-4o")
 
@@ -338,7 +338,7 @@ class TestEntitiesProviderConfigurationCases:
         )
 
         with patch(
-            "core.helper.credential_utils.check_credential_policy_compliance",
+            "adapters.credential_policy.check_credential_policy_compliance",
             side_effect=[ValueError("not allowed"), None],
         ) as mock_check:
             with pytest.raises(ValueError, match="not allowed"):

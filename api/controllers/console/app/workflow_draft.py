@@ -13,7 +13,7 @@ from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.admission import console_app_admission
-from controllers.console.app.error import AppNotFoundError, DraftWorkflowNotExist, DraftWorkflowNotSync
+from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import edit_permission_required, model_validate, rbac_permission_required
 from domain.rbac.permissions import RBACPermission
@@ -25,7 +25,7 @@ from graphon.variables.exc import VariableError
 from libs.external_api import error_responses
 from libs.helper import TimestampField, dump_response
 from machinery.context import AppRequestContext, RequestContext
-from services.errors.app import ConsoleAppNotFoundError, WorkflowHashNotEqualError
+from services.errors.app import WorkflowHashNotEqualError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.workflow.draft_contracts import DraftSync, EmptyDraftError
 from services.workflow_test_credentials import BUILDER_EDIT_ROLES
@@ -229,8 +229,6 @@ class DraftWorkflowApi(Resource):
         )
         try:
             receipt = application_services().workflow_drafts.sync(app, context.account_id, command)
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError(str(error)) from error
         except WorkflowHashNotEqualError as error:
             raise DraftWorkflowNotSync() from error
         except WorkflowDraftInitializationBusyError as error:
@@ -268,8 +266,5 @@ class WorkflowFeaturesApi(Resource):
     @model_validate(WorkflowFeaturesPayload)
     def post(self, args: WorkflowFeaturesPayload, context: RequestContext, app: AppRequestContext):
         features = args.features.model_dump(mode="json", exclude_unset=True)
-        try:
-            application_services().workflow_drafts.update_features(app, context.account_id, features)
-        except ConsoleAppNotFoundError as error:
-            raise AppNotFoundError(str(error)) from error
+        application_services().workflow_drafts.update_features(app, context.account_id, features)
         return {"result": "success"}

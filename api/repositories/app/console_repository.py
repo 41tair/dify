@@ -181,17 +181,16 @@ def _logged_iteration(thought: MessageAgentThought) -> LoggedIteration:
     )
 
 
-def find_console_app(session: Session | scoped_session[Session], *, workspace_id: str, app_id: str) -> App | None:
-    """Shared normal-app lookup, including the hidden workflow backing-app gate."""
-    app = session.scalar(
-        select(App)
-        .where(
-            App.id == app_id,
-            App.tenant_id == workspace_id,
-            App.status == AppStatus.NORMAL,
-        )
-        .limit(1)
+def find_console_app(
+    session: Session | scoped_session[Session], *, workspace_id: str, app_id: str, for_update: bool = False
+) -> App | None:
+    """Check visibility, optionally holding the admitted App row for an active-version change."""
+    statement = (
+        select(App).where(App.id == app_id, App.tenant_id == workspace_id, App.status == AppStatus.NORMAL).limit(1)
     )
+    if for_update:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    app = session.scalar(statement)
     if app is not None:
         binding = app.agent_app_binding_with_session(session=session, include_archived=True)
         if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:

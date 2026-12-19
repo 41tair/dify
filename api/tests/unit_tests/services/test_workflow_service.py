@@ -104,9 +104,9 @@ from services.errors.workflow_service import (
     WorkflowDraftInitializationBusyError,
     WorkflowInUseError,
 )
-from services.feature_service import WorkflowPublishEntitlement
 from services.file_adapters import build_file_service
 from services.workflow import draft_creation_lock
+from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.reference import WorkflowRef
 from services.workflow_service import (
     WorkflowService,
@@ -2622,7 +2622,7 @@ class TestWorkflowServiceCases:
             workflow = self._make_workflow(nodes)
 
             # Act + Assert
-            with patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check:
+            with patch("adapters.credential_policy.check_credential_policy_compliance") as mock_check:
                 # Should not raise; mock allows the call
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
                 mock_check.assert_called_once()
@@ -2852,7 +2852,7 @@ class TestWorkflowServiceCases:
 
             # Act
             with (
-                patch("core.helper.credential_utils.check_credential_policy_compliance") as mock_check,
+                patch("adapters.credential_policy.check_credential_policy_compliance") as mock_check,
                 patch.object(service, "_check_default_tool_credential") as mock_default,
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
@@ -2931,7 +2931,7 @@ class TestWorkflowServiceCases:
             sqlite_session.commit()
 
             with patch(
-                "core.helper.credential_utils.check_credential_policy_compliance", side_effect=Exception("denied")
+                "adapters.credential_policy.check_credential_policy_compliance", side_effect=Exception("denied")
             ):
                 with pytest.raises(ValueError, match="Failed to validate default credential"):
                     service._check_default_tool_credential("tenant-1", "some-provider", session=sqlite_session)
@@ -3053,7 +3053,7 @@ class TestWorkflowServiceCases:
                 patch.object(service, "_is_load_balancing_enabled", return_value=True),
                 patch.object(service, "_get_load_balancing_configs", return_value=lb_configs),
                 patch(
-                    "core.helper.credential_utils.check_credential_policy_compliance",
+                    "adapters.credential_policy.check_credential_policy_compliance",
                     side_effect=Exception("policy violation"),
                 ),
             ):
@@ -3084,7 +3084,7 @@ class TestWorkflowServiceCases:
 
             with (
                 patch.object(service, "_check_default_tool_credential") as check_default,
-                patch("core.helper.credential_utils.check_credential_policy_compliance") as check_policy,
+                patch("adapters.credential_policy.check_credential_policy_compliance") as check_policy,
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
 
@@ -3110,7 +3110,7 @@ class TestWorkflowServiceCases:
             )
             with (
                 patch.object(service, "_check_default_tool_credential") as check_default,
-                patch("core.helper.credential_utils.check_credential_policy_compliance") as check_policy,
+                patch("adapters.credential_policy.check_credential_policy_compliance") as check_policy,
             ):
                 service._validate_workflow_credentials(workflow, session=sqlite_session)
 
