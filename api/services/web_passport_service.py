@@ -1,4 +1,4 @@
-"""Application service for issuing passports used by deployed web applications."""
+"""Issue and revalidate passports for deployed Web applications."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -62,8 +62,13 @@ class WebPassportAccountExchangeDisabledError(Exception):
     pass
 
 
-class WebPassportRepository[T](Protocol):
-    def get_identity(self, app_id: str, app_code: str, end_user_id: str | None) -> WebPassportIdentity[T] | None: ...
+class WebPassportRepository(Protocol):
+    def get_identity(self, app_id: str, app_code: str, end_user_id: str | None) -> WebPassportIdentity | None:
+        """Read site, publication and scoped actor together without provisioning. Close the session before return.
+
+        Return None for an unavailable app and raise WebPassportUserNotFoundError for an absent or foreign actor.
+        """
+        ...
 
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None: ...
 
@@ -100,11 +105,11 @@ class WebPassportTokenGateway(Protocol):
     def issue(self, payload: Mapping[str, Any]) -> str: ...
 
 
-class WebPassportService[T]:
+class WebPassportService:
     def __init__(
         self,
         *,
-        passports: WebPassportRepository[T],
+        passports: WebPassportRepository,
         auth: WebPassportAuthGateway,
         tokens: WebPassportTokenGateway,
         identities: WebIdentityService,
@@ -122,8 +127,8 @@ class WebPassportService[T]:
 
     def resolve_identity(
         self, *, app_code: str | None, passport: str | None, login_token: str | None, user_id: str | None
-    ) -> WebPassportIdentity[T]:
-        """Authenticate an existing passport without writes or inspecting the caller-specific value.
+    ) -> WebPassportIdentity:
+        """Authenticate an existing passport without writes or retaining a database session.
 
         Only an invalid or missing credential needs a site-based login challenge. An
         unavailable policy must propagate without a fallback to anonymous access.
@@ -153,26 +158,26 @@ class WebPassportService[T]:
                 raise WebPassportAuthenticationRequiredError() from None
             raise
 
-        mode = self._auth.get_configured_access_mode(app_id=identity.app_id) if enabled else None
-        grant = self._passport_grant(claims, identity.account_id, mode)
+        mode = self._auth.get_configured_access_mode(app_id=identity.app.id) if enabled else None
+        grant = self._passport_grant(claims, identity.end_user.account_id, mode)
         if grant is not None:
-            self._auth.require_passport_user(app_id=identity.app_id, grant=grant)
+            self._auth.require_passport_user(app_id=identity.app.id, grant=grant)
             return replace(identity, grant=grant)
         return identity
 
     def _validate_actor(
-        self, claims: Mapping[str, Any], identity: WebPassportIdentity[T], user_id: str | None, login_token: str | None
+        self, claims: Mapping[str, Any], identity: WebPassportIdentity, user_id: str | None, login_token: str | None
     ) -> None:
         """Require the persisted session or matching companion login before consulting Enterprise."""
-        if identity.account_id is None and user_id is not None and identity.session_id != user_id:
+        if identity.end_user.account_id is None and user_id is not None and identity.end_user.session_id != user_id:
             raise WebPassportUnauthorizedError("Authentication has expired.")
         try:
-            self._identities.validate_passport(claims, account_id=identity.account_id)
-            if identity.account_id is not None:
+            self._identities.validate_passport(claims, account_id=identity.end_user.account_id)
+            if identity.end_user.account_id is not None:
                 if not login_token:
                     raise WebIdentityError("Web App Account login required.")
                 self._identities.validate_account_login(
-                    self._tokens.verify(login_token), account_id=identity.account_id
+                    self._tokens.verify(login_token), account_id=identity.end_user.account_id
                 )
         except WebIdentityError as exc:
             raise WebPassportUnauthorizedError(str(exc)) from exc

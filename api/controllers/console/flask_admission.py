@@ -22,7 +22,6 @@ from controllers.console.wraps import (
     is_allow_transfer_owner,
     setup_required,
 )
-from core.logging.context import get_request_id, get_trace_id
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.ext_login import ACCOUNT_ONLY_ADMISSION_ATTR
@@ -33,6 +32,7 @@ from libs.login import (
 )
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from models.account import AccountStatus
 from services.system_feature_service import SystemFeatureService
 

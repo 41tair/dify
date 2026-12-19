@@ -5,7 +5,6 @@ from itertools import batched
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.public_runtime import published_app_filter
 from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, AccountStatus
 from models.end_user_connection import EndUserConnection
@@ -21,6 +20,7 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Me
 from models.tools import ToolFile
 from models.web import PinnedConversation, SavedMessage
 from models.workflow import WorkflowRun
+from repositories.app.public_runtime import published_app_filter
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.end_user_execution_lock import lock_end_user, translate_end_user_lock_errors
 from services.end_user_connections.entities import WebConnectionContext

@@ -6,22 +6,20 @@ from typing import Concatenate
 
 from flask import Response, abort, request
 
-from configs import dify_config
 from controllers.console.wraps import (
     email_code_login_enabled,
     email_password_login_enabled,
     enterprise_license_required,
     setup_required,
 )
-from core.logging.context import get_request_id, get_trace_id
-from enums import DeploymentEdition
 from libs.helper import extract_remote_ip
 from machinery.context import RequestContext
+from machinery.logging_context import get_request_id, get_trace_id
+from services.system_feature_service import SystemFeatureService
 
 
 def web_anonymous_admission[T, **P, R](
     *,
-    editions: frozenset[DeploymentEdition] | None = None,
     require_email_password_login: bool = False,
     require_email_code_login: bool = False,
     require_valid_enterprise_license: bool = False,
@@ -29,13 +27,16 @@ def web_anonymous_admission[T, **P, R](
     [Callable[Concatenate[T, RequestContext, P], R]],
     Callable[Concatenate[T, P], R | Response],
 ]:
-    """Apply Web bootstrap policy and inject a stable anonymous request context."""
+    """Hide unavailable Web login methods before setup. Only admitted calls receive anonymous metadata."""
 
     def decorator(
         view: Callable[Concatenate[T, RequestContext, P], R],
     ) -> Callable[Concatenate[T, P], R | Response]:
+        """Wrap a resource method without losing its response documentation or guard order."""
+
         @wraps(view)
         def inject_request_context(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+            """For an admitted Flask request, inject trace and client metadata without account privileges."""
             context = RequestContext(
                 request_id=get_request_id(),
                 trace_id=get_trace_id() or request.headers.get("X-Trace-Id"),
@@ -54,15 +55,16 @@ def web_anonymous_admission[T, **P, R](
             admitted = email_code_login_enabled(admitted)
         admitted = setup_required(admitted)
 
-        if editions is None:
+        if not (require_email_password_login or require_email_code_login):
             return admitted
 
         @wraps(admitted)
-        def enforce_edition(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
-            if dify_config.DEPLOYMENT_EDITION not in editions:
+        def require_web_login(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R | Response:
+            """Hide unsupported Web login methods before setup and per-method checks."""
+            if not SystemFeatureService.is_webapp_auth_enabled():
                 abort(404)
             return admitted(self, *args, **kwargs)
 
-        return enforce_edition
+        return require_web_login
 
     return decorator

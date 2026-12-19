@@ -33,10 +33,11 @@ from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from models.enums import FeedbackRating
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from services.agent.errors import AgentVersionNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageEndUser
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
@@ -88,7 +89,9 @@ class MessageListApi(WebApiResource):
     )
     @web_ns.response(HTTPStatus.OK, "Success", web_ns.models[WebMessageInfiniteScrollPagination.__name__])
     @model_validate(MessageListQuery)
-    def get(self, query: MessageListQuery, app_model: App, end_user: EndUser) -> dict[str, object]:
+    def get(
+        self, query: MessageListQuery, app_model: WebPassportApp, end_user: WebPassportEndUser
+    ) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()
@@ -147,7 +150,7 @@ class MessageFeedbackApi(WebApiResource):
     @web_ns.expect(web_ns.models[MessageFeedbackPayload.__name__])
     @model_validate(MessageFeedbackPayload)
     def post(
-        self, payload: MessageFeedbackPayload, app_model: App, end_user: EndUser, message_id: UUID
+        self, payload: MessageFeedbackPayload, app_model: WebPassportApp, end_user: WebPassportEndUser, message_id: UUID
     ) -> dict[str, object]:
         message_id_str = str(message_id)
 
@@ -201,8 +204,8 @@ class MessageMoreLikeThisApi(WebApiResource):
     def get(
         self,
         query: MessageMoreLikeThisQuery,
-        app_model: App,
-        end_user: EndUser,
+        app_model: WebPassportApp,
+        end_user: WebPassportEndUser,
         message_id: UUID,
     ) -> Response:
         if app_model.mode != AppMode.COMPLETION:
@@ -285,7 +288,7 @@ class MessageSuggestedQuestionApi(WebApiResource):
             HTTPStatus.INTERNAL_SERVER_ERROR: "Internal Server Error",
         }
     )
-    def get(self, app_model: App, end_user: EndUser, message_id: UUID) -> dict[str, object]:
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, message_id: UUID) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()

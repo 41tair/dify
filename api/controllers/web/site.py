@@ -12,8 +12,9 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import build_icon_url, dump_response
 from models.account import Tenant
-from models.model import App, AppMode, EndUser, Site
+from models.model import App, AppMode, Site
 from services.entities.feature_entities import FeatureModel
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.web_app_runtime_query_service import WebAppRuntimeUnavailableError
 
 
@@ -140,7 +141,7 @@ class AppSiteApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[WebAppSiteResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Retrieve app site info."""
         try:
             bootstrap = application_services().web_app_runtime.get_bootstrap(app_model.id)

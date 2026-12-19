@@ -7,9 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, TimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.public_runtime import published_app_filter
 from models.enums import AppStatus
 from models.model import App, EndUser, Site
+from repositories.app.public_runtime import active_web_app_stmt
 from services.entities.authentication_entities import WebAppSessionRecord
 from services.web_authentication_service import WebAppSessionQuery
 from services.webapp_access_query_service import WebAppAccessQuery, WebAppAccessUnavailableError
@@ -24,16 +24,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
         try:
             with self._session_factory() as session:
                 app_id = session.scalar(
-                    select(App.id)
-                    .join(Site, Site.app_id == App.id)
-                    .where(
-                        Site.code == app_code,
-                        Site.status == AppStatus.NORMAL,
-                        App.status == AppStatus.NORMAL,
-                        App.enable_site.is_(True),
-                        published_app_filter(),
-                    )
-                    .limit(1)
+                    active_web_app_stmt().with_only_columns(App.id).where(Site.code == app_code).limit(1)
                 )
                 return app_id if app_id is not None else None
         except (DBAPIError, TimeoutError) as e:
@@ -49,16 +40,7 @@ class WebAppAccessQueryRepository(WebAppAccessQuery, WebAppSessionQuery):
             with self._session_factory() as session:
                 return (
                     session.scalar(
-                        select(App.id)
-                        .join(Site, Site.app_id == App.id)
-                        .where(
-                            App.id == canonical_id,
-                            Site.status == AppStatus.NORMAL,
-                            App.status == AppStatus.NORMAL,
-                            App.enable_site.is_(True),
-                            published_app_filter(),
-                        )
-                        .limit(1)
+                        active_web_app_stmt().with_only_columns(App.id).where(App.id == canonical_id).limit(1)
                     )
                     is not None
                 )

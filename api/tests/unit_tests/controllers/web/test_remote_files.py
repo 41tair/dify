@@ -24,7 +24,7 @@ from controllers.common.errors import (
 from controllers.web import remote_files as remote_files_module
 from enums.creator import CreatorUserRole
 from libs.exception import BaseHTTPException
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import (
     BlockedFileExtensionError as ServiceBlockedFileExtensionError,
@@ -42,7 +42,7 @@ from services.remote_file_service import RemoteFileInvalidUrlError as RemoteFile
 from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNotFoundServiceError
 from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
 from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
-from tests.helpers.unit.model_factories import make_end_user
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 REMOTE_FILE_ERROR_CASES: tuple[tuple[type[RemoteFileError], type[BaseHTTPException], str, int], ...] = (
     (RemoteFileInvalidUrlServiceError, RemoteFileInvalidUrlError, "remote_file_invalid_url", 400),
@@ -57,23 +57,6 @@ REMOTE_FILE_ERROR_CASES: tuple[tuple[type[RemoteFileError], type[BaseHTTPExcepti
         502,
     ),
 )
-
-
-def _app_model() -> App:
-    return App(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Web App",
-        description="",
-        mode=AppMode.CHAT,
-        enable_site=True,
-        enable_api=True,
-        max_active_requests=0,
-    )
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1", app_id="app-1")
 
 
 def _upload_result() -> RemoteFileUploadResult:
@@ -113,7 +96,9 @@ class TestRemoteFileInfoApi:
             app.test_request_context(f"/remote-files/{encoded_url}"),
             _patch_application_services(remote_files),
         ):
-            result = remote_files_module.RemoteFileInfoApi().get(_app_model(), _end_user(), encoded_url)
+            result = remote_files_module.RemoteFileInfoApi().get(
+                passport_app(AppMode.CHAT), passport_user(), encoded_url
+            )
 
         assert result == {"file_type": "text/plain", "file_length": -1}
         remote_files.fetch_info.assert_called_once_with(url=target_url)
@@ -136,7 +121,7 @@ class TestRemoteFileInfoApi:
             _patch_application_services(remote_files),
             pytest.raises(http_error) as error_info,
         ):
-            remote_files_module.RemoteFileInfoApi().get(_app_model(), _end_user(), "url")
+            remote_files_module.RemoteFileInfoApi().get(passport_app(AppMode.CHAT), passport_user(), "url")
 
         assert error_info.value.__cause__ is service_error
         assert error_info.value.data is not None
@@ -149,8 +134,8 @@ class TestRemoteFileUploadApi:
     def test_upload_delegates_with_explicit_web_actor_and_tenant(self, app: Flask) -> None:
         remote_files = MagicMock()
         remote_files.upload_from_url.return_value = _upload_result()
-        app_model = _app_model()
-        end_user = _end_user()
+        app_model = passport_app(AppMode.CHAT)
+        end_user = passport_user()
         url = "https://example.com/report.txt"
 
         with (
@@ -189,7 +174,7 @@ class TestRemoteFileUploadApi:
             _patch_application_services(remote_files),
             pytest.raises(FileTooLargeError) as error_info,
         ):
-            remote_files_module.RemoteFileUploadApi().post(_app_model(), _end_user())
+            remote_files_module.RemoteFileUploadApi().post(passport_app(AppMode.CHAT), passport_user())
 
         assert error_info.value.description == "File size exceeded."
 
@@ -215,7 +200,7 @@ class TestRemoteFileUploadApi:
             _patch_application_services(remote_files),
             pytest.raises(http_error) as error_info,
         ):
-            remote_files_module.RemoteFileUploadApi().post(_app_model(), _end_user())
+            remote_files_module.RemoteFileUploadApi().post(passport_app(AppMode.CHAT), passport_user())
 
         assert error_info.value.__cause__ is service_error
         assert error_info.value.data is not None
@@ -247,6 +232,6 @@ class TestRemoteFileUploadApi:
             _patch_application_services(remote_files),
             pytest.raises(http_error) as error_info,
         ):
-            remote_files_module.RemoteFileUploadApi().post(_app_model(), _end_user())
+            remote_files_module.RemoteFileUploadApi().post(passport_app(AppMode.CHAT), passport_user())
 
         assert error_info.value.__cause__ is service_error

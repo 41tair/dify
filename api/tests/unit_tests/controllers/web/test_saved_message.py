@@ -13,7 +13,7 @@ import controllers.web.saved_message as module
 from controllers.common.controller_schemas import SavedMessageCreatePayload, SavedMessageListQuery
 from controllers.web.error import NotCompletionAppError
 from graphon.file import File, FileTransferMethod, FileType
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
 from services.saved_message_service import (
     SavedMessageActor,
@@ -22,22 +22,10 @@ from services.saved_message_service import (
     SavedMessagePage,
     SavedMessageRecord,
 )
-from tests.helpers.unit.model_factories import make_end_user
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 _INPUT_FILE_URL = "https://example.com/input.pdf"
 _CREATED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-
-
-def _completion_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.COMPLETION)
-
-
-def _chat_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.CHAT)
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1")
 
 
 def _record() -> SavedMessageRecord:
@@ -133,7 +121,7 @@ class TestSavedMessageListApiGet:
     def test_non_completion_mode_raises(self, app: Flask, saved_messages: MagicMock) -> None:
         query = SavedMessageListQuery.model_validate({})
         with app.test_request_context("/saved-messages"), pytest.raises(NotCompletionAppError):
-            _list_get(module.SavedMessageListApi(), query, _chat_app(), _end_user())
+            _list_get(module.SavedMessageListApi(), query, passport_app(AppMode.CHAT), passport_user())
 
         saved_messages.pagination_by_last_id.assert_not_called()
 
@@ -144,8 +132,8 @@ class TestSavedMessageListApiGet:
             data=(_record(),),
         )
         query = SavedMessageListQuery.model_validate({"limit": 20})
-        app_model = _completion_app()
-        end_user = _end_user()
+        app_model = passport_app(AppMode.COMPLETION)
+        end_user = passport_user()
 
         with (
             app.test_request_context("/saved-messages?limit=20"),
@@ -171,7 +159,7 @@ class TestSavedMessageListApiGet:
             app.test_request_context(f"/saved-messages?last_id={last_id}"),
             pytest.raises(LastMessageNotExistsError, match="last_id") as raised,
         ):
-            _list_get(module.SavedMessageListApi(), query, _completion_app(), _end_user())
+            _list_get(module.SavedMessageListApi(), query, passport_app(AppMode.COMPLETION), passport_user())
 
         assert raised.value.description == description
 
@@ -180,15 +168,15 @@ class TestSavedMessageListApiPost:
     def test_non_completion_mode_raises(self, app: Flask, saved_messages: MagicMock) -> None:
         payload = SavedMessageCreatePayload.model_validate({"message_id": str(uuid4())})
         with app.test_request_context("/saved-messages", method="POST"), pytest.raises(NotCompletionAppError):
-            _list_post(module.SavedMessageListApi(), payload, _chat_app(), _end_user())
+            _list_post(module.SavedMessageListApi(), payload, passport_app(AppMode.CHAT), passport_user())
 
         saved_messages.save.assert_not_called()
 
     def test_save_success(self, app: Flask, saved_messages: MagicMock) -> None:
         message_id = str(uuid4())
         payload = SavedMessageCreatePayload.model_validate({"message_id": message_id})
-        app_model = _completion_app()
-        end_user = _end_user()
+        app_model = passport_app(AppMode.COMPLETION)
+        end_user = passport_user()
 
         with app.test_request_context("/saved-messages", method="POST"):
             result = _list_post(module.SavedMessageListApi(), payload, app_model, end_user)
@@ -208,7 +196,7 @@ class TestSavedMessageListApiPost:
             app.test_request_context("/saved-messages", method="POST"),
             pytest.raises(NotFound, match="Message Not Exists"),
         ):
-            _list_post(module.SavedMessageListApi(), payload, _completion_app(), _end_user())
+            _list_post(module.SavedMessageListApi(), payload, passport_app(AppMode.COMPLETION), passport_user())
 
 
 class TestSavedMessageApi:
@@ -218,14 +206,14 @@ class TestSavedMessageApi:
             app.test_request_context(f"/saved-messages/{message_id}", method="DELETE"),
             pytest.raises(NotCompletionAppError),
         ):
-            module.SavedMessageApi().delete(_chat_app(), _end_user(), message_id)
+            module.SavedMessageApi().delete(passport_app(AppMode.CHAT), passport_user(), message_id)
 
         saved_messages.delete.assert_not_called()
 
     def test_delete_success(self, app: Flask, saved_messages: MagicMock) -> None:
         message_id = uuid4()
-        app_model = _completion_app()
-        end_user = _end_user()
+        app_model = passport_app(AppMode.COMPLETION)
+        end_user = passport_user()
         with app.test_request_context(f"/saved-messages/{message_id}", method="DELETE"):
             result = module.SavedMessageApi().delete(app_model, end_user, message_id)
 

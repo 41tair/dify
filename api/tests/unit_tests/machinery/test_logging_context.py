@@ -6,7 +6,7 @@ from contextvars import copy_context
 
 import pytest
 
-from core.logging.context import (
+from machinery.logging_context import (
     clear_request_context,
     get_identity_context,
     get_request_id,

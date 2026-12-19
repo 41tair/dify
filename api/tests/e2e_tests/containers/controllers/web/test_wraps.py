@@ -11,21 +11,20 @@ from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound, Unauthorized
 
 from controllers.web.error import WebAppNotFoundError
-from controllers.web.wraps import (
-    decode_jwt_token,
-)
+from controllers.web.wraps import decode_web_passport
 from models.enums import EndUserType
+from models.model import App, EndUser, Site
 
 pytestmark = pytest.mark.usefixtures("db_session_with_containers")
 
 
-class TestDecodeJwtToken:
+class TestDecodeWebPassport:
     @pytest.fixture
-    def app(self, flask_app_with_containers: Flask):
+    def app(self, flask_app_with_containers: Flask) -> Flask:
         return flask_app_with_containers
 
-    def _create_app_site_enduser(self, db_session: Session, *, enable_site: bool = True):
-        from models.model import App, AppMode, AppModelConfig, CustomizeTokenStrategy, EndUser, Site
+    def _create_app_site_enduser(self, db_session: Session, *, enable_site: bool = True) -> tuple[App, Site, EndUser]:
+        from models.model import AppMode, AppModelConfig, CustomizeTokenStrategy
 
         tenant_id = str(uuid4())
         app_model = App(
@@ -89,18 +88,18 @@ class TestDecodeJwtToken:
         }
 
         with app.test_request_context("/", headers={"X-App-Code": site.code}):
-            result_app, result_user = decode_jwt_token()
+            identity = decode_web_passport()
 
-        assert result_app.id == app_model.id
-        assert result_user.id == end_user.id
+        assert identity.app.id == app_model.id
+        assert identity.end_user.id == end_user.id
 
     @patch("controllers.web.wraps.extract_webapp_passport")
-    def test_missing_token_raises_unauthorized(self, mock_extract: MagicMock, app) -> None:
+    def test_missing_token_raises_unauthorized(self, mock_extract: MagicMock, app: Flask) -> None:
         mock_extract.return_value = None
 
         with app.test_request_context("/", headers={"X-App-Code": "code1"}):
             with pytest.raises(Unauthorized):
-                decode_jwt_token()
+                decode_web_passport()
 
     @patch("libs.passport.PassportService.verify")
     @patch("controllers.web.wraps.extract_webapp_passport")
@@ -121,7 +120,7 @@ class TestDecodeJwtToken:
 
         with app.test_request_context("/", headers={"X-App-Code": "code1"}):
             with pytest.raises(WebAppNotFoundError):
-                decode_jwt_token()
+                decode_web_passport()
 
     @patch("libs.passport.PassportService.verify")
     @patch("controllers.web.wraps.extract_webapp_passport")
@@ -144,7 +143,7 @@ class TestDecodeJwtToken:
 
         with app.test_request_context("/", headers={"X-App-Code": site.code}):
             with pytest.raises(WebAppNotFoundError):
-                decode_jwt_token()
+                decode_web_passport()
 
     @patch("libs.passport.PassportService.verify")
     @patch("controllers.web.wraps.extract_webapp_passport")
@@ -168,7 +167,7 @@ class TestDecodeJwtToken:
 
         with app.test_request_context("/", headers={"X-App-Code": site.code}):
             with pytest.raises(NotFound):
-                decode_jwt_token()
+                decode_web_passport()
 
     @patch("libs.passport.PassportService.verify")
     @patch("controllers.web.wraps.extract_webapp_passport")
@@ -191,4 +190,4 @@ class TestDecodeJwtToken:
 
         with app.test_request_context("/", headers={"X-App-Code": site.code}):
             with pytest.raises(Unauthorized, match="expired"):
-                decode_jwt_token(user_id="different-user")
+                decode_web_passport(user_id="different-user")

@@ -21,6 +21,7 @@ from models.end_user_connection import AppConnection, SessionConnection
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import WorkflowRun
+from repositories.web_passport_repository import web_passport_identity
 from services.app_generate_service import AppGenerateService
 from services.end_user_connection_oauth_adapters import PluginConnectionOAuthGateway
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
@@ -41,6 +42,7 @@ from services.end_user_connections.errors import (
 from services.end_user_connections.execution import ConnectionExecutionService
 from services.end_user_connections.preflight import ConnectionPreflightService
 from services.end_user_connections.selections import ConnectionSelectionService, SaveConnectionConfigurationInput
+from services.entities.passport_entities import WebPassportIdentity
 from services.workflow_service import WorkflowService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.end_user_api_key import ConnectionHarness, TestProviders, make_harness, plugin_provider
@@ -65,15 +67,15 @@ def client(
         assert app is not None
         app.mode = mode
 
-    def identity() -> tuple[App, EndUser]:
+    def identity() -> WebPassportIdentity:
         with harness.sessions() as session:
             app = session.get(App, harness.context.app_id)
             user = session.get(EndUser, harness.context.end_user_id)
             assert app is not None
             assert user is not None
-            return app, user
+            return web_passport_identity(app, user, app_code="code")
 
-    monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+    monkeypatch.setattr(wraps, "decode_web_passport", identity)
     monkeypatch.setattr(controller_session.session_factory, "create_session", harness.sessions)
     app = Flask(__name__)
     app.config["TESTING"] = True

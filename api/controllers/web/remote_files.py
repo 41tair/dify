@@ -21,7 +21,7 @@ from extensions.ext_application_services import application_services
 from fields.file_fields import FileWithSignedUrl, RemoteFileInfo
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from models.model import App, EndUser
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.entities.upload_file import FileUploadActor
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
@@ -68,7 +68,7 @@ class RemoteFileInfoApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Remote file info", web_ns.models[RemoteFileInfo.__name__])
-    def get(self, app_model: App, end_user: EndUser, url: str):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, url: str):
         """Get information about a remote file.
 
         Retrieves basic information about a file located at a remote URL,
@@ -140,7 +140,7 @@ class RemoteFileUploadApi(WebApiResource):
     @web_ns.response(201, "Remote file uploaded", web_ns.models[FileWithSignedUrl.__name__])
     @web_ns.expect(web_ns.models[RemoteFileUploadPayload.__name__])
     @model_validate(RemoteFileUploadPayload)
-    def post(self, payload: RemoteFileUploadPayload, app_model: App, end_user: EndUser):
+    def post(self, payload: RemoteFileUploadPayload, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Upload a file from a remote URL.
 
         Downloads a file from the provided remote URL and uploads it

@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.db.session_factory import session_factory
 from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentWorkspaceStore,
@@ -19,6 +18,7 @@ from models.agent import (
     WorkflowAgentBindingType,
     WorkflowAgentNodeBinding,
 )
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 
 
 class WorkflowAgentBindingError(Exception):

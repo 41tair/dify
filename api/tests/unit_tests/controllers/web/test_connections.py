@@ -15,6 +15,8 @@ from core.tools.entities.common_entities import I18nObject
 from extensions.ext_application_services import ApplicationServices
 from models.end_user_connection import EndUserConnection
 from models.model import App, EndUser
+from repositories.web_passport_repository import web_passport_identity
+from services.entities.passport_entities import WebPassportIdentity
 from tests.helpers.end_user_api_key import ConnectionHarness, TestProviders, make_harness
 
 
@@ -27,15 +29,15 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> ConnectionHarness:
 def client(
     harness: ConnectionHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> Iterator[FlaskClient]:
-    def identity() -> tuple[App, EndUser]:
+    def identity() -> WebPassportIdentity:
         with harness.sessions() as session:
             app = session.get(App, harness.context.app_id)
             user = session.get(EndUser, harness.context.end_user_id)
             assert app is not None
             assert user is not None
-            return app, user
+            return web_passport_identity(app, user, app_code="code")
 
-    monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+    monkeypatch.setattr(wraps, "decode_web_passport", identity)
     monkeypatch.setattr(
         connections,
         "application_services",

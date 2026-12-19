@@ -9,8 +9,8 @@ from typing import Concatenate
 from flask import request
 from werkzeug.exceptions import NotFound
 
-from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
+from machinery.logging_context import get_request_id, get_trace_id
 from services.oauth_device_contracts import DeviceRequestContext
 
 

@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.agent_node import is_dify_agent_node_data
@@ -50,6 +49,7 @@ from repositories.agent.agent_drafts import (
 from repositories.agent.agent_roster_queries import find_agent_draft
 from repositories.agent.agent_runtime_app import create_workflow_only_agent, get_or_create_agent_build_conversation
 from repositories.agent.agent_skill_bindings import copy_agent_bindings, publish_agent_bindings
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.agent.workflow_composer_roster import prepare_roster_save, stage_roster_save
 from repositories.app.console_repository import find_console_app
 from repositories.file.upload_file_repository import lock_added_upload_file_references

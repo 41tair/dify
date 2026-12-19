@@ -42,12 +42,14 @@ from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from repositories.web_passport_repository import web_passport_identity
 from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
     AppDefinitionQueryService,
     AppDefinitionUnavailableError,
 )
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
+from services.entities.passport_entities import WebPassportIdentity
 from services.webapp_access_query_service import (
     WebAppAccessAppNotFoundError,
     WebAppAccessReferenceRequiredError,
@@ -55,6 +57,7 @@ from services.webapp_access_query_service import (
 )
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 PASSPORT_SECRET = "test-secret-that-is-at-least-32-bytes"
 OTHER_PASSPORT_SECRET = "other-secret-that-is-at-least-32-bytes"
@@ -128,10 +131,10 @@ class TestAppParameterApi:
             "get_web_parameters",
             get_web_parameters,
         )
-        app_model = _make_app()
+        app_model = passport_app(AppMode.CHAT)
 
         with app.test_request_context("/parameters"):
-            result = AppParameterApi().get(app_model, _make_end_user())
+            result = AppParameterApi().get(app_model, passport_user())
 
         assert result["opening_statement"] == "Hello"
         assert calls == [("app-1", "tenant-1")]
@@ -173,7 +176,7 @@ class TestAppParameterApi:
 
         with app.test_request_context("/parameters"):
             with pytest.raises(http_error):
-                AppParameterApi().get(_make_app(), _make_end_user())
+                AppParameterApi().get(passport_app(AppMode.CHAT), passport_user())
 
     def test_parameters_route_returns_console_web_url(
         self,
@@ -196,15 +199,15 @@ class TestAppParameterApi:
             session.flush()
             app_model.app_model_config_id = config.id
 
-        def identity() -> tuple[App, EndUser]:
+        def identity() -> WebPassportIdentity:
             with sqlite_session_factory() as session:
                 app_model = session.get(App, "app-1")
                 end_user = session.get(EndUser, "end-user-1")
                 assert app_model is not None
                 assert end_user is not None
-                return app_model, end_user
+                return web_passport_identity(app_model, end_user, app_code="code")
 
-        monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+        monkeypatch.setattr(wraps, "decode_web_passport", identity)
         monkeypatch.setattr(app_controller, "application_services", lambda: account_application_services)
         flask_app = Flask(__name__)
         flask_app.config["TESTING"] = True
@@ -237,10 +240,10 @@ class TestAppMeta:
             return {}
 
         monkeypatch.setattr(real_application_services.app_definitions, "get_tool_icons", get_tool_icons)
-        app_model = _make_app()
+        app_model = passport_app(AppMode.CHAT)
 
         with app.test_request_context("/meta"):
-            result = AppMeta().get(app_model, _make_end_user())
+            result = AppMeta().get(app_model, passport_user())
 
         assert result == {"tool_icons": {}}
         assert calls == ["app-1"]
@@ -259,7 +262,7 @@ class TestAppMeta:
 
         with app.test_request_context("/meta"):
             with pytest.raises(AppUnavailableError) as raised:
-                AppMeta().get(_make_app(), _make_end_user())
+                AppMeta().get(passport_app(AppMode.CHAT), passport_user())
 
         assert raised.value.data == {
             "code": "app_unavailable",
@@ -637,13 +640,13 @@ def asset_client(
     monkeypatch: pytest.MonkeyPatch,
     application_service_graph: ApplicationServices,
 ) -> Iterator[FlaskClient]:
-    def identity() -> tuple[App, EndUser]:
+    def identity() -> WebPassportIdentity:
         with asset_harness.base.sessions() as session:
             app = session.get(App, asset_harness.base.context.app_id)
             user = session.get(EndUser, asset_harness.base.context.end_user_id)
             assert app is not None
             assert user is not None
-            return app, user
+            return web_passport_identity(app, user, app_code="code")
 
     definitions = AppDefinitionQueryService(
         definitions=AppDefinitionQueryRepository(session_factory=asset_harness.base.sessions),
@@ -655,7 +658,7 @@ def asset_client(
             providers=asset_harness.providers, snapshots=asset_harness.base.repository
         ),
     )
-    monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+    monkeypatch.setattr(wraps, "decode_web_passport", identity)
     app = Flask(__name__)
     app.extensions["application_services"] = replace(application_service_graph, app_definitions=definitions)
     app.config["TESTING"] = True
@@ -776,10 +779,10 @@ def test_guest_can_read_assets_when_personal_connection_creation_requires_login(
 def test_asset_requires_web_passport(
     asset_client: FlaskClient, asset_reader: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def reject_identity() -> tuple[App, EndUser]:
+    def reject_identity() -> WebPassportIdentity:
         raise Unauthorized()
 
-    monkeypatch.setattr(wraps, "decode_jwt_token", reject_identity)
+    monkeypatch.setattr(wraps, "decode_web_passport", reject_identity)
     response = asset_client.get(
         "/api/connections/asset", query_string={"plugin_unique_identifier": "plugin", "file_name": "x"}
     )

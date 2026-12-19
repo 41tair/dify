@@ -35,7 +35,7 @@ def log_record() -> _LogRecord:
 
 @pytest.fixture(autouse=True)
 def _reset_logging_context() -> Iterator[None]:
-    from core.logging.context import clear_request_context
+    from machinery.logging_context import clear_request_context
 
     clear_request_context()
     yield
@@ -44,8 +44,8 @@ def _reset_logging_context() -> Iterator[None]:
 
 class TestTraceContextFilter:
     def test_sets_empty_trace_id_without_context(self, log_record: _LogRecord) -> None:
-        from core.logging.context import clear_request_context
         from core.logging.filters import TraceContextFilter
+        from machinery.logging_context import clear_request_context
 
         token = attach(Context())
         try:
@@ -67,8 +67,8 @@ class TestTraceContextFilter:
 
     def test_sets_trace_id_from_context(self, log_record: _LogRecord) -> None:
         """Test that trace_id and req_id are set from ContextVar when initialized."""
-        from core.logging.context import init_request_context
         from core.logging.filters import TraceContextFilter
+        from machinery.logging_context import init_request_context
 
         # Initialize context (no Flask needed!)
         init_request_context()
@@ -144,8 +144,8 @@ class TestTraceContextFilter:
 
 class TestIdentityContextFilter:
     def test_sets_empty_identity_without_request_context(self, log_record: _LogRecord) -> None:
-        from core.logging.context import clear_request_context
         from core.logging.filters import IdentityContextFilter
+        from machinery.logging_context import clear_request_context
 
         clear_request_context()
         filter = IdentityContextFilter()
@@ -164,8 +164,8 @@ class TestIdentityContextFilter:
         assert result is True
 
     def test_uses_explicit_identity_context_without_flask_context(self, log_record: _LogRecord) -> None:
-        from core.logging.context import set_identity_context
         from core.logging.filters import IdentityContextFilter
+        from machinery.logging_context import set_identity_context
 
         set_identity_context(tenant_id="tenant_id", user_id="end_user_id", user_type="end_user")
 
@@ -180,8 +180,8 @@ class TestIdentityContextFilter:
         from flask import Flask
         from flask_login import LoginManager
 
-        from core.logging.context import clear_request_context
         from core.logging.filters import IdentityContextFilter
+        from machinery.logging_context import clear_request_context
 
         app = Flask(__name__)
         app.secret_key = "test"
@@ -210,8 +210,8 @@ class TestIdentityContextFilter:
         from opentelemetry import trace
         from opentelemetry.sdk.trace import TracerProvider
 
-        from core.logging.context import clear_request_context
         from core.logging.filters import IdentityContextFilter
+        from machinery.logging_context import clear_request_context
 
         app = Flask(__name__)
         app.secret_key = "test"

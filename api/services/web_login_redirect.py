@@ -1,4 +1,4 @@
-"""Resolve login return addresses from trusted deployment URLs, never request hosts."""
+"""Validate Web Account origins and resolve login returns against deployment URLs."""
 
 import re
 from urllib.parse import SplitResult, unquote, urlsplit
@@ -14,6 +14,32 @@ def _origin(url: SplitResult) -> tuple[str, str | None, int]:
     """Compare parsed URLs by scheme, hostname, and effective port."""
     port = url.port
     return url.scheme, url.hostname, port if port is not None else (443 if url.scheme == "https" else 80)
+
+
+def is_web_account_origin(origin: str, *, app_web_url: str, console_web_url: str, host_url: str) -> bool:
+    """Compare an Origin header with the first absolute Web, Console or same-host base.
+
+    A configured base may include a deployment path. A supplied origin may not.
+    Malformed authorities fail closed. Login redirects never use this host fallback.
+    """
+    try:
+        trusted = next((url for url in map(urlsplit, (app_web_url, console_web_url, host_url)) if url.netloc), None)
+        supplied = urlsplit(origin)
+        if trusted is None or supplied.path:
+            return False
+        for url in (supplied, trusted):
+            if (
+                url.scheme not in {"http", "https"}
+                or url.hostname is None
+                or url.username is not None
+                or url.password is not None
+                or url.query
+                or url.fragment
+            ):
+                return False
+        return _origin(supplied) == _origin(trusted)
+    except ValueError:
+        return False
 
 
 def _safe_path(path: str) -> bool:

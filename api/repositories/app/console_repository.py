@@ -24,7 +24,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.app.public_runtime import published_app_filter
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
@@ -53,6 +52,7 @@ from repositories.agent.agent_app_queries import (
 from repositories.agent.agent_runtime_app import sync_backing_agent_identity
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository
 from repositories.app.audio import draft_speech_settings, speech_source
+from repositories.app.public_runtime import published_app_filter
 from repositories.app.response import app_record, app_summary
 from repositories.app_definition_query_repository import audio_asr_enabled, load_app_parameter_config
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session

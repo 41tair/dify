@@ -25,13 +25,13 @@ from controllers.web.message import (
     MessageSuggestedQuestionApi,
 )
 from models.enums import FeedbackRating
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from services.entities.message_entities import MessageActor
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.message import MessageNotExistsError
 from services.message_more_like_this_service import MoreLikeThisResponse
 from services.message_suggested_questions_service import SuggestedQuestionsInvokeFrom
-from tests.helpers.unit.model_factories import make_end_user
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
 @dataclass
@@ -118,18 +118,6 @@ def message_services(monkeypatch: pytest.MonkeyPatch) -> _ApplicationServicesStu
     return services
 
 
-def _chat_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.CHAT)
-
-
-def _completion_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.COMPLETION)
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1")
-
-
 # The @model_validate and @with_session decorators wrap the handlers; tests
 # call the undecorated function so they can pass a pydantic payload / a fake
 # session directly.
@@ -146,7 +134,7 @@ class TestMessageFeedbackApi:
         msg_id = uuid4()
 
         with app.test_request_context(f"/messages/{msg_id}/feedbacks", method="POST"):
-            result = _feedback_post(MessageFeedbackApi(), payload, _chat_app(), _end_user(), msg_id)
+            result = _feedback_post(MessageFeedbackApi(), payload, passport_app(AppMode.CHAT), passport_user(), msg_id)
 
         assert result == {"result": "success"}
         assert message_services.message_feedbacks.calls == [str(msg_id)]
@@ -156,7 +144,7 @@ class TestMessageFeedbackApi:
         msg_id = uuid4()
 
         with app.test_request_context(f"/messages/{msg_id}/feedbacks", method="POST"):
-            result = _feedback_post(MessageFeedbackApi(), payload, _chat_app(), _end_user(), msg_id)
+            result = _feedback_post(MessageFeedbackApi(), payload, passport_app(AppMode.CHAT), passport_user(), msg_id)
 
         assert result == {"result": "success"}
 
@@ -167,7 +155,7 @@ class TestMessageFeedbackApi:
 
         with app.test_request_context(f"/messages/{msg_id}/feedbacks", method="POST"):
             with pytest.raises(NotFoundError, match="Message Not Exists"):
-                _feedback_post(MessageFeedbackApi(), payload, _chat_app(), _end_user(), msg_id)
+                _feedback_post(MessageFeedbackApi(), payload, passport_app(AppMode.CHAT), passport_user(), msg_id)
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +167,9 @@ class TestMessageMoreLikeThisApi:
         query = MessageMoreLikeThisQuery.model_validate({"response_mode": "blocking"})
         with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
             with pytest.raises(NotCompletionAppError):
-                _more_like_this_get(MessageMoreLikeThisApi(), query, _chat_app(), _end_user(), msg_id)
+                _more_like_this_get(
+                    MessageMoreLikeThisApi(), query, passport_app(AppMode.CHAT), passport_user(), msg_id
+                )
 
     @patch("controllers.web.message.helper.compact_generate_response", return_value={"answer": "similar"})
     def test_happy_path(
@@ -192,7 +182,9 @@ class TestMessageMoreLikeThisApi:
         query = MessageMoreLikeThisQuery.model_validate({"response_mode": "blocking"})
 
         with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
-            result = _more_like_this_get(MessageMoreLikeThisApi(), query, _completion_app(), _end_user(), msg_id)
+            result = _more_like_this_get(
+                MessageMoreLikeThisApi(), query, passport_app(AppMode.COMPLETION), passport_user(), msg_id
+            )
 
         assert result == {"answer": "similar"}
         mock_compact.assert_called_once()
@@ -204,7 +196,9 @@ class TestMessageMoreLikeThisApi:
         message_services.message_more_like_this.error = MessageNotExistsError()
         with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
             with pytest.raises(NotFoundError, match="Message Not Exists"):
-                _more_like_this_get(MessageMoreLikeThisApi(), query, _completion_app(), _end_user(), msg_id)
+                _more_like_this_get(
+                    MessageMoreLikeThisApi(), query, passport_app(AppMode.COMPLETION), passport_user(), msg_id
+                )
 
     def test_feature_disabled(self, message_services: _ApplicationServicesStub, app: Flask) -> None:
         msg_id = uuid4()
@@ -212,7 +206,9 @@ class TestMessageMoreLikeThisApi:
         message_services.message_more_like_this.error = MoreLikeThisDisabledError()
         with app.test_request_context(f"/messages/{msg_id}/more-like-this?response_mode=blocking"):
             with pytest.raises(AppMoreLikeThisDisabledError):
-                _more_like_this_get(MessageMoreLikeThisApi(), query, _completion_app(), _end_user(), msg_id)
+                _more_like_this_get(
+                    MessageMoreLikeThisApi(), query, passport_app(AppMode.COMPLETION), passport_user(), msg_id
+                )
 
 
 # ---------------------------------------------------------------------------
@@ -223,14 +219,14 @@ class TestMessageSuggestedQuestionApi:
         msg_id = uuid4()
         with app.test_request_context(f"/messages/{msg_id}/suggested-questions"):
             with pytest.raises(NotChatAppError):
-                MessageSuggestedQuestionApi().get(_completion_app(), _end_user(), msg_id)
+                MessageSuggestedQuestionApi().get(passport_app(AppMode.COMPLETION), passport_user(), msg_id)
 
     def test_happy_path(self, message_services: _ApplicationServicesStub, app: Flask) -> None:
         msg_id = uuid4()
         message_services.message_suggested_questions.response = ["What about X?", "Tell me more about Y."]
 
         with app.test_request_context(f"/messages/{msg_id}/suggested-questions"):
-            result = MessageSuggestedQuestionApi().get(_chat_app(), _end_user(), msg_id)
+            result = MessageSuggestedQuestionApi().get(passport_app(AppMode.CHAT), passport_user(), msg_id)
 
         assert result["data"] == ["What about X?", "Tell me more about Y."]
 
@@ -239,4 +235,4 @@ class TestMessageSuggestedQuestionApi:
         message_services.message_suggested_questions.error = MessageNotExistsError()
         with app.test_request_context(f"/messages/{msg_id}/suggested-questions"):
             with pytest.raises(NotFoundError, match="Message not found"):
-                MessageSuggestedQuestionApi().get(_chat_app(), _end_user(), msg_id)
+                MessageSuggestedQuestionApi().get(passport_app(AppMode.CHAT), passport_user(), msg_id)

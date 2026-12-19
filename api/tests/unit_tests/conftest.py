@@ -428,7 +428,8 @@ def app_services(sqlite_session_factory: sessionmaker[Session], rbac_domain: RBA
 
     from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
     from extensions.application_services.app import build_app_services
-    from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
+    from extensions.application_services.web_admission import build_webapp_access
+    from extensions.ext_application_services import _build_oauth_server_service
     from extensions.ext_redis import redis_client
     from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
     from repositories.app.console_repository import ConsoleAppRepository

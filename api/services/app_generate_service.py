@@ -27,10 +27,12 @@ from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
+from services.conversation_service import ConversationService
 from services.end_user_connection_execution_adapters import (
     prepare_installed_connection_execution,
     prepare_web_connection_execution,
 )
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.app import (
     QuotaExceededError,
     TriggerWorkflowServiceModeUnavailableError,
@@ -41,6 +43,7 @@ from services.errors.app import (
 from services.errors.llm import InvokeRateLimitError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService, unlimited
+from services.web_generation_adapters import web_generation_models
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
@@ -129,6 +132,35 @@ class AppGenerateService:
                 timer.cancel()
 
         return _on_subscribe
+
+    def generate_web(
+        self,
+        *,
+        session: Session,
+        app: WebPassportApp,
+        actor: WebPassportEndUser,
+        args: Mapping[str, Any],
+        streaming: bool,
+        conversation_id: str | None = None,
+    ):
+        """Run with the admitted snapshot. Check a supplied chat conversation before opening the stream.
+
+        The caller owns the generation session. No identity lookup or provisioning happens here.
+        Failed ownership checks propagate before any generation side effects.
+        """
+        app_model, user = web_generation_models(app, actor)
+        if conversation_id:
+            ConversationService.get_conversation(
+                app_model=app_model, conversation_id=conversation_id, user=user, session=session
+            )
+        return self.generate(
+            session=session,
+            app_model=app_model,
+            user=user,
+            args=args,
+            invoke_from=InvokeFrom.WEB_APP,
+            streaming=streaming,
+        )
 
     @trace_span(AppGenerateHandler)
     def generate(

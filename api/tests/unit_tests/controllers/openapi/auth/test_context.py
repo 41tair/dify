@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session, object_session
 
 from controllers.openapi.auth.context import Context, RouteContractError
 from controllers.openapi.auth.requirements import CheckWorkspaceMember
-from core.logging.context import clear_request_context, init_request_context
 from machinery.context import RequestContext
+from machinery.logging_context import clear_request_context, init_request_context
 from models import TenantAccountJoin
 from models.account import TenantAccountRole
 from models.model import EndUser

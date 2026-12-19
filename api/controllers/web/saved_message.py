@@ -13,7 +13,7 @@ from fields.conversation_fields import ResultResponse
 from fields.message_fields import SavedMessageInfiniteScrollPagination
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from models.model import App, EndUser
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.message import MessageNotExistsError
 from services.saved_message_service import SavedMessageActor
 
@@ -38,7 +38,9 @@ class SavedMessageListApi(WebApiResource):
     )
     @web_ns.response(200, "Success", web_ns.models[SavedMessageInfiniteScrollPagination.__name__])
     @model_validate(SavedMessageListQuery)
-    def get(self, query: SavedMessageListQuery, app_model: App, end_user: EndUser) -> dict[str, object]:
+    def get(
+        self, query: SavedMessageListQuery, app_model: WebPassportApp, end_user: WebPassportEndUser
+    ) -> dict[str, object]:
         if app_model.mode != "completion":
             raise NotCompletionAppError()
 
@@ -65,7 +67,9 @@ class SavedMessageListApi(WebApiResource):
     @web_ns.response(200, "Message saved successfully", web_ns.models[ResultResponse.__name__])
     @web_ns.expect(web_ns.models[SavedMessageCreatePayload.__name__])
     @model_validate(SavedMessageCreatePayload)
-    def post(self, payload: SavedMessageCreatePayload, app_model: App, end_user: EndUser) -> dict[str, object]:
+    def post(
+        self, payload: SavedMessageCreatePayload, app_model: WebPassportApp, end_user: WebPassportEndUser
+    ) -> dict[str, object]:
         if app_model.mode != "completion":
             raise NotCompletionAppError()
 
@@ -97,7 +101,7 @@ class SavedMessageApi(WebApiResource):
         }
     )
     @web_ns.response(204, "Message removed successfully")
-    def delete(self, app_model: App, end_user: EndUser, message_id: UUID) -> tuple[str, int]:
+    def delete(self, app_model: WebPassportApp, end_user: WebPassportEndUser, message_id: UUID) -> tuple[str, int]:
         message_id_str = str(message_id)
 
         if app_model.mode != "completion":

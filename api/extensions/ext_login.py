@@ -13,7 +13,6 @@ from werkzeug.exceptions import NotFound, Unauthorized
 from configs import dify_config
 from constants import HEADER_NAME_APP_CODE
 from core.db.session_factory import session_factory
-from core.logging.context import set_identity_context
 from dify_app import DifyApp
 from libs.passport import PassportService
 from libs.token import (
@@ -22,6 +21,7 @@ from libs.token import (
     extract_webapp_passport,
     is_admin_api_key_request,
 )
+from machinery.logging_context import set_identity_context
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import AppMCPServer, EndUser

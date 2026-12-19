@@ -1,6 +1,7 @@
 import pytest
 
 from services.web_login_redirect import (
+    is_web_account_origin,
     resolve_console_login_redirect,
     resolve_personal_login_redirect,
     resolve_web_login_redirect,
@@ -180,3 +181,25 @@ def test_console_absolute_redirect_is_rebuilt_from_configured_origin(target: str
 )
 def test_console_rejects_absolute_redirect_outside_configured_origin(target: str) -> None:
     assert resolve_console_login_redirect(target, console_web_url="https://console.example.com/console") is None
+
+
+@pytest.mark.parametrize(
+    ("app_url", "console_url", "origin", "allowed"),
+    [
+        ("https://app.test/base", "https://console.test", "https://APP.test:443", True),
+        ("https://app.test/base", "https://console.test", "https://console.test", False),
+        ("/relative", "http://console.test/path", "http://console.test:80", True),
+        ("", "", "https://local.test", True),
+        ("https://app.test", "", "https://app.test/", False),
+        ("https://app.test", "", "https://app.test:444", False),
+        ("https://app.test", "", "https://user@app.test", False),
+        ("https://app.test:invalid", "", "https://app.test", False),
+        ("https://app.test", "", "https://app.test?extra", False),
+    ],
+)
+def test_account_origin_precedence(app_url: str, console_url: str, origin: str, allowed: bool) -> None:
+    """Use only the first absolute deployment base and reject malformed or foreign authorities."""
+    assert (
+        is_web_account_origin(origin, app_web_url=app_url, console_web_url=console_url, host_url="https://local.test/")
+        is allowed
+    )

@@ -1,50 +1,26 @@
 """Cookie-only Account admission shared by personal WebApp endpoints."""
 
-from urllib.parse import urlsplit
-
 from flask import request
 from werkzeug.exceptions import Forbidden, Unauthorized
 
-from configs import dify_config
-from core.logging.context import get_request_id, get_trace_id
 from extensions.ext_application_services import application_services
 from libs.token import extract_webapp_cookie_token
 from machinery.context import AccountRequestContext
+from machinery.logging_context import get_request_id, get_trace_id
 from services.consumer_service import ConsumerIdentity
 from services.web_identity_service import WebIdentityError
 from services.web_passport_service import WebPassportUnauthorizedError
 
 
-def _origin(url: str) -> tuple[str, str, int]:
-    """Normalize an HTTP URL to its origin; malformed authorities fail closed."""
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or parsed.hostname is None
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Invalid origin.")
-    port = parsed.port
-    return parsed.scheme, parsed.hostname, port if port is not None else (443 if parsed.scheme == "https" else 80)
-
-
 def require_web_account_origin() -> None:
-    """Reject foreign or malformed request origins. A mutation always requires the WebApp Origin."""
+    """Require a trusted Origin on mutations and check any supplied Origin before cookie authentication."""
     origin = request.headers.get("Origin")
-    if origin is not None or request.method not in {"GET", "HEAD", "OPTIONS"}:
-        try:
-            trusted = next(
-                url
-                for url in (dify_config.APP_WEB_URL, dify_config.CONSOLE_WEB_URL, request.host_url)
-                if urlsplit(url).netloc
-            )
-            if origin is None or urlsplit(origin).path or _origin(origin) != _origin(trusted):
-                raise ValueError("Untrusted origin.")
-        except ValueError:
-            raise Forbidden("WebApp request origin is not allowed.") from None
+    if origin is None and request.method in {"GET", "HEAD", "OPTIONS"}:
+        return
+    if not origin or not application_services().web_login_handoff.allows_account_origin(
+        origin, host_url=request.host_url
+    ):
+        raise Forbidden("WebApp request origin is not allowed.")
 
 
 def web_account_identity() -> ConsumerIdentity:

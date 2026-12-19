@@ -14,11 +14,10 @@ from controllers.web.error import (
     WebAppAuthRequiredError,
     WebAppNotFoundError,
 )
-from core.logging.context import set_identity_context
 from extensions.ext_application_services import application_services
 from libs.token import extract_webapp_cookie_token, extract_webapp_passport
-from models.model import App, EndUser
-from services.entities.passport_entities import WebPassportIdentity
+from machinery.logging_context import set_identity_context
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser, WebPassportIdentity
 from services.web_passport_service import (
     WebPassportAccessDeniedError,
     WebPassportAuthenticationRequiredError,
@@ -29,25 +28,18 @@ from services.web_passport_service import (
 from services.webapp_access_query_service import WebAppAccessAppNotFoundError, WebAppAccessUnavailableError
 
 
-def set_web_identity(end_user: EndUser) -> None:
-    set_identity_context(tenant_id=end_user.tenant_id, user_id=end_user.id, user_type=end_user.type or "end_user")
-
-
 def validate_jwt_token[**P, R](
-    view: Callable[Concatenate[App, EndUser, P], R] | None = None,
-) -> Callable[P, R] | Callable[[Callable[Concatenate[App, EndUser, P], R]], Callable[P, R]]:
-    def decorator(view: Callable[Concatenate[App, EndUser, P], R]) -> Callable[P, R]:
-        @wraps(view)
-        def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-            app_model, end_user = decode_jwt_token()
-            set_web_identity(end_user)
-            return view(app_model, end_user, *args, **kwargs)
+    view: Callable[Concatenate[WebPassportApp, WebPassportEndUser, P], R],
+) -> Callable[P, R]:
+    """Admit a protected resource before parsing its input. Failed admission never invokes the view."""
 
-        return decorated
+    @wraps(view)
+    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
+        """Inject the verified publication and actor without holding a read transaction."""
+        identity = decode_web_passport()
+        return view(identity.app, identity.end_user, *args, **kwargs)
 
-    if view:
-        return decorator(view)
-    return decorator
+    return decorated
 
 
 @contextmanager
@@ -69,23 +61,19 @@ def web_app_access_errors() -> Generator[None]:
         raise WebAppAccessServiceUnavailableError() from None
 
 
-def decode_jwt_token(app_code: str | None = None, user_id: str | None = None) -> tuple[App, EndUser]:
-    """Preserve the identity contract used by existing Web handlers."""
-    return decode_web_passport(app_code, user_id).value
-
-
-def decode_web_passport(
-    app_code: str | None = None, user_id: str | None = None
-) -> WebPassportIdentity[tuple[App, EndUser]]:
-    """Keep the verified grant separate from the persisted end user."""
+def decode_web_passport(app_code: str | None = None, user_id: str | None = None) -> WebPassportIdentity:
+    """Verify the request before setting logging identity. Preserve the grant for post-parse checks."""
     code = app_code or request.headers.get(HEADER_NAME_APP_CODE)
     with web_app_access_errors():
-        return application_services().web_passport.resolve_identity(
+        identity = application_services().web_passport.resolve_identity(
             app_code=code,
             passport=extract_webapp_passport(code, request) if code else None,
             login_token=extract_webapp_cookie_token(request),
             user_id=user_id,
         )
+    user = identity.end_user
+    set_identity_context(tenant_id=user.tenant_id, user_id=user.id, user_type=user.type or "end_user")
+    return identity
 
 
 class WebApiResource(Resource):

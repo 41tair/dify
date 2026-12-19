@@ -11,14 +11,14 @@ from controllers.web import site as site_module
 from controllers.web.error import WebAppNotFoundError
 from extensions.ext_application_services import ApplicationServices
 from libs.external_api import ExternalApi
-from models.enums import EndUserType
-from models.model import App, EndUser
 from services.app_definition_query_service import AppSiteConfiguration
+from services.entities.passport_entities import WebPassportIdentity
 from services.web_app_runtime_query_service import (
     WebAppBootstrap,
     WebAppRuntimeUnavailableError,
 )
 from tests.helpers.unit.config_override import apply_config_overrides
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
 def _bootstrap() -> WebAppBootstrap:
@@ -123,11 +123,8 @@ def test_site_final_response_only_reclassifies_terminal_runtime_failure(
     monkeypatch.setattr(site_module, "application_services", lambda: account_application_services)
     monkeypatch.setattr(
         wraps,
-        "decode_jwt_token",
-        lambda: (
-            App(id="fixture-app"),
-            EndUser(id="fixture-user", tenant_id="fixture-tenant", type=EndUserType.BROWSER),
-        ),
+        "decode_web_passport",
+        lambda: WebPassportIdentity("code", passport_app("chat"), passport_user()),
     )
     apply_config_overrides(monkeypatch, NETWORK_ACCESS_TRUSTED_PROXY_CIDRS="172.18.0.0/16")
     response = app.test_client().get("/api/site", environ_overrides={"REMOTE_ADDR": "203.0.113.42"})

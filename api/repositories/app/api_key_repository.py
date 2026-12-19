@@ -5,11 +5,11 @@ from typing import override
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from models.agent import Agent, AgentScope
 from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
 from repositories.agent.agent_app_queries import active_app_backed_agent_filter, find_roster_agent_app_id
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from services.app.api_key_service import AppApiKeyAccessState, AppApiKeyStore
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,

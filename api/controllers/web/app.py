@@ -30,12 +30,12 @@ from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
 from libs.helper import dump_response
 from libs.passport import PassportService
 from libs.token import extract_webapp_passport
-from models.model import App, EndUser
 from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
     AppDefinitionUnavailableError,
     WebAppConnectionRequirement,
 )
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.web_passport_service import WebAppAuthType
 from services.webapp_access_query_service import (
     WebAppAccessAppNotFoundError,
@@ -141,7 +141,7 @@ class AppParameterApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[WebAppParametersResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Retrieve app parameters."""
         try:
             parameters = application_services().app_definitions.get_web_parameters(app_model.id, app_model.tenant_id)
@@ -167,7 +167,7 @@ class ConnectionReadmeApi(WebApiResource):
     @web_ns.doc(params=query_params_from_model(ConnectionReadmeQuery))
     @web_ns.doc(description="Read plugin documentation for a published personal Connection requirement.")
     @web_ns.response(200, "Plugin README", web_ns.models[ConnectionReadmeResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         query = ConnectionReadmeQuery.model_validate(request.args.to_dict(flat=True))
         try:
             readme = application_services().app_definitions.get_web_plugin_readme(
@@ -190,7 +190,7 @@ class ConnectionAssetApi(WebApiResource):
         vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: ["application/octet-stream"]},
     )
     @web_ns.response(200, "Plugin asset", web_ns.models[BinaryFileResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         query = ConnectionAssetQuery.model_validate(request.args.to_dict(flat=True))
         try:
             binary = application_services().app_definitions.get_web_plugin_asset(
@@ -220,7 +220,7 @@ class AppMeta(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[AppMetaResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Get app meta"""
         try:
             tool_icons = application_services().app_definitions.get_tool_icons(app_model.id)

@@ -18,17 +18,9 @@ from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import WorkflowRunTriggeredFrom
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from models.workflow import WorkflowRun, WorkflowType
-from tests.helpers.unit.model_factories import make_end_user
-
-
-def _workflow_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1", app_id="app-1")
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
 def _workflow_run(
@@ -98,7 +90,7 @@ class TestWorkflowEventsApi:
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
     @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
@@ -111,7 +103,7 @@ class TestWorkflowEventsApi:
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
     @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
@@ -126,7 +118,7 @@ class TestWorkflowEventsApi:
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
     @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
     @patch("controllers.web.workflow_events.db")
@@ -139,7 +131,7 @@ class TestWorkflowEventsApi:
 
         with app.test_request_context("/workflow/run-1/events"):
             with pytest.raises(NotFoundError):
-                WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+                WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
     @patch("controllers.web.workflow_events.WorkflowResponseConverter")
     @patch("controllers.web.workflow_events.WorkflowRepositoryFactory")
@@ -159,7 +151,7 @@ class TestWorkflowEventsApi:
         mock_converter.workflow_run_result_to_finish_response.return_value = finish_response
 
         with app.test_request_context("/workflow/run-1/events"):
-            response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
         assert response.mimetype == "text/event-stream"
 
@@ -183,7 +175,7 @@ class TestWorkflowEventsApi:
         monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
 
         with app.test_request_context("/workflow/run-1/events?include_state_snapshot=true&continue_on_pause=true"):
-            response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
         assert response.get_data(as_text=True) == 'data: {"event":"snapshot"}\n\n'
         assert snapshot_calls == [
@@ -212,7 +204,7 @@ class TestWorkflowEventsApi:
         monkeypatch.setattr("controllers.web.workflow_events.build_workflow_event_stream", snapshot_builder)
 
         with app.test_request_context("/workflow/run-1/events?include_state_snapshot=true"):
-            response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
         assert response.get_data(as_text=True) == 'data: {"event":"snapshot"}\n\n'
         assert len(snapshot_calls) == 1
@@ -235,7 +227,7 @@ class TestWorkflowEventsApi:
         )
 
         with app.test_request_context("/workflow/run-1/events"):
-            response = WorkflowEventsApi().get(_workflow_app(), _end_user(), "run-1")
+            response = WorkflowEventsApi().get(passport_app(AppMode.WORKFLOW), passport_user(), "run-1")
 
         assert response.mimetype == "text/event-stream"
         assert response.get_data(as_text=True) == 'data: {"event":"message"}\n\n'

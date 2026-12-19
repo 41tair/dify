@@ -17,12 +17,12 @@ from controllers.web.error import (
 )
 from controllers.web.workflow import WorkflowRunApi, WorkflowTaskStopApi
 from core.errors.error import ProviderTokenNotInitError, QuotaExceededError
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
-from tests.helpers.unit.model_factories import make_end_user
+from tests.helpers.unit.web_passport import passport_app, passport_user
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -39,18 +39,6 @@ def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
     return service
 
 
-def _workflow_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.WORKFLOW)
-
-
-def _chat_app() -> App:
-    return App(id="app-1", tenant_id="tenant-1", mode=AppMode.CHAT)
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1")
-
-
 # ---------------------------------------------------------------------------
 # WorkflowRunApi
 # ---------------------------------------------------------------------------
@@ -58,7 +46,7 @@ class TestWorkflowRunApi:
     def test_wrong_mode_raises(self, app: Flask) -> None:
         with app.test_request_context("/workflows/run", method="POST"):
             with pytest.raises(NotWorkflowAppError):
-                WorkflowRunApi().post(_chat_app(), _end_user())
+                WorkflowRunApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @patch("controllers.web.workflow.helper.compact_generate_response", return_value={"result": "ok"})
     @patch("services.app_generate_service.AppGenerateService.generate")
@@ -74,7 +62,7 @@ class TestWorkflowRunApi:
         mock_gen.return_value = "response"
 
         with app.test_request_context("/workflows/run", method="POST"):
-            result = WorkflowRunApi().post(_workflow_app(), _end_user())
+            result = WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
 
         assert result == {"result": "ok"}
         assert "external_retrieval" not in mock_gen.call_args.kwargs
@@ -90,7 +78,7 @@ class TestWorkflowRunApi:
 
         with app.test_request_context("/workflows/run", method="POST"):
             with pytest.raises(ProviderNotInitializeError):
-                WorkflowRunApi().post(_workflow_app(), _end_user())
+                WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
 
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
@@ -108,7 +96,7 @@ class TestWorkflowRunApi:
 
         with app.test_request_context("/workflows/run", method="POST"):
             with pytest.raises(TriggerWorkflowServiceModeUnavailableError) as exc_info:
-                WorkflowRunApi().post(_workflow_app(), _end_user())
+                WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
 
         assert exc_info.value.code == 403
         assert exc_info.value.error_code == "trigger_workflow_service_mode_unavailable"
@@ -124,7 +112,7 @@ class TestWorkflowRunApi:
 
         with app.test_request_context("/workflows/run", method="POST"):
             with pytest.raises(ProviderQuotaExceededError):
-                WorkflowRunApi().post(_workflow_app(), _end_user())
+                WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
 
 
 # ---------------------------------------------------------------------------
@@ -134,12 +122,12 @@ class TestWorkflowTaskStopApi:
     def test_wrong_mode_raises(self, app: Flask) -> None:
         with app.test_request_context("/workflows/tasks/task-1/stop", method="POST"):
             with pytest.raises(NotWorkflowAppError):
-                WorkflowTaskStopApi().post(_chat_app(), _end_user(), "task-1")
+                WorkflowTaskStopApi().post(passport_app(AppMode.CHAT), passport_user(), "task-1")
 
     @patch("controllers.web.workflow.AppTaskService.stop_workflow_task")
     def test_stop_passes_app_scope(self, stop: MagicMock, app: Flask) -> None:
         with app.test_request_context("/workflows/tasks/task-1/stop", method="POST"):
-            result = WorkflowTaskStopApi().post(_workflow_app(), _end_user(), "task-1")
+            result = WorkflowTaskStopApi().post(passport_app(AppMode.WORKFLOW), passport_user(), "task-1")
 
         assert result == {"result": "success"}
         stop.assert_called_once_with(
@@ -162,6 +150,6 @@ def test_workflow_admission_failures_return_retryable_conflicts(
     monkeypatch.setattr(AppGenerateService, "generate", reject)
     with app.test_request_context("/workflows/run", method="POST", json={"inputs": {}}):
         with pytest.raises(BaseHTTPException) as caught:
-            WorkflowRunApi().post(_workflow_app(), _end_user())
+            WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
     assert caught.value.code == 409
     assert caught.value.error_code == ("end_user_busy" if failure == "busy" else "webapp_resources_changed")

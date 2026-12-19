@@ -266,7 +266,7 @@ def generate_traceparent_header() -> str | None:
         return f"00-{trace_id}-{span_id}-01"
 
     # Fallback: use ContextVar-based trace_id or generate new one
-    from core.logging.context import get_trace_id as get_logging_trace_id
+    from machinery.logging_context import get_trace_id as get_logging_trace_id
 
     trace_id = get_logging_trace_id() or uuid.uuid4().hex
 
