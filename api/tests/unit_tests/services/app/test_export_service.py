@@ -94,7 +94,7 @@ def test_selected_workflow_ownership_and_publication(
     def export() -> str:
         if surface == "inner":
             return app_services.exports.export_for_inner(exported_app.app_id, options)
-        return app_services.exports.export_app(exported_app, options)
+        return app_services.exports.export_app(exported_app, options).data
 
     if selector in {"published", "default_draft"}:
         monkeypatch.setattr(DependenciesAnalysisService, "generate_dependencies", lambda **_kwargs: [])

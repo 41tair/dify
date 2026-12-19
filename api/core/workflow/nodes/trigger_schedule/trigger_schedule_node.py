@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from typing import override
 
-from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
+from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE, default_schedule_config
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
@@ -22,15 +22,8 @@ class TriggerScheduleNode(Node[TriggerScheduleNodeData]):
     @classmethod
     @override
     def get_default_config(cls, filters: Mapping[str, object] | None = None) -> Mapping[str, object]:
-        return {
-            "type": TRIGGER_SCHEDULE_NODE_TYPE,
-            "config": {
-                "mode": "visual",
-                "frequency": "daily",
-                "visual_config": {"time": "12:00 AM", "on_minute": 0, "weekdays": ["sun"], "monthly_days": [1]},
-                "timezone": "UTC",
-            },
-        }
+        """Give the editor the same initial schedule used for portable DSL exports."""
+        return {"type": TRIGGER_SCHEDULE_NODE_TYPE, "config": default_schedule_config()}
 
     @override
     def _run(self) -> NodeRunResult:

@@ -3,7 +3,6 @@ import logging
 import uuid
 from collections.abc import Mapping
 from typing import Any, cast
-from urllib.parse import urlparse
 from uuid import uuid4
 
 import yaml
@@ -12,7 +11,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from adapters.files import remote_fetcher
 from configs import dify_config
 from constants.app import DEFAULT_ICON, DEFAULT_ICON_TYPE
 from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
@@ -20,6 +18,7 @@ from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
     TRIGGER_SCHEDULE_NODE_TYPE,
     TRIGGER_WEBHOOK_NODE_TYPE,
+    default_schedule_config,
 )
 from core.plugin.entities.plugin import PluginDependency
 from core.workflow.llm_environment_variable import (
@@ -27,7 +26,6 @@ from core.workflow.llm_environment_variable import (
     resolve_llm_model_config,
     should_resolve_llm_model_selector,
 )
-from core.workflow.nodes.trigger_schedule.trigger_schedule_node import TriggerScheduleNode
 from domain.app.features import TextToSpeechConfigManager
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
@@ -44,7 +42,6 @@ from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.tool.entities import ToolNodeData, ToolProviderType
 from libs.datetime_utils import naive_utc_now
-from libs.url_utils import github_blob_to_raw_url
 from machinery.context import RequestContext
 from models import Account, App, AppMode
 from models.account import TenantAccountJoin
@@ -60,6 +57,8 @@ from repositories.external_agents.workflow_bindings import _target
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.workflow.agent_package_export import read_workflow_agent_package_source
 from repositories.workflow.agent_package_import import SQLAlchemyWorkflowAgentPackageImportStore
+from repositories.workflow.app_versions import read_dsl_revision
+from repositories.workflow.version_repository import find_draft_workflow
 from services.agent.dependency_service import extract_agent_soul_dependencies, extract_package_dependencies
 from services.agent.dsl_entities import (
     AGENT_NODE_JOB_DSL_KEY,
@@ -76,8 +75,9 @@ from services.agent.session_policy import (
     merge_workflow_agent_session_policy,
 )
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
-from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
+from services.dsl_content import DSL_MAX_SIZE, YamlUrlFetchError, dsl_content_size
 from services.dsl_dataset_reference import export_dataset_reference, restore_dataset_reference
+from services.dsl_source import fetch_yaml_url
 from services.enterprise import rbac_service
 from services.enterprise.rbac_service import RBACService
 from services.entities.app_list_entities import AppListMode
@@ -117,7 +117,8 @@ from services.workflow.agent_package_import import (
     import_workflow_agent_packages,
     is_agent_v2_graph,
 )
-from services.workflow.graph_diff import draft_token
+from services.workflow.graph_check import refused_node_types
+from services.workflow.graph_contracts import GRAPH_MODES
 from services.workflow_draft_variable_service import WorkflowDraftVariableService
 from services.workflow_service import WorkflowService
 
@@ -294,7 +295,7 @@ class AppDslService:
     ) -> Import:
         """Import an App DSL after validating applicable entitlements and staging archive resources.
 
-        With ``draft_hash``, an overwrite saves only while the draft's ``draft_token`` still equals it and
+        With ``draft_hash``, an overwrite saves only while the draft revision still equals it and
         raises DraftChangedError otherwise; a pending import keeps it for the confirm.
         With ``list_mode``, an app the list filtered by it does not show raises AppImportListModeMismatchError
         before any side effect, so a pending import never holds one.
@@ -318,33 +319,9 @@ class AppDslService:
                     error="yaml_url is required when import_mode is yaml-url",
                 )
             try:
-                parsed_url = urlparse(yaml_url)
-                if parsed_url.path.endswith((".yml", ".yaml")):
-                    yaml_url = github_blob_to_raw_url(yaml_url)
-                response = remote_fetcher.make_request("GET", yaml_url.strip(), follow_redirects=True, timeout=(10, 10))
-                response.raise_for_status()
-                raw_content = response.content
-
-                if dsl_content_size(raw_content) > DSL_MAX_SIZE:
-                    return Import(
-                        id=import_id,
-                        status=ImportStatus.FAILED,
-                        error="File size exceeds the limit of 10MB",
-                    )
-
-                content = raw_content.decode("utf-8")
-                if not content:
-                    return Import(
-                        id=import_id,
-                        status=ImportStatus.FAILED,
-                        error="Empty content from url",
-                    )
-            except Exception as e:
-                return Import(
-                    id=import_id,
-                    status=ImportStatus.FAILED,
-                    error=f"Error fetching YAML from URL: {str(e)}",
-                )
+                content = fetch_yaml_url(yaml_url)
+            except YamlUrlFetchError as error:
+                return Import(id=import_id, status=ImportStatus.FAILED, error=str(error))
         elif mode == ImportMode.YAML_CONTENT:
             if not yaml_content:
                 return Import(
@@ -730,17 +707,10 @@ class AppDslService:
     def _validate_workflow_overwrite(app: App, data: dict[str, Any]) -> None:
         """Apply editor compatibility checks to both YAML and package imports."""
         app_mode = data.get("app", {}).get("mode")
-        if app.mode not in {AppMode.WORKFLOW, AppMode.ADVANCED_CHAT} or app_mode not in {
-            AppMode.WORKFLOW,
-            AppMode.ADVANCED_CHAT,
-        }:
+        if app.mode not in GRAPH_MODES or app_mode not in GRAPH_MODES:
             raise ValueError("Only workflow or advanced chat DSLs can overwrite workflow Apps")
         # Package uploads cannot run the editor's YAML node checks before import.
-        invalid_types = (
-            {BuiltinNodeTypes.END, "trigger-webhook", "trigger-schedule", "trigger-plugin"}
-            if app.mode == AppMode.ADVANCED_CHAT
-            else {BuiltinNodeTypes.ANSWER}
-        )
+        invalid_types = refused_node_types(app.mode)
         nodes = data.get("workflow", {}).get("graph", {}).get("nodes", [])
         if any(node.get("data", {}).get("type") in invalid_types for node in nodes):
             raise ValueError("Workflow contains node types incompatible with the target App")
@@ -752,8 +722,8 @@ class AppDslService:
         """
         if app is None:
             raise DraftChangedError()
-        draft = WorkflowService().get_draft_workflow_for_update(app_model=app, session=self._session)
-        if draft is None or draft_token(draft) != draft_hash:
+        draft = find_draft_workflow(self._session, tenant_id=app.tenant_id, app_id=app.id, for_update=True)
+        if draft is None or read_dsl_revision(draft).token != draft_hash:
             raise DraftChangedError()
         return draft
 
@@ -1140,9 +1110,14 @@ class AppDslService:
         version_id: uuid.UUID | None = None,
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
+        include_draft_hash: bool = False,
     ) -> AppDslExportData:
-        """Load App and Site data, optionally retaining roster references for duplication."""
+        """Materialize an admitted app before plugin I/O. A pinned export still guards the live draft."""
         app_mode = AppMode.value_of(app_model.mode)
+        draft_hash = None
+        if include_draft_hash and (workflow_id or app_mode not in GRAPH_MODES):
+            draft = find_draft_workflow(session, tenant_id=app_model.tenant_id, app_id=app_model.id)
+            draft_hash = read_dsl_revision(draft).token if draft else None
 
         if app_mode == AppMode.AGENT:
             # App admission has already run at the caller. Unlike recommended
@@ -1166,15 +1141,18 @@ class AppDslService:
                 workspace_skills=source.workspace_skills,
             )
             dependencies = extract_agent_soul_dependencies(app_dsl.package.soul)
-            return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies)
+            return AppDslExportData(app_model.tenant_id, app_dsl.to_yaml_data(), dependencies, draft_hash)
 
         export_data = dict(make_app_dsl(app_model))
-        if app_mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
+        if app_mode in GRAPH_MODES:
+            workflow = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session)
+            if include_draft_hash and not workflow_id:
+                draft_hash = read_dsl_revision(workflow).token
             dependencies = cls._append_workflow_export_data(
                 export_data=export_data,
                 app_model=app_model,
+                workflow=workflow,
                 include_secret=include_secret,
-                workflow_id=workflow_id,
                 session=session,
                 resource_exporter=resource_exporter,
                 preserve_agent_bindings=preserve_agent_bindings,
@@ -1187,7 +1165,7 @@ class AppDslService:
         else:
             export_data.pop("site", None)
 
-        return AppDslExportData(app_model.tenant_id, export_data, dependencies)
+        return AppDslExportData(app_model.tenant_id, export_data, dependencies, draft_hash)
 
     @staticmethod
     def serialize_export_data(prepared: AppDslExportData) -> str:
@@ -1216,19 +1194,13 @@ class AppDslService:
         *,
         export_data: dict[str, Any],
         app_model: App,
+        workflow: Workflow,
         include_secret: bool,
         session: Session,
-        workflow_id: str | None = None,
         resource_exporter: AgentPackageResourceExporter | None = None,
         preserve_agent_bindings: bool = False,
     ) -> list[str]:
-        """
-        Append workflow export data
-        :param export_data: export data
-        :param app_model: App instance
-        :param workflow_id: Optional published workflow version to export
-        """
-        workflow = cls._load_export_workflow(app_model, workflow_id=workflow_id, session=session)
+        """Project the admitted app's selected workflow and return its package dependency identifiers."""
         workflow_dict = workflow.to_dict(include_secret=include_secret)
         graph = workflow_dict.get("graph", {})
         reference_nodes: dict[str, dict[str, Any]] = {}
@@ -1293,7 +1265,7 @@ class AppDslService:
                     tool.pop("credential_id", None)
             if data_type == TRIGGER_SCHEDULE_NODE_TYPE:
                 # override the config with the default config
-                node_data["config"] = TriggerScheduleNode.get_default_config()["config"]
+                node_data["config"] = default_schedule_config()
             if data_type == TRIGGER_WEBHOOK_NODE_TYPE:
                 # clear the webhook_url
                 node_data["webhook_url"] = ""

@@ -68,6 +68,7 @@ from services.app_service import AppService
 from services.app_site_service import AppSiteService
 from services.app_statistic_query import StatisticQueryService, WorkflowStatisticQuery
 from services.app_tracing_config_service import AppTracingConfigService
+from services.dsl_source import fetch_yaml_url
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.enterprise.enterprise_service import EnterpriseService
@@ -193,6 +194,7 @@ def build_app_services(
         recommended_packages=recommended_packages,
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
+    dsl_imports = DslImportService(store=DslImportRepository(session_factory=database_client), fetch=fetch_yaml_url)
     return AppServices(
         admission=ConsoleAppAdmission(apps=repository),
         model_config=AppModelConfigService(
@@ -208,11 +210,13 @@ def build_app_services(
             provider=audio_provider_gateway,
             access=webapp_access,
         ),
-        imports=AppImportService(accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers),
+        imports=AppImportService(
+            accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers, rules=dsl_imports
+        ),
         exports=AppExportService(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
         ),
-        dsl_imports=DslImportService(store=DslImportRepository(session_factory=database_client)),
+        dsl_imports=dsl_imports,
         discovery=AppDiscoveryService(
             apps=repository,
             workspaces=WorkspaceRepository(database_client),

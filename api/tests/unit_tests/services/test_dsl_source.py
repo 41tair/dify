@@ -5,8 +5,8 @@ import pytest
 
 from adapters.files import remote_fetcher
 from core.tools.errors import ToolSSRFError
-from services.dsl_content import DSL_MAX_SIZE
-from services.dsl_source import YamlUrlFetchError, fetch_yaml_url
+from services.dsl_content import DSL_MAX_SIZE, YamlUrlFetchError
+from services.dsl_source import fetch_yaml_url
 
 
 def _respond_with(
@@ -42,6 +42,15 @@ def _fail_with(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
             "https://github.com/org/repo/raw/main/templates/flow.yaml",
             "https://github.com/org/repo/raw/main/templates/flow.yaml",
         ),
+        (
+            "https://github.com/blob/repo/blob/main/flow.yml",
+            "https://raw.githubusercontent.com/blob/repo/main/flow.yml",
+        ),
+        ("https://example.com/templates/blob/flow.yaml", "https://example.com/templates/blob/flow.yaml"),
+        (
+            "https://github.com/user-attachments/files/123/flow.yaml",
+            "https://github.com/user-attachments/files/123/flow.yaml",
+        ),
         ("https://github.com/org/repo/blob/main/README", "https://github.com/org/repo/blob/main/README"),
     ],
 )
@@ -61,8 +70,8 @@ def test_fetch_refuses_an_empty_document(monkeypatch: pytest.MonkeyPatch) -> Non
         fetch_yaml_url("https://example.com/flow.yml")
 
 
-def test_fetch_refuses_a_document_over_the_size_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    _respond_with(monkeypatch, content=b"a" * (DSL_MAX_SIZE + 1))
+def test_fetch_refuses_a_document_over_the_size_limit_before_decoding(monkeypatch: pytest.MonkeyPatch) -> None:
+    _respond_with(monkeypatch, content=b"\xff" * (DSL_MAX_SIZE + 1))
 
     with pytest.raises(YamlUrlFetchError, match="^File size exceeds the limit of 10MB$"):
         fetch_yaml_url("https://example.com/flow.yml")

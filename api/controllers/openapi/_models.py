@@ -12,7 +12,6 @@ from pydantic import (
     ConfigDict,
     Field,
     PlainSerializer,
-    PrivateAttr,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -42,6 +41,7 @@ from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_time
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from runtime_contracts.plugin.installation import PluginInstallTaskStatus
+from services.dsl_content import required_yaml_source
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
@@ -712,22 +712,13 @@ class AppDslImportPayload(BaseModel):
         description="draft_hash from the export or restore this import is based on. The import fails if the "
         "draft's graph, features, environment variables or conversation variables changed since. Requires app_id",
     )
-    _source: str = PrivateAttr()
 
     @model_validator(mode="after")
     def _validate_source_by_mode(self) -> AppDslImportPayload:
         if self.draft_hash is not None and not self.app_id:
             raise ValueError("draft_hash is only valid when app_id names the app to overwrite")
-        source = self.yaml_url if self.mode == ImportMode.YAML_URL else self.yaml_content
-        if not source:
-            raise ValueError(f"{self.mode.replace('-', '_')} is required when mode is '{self.mode}'")
-        self._source = source
+        required_yaml_source(mode=ImportMode(self.mode), yaml_url=self.yaml_url, yaml_content=self.yaml_content)
         return self
-
-    @property
-    def source(self) -> str:
-        """The URL or the YAML text, whichever the mode names."""
-        return self._source
 
 
 class AppDslExportQuery(BaseModel):

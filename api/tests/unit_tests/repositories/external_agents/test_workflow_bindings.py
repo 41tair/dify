@@ -213,6 +213,7 @@ def test_app_copy_and_yaml_export_keep_external_references_portable(
         dependencies = AppDslService._append_workflow_export_data(
             export_data=exported,
             app_model=stored(session, App, app_id),
+            workflow=workflow,
             include_secret=include_secret,
             session=session,
             preserve_agent_bindings=preserve_agent_bindings,

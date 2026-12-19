@@ -8,11 +8,7 @@ from urllib.parse import urlparse
 
 from adapters.files import remote_fetcher
 from libs.url_utils import github_blob_to_raw_url
-from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
-
-
-class YamlUrlFetchError(Exception):
-    """The document at a link could not be fetched, is too large, is not UTF-8 text, or is empty."""
+from services.dsl_content import DSL_MAX_SIZE, YamlUrlFetchError, dsl_content_size
 
 
 def fetch_yaml_url(yaml_url: str) -> str:

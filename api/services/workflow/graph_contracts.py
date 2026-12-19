@@ -47,6 +47,14 @@ class GraphIssue:
     subject: tuple[str, ...] = field(default_factory=tuple, repr=False, compare=False)
 
 
+@dataclass(frozen=True, slots=True)
+class DslRevision:
+    """Overwrite guard and redacted identifiers derived from one draft."""
+
+    token: str
+    secret_ids: frozenset[str]
+
+
 @dataclass(frozen=True)
 class WorkflowSnapshot:
     graph: Mapping[str, Any]

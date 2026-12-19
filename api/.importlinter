@@ -5151,12 +5151,18 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:inner-dsl-services]
-name = App DSL import and export use injected capabilities for enterprise and console callers
+name = App DSL import and export rules use injected capabilities for account and enterprise callers
 type = forbidden
 source_modules =
     services.app.export_service
     services.app.import_service
+    services.workflow.dsl_import
+    services.workflow.graph_diff
+    services.dsl_content
 forbidden_modules =
+    adapters
+    celery
+    configs
     controllers
     core
     extensions
@@ -5164,6 +5170,40 @@ forbidden_modules =
     models
     repositories
     services.app.console_gateway
+    services.app_dsl_service
+    services.dsl_source
+    services.workflow_service
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:app-dsl-controllers]
+name = App DSL handlers delegate graph preparation, source fetching and draft reads
+type = forbidden
+source_modules =
+    controllers.openapi.app_dsl
+    controllers.console.app.app_import
+    controllers.inner_api.app.dsl
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    controllers.openapi.auth.context
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    libs.login
+    models
+    repositories
+    services.app.console_gateway
+    services.app_dsl_service
+    services.dsl_source
+    services.workflow.graph_check
+    services.workflow.graph_diff
+    services.workflow.node_defaults
+    services.workflow_service
     sqlalchemy
     tasks
 allow_indirect_imports = True

@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
-from core.db.session_factory import session_factory
 from graphon.variables import SecretVariable, VariableBase
 from libs import helper
-from models.model import App
-from models.workflow import Workflow
 from services.workflow.graph_contracts import NodeChange, WorkflowDiff, WorkflowSnapshot
 from services.workflow.node_defaults import fill_node_data
 
@@ -57,27 +54,26 @@ def _variable(variable: VariableBase) -> dict[str, Any]:
     return variable.model_dump(mode="json", exclude={"value"} if isinstance(variable, SecretVariable) else None)
 
 
-def draft_token(draft: Workflow) -> str:
-    """Changes when anything a DSL import replaces changes; editor layout and secret values don't count."""
+def stored_secret_ids(variables: Sequence[VariableBase]) -> frozenset[str]:
+    """Only secrets already present in this draft can survive a redacted overwrite."""
+    return frozenset(variable.id for variable in variables if isinstance(variable, SecretVariable))
+
+
+def draft_content_hash(
+    *,
+    graph: Mapping[str, Any],
+    features: Mapping[str, Any],
+    environment: Sequence[VariableBase],
+    conversation: Sequence[VariableBase],
+) -> str:
+    """Hash fields an overwrite replaces, ignoring editor layout and the values of secrets."""
     content = {
-        "graph": _runnable(draft.graph_dict),
-        "features": draft.features_dict,
-        "environment_variables": [_variable(v) for v in draft.environment_variables],
-        "conversation_variables": [_variable(v) for v in draft.conversation_variables],
+        "graph": _runnable(graph),
+        "features": features,
+        "environment_variables": [_variable(v) for v in environment],
+        "conversation_variables": [_variable(v) for v in conversation],
     }
     return helper.generate_text_hash(json.dumps(content, sort_keys=True))
-
-
-def current_draft_token(tenant_id: str, app_id: str) -> str | None:
-    """The app draft's `draft_token`, read in its own session; None when the app has no draft."""
-    from services.workflow_service import WorkflowService
-
-    with session_factory.create_session() as session:
-        app = session.get(App, app_id)
-        if app is None or app.tenant_id != tenant_id:
-            return None
-        draft = WorkflowService.get_draft_workflow(app, session=session)
-        return draft_token(draft) if draft else None
 
 
 def diff_workflows(published: WorkflowSnapshot | None, draft: WorkflowSnapshot) -> WorkflowDiff:

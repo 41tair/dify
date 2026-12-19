@@ -15,3 +15,13 @@ TRIGGER_NODE_TYPES: Final[frozenset[str]] = frozenset(
 
 def is_trigger_node_type(node_type: str) -> bool:
     return node_type in TRIGGER_NODE_TYPES
+
+
+def default_schedule_config() -> dict[str, object]:
+    """Return a fresh schedule for new nodes and for exports stripped of workspace settings."""
+    return {
+        "mode": "visual",
+        "frequency": "daily",
+        "visual_config": {"time": "12:00 AM", "on_minute": 0, "weekdays": ["sun"], "monthly_days": [1]},
+        "timezone": "UTC",
+    }

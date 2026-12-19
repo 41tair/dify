@@ -71,9 +71,9 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES
 from services.workflow.graph_contracts import GRAPH_MODES
+from services.workflow.graph_diff import stored_secret_ids
 from services.workflow.run_queries import WorkflowRunListArgs, WorkflowRunSnapshot
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
@@ -312,7 +312,7 @@ class AppEnvItemApi(Resource):
         if body.value == encrypter.full_mask_token() and body.value_type != EnvVariableValueType.SECRET:
             raise SecretMaskNotSecret()
         [mapping] = Workflow.normalize_environment_variable_mappings([{**body.model_dump(mode="json"), "id": env_id}])
-        if mapping["value"] == HIDDEN_VALUE and env_id not in stored_secret_ids(draft):
+        if mapping["value"] == HIDDEN_VALUE and env_id not in stored_secret_ids(draft.environment_variables):
             raise SecretMaskUnknownId()
         try:
             variable = variable_factory.build_environment_variable_from_mapping(mapping)

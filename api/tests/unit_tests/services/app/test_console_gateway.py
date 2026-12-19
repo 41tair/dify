@@ -657,7 +657,7 @@ def test_real_dsl_export_releases_connection_before_plugin_request(
             return exports.export_app(
                 AppRequestContext(tenant_id=workspace, app_id=app_id),
                 AppExportOptions(),
-            )
+            ).data
         return exports.export_for_inner(app_id, AppExportOptions())
 
     event.listen(sqlite_engine, "checkout", checkout)
