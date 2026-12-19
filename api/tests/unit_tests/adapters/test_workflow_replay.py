@@ -43,6 +43,7 @@ from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.runtime import RuntimeState, VariablePool
 from libs.broadcast_channel.exc import SubscriptionClosedError
 from libs.datetime_utils import to_utc_timestamp
+from machinery.context import AppRequestContext
 from models.enums import ConversationFromSource, WorkflowRunTriggeredFrom
 from models.human_input import HumanInputForm, HumanInputFormRecipient
 from models.model import AppMode, Message
@@ -60,8 +61,10 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow import event_replay
+from repositories.workflow.run_queries import WorkflowRunQueries
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.generation_events import StreamEvent
+from services.workflow.events import EventOptions
 from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 
 
@@ -769,12 +772,14 @@ def test_start_buffering_should_treat_closed_subscription_as_done(caplog: pytest
     assert "Failed while buffering workflow events" not in caplog.text
 
 
+@pytest.mark.parametrize("use_reader", [False, True])
 @pytest.mark.parametrize("include_node_details", [False, True])
 def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
     include_node_details: bool,
+    use_reader: bool,
 ) -> None:
     snapshot = _build_snapshot(WorkflowNodeExecutionStatus.SUCCEEDED)
     run = _build_workflow_run(WorkflowExecutionStatus.RUNNING)
@@ -822,17 +827,36 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
     buffer_state.done_event.set()
     monkeypatch.setattr(replay, "_start_buffering", lambda _sub: buffer_state)
 
-    events = list(
-        build_workflow_event_stream(
-            app_mode=AppMode.WORKFLOW,
-            workflow_run=run,
-            tenant_id="tenant-1",
-            app_id="app-1",
-            session_maker=sqlite_session_factory,
-            human_input_surface=HumanInputSurface.CONSOLE,
-            include_node_details=include_node_details,
+    if use_reader:
+        reader = WorkflowRunQueries(
+            workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
+            node_executions=node_repo,
+            session_factory=sqlite_session_factory,
         )
-    )
+        record = reader.run(AppRequestContext(tenant_id=run.tenant_id, app_id=run.app_id), run.id)
+        assert record is not None
+        source = replay.WorkflowEventSource(sqlite_session_factory, reader, node_repo)
+        events = list(
+            source.subscribe(
+                record,
+                AppMode.WORKFLOW,
+                HumanInputSurface.CONSOLE,
+                EventOptions(include_state_snapshot=True, continue_on_pause=False),
+                include_node_details=include_node_details,
+            )
+        )
+    else:
+        events = list(
+            build_workflow_event_stream(
+                app_mode=AppMode.WORKFLOW,
+                workflow_run=run,
+                tenant_id="tenant-1",
+                app_id="app-1",
+                session_maker=sqlite_session_factory,
+                human_input_surface=HumanInputSurface.CONSOLE,
+                include_node_details=include_node_details,
+            )
+        )
     started, finished = [
         event["data"]
         for event in events

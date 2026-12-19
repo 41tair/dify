@@ -47,7 +47,7 @@ def build_workflow_runs(
         ),
         reader=reader,
         events=WorkflowEventService(
-            reader=reader, source=WorkflowEventSource(sessions, reader), source_access=check_source
+            reader=reader, source=WorkflowEventSource(sessions, reader, nodes), source_access=check_source
         ),
         inspector=NodeOutputInspectorService(
             reader=reader,

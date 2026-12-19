@@ -35,6 +35,7 @@ from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from libs.broadcast_channel.exc import SubscriptionClosedError
 from models.workflow import WorkflowNodeExecutionModel, WorkflowRun
+from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.workflow.event_replay import (
     MessageContext,
@@ -76,6 +77,7 @@ class WorkflowEventSource:
 
     sessions: sessionmaker[Session]
     reader: RunReader
+    nodes: DifyAPIWorkflowNodeExecutionRepository
 
     def finished(self, run: WorkflowRunSnapshot, creator: Mapping[str, object]) -> Mapping[str, object]:
         """Build the single terminal event eagerly from the persisted result and original creator."""
@@ -100,11 +102,14 @@ class WorkflowEventSource:
                 app_id=run.app_id,
                 session_maker=self.sessions,
                 reader=self.reader,
+                nodes=self.nodes,
                 human_input_surface=surface,
                 close_on_pause=not options.continue_on_pause,
                 include_node_details=include_node_details,
             )
-        # Console and Web only honor continue_on_pause for persisted snapshots.
+        if surface == HumanInputSurface.WEB_APP and options.continue_on_pause:
+            return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[StreamEvent.WORKFLOW_FINISHED])
+        # Service API and OpenAPI keep forwarding events until transport completion.
         keep_open = surface in (HumanInputSurface.SERVICE_API, HumanInputSurface.OPENAPI) and options.continue_on_pause
         return WorkflowTopics.retrieve_events(mode, run.id, terminal_events=[] if keep_open else None)
 
@@ -122,6 +127,7 @@ def build_workflow_event_stream(
     close_on_pause: bool = True,
     include_node_details: bool = False,
     reader: RunReader | None = None,
+    nodes: DifyAPIWorkflowNodeExecutionRepository | None = None,
 ) -> Generator[Mapping[str, Any] | str]:
     """Replay admitted run state for an explicit entry before forwarding live events.
 
@@ -178,20 +184,22 @@ def build_workflow_event_stream(
             session_maker, app_id=app_id, conversation_id=conversation_id, workflow_run_id=workflow_run.id
         )
 
-    node_executions = {}
+    if nodes is None:
+        nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
     if reader is not None and isinstance(workflow_run, WorkflowRunSnapshot):
         node_snapshots = reader.replay_nodes(workflow_run)
     else:
-        # Console and job workers also replay persisted runs outside public admission.
-        nodes = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(session_maker)
         node_snapshots = read_replay_nodes(nodes, workflow_run)
-        if include_node_details:
-            node_executions = {
-                execution.node_execution_id or execution.id: execution
-                for execution in nodes.get_executions_by_workflow_run(
-                    tenant_id=tenant_id, app_id=app_id, workflow_run_id=workflow_run.id
-                )
-            }
+
+    node_executions = {}
+    if include_node_details and human_input_surface == HumanInputSurface.CONSOLE:
+        node_executions = {
+            execution.node_execution_id or execution.id: execution
+            for execution in nodes.get_executions_by_workflow_run(
+                tenant_id=workflow_run.tenant_id, app_id=workflow_run.app_id, workflow_run_id=workflow_run.id
+            )
+            if execution.workflow_id == workflow_run.workflow_id
+        }
 
     def _generate() -> Generator[Mapping[str, Any] | str]:
         # send a PING event immediately to prevent the connection staying in pending state for a long time.
