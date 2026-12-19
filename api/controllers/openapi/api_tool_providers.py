@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Final
 
+from flask import request
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest
 
@@ -26,15 +27,20 @@ from controllers.openapi._models import (
 )
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from core.db.session_factory import session_factory
 from core.tools.entities.api_entities import ToolProviderApiEntity
-from core.tools.errors import ApiToolProviderNotFoundError
-from services.tools.api_tools_manage_service import ApiToolManageService
+from extensions.ext_application_services import application_services
+from services.tools.api_contracts import ApiToolProviderNotFoundError
+from services.tools.api_tools_manage_service import ApiProviderMissingError, ApiToolManageService
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/api-tool-providers"
 _ITEM: Final = f"{_COLLECTION}/<string:provider_name>"
 
 _MANAGE: Final = workspace_write_guards(RBACPermission.TOOL_MANAGE, roles=ADMIN_ROLES)
+
+
+def _api_tools() -> ApiToolManageService:
+    """Pass the schema environment to this request's tool service."""
+    return application_services().api_tools(request.headers.get("X-Request-Env"))
 
 
 @contextmanager
@@ -43,24 +49,16 @@ def _api_tool_errors() -> Generator[None]:
     service `ValueError` (duplicate names, invalid schemas or credentials) answers 400."""
     try:
         yield
-    except ApiToolProviderNotFoundError as error:
+    except (ApiProviderMissingError, ApiToolProviderNotFoundError) as error:
         raise ProviderNotFound(str(error)) from error
     except ValueError as error:
         raise BadRequest(str(error)) from error
 
 
-def _require_provider(workspace_id: str, provider_name: str) -> None:
-    """Raise ProviderNotFound when `provider_name` names no API tool provider of the workspace."""
-    if all(provider.name != provider_name for provider in ApiToolManageService.list_api_tools(workspace_id)):
-        raise ProviderNotFound(f"you have not added provider {provider_name}")
-
-
 def _describe(ctx: Context, provider_name: str) -> ApiToolProviderResponse:
-    _require_provider(ctx.workspace.id, provider_name)
-    with _api_tool_errors(), session_factory.create_session() as session:
-        provider = ApiToolManageService.get_api_tool_provider(
-            ctx.account.id, ctx.workspace.id, provider_name, session=session
-        )
+    identity = ctx.request_context
+    with _api_tool_errors():
+        provider = _api_tools().get_api_tool_provider(identity.account_id, identity.active_workspace_id, provider_name)
     return ApiToolProviderResponse(
         name=provider_name,
         icon=ToolEmojiIcon.model_validate(provider["icon"]),
@@ -103,7 +101,8 @@ class ApiToolProvidersApi(Resource):
         Every entry carries the provider name, icon, description, labels, and
         the names of the tools its schema defines — never credential values.
         """
-        rows = [_row(provider) for provider in ApiToolManageService.list_api_tools(ctx.workspace.id)]
+        identity = ctx.request_context
+        rows = [_row(provider) for provider in _api_tools().list_api_tools(identity.active_workspace_id)]
         return ApiToolProviderListResponse.page_of(rows, query=query)
 
     @endpoint(
@@ -135,10 +134,11 @@ class ApiToolProvidersApi(Resource):
         Answers 400 for a duplicate name, an invalid schema, or invalid
         credentials. The response masks credential values.
         """
+        identity = ctx.request_context
         with _api_tool_errors():
-            ApiToolManageService.create_api_tool_provider(
-                ctx.account.id,
-                ctx.workspace.id,
+            _api_tools().create_api_tool_provider(
+                identity.account_id,
+                identity.active_workspace_id,
                 body.name,
                 body.icon.model_dump(mode="json"),
                 body.credentials,
@@ -200,10 +200,11 @@ class ApiToolProviderApi(Resource):
         `provider_name` renames the provider. Answers 404 when `provider_name`
         names no provider and 400 for invalid input.
         """
+        identity = ctx.request_context
         with _api_tool_errors():
-            ApiToolManageService.update_api_tool_provider(
-                ctx.account.id,
-                ctx.workspace.id,
+            _api_tools().update_api_tool_provider(
+                identity.account_id,
+                identity.active_workspace_id,
                 body.name,
                 provider_name,
                 body.icon.model_dump(mode="json"),
@@ -232,7 +233,7 @@ class ApiToolProviderApi(Resource):
         Apps that used the provider's tools lose them; the credential is gone
         for good. Answers 404 when `provider_name` names no provider.
         """
-        _require_provider(ctx.workspace.id, provider_name)
+        identity = ctx.request_context
         with _api_tool_errors():
-            ApiToolManageService.delete_api_tool_provider(ctx.account.id, ctx.workspace.id, provider_name)
+            _api_tools().delete_api_tool_provider(identity.account_id, identity.active_workspace_id, provider_name)
         return SimpleResultResponse(result="success")

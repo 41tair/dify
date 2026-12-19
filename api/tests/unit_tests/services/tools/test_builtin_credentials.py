@@ -24,7 +24,9 @@ type State = tuple[BuiltinToolCredentials, BuiltinToolManageService, str]
 def state(sqlite_session: Session) -> State:
     factory = sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False)
     queries = CredentialQueryRepository(session_factory=factory)
-    provider = BuiltinToolManageService(queries)
+    from repositories.credentials.tool_oauth import ToolOAuthClientRepository
+
+    provider = BuiltinToolManageService(queries, ToolOAuthClientRepository(factory))
     service = BuiltinToolCredentials(
         queries=queries, providers=provider, writer=BuiltinCredentialRepository(factory, lambda _: nullcontext())
     )

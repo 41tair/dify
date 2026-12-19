@@ -9,11 +9,12 @@ from werkzeug.datastructures import Headers
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.test import EnvironBuilder
 
+from clients.plugin.oauth import OAuthHandler
 from core.plugin.entities.plugin_daemon import (
     PluginOAuthAuthorizationUrlResponse,
     PluginOAuthCredentialsResponse,
 )
-from core.plugin.impl.oauth import OAuthHandler
+from libs.plugin_oauth_request import serialize_oauth_callback
 
 
 def _build_request(body: bytes = b"payload") -> Request:
@@ -72,7 +73,7 @@ class TestOAuthHandler:
         handler = OAuthHandler()
         captured_data: dict[str, object] = {}
 
-        def fake_stream[**P](*args: P.args, **kwargs: P.kwargs) -> Iterator[PluginOAuthCredentialsResponse]:
+        def fake_stream[**P](*_args: P.args, **kwargs: P.kwargs) -> Iterator[PluginOAuthCredentialsResponse]:
             data = kwargs["data"]
             assert isinstance(data, dict)
             captured_data.update(data)
@@ -152,10 +153,9 @@ class TestOAuthHandler:
             )
 
     def test_convert_request_to_raw_data(self) -> None:
-        handler = OAuthHandler()
         request = _build_request(b"body-data")
 
-        raw = handler._convert_request_to_raw_data(request)
+        raw = serialize_oauth_callback(request)
 
         assert raw.startswith(b"POST /oauth/callback?code=123 HTTP/1.1\r\n")
         assert b"X-Test: yes\r\n" in raw
@@ -163,14 +163,13 @@ class TestOAuthHandler:
 
 
 def test_oauth_convert_request_to_raw_data() -> None:
-    oauth_handler = OAuthHandler()
     builder = EnvironBuilder(
         method="GET",
         path="/test",
         headers=Headers({"Content-Type": "application/json"}),
     )
     request = Request(builder.get_environ())
-    raw_request_bytes = oauth_handler._convert_request_to_raw_data(request)
+    raw_request_bytes = serialize_oauth_callback(request)
 
     assert b"GET /test? HTTP/1.1" in raw_request_bytes
     assert b"Content-Type: application/json" in raw_request_bytes
@@ -178,7 +177,6 @@ def test_oauth_convert_request_to_raw_data() -> None:
 
 
 def test_oauth_convert_request_to_raw_data_with_query_params() -> None:
-    oauth_handler = OAuthHandler()
     builder = EnvironBuilder(
         method="GET",
         path="/test",
@@ -186,7 +184,7 @@ def test_oauth_convert_request_to_raw_data_with_query_params() -> None:
         headers=Headers({"Content-Type": "application/json"}),
     )
     request = Request(builder.get_environ())
-    raw_request_bytes = oauth_handler._convert_request_to_raw_data(request)
+    raw_request_bytes = serialize_oauth_callback(request)
 
     assert b"GET /test?code=abc123&state=xyz789 HTTP/1.1" in raw_request_bytes
     assert b"Content-Type: application/json" in raw_request_bytes
@@ -194,7 +192,6 @@ def test_oauth_convert_request_to_raw_data_with_query_params() -> None:
 
 
 def test_oauth_convert_request_to_raw_data_with_post_body() -> None:
-    oauth_handler = OAuthHandler()
     builder = EnvironBuilder(
         method="POST",
         path="/test",
@@ -202,7 +199,7 @@ def test_oauth_convert_request_to_raw_data_with_post_body() -> None:
         headers=Headers({"Content-Type": "application/x-www-form-urlencoded"}),
     )
     request = Request(builder.get_environ())
-    raw_request_bytes = oauth_handler._convert_request_to_raw_data(request)
+    raw_request_bytes = serialize_oauth_callback(request)
 
     assert b"POST /test? HTTP/1.1" in raw_request_bytes
     assert b"Content-Type: application/x-www-form-urlencoded" in raw_request_bytes
@@ -211,7 +208,6 @@ def test_oauth_convert_request_to_raw_data_with_post_body() -> None:
 
 
 def test_oauth_convert_request_to_raw_data_with_json_body() -> None:
-    oauth_handler = OAuthHandler()
     json_data = {"code": "abc123", "state": "xyz789", "grant_type": "authorization_code"}
     builder = EnvironBuilder(
         method="POST",
@@ -220,7 +216,7 @@ def test_oauth_convert_request_to_raw_data_with_json_body() -> None:
         headers=Headers({"Content-Type": "application/json"}),
     )
     request = Request(builder.get_environ())
-    raw_request_bytes = oauth_handler._convert_request_to_raw_data(request)
+    raw_request_bytes = serialize_oauth_callback(request)
 
     assert b"POST /test? HTTP/1.1" in raw_request_bytes
     assert b"Content-Type: application/json" in raw_request_bytes

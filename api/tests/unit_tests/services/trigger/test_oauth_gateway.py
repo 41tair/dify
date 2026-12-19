@@ -13,10 +13,11 @@ from werkzeug import Request
 from werkzeug.test import EnvironBuilder
 from yarl import URL
 
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from core.plugin.impl import base as plugin_transport
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.impl.trigger import PluginTriggerClient
+from libs.plugin_oauth_request import serialize_oauth_callback
 from models.provider_ids import TriggerProviderID
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.trigger.oauth_gateway import PluginTriggerOAuthGateway
@@ -126,7 +127,7 @@ def test_exchange_preserves_legacy_raw_request_bytes(
         EnvironBuilder(method="GET", path="/callback", query_string=query_string, headers=headers.items(), data=body)
     ) as builder:
         request = Request(builder.get_environ())
-        expected_raw_request = OAuthHandler()._convert_request_to_raw_data(request)
+        expected_raw_request = serialize_oauth_callback(request)
         callback = TriggerOAuthCallbackRequest(
             method=request.method,
             full_path=request.full_path,
@@ -168,7 +169,7 @@ def test_request_wrapper_preserves_optional_package_identifier(daemon: _Daemon, 
     )
     with closing(Request.from_values("/callback?code=abc")) as request:
         handler = OAuthHandler()
-        raw_request = handler._convert_request_to_raw_data(request)
+        raw_request = serialize_oauth_callback(request)
         result = handler.get_credentials(
             tenant_id="workspace",
             user_id="account",

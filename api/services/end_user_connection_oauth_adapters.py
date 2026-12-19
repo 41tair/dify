@@ -20,13 +20,13 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult, OAuthRevokeResult, OAuthRevokeStatus
 from clients.plugin.errors import PluginNotImplementedError
 from clients.plugin.identifiers import plugin_id_from_unique_identifier
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from constants.end_user_connections import END_USER_OAUTH_CONTEXT_PREFIX, CredentialCheckStatus, OAuthClientSource
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.plugin.entities.plugin_daemon import CredentialType, PluginOAuthCredentialsResponse
 from core.plugin.impl.base import use_plugin_daemon_request_timeout
 from core.plugin.impl.exc import PluginDaemonError
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin

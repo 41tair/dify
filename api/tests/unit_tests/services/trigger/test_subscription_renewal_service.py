@@ -7,8 +7,8 @@ from uuid import uuid4
 
 import pytest
 
+from clients.plugin.oauth import OAuthHandler
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.impl.trigger import PluginTriggerClient
 from extensions.ext_application_services import application_services
 from models.trigger import TriggerSubscription

@@ -16,9 +16,6 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
-from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -187,7 +184,6 @@ def _setup_list_providers_from_api_mocks(
     tool_database: _ToolDatabase,
     hardcoded_controller: SimpleNamespace,
     plugin_controller: PluginToolProviderController,
-    api_controller: SimpleNamespace,
     workflow_controller: SimpleNamespace,
 ):
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
@@ -215,14 +211,6 @@ def _setup_list_providers_from_api_mocks(
         lambda **kwargs: SimpleNamespace(name=kwargs["provider_controller"].entity.identity.name),
     )
     monkeypatch.setattr(
-        "core.tools.tool_manager.ToolTransformService.api_provider_to_controller",
-        Mock(side_effect=[api_controller, RuntimeError("invalid")]),
-    )
-    monkeypatch.setattr(
-        "core.tools.tool_manager.ToolTransformService.api_provider_to_user_provider",
-        Mock(return_value=SimpleNamespace(name="api-provider")),
-    )
-    monkeypatch.setattr(
         "core.tools.tool_manager.ToolTransformService.workflow_provider_to_controller",
         Mock(side_effect=[workflow_controller, RuntimeError("deleted app")]),
     )
@@ -234,7 +222,6 @@ def _setup_list_providers_from_api_mocks(
         "core.tools.tool_manager.ToolLabelManager.get_tools_labels",
         Mock(
             side_effect=[
-                {api_controller.provider_id: ["search"]},
                 {workflow_controller.provider_id: ["utility"]},
             ]
         ),
@@ -1073,14 +1060,6 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     plugin_controller = object.__new__(PluginToolProviderController)
     plugin_controller.entity = SimpleNamespace(identity=SimpleNamespace(name="plugin-provider"))
 
-    api_db_provider_good = _api_provider(
-        provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id, name="api-good"
-    )
-    api_db_provider_bad = _api_provider(
-        provider_id="00000000-0000-0000-0000-000000000003", tenant_id=tenant_id, name="api-bad"
-    )
-    api_controller = SimpleNamespace(provider_id=api_db_provider_good.id)
-
     workflow_db_provider_good = _workflow_provider(
         provider_id="00000000-0000-0000-0000-000000000004", tenant_id=tenant_id, name="workflow-good"
     )
@@ -1090,13 +1069,6 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     workflow_controller = SimpleNamespace(provider_id=workflow_db_provider_good.id)
     tool_database.session.add_all(
         [
-            api_db_provider_good,
-            api_db_provider_bad,
-            _api_provider(
-                provider_id="00000000-0000-0000-0000-000000000006",
-                tenant_id="00000000-0000-0000-0000-000000000099",
-                name="foreign-api",
-            ),
             workflow_db_provider_good,
             workflow_db_provider_bad,
             _workflow_provider(
@@ -1113,10 +1085,11 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
         tool_database=tool_database,
         hardcoded_controller=hardcoded_controller,
         plugin_controller=plugin_controller,
-        api_controller=api_controller,
         workflow_controller=workflow_controller,
     )
-    providers = ToolManager.list_providers_from_api(user_id="user-1", tenant_id=tenant_id, typ="")
+    providers = ToolManager.list_providers_from_api(
+        tenant_id=tenant_id, typ=None, api_providers=[SimpleNamespace(name="api-provider")]
+    )
 
     names = {provider.name for provider in providers}
     assert {"hardcoded", "plugin-provider", "api-provider", "workflow-provider", "mcp-provider"} <= names
@@ -1138,29 +1111,6 @@ def test_get_api_provider_controller_returns_controller_and_credentials(tool_dat
 
 
 @pytest.mark.usefixtures("unbound_session_factory")
-def test_user_get_api_provider_masks_credentials_and_adds_labels(tool_database: _ToolDatabase):
-    tenant_id = "00000000-0000-0000-0000-000000000001"
-    provider = _api_provider(provider_id="00000000-0000-0000-0000-000000000002", tenant_id=tenant_id)
-    tool_database.session.add(provider)
-    tool_database.session.commit()
-    cache = NoOpProviderCredentialCache()
-    encrypter = ProviderConfigEncrypter(
-        tenant_id=tenant_id,
-        config=[BasicProviderConfig(name="api_key_value", type=ProviderConfigType.SECRET_INPUT)],
-        provider_config_cache=cache,
-    )
-    with (
-        patch("core.tools.tool_manager.create_tool_provider_encrypter", return_value=(encrypter, cache)),
-        patch("core.tools.tool_manager.ToolLabelManager.get_tool_labels", return_value=["search"]),
-        Session(tool_database.engine) as session,
-    ):
-        user_payload = ToolManager.user_get_api_provider(provider.name, tenant_id, session=session)
-
-    assert user_payload["credentials"]["api_key_value"] == "******"
-    assert user_payload["labels"] == ["search"]
-
-
-@pytest.mark.usefixtures("unbound_session_factory")
 def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDatabase):
     provider_id = "00000000-0000-0000-0000-000000000002"
     tool_database.session.add(
@@ -1176,22 +1126,6 @@ def test_get_api_provider_controller_not_found_raises(tool_database: _ToolDataba
         pytest.raises(ToolProviderNotFoundError, match=f"api provider {provider_id} not found"),
     ):
         ToolManager.get_api_provider_controller("00000000-0000-0000-0000-000000000001", provider_id, session=session)
-
-
-@pytest.mark.usefixtures("unbound_session_factory")
-def test_user_get_api_provider_rejects_another_tenants_provider(tool_database: _ToolDatabase):
-    provider = _api_provider(
-        provider_id="00000000-0000-0000-0000-000000000002",
-        tenant_id="00000000-0000-0000-0000-000000000099",
-    )
-    tool_database.session.add(provider)
-    tool_database.session.commit()
-
-    with (
-        Session(tool_database.engine) as session,
-        pytest.raises(ValueError, match=f"you have not added provider {provider.name}"),
-    ):
-        ToolManager.user_get_api_provider(provider.name, "00000000-0000-0000-0000-000000000001", session=session)
 
 
 def test_get_mcp_provider_controller_returns_controller(monkeypatch: pytest.MonkeyPatch, tool_database: _ToolDatabase):

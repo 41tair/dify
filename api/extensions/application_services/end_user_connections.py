@@ -5,9 +5,9 @@ from datetime import timedelta
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from context.connection_execution import ConnectionExecutionContext
-from core.plugin.impl.oauth import OAuthHandler
 from extensions.ext_redis import redis_client
 from libs.datetime_utils import naive_utc_now
 from models.model import Conversation

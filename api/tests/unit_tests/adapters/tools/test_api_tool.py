@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 import operator
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qsl
 
@@ -14,10 +13,10 @@ from httpx import Response
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from adapters.tools.api_parser import ApiBasedToolSchemaParser
+from adapters.tools.api_tool import ApiTool, ParsedResponse
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.custom_tool.tool import ApiTool, ParsedResponse
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
@@ -25,10 +24,10 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
 )
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
-from core.tools.utils.parser import ApiBasedToolSchemaParser
 from runtime_contracts.generation import InvokeFrom
+from services.tools.api_bundle import ApiToolBundle
 
-pytest_plugins = ("tests.helpers.unit.core.tools.custom_tool.api_tool_http_fixture",)
+pytest_plugins = ("tests.helpers.unit.api_tool_http_fixture",)
 
 
 tool_bundle: dict[str, object] = {
@@ -105,7 +104,7 @@ class TestApiToolRequestAssemblyCases:
             return httpx.Response(200, json={"ok": True})
 
         with Session() as session, httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
-            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _ssl_verify_enabled: client)
             list(
                 tool.invoke(
                     session=session,
@@ -140,7 +139,7 @@ class TestApiToolRequestAssemblyCases:
         ],
     )
     def test_number_body_preserves_value(
-        monkeypatch: pytest.MonkeyPatch, schema: dict[str, Any], value: int | float | str, expected: int | float
+        monkeypatch: pytest.MonkeyPatch, schema: dict[str, object], value: int | float | str, expected: int | float
     ) -> None:
         tool = _build_tool(
             openapi={
@@ -148,14 +147,14 @@ class TestApiToolRequestAssemblyCases:
                 "requestBody": {"content": {"application/json": {"schema": {"properties": {"amount": schema}}}}},
             }
         )
-        sent_bodies: list[dict[str, Any]] = []
+        sent_bodies: list[dict[str, object]] = []
 
         def capture_request(request: httpx.Request) -> httpx.Response:
             sent_bodies.append(json.loads(request.content))
             return httpx.Response(200)
 
         with httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
-            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _ssl_verify_enabled: client)
             tool.do_http_request("https://api.example.com/items", "POST", {}, {"amount": value})
 
         assert sent_bodies == [{"amount": expected}]
@@ -163,7 +162,7 @@ class TestApiToolRequestAssemblyCases:
 
     @staticmethod
     @pytest.mark.parametrize("schema", [{"type": "number"}, {"anyOf": [{"type": "number"}]}])
-    def test_invalid_number_body_keeps_existing_fallback(schema: dict[str, Any]) -> None:
+    def test_invalid_number_body_keeps_existing_fallback(schema: dict[str, object]) -> None:
         tool = _build_tool()
         assert tool._convert_body_property_type(schema, "not-a-number") == "not-a-number"
 
@@ -190,7 +189,7 @@ class TestApiToolRequestAssemblyCases:
         assert "b_param" in response.content.decode()
 
 
-def _build_tool(*, openapi: dict[str, Any] | None = None) -> ApiTool:
+def _build_tool(*, openapi: Mapping[str, object] | None = None) -> ApiTool:
     entity = ToolEntity(
         identity=ToolIdentity(
             author="author",
@@ -207,7 +206,7 @@ def _build_tool(*, openapi: dict[str, Any] | None = None) -> ApiTool:
         operation_id="op-id",
         parameters=[],
         author="author",
-        openapi=openapi or {"parameters": []},
+        openapi=dict(openapi) if openapi else {"parameters": []},
     )
     runtime = ToolRuntime(
         tenant_id="tenant-1",
@@ -236,11 +235,11 @@ class TestCustomToolCases:
 
         tool = _build_tool()
         assert tool.validate_credentials(credentials={}, parameters={}, format_only=True) == ""
-        monkeypatch.setattr(tool, "assembling_request", lambda parameters: {"Authorization": "Bearer x"})
+        monkeypatch.setattr(tool, "assembling_request", lambda *_args, **_kwargs: {"Authorization": "Bearer x"})
         monkeypatch.setattr(
             tool,
             "do_http_request",
-            lambda url, method, headers, parameters: httpx.Response(200, json={"ok": True}),
+            lambda *_args, **_kwargs: httpx.Response(200, json={"ok": True}),
         )
         result = tool.validate_credentials(credentials={}, parameters={"a": 1}, format_only=False)
         assert result == '{"ok": true}'
@@ -402,7 +401,7 @@ class TestCustomToolCases:
             captured["kwargs"] = kwargs
             return httpx.Response(200, text="ok")
 
-        monkeypatch.setattr("core.tools.custom_tool.tool.ssrf_proxy.get", _fake_get)
+        monkeypatch.setattr("adapters.tools.api_tool.ssrf_proxy.get", _fake_get)
         response = tool.do_http_request(
             "https://api.example.com/items/{id}",
             "GET",
@@ -433,7 +432,7 @@ class TestCustomToolCases:
     def test_do_http_request_serializes_json_body_when_content_type_has_parameters(
         monkeypatch: pytest.MonkeyPatch, content_type: str
     ) -> None:
-        openapi: dict[str, Any] = {
+        openapi: dict[str, object] = {
             "parameters": [],
             "requestBody": {
                 "content": {
@@ -447,13 +446,13 @@ class TestCustomToolCases:
             },
         }
         tool = _build_tool(openapi=openapi)
-        captured: dict[str, Any] = {}
+        captured: dict[str, object] = {}
 
-        def _fake_post(url: str, **kwargs: object) -> Response:
+        def _fake_post(_url: str, **kwargs: object) -> Response:
             captured["kwargs"] = kwargs
             return httpx.Response(200, text="ok")
 
-        monkeypatch.setattr("core.tools.custom_tool.tool.ssrf_proxy.post", _fake_post)
+        monkeypatch.setattr("adapters.tools.api_tool.ssrf_proxy.post", _fake_post)
         tool.do_http_request(
             "https://api.example.com/items",
             "POST",
@@ -461,8 +460,10 @@ class TestCustomToolCases:
             parameters={"name": "widget", "count": "2"},
         )
 
-        assert captured["kwargs"]["headers"]["Content-Type"] == content_type
-        assert json.loads(captured["kwargs"]["data"]) == {"name": "widget", "count": 2}
+        kwargs = captured["kwargs"]
+        assert isinstance(kwargs, dict)
+        assert kwargs["headers"]["Content-Type"] == content_type
+        assert json.loads(kwargs["data"]) == {"name": "widget", "count": 2}
 
     @staticmethod
     def test_do_http_request_handles_file_upload_and_invoke_paths(
@@ -486,13 +487,13 @@ class TestCustomToolCases:
         fake_file = SimpleNamespace(filename="a.txt", mime_type="text/plain")
         captured: dict[str, object] = {}
 
-        def _fake_post(url: str, **kwargs: dict[str, object]) -> Response:
+        def _fake_post(_url: str, **kwargs: dict[str, object]) -> Response:
             captured["headers"] = kwargs["headers"]
             captured["files"] = kwargs["files"]
             return httpx.Response(200, text="ok")
 
-        monkeypatch.setattr("core.tools.custom_tool.tool.download", lambda _: b"file-bytes")
-        monkeypatch.setattr("core.tools.custom_tool.tool.ssrf_proxy.post", _fake_post)
+        monkeypatch.setattr("adapters.tools.api_tool.download", lambda _: b"file-bytes")
+        monkeypatch.setattr("adapters.tools.api_tool.ssrf_proxy.post", _fake_post)
         response = tool.do_http_request(
             "https://api.example.com/upload",
             "POST",
@@ -510,8 +511,8 @@ class TestCustomToolCases:
         assert first_file[0] == "file"
 
         # _invoke JSON path
-        monkeypatch.setattr(tool, "assembling_request", lambda parameters: {})
-        monkeypatch.setattr(tool, "do_http_request", lambda *args, **kwargs: httpx.Response(200, text='{"a":1}'))
+        monkeypatch.setattr(tool, "assembling_request", lambda *_args, **_kwargs: {})
+        monkeypatch.setattr(tool, "do_http_request", lambda *_args, **_kwargs: httpx.Response(200, text='{"a":1}'))
         monkeypatch.setattr(tool, "validate_and_parse_response", lambda _: ParsedResponse({"a": 1}, True))
         messages = list(tool.invoke(session=sqlite_session, user_id="u1", tool_parameters={}))
         assert [m.type for m in messages] == [ToolInvokeMessage.MessageType.JSON, ToolInvokeMessage.MessageType.TEXT]
@@ -571,7 +572,7 @@ class TestApiToolCases:
                 provider_id="test_provider",
             )
 
-        @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
+        @patch("adapters.tools.api_tool.ssrf_proxy.get")
         def test_invoke_with_json_response_creates_text_message_with_serialized_json(
             self, mock_get: Mock, database_session: Session
         ) -> None:
@@ -614,7 +615,7 @@ class TestApiToolCases:
             assert isinstance(json_message.message, ToolInvokeMessage.JsonMessage)
             assert json_message.message.json_object == json_response_data
 
-        @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
+        @patch("adapters.tools.api_tool.ssrf_proxy.get")
         @pytest.mark.parametrize(
             "test_case",
             [
@@ -681,7 +682,7 @@ class TestApiToolCases:
             json_message = _get_message_by_type(result, ToolInvokeMessage.JsonMessage)
             assert json_message is None, "_invoke should not yield a JSON message for JSON array response"
 
-        @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
+        @patch("adapters.tools.api_tool.ssrf_proxy.get")
         def test_invoke_with_text_response_creates_text_message_with_original_text(
             self, mock_get: Mock, database_session: Session
         ) -> None:
@@ -706,7 +707,7 @@ class TestApiToolCases:
             assert isinstance(message.message, ToolInvokeMessage.TextMessage)
             assert message.message.text == text_response_data
 
-        @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
+        @patch("adapters.tools.api_tool.ssrf_proxy.get")
         def test_invoke_with_empty_response(self, mock_get: Mock, database_session: Session) -> None:
             """Test that empty responses are handled correctly."""
             mock_get.return_value = httpx.Response(200, content=b"", headers={"content-type": "application/json"})
@@ -727,7 +728,7 @@ class TestApiToolCases:
             assert isinstance(message.message, ToolInvokeMessage.TextMessage)
             assert "Empty response from the tool" in message.message.text
 
-        @patch("core.tools.custom_tool.tool.ssrf_proxy.get")
+        @patch("adapters.tools.api_tool.ssrf_proxy.get")
         def test_invoke_with_error_response(self, mock_get: Mock, database_session: Session) -> None:
             """Test that error responses are handled correctly."""
             mock_get.return_value = httpx.Response(404, text="Not Found")
@@ -769,7 +770,7 @@ class TestApiToolPathParameterEncodingCases:
             return httpx.Response(200, json={"ok": True})
 
         with httpx.Client(transport=httpx.MockTransport(capture_request)) as client:
-            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda ssl_verify_enabled: client)
+            monkeypatch.setattr("core.helper.ssrf_proxy._get_ssrf_client", lambda _ssl_verify_enabled: client)
             tool.do_http_request(tool.api_bundle.server_url, "GET", {}, {"id": raw})
 
         assert captured[0].url.raw_path.decode() == expected_path

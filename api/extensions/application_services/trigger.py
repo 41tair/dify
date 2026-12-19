@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.tool_file_manager import ToolFileManager
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
-from core.plugin.impl.oauth import OAuthHandler
 from enums import QuotaType
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage

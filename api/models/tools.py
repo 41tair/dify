@@ -13,12 +13,12 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
     ToolProviderType,
     WorkflowToolParameterConfiguration,
 )
+from services.tools.api_bundle import ApiToolBundle
 
 from .base import TypeBase
 from .enums import PermissionEnum

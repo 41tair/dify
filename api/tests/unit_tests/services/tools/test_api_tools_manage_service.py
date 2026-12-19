@@ -1,8 +1,19 @@
-from unittest.mock import Mock
+import json
+from unittest.mock import Mock, patch
 
 import pytest
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session, sessionmaker
 
-from services.tools.api_tools_manage_service import ApiToolManageService
+from adapters.tools.api_runtime import read_api_tool_provider
+from adapters.tools.api_tool import ApiTool
+from core.helper.provider_cache import NoOpProviderCredentialCache
+from core.tools.entities.tool_entities import ApiProviderSchemaType
+from extensions.application_services.tools import build_api_tools
+from models.tools import ApiToolProvider
+from services.tools.api_contracts import ApiToolProviderNotFoundError
+from services.tools.api_tools_manage_service import ApiProviderMissingError
+from tests.helpers.unit.model_factories import make_account
 
 
 def test_get_api_tool_provider_remote_schema_uses_ssrf_proxy_get(
@@ -23,13 +34,161 @@ def test_get_api_tool_provider_remote_schema_uses_ssrf_proxy_get(
         "Accept": "*/*",
     }
     mock_get = Mock(return_value=Mock(status_code=200, text=schema))
-    mock_parser = Mock()
 
-    monkeypatch.setattr("services.tools.api_tools_manage_service.ssrf_proxy.get", mock_get)
-    monkeypatch.setattr(ApiToolManageService, "parser_api_schema", mock_parser)
+    monkeypatch.setattr("adapters.tools.api_runtime.ssrf_proxy.get", mock_get)
 
-    result = ApiToolManageService.get_api_tool_provider_remote_schema("user-1", "tenant-1", url)
+    result = build_api_tools(sessionmaker()).get_api_tool_provider_remote_schema("user-1", "tenant-1", url)
 
     assert result == {"schema": schema}
     mock_get.assert_called_once_with(url, headers=expected_headers, timeout=10)
-    mock_parser.assert_called_once_with(schema)
+    mock_get.return_value.close.assert_called_once_with()
+
+
+_SCHEMA = json.dumps(
+    {
+        "openapi": "3.0.0",
+        "info": {"title": "Example", "version": "1.0", "description": "Demo provider"},
+        "servers": [
+            {"url": "https://dev.example.org", "env": "dev"},
+            {"url": "https://prod.example.org", "env": "prod"},
+        ],
+        "paths": {
+            "/lookup": {
+                "get": {"operationId": "lookup", "summary": "Lookup", "responses": {"200": {"description": "ok"}}}
+            }
+        },
+    }
+)
+_ICON = {"background": "#252525", "content": "🌤"}
+
+
+def test_provider_lifecycle_scopes_reads_restores_secrets_and_releases_sessions(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory = sessionmaker(bind=sqlite_session_factory.kw["bind"], expire_on_commit=False)
+    with factory.begin() as session:
+        session.add(make_account(account_id="author", name="Alice"))
+    active: set[Session] = set()
+
+    @event.listens_for(factory, "after_begin")
+    def begin(session: Session, *_args: object) -> None:
+        active.add(session)
+
+    @event.listens_for(factory, "after_transaction_end")
+    def finish(session: Session, *_args: object) -> None:
+        if not session.in_transaction():
+            active.discard(session)
+
+    def encrypt(_tenant: str, value: str) -> str:
+        assert not active
+        return "encrypted-" + value
+
+    monkeypatch.setattr("core.helper.encrypter.encrypt_token", encrypt)
+    monkeypatch.setattr("core.helper.encrypter.decrypt_token", lambda _tenant, value: value.removeprefix("encrypted-"))
+    monkeypatch.setattr(
+        "core.tools.utils.encryption.SingletonProviderCredentialsCache", lambda **_kwargs: NoOpProviderCredentialCache()
+    )
+    tools = build_api_tools(factory, "prod")
+    credentials = {"auth_type": "api_key_header", "api_key_value": "secret"}
+    schema_type = ApiProviderSchemaType.OPENAPI
+    tools.create_api_tool_provider(
+        "author", "team", " weather ", _ICON, credentials, schema_type, _SCHEMA, "", "", ["search", "search", "unknown"]
+    )
+    with pytest.raises(ValueError, match="already exists"):
+        tools.create_api_tool_provider(
+            "author", "team", "weather", _ICON, credentials, schema_type, _SCHEMA, "", "", []
+        )
+    detail = tools.get_api_tool_provider("reader", "team", "weather")
+    assert detail["credentials"]["api_key_value"] == "******"
+    assert detail["labels"] == ["search"]
+    assert detail["tools"][0].server_url == "https://prod.example.org/lookup"
+    assert tools.list_api_tool_provider_tools("reader", "team", "weather")[0].name == "lookup"
+    [metadata] = tools.catalog_entries("team")
+    assert metadata.tools == []
+    assert metadata.masked_credentials == {}
+    assert metadata.author == "Alice"
+    [summary] = tools.list_api_tools("team")
+    assert summary.author == "Alice"
+    assert summary.labels == ["search"]
+    assert summary.tools[0].name == "lookup"
+    assert tools.list_api_tools("other") == []
+    with pytest.raises(ApiProviderMissingError):
+        tools.get_api_tool_provider("reader", "other", "weather")
+    with pytest.raises(ApiProviderMissingError):
+        tools.delete_api_tool_provider("reader", "other", "weather")
+    with pytest.raises(ApiToolProviderNotFoundError):
+        tools.update_api_tool_provider(
+            "reader", "other", "new", "weather", _ICON, credentials, schema_type, _SCHEMA, None, "", []
+        )
+    tools.update_api_tool_provider(
+        "reader", "team", "new", "weather", _ICON, dict(detail["credentials"]), schema_type, _SCHEMA, None, "", []
+    )
+    with factory() as session:
+        row = session.scalar(select(ApiToolProvider))
+        assert row is not None
+        assert row.user_id == "author"
+        assert row.credentials["api_key_value"] == "encrypted-secret"
+        exported = read_api_tool_provider("new", "team", mask=False, session=session)
+        assert exported["credentials"] == credentials
+        assert exported["labels"] == []
+
+    def preview(*_args: object, **_kwargs: object) -> str:
+        assert not active
+        return "ok"
+
+    monkeypatch.setattr(ApiTool, "validate_credentials", preview)
+    assert tools.test_api_tool_preview("team", "new", "lookup", {"auth_type": "none"}, {}, schema_type, _SCHEMA) == {
+        "result": "ok"
+    }
+    assert tools.delete_api_tool_provider("reader", "team", "new") == {"result": "success"}
+    assert tools.list_api_tools("team") == []
+    assert not active
+
+
+def test_label_write_failure_rolls_back_provider(sqlite_session_factory: sessionmaker[Session]) -> None:
+    tools = build_api_tools(sqlite_session_factory)
+    with (
+        patch("repositories.tools.api_tool_providers.replace_tool_labels", side_effect=ValueError("label failure")),
+        pytest.raises(ValueError, match="label failure"),
+    ):
+        tools.create_api_tool_provider(
+            "user", "team", "example", _ICON, {"auth_type": "none"}, ApiProviderSchemaType.OPENAPI, _SCHEMA, "", "", []
+        )
+    assert tools.list_api_tools("team") == []
+
+
+@pytest.mark.parametrize(
+    ("auth_type", "fields"),
+    [
+        ("api_key_header", ["api_key_header", "api_key_value", "api_key_header_prefix"]),
+        ("api_key", ["api_key_header", "api_key_value", "api_key_header_prefix"]),
+        ("api_key_query", ["api_key_query_param", "api_key_value"]),
+        ("unknown", []),
+    ],
+)
+def test_stored_api_controller_accepts_legacy_credentials(
+    sqlite_session_factory: sessionmaker[Session], auth_type: str, fields: list[str]
+) -> None:
+    from adapters.tools.api_runtime import ApiToolRuntime
+    from repositories.tools.api_tool_providers import ApiToolProviderRepository
+
+    with sqlite_session_factory.begin() as session:
+        session.add(make_account(account_id="author", name="Alice"))
+        session.add(
+            ApiToolProvider(
+                name="legacy",
+                icon="{}",
+                schema=_SCHEMA,
+                schema_type_str=ApiProviderSchemaType.OPENAPI,
+                user_id="author",
+                tenant_id="team",
+                description="",
+                tools_str="[]",
+                credentials_str=json.dumps({"auth_type": auth_type}),
+            )
+        )
+    provider = ApiToolProviderRepository(sqlite_session_factory).get("team", "legacy")
+    assert provider is not None
+    controller = ApiToolRuntime(sqlite_session_factory, None).stored_controller(provider)
+    assert controller.entity.identity.author == "Alice"
+    assert [field.name for field in controller.entity.credentials_schema] == ["auth_type", *fields]

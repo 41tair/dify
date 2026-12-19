@@ -5,13 +5,13 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.tools.api_provider import ApiToolProviderController
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers.time.time import WikiPediaProvider
 from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolDescription,

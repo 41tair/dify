@@ -6,13 +6,12 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.tools.api_tool import ApiTool
 from core.db.session_factory import sessionmaker_for
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
     ToolDescription,
@@ -23,6 +22,8 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
 )
 from models.tools import ApiToolProvider
+from services.tools.api_bundle import ApiToolBundle
+from services.tools.api_contracts import ApiProviderRecord
 
 
 class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTool]):
@@ -48,6 +49,22 @@ class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTo
     def from_db(
         cls, db_provider: ApiToolProvider, auth_type: ApiProviderAuthType, *, session: Session
     ) -> ApiToolProviderController:
+        """For shared execution callers, resolve the author through their session and retain only a factory."""
+        user = db_provider.user(session=session)
+        return cls.from_settings(
+            db_provider, auth_type, author=user.name if user else "", session_maker=sessionmaker_for(session)
+        )
+
+    @classmethod
+    def from_settings(
+        cls,
+        db_provider: ApiProviderRecord | ApiToolProvider,
+        auth_type: ApiProviderAuthType,
+        *,
+        author: str,
+        session_maker: sessionmaker[Session],
+    ) -> ApiToolProviderController:
+        """Build the credential schema from already resolved settings without issuing an author lookup."""
         credentials_schema = [
             ProviderConfig(
                 name="auth_type",
@@ -115,13 +132,10 @@ class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTo
         elif auth_type == ApiProviderAuthType.NONE:
             pass
 
-        user = db_provider.user(session=session)
-        user_name = user.name if user else ""
-
         return ApiToolProviderController(
             entity=ToolProviderEntity(
                 identity=ToolProviderIdentity(
-                    author=user_name,
+                    author=author,
                     name=db_provider.name,
                     label=I18nObject(en_US=db_provider.name, zh_Hans=db_provider.name),
                     description=I18nObject(en_US=db_provider.description, zh_Hans=db_provider.description),
@@ -132,7 +146,7 @@ class ApiToolProviderController(ToolProviderController[ToolProviderEntity, ApiTo
             ),
             provider_id=db_provider.id or "",
             tenant_id=db_provider.tenant_id or "",
-            session_maker=sessionmaker_for(session),
+            session_maker=session_maker,
         )
 
     @property

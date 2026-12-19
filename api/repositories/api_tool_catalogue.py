@@ -14,8 +14,8 @@ from uuid import UUID
 from sqlalchemy import select
 
 from core.db.session_factory import session_factory
-from core.tools.entities.tool_bundle import ApiToolBundle
 from models.tools import ApiToolProvider
+from services.tools.api_bundle import ApiToolBundle
 
 if TYPE_CHECKING:
     from core.workflow.generator.tool_catalogue import ToolCatalogueEntry

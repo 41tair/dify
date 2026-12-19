@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import insert, text
 from sqlalchemy.engine import Engine
 
-from core.tools.utils.parser import ApiBasedToolSchemaParser
+from adapters.tools.api_parser import ApiBasedToolSchemaParser
 from core.workflow.generator.tool_catalogue import (
     ToolCapabilityQuery,
     ToolCatalogueEntry,
@@ -119,11 +119,10 @@ def _add_parsed_public_fixture(engine: Engine) -> None:
 
 @pytest.fixture
 def public_inventory(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> PublicInventory:
-    from core.tools.custom_tool.provider import ApiToolProviderController
+    from adapters.tools.api_provider import ApiToolProviderController
     from core.tools.tool_manager import ToolManager
     from services.dify_builder.agent import resources
     from services.tools.api_tools_manage_service import ApiToolManageService
-    from services.tools.tools_transform_service import ToolTransformService
 
     install_fake_daemon(monkeypatch, FakeToolDaemon())
     monkeypatch.setattr(resources, "_list_models", lambda _tenant: [])
@@ -141,7 +140,7 @@ def public_inventory(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> 
         (ApiToolManageService, "list_api_tools"),
         (ApiToolProviderController, "from_db"),
         (ApiToolProviderController, "get_tools"),
-        (ToolTransformService, "api_provider_to_controller"),
+        (ApiToolProviderController, "from_settings"),
         (ToolManager, "get_api_provider_controller"),
     ]:
         monkeypatch.setattr(owner, name, deny(name))

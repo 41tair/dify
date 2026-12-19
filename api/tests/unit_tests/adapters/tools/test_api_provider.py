@@ -9,11 +9,11 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from core.tools.custom_tool.provider import ApiToolProviderController
-from core.tools.custom_tool.tool import ApiTool
-from core.tools.entities.tool_bundle import ApiToolBundle
+from adapters.tools.api_provider import ApiToolProviderController
+from adapters.tools.api_tool import ApiTool
 from core.tools.entities.tool_entities import ApiProviderAuthType, ApiProviderSchemaType, ToolProviderType
 from models.tools import ApiToolProvider
+from services.tools.api_bundle import ApiToolBundle
 
 
 def _tool_bundle() -> ApiToolBundle:

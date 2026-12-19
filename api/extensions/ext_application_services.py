@@ -2,6 +2,7 @@
 
 import logging
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
@@ -98,7 +99,12 @@ from extensions.application_services.system import (
     build_feature_queries,
     build_version_service,
 )
-from extensions.application_services.tools import BuiltinTools, build_builtin_tools
+from extensions.application_services.tools import (
+    BuiltinTools,
+    build_api_tools,
+    build_builtin_tools,
+    build_tool_providers,
+)
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
@@ -335,6 +341,8 @@ from services.step_by_step_tour_service import StepByStepTourService
 from services.system_feature_service import SystemFeatureService
 from services.tag_application_service import TagApplicationService
 from services.tool_file_download_service import ToolFileDownloadService
+from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.tools_manage_service import ToolCommonService
 from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.webhook_service import WebhookRequestService
@@ -419,6 +427,8 @@ class ApplicationServices:
     code_based_extensions: CodeBasedExtensionService
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
+    tool_providers: ToolCommonService
+    api_tools: Callable[[str | None], ApiToolManageService]
     builtin_tools: BuiltinTools
     runtime_credentials: RuntimeCredentialService
     workflow_test_credentials: WorkflowTestCredentialService
@@ -925,6 +935,8 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
+        tool_providers=build_tool_providers(database_client),
+        api_tools=partial(build_api_tools, database_client),
         builtin_tools=build_builtin_tools(database_client=database_client, queries=credential_queries, redis=redis),
         agent_file_requests=inner_api.agent_files,
         agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),

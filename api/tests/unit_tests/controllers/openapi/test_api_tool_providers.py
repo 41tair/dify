@@ -21,15 +21,23 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.errors import ApiToolProviderNotFoundError
-from core.tools.tool_manager import ApiToolProviderDetail
-from services.tools.api_tools_manage_service import ApiToolManageService
+from services.tools.api_bundle import ApiToolBundle
+from services.tools.api_contracts import ApiToolProviderDetail, ApiToolProviderNotFoundError
+from services.tools.api_tools_manage_service import ApiProviderMissingError, ApiToolManageService
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _NAME = "weather"
 _ICON = {"background": "#252525", "content": "\U0001f324"}
+
+
+@pytest.fixture(autouse=True)
+def _bind_api_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy.orm import sessionmaker
+
+    from extensions.application_services.tools import build_api_tools
+
+    monkeypatch.setattr("controllers.openapi.api_tool_providers._api_tools", lambda: build_api_tools(sessionmaker()))
 
 
 def _handler(view: Callable[..., object]) -> Callable[..., object]:
@@ -129,7 +137,6 @@ def test_list_returns_typed_summaries(app: Flask, monkeypatch: pytest.MonkeyPatc
 
 
 def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
     monkeypatch.setattr(
         ApiToolManageService,
         "get_api_tool_provider",
@@ -149,7 +156,10 @@ def test_describe_masks_credentials(app: Flask, monkeypatch: pytest.MonkeyPatch,
 def test_describe_answers_404_for_an_unknown_provider(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [])
+    def missing(*_args: object) -> None:
+        raise ApiProviderMissingError("missing")
+
+    monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", missing)
 
     api = ApiToolProviderApi()
     with (
@@ -163,8 +173,7 @@ def test_create_calls_the_service_and_answers_201(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     created: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
-    monkeypatch.setattr(ApiToolManageService, "create_api_tool_provider", lambda *a: created.append(a))
+    monkeypatch.setattr(ApiToolManageService, "create_api_tool_provider", lambda _self, *a: created.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
     api = ApiToolProvidersApi()
@@ -184,8 +193,7 @@ def test_set_renames_through_the_path_name(
     app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
 ) -> None:
     updated: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity(name="weather-v2")])
-    monkeypatch.setattr(ApiToolManageService, "update_api_tool_provider", lambda *a: updated.append(a))
+    monkeypatch.setattr(ApiToolManageService, "update_api_tool_provider", lambda _self, *a: updated.append(a))
     monkeypatch.setattr(ApiToolManageService, "get_api_tool_provider", lambda *_a, **_k: _provider_dict())
 
     api = ApiToolProviderApi()
@@ -200,8 +208,7 @@ def test_set_renames_through_the_path_name(
 
 def test_delete_calls_the_service(app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     deleted: list[tuple[object, ...]] = []
-    monkeypatch.setattr(ApiToolManageService, "list_api_tools", lambda *_a: [_entity()])
-    monkeypatch.setattr(ApiToolManageService, "delete_api_tool_provider", lambda *a: deleted.append(a))
+    monkeypatch.setattr(ApiToolManageService, "delete_api_tool_provider", lambda _self, *a: deleted.append(a))
 
     api = ApiToolProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}", method="DELETE"):

@@ -5,11 +5,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from clients.plugin.auth import PluginCredentialAuthClient
+from clients.plugin.oauth import OAuthHandler
 from constants.end_user_connections import ConnectionCredentialType
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.db import session_factory
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.oauth import OAuthHandler
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom

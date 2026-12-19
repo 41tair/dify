@@ -30,6 +30,16 @@ from tests.helpers.end_user_conversation import make_selection_service
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
 
 
+def _catalog(harness: OAuthHarness) -> BuiltinToolManageService:
+    from repositories.credentials.query_repository import CredentialQueryRepository
+    from repositories.credentials.tool_oauth import ToolOAuthClientRepository
+
+    sessions = harness.base.sessions
+    return BuiltinToolManageService(
+        CredentialQueryRepository(session_factory=sessions), ToolOAuthClientRepository(sessions)
+    )
+
+
 class ClientCipher:
     def decrypt(self, value: Mapping[str, object]) -> dict[str, object]:
         return dict(value)
@@ -41,9 +51,7 @@ class ClientCipher:
 @pytest.fixture
 def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> OAuthHarness:
     harness = make_oauth_harness(sqlite_session_factory, monkeypatch)
-    monkeypatch.setattr(
-        type(builtin_tools_manage_service.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"])
-    )
+    monkeypatch.setattr(type(plugin_commands.db), "engine", property(lambda _: sqlite_session_factory.kw["bind"]))
     monkeypatch.setattr(
         builtin_tools_manage_service.ToolManager, "get_builtin_provider", lambda *_args: harness.providers.controller
     )
@@ -104,12 +112,12 @@ def test_workspace_client_changes_clear_all_live_choices_and_require_reauthoriza
         harness.providers.controller.plugin_unique_identifier = upgraded
         harness.providers.trusted_artifacts.add(upgraded)
     if change == "delete":
-        BuiltinToolManageService.delete_custom_oauth_client_params(harness.base.context.tenant_id, PROVIDER)
+        _catalog(harness).delete_custom_oauth_client_params(harness.base.context.tenant_id, PROVIDER)
     else:
         values = {"client_id": "changed-client" if change == "client_id" else "public-client"}
         if change == "secret":
             values["client_secret"] = "rotated-secret"
-        BuiltinToolManageService.save_custom_oauth_client_params(
+        _catalog(harness).save_custom_oauth_client_params(
             harness.base.context.tenant_id,
             PROVIDER,
             client_params=None if change == "disable" else values,
@@ -177,7 +185,7 @@ def test_workspace_client_changes_clear_all_live_choices_and_require_reauthoriza
 def test_saving_unchanged_client_values_preserves_grants(harness: OAuthHarness) -> None:
     connection = harness.finish(harness.start())
     revision = harness.base.connection_revision
-    BuiltinToolManageService.save_custom_oauth_client_params(
+    _catalog(harness).save_custom_oauth_client_params(
         harness.base.context.tenant_id, PROVIDER, client_params={"client_id": "public-client"}
     )
     record = harness.base.repository.find(harness.base.context, connection.id)
@@ -302,7 +310,7 @@ def test_platform_client_rotation_disconnects_associated_grants_across_tenants(
 
 def test_client_rotation_invalidates_a_pending_oauth_attempt(harness: OAuthHarness) -> None:
     started = harness.start()
-    BuiltinToolManageService.save_custom_oauth_client_params(
+    _catalog(harness).save_custom_oauth_client_params(
         harness.base.context.tenant_id,
         PROVIDER,
         client_params={"client_id": "public-client", "client_secret": "rotated-secret"},
@@ -340,7 +348,7 @@ def test_stale_configuration_save_cannot_restore_disconnected_choices(harness: O
             "connections": {"tool-1": connection.id},
         }
     )
-    BuiltinToolManageService.save_custom_oauth_client_params(
+    _catalog(harness).save_custom_oauth_client_params(
         identity.tenant_id,
         PROVIDER,
         client_params={"client_id": "public-client", "client_secret": "rotated-secret"},

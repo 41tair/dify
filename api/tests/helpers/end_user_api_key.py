@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult
+from clients.plugin.oauth import OAuthHandler
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (

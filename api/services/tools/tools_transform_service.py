@@ -3,9 +3,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy.orm import Session
 from yarl import URL
 
+from adapters.tools.api_provider import ApiToolProviderController
 from configs import dify_config
 from core.mcp.types import Tool as MCPTool
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
@@ -13,12 +13,9 @@ from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
-    ApiProviderAuthType,
     ToolParameter,
     ToolProviderType,
     emoji_icon_adapter,
@@ -29,8 +26,10 @@ from core.tools.utils.encryption import create_provider_encrypter, create_tool_p
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
 from extensions.ext_database import db
-from models.tools import ApiToolProvider, BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.tools import BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
 from services.credentials.tool_cache import ToolProviderCredentialsCache
+from services.tools.api_bundle import ApiToolBundle
+from services.tools.api_contracts import ApiProviderRecord
 from services.tools.builtin_contracts import BuiltinProviderRecord
 
 logger = logging.getLogger(__name__)
@@ -189,29 +188,6 @@ class ToolTransformService:
         return result
 
     @staticmethod
-    def api_provider_to_controller(
-        db_provider: ApiToolProvider,
-    ) -> ApiToolProviderController:
-        """
-        convert provider controller to user provider
-        """
-        # package tool provider controller
-        auth_type = ApiProviderAuthType.NONE
-        credentials_auth_type = db_provider.credentials.get("auth_type")
-        if credentials_auth_type in ("api_key_header", "api_key"):  # backward compatibility
-            auth_type = ApiProviderAuthType.API_KEY_HEADER
-        elif credentials_auth_type == "api_key_query":
-            auth_type = ApiProviderAuthType.API_KEY_QUERY
-
-        controller = ApiToolProviderController.from_db(
-            db_provider=db_provider,
-            auth_type=auth_type,
-            session=db.session(),
-        )
-
-        return controller
-
-    @staticmethod
     def workflow_provider_to_controller(db_provider: WorkflowToolProvider) -> WorkflowToolProviderController:
         """
         convert provider controller to provider
@@ -305,44 +281,29 @@ class ToolTransformService:
             for tool in tools
         ]
 
-    @classmethod
-    def api_provider_to_user_provider(
-        cls,
+    @staticmethod
+    def api_provider_summary(
         provider_controller: ApiToolProviderController,
-        db_provider: ApiToolProvider,
-        decrypt_credentials: bool = True,
-        labels: list[str] | None = None,
         *,
-        session: Session,
+        provider: ApiProviderRecord,
+        author: str,
+        credentials: dict[str, Any],
+        decrypt_credentials: bool,
+        labels: list[str] | None,
     ) -> ToolProviderApiEntity:
-        """
-        convert provider controller to user provider
-        """
-        username = "Anonymous"
-        user = db_provider.user(session=session)
-        if user is None:
-            raise ValueError(f"user is None for api provider {db_provider.id}")
-        try:
-            if not user:
-                raise ValueError("user not found")
-
-            username = user.name
-        except Exception:
-            logger.exception("failed to get user name for api provider %s", db_provider.id)
-        # add provider into providers
-        credentials = db_provider.credentials
+        """Use the resolved author and settings to build a summary without loading another user."""
         result = ToolProviderApiEntity(
-            id=db_provider.id,
-            author=username,
-            name=db_provider.name,
+            id=provider.id,
+            author=author,
+            name=provider.name,
             description=I18nObject(
-                en_US=db_provider.description,
-                zh_Hans=db_provider.description,
+                en_US=provider.description,
+                zh_Hans=provider.description,
             ),
-            icon=db_provider.icon,
+            icon=provider.icon,
             label=I18nObject(
-                en_US=db_provider.name,
-                zh_Hans=db_provider.name,
+                en_US=provider.name,
+                zh_Hans=provider.name,
             ),
             type=ToolProviderType.API,
             plugin_id=None,
@@ -356,7 +317,7 @@ class ToolTransformService:
         if decrypt_credentials:
             # init tool configuration
             encrypter, _ = create_tool_provider_encrypter(
-                tenant_id=db_provider.tenant_id,
+                tenant_id=provider.tenant_id,
                 controller=provider_controller,
             )
 

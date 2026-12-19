@@ -1,16 +1,12 @@
 import json
 import logging
 import mimetypes
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
-
 from configs import dify_config
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
-from constants.end_user_connections import OAuthClientSource
 from core.helper.position_helper import is_filtered
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.plugin.plugin_service import PluginService
@@ -28,10 +24,8 @@ from core.tools.utils.encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
 from domain.plugins.provider_id import InvalidProviderIdError, normalize_tool_provider_id
 from enums.credentials import CredentialType
-from extensions.ext_database import db
 from models.provider_ids import ToolProviderID
-from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
-from repositories.end_user_connection_repository import EndUserConnectionRepository
+from models.tools import BuiltinToolProvider
 from services.credentials.query import ToolCredentialRecord, ToolRuntimeCredential
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
@@ -41,44 +35,23 @@ from services.tools.builtin_contracts import (
     ToolProviderCredentialApiEntity,
 )
 from services.tools.builtin_credentials import CredentialReader, provider_names
+from services.tools.oauth_clients import ToolOAuthClients
 from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)
 
 
 class BuiltinToolManageService:
-    def __init__(self, queries: CredentialReader):
+    def __init__(self, queries: CredentialReader, oauth_clients: ToolOAuthClients):
         self._queries = queries
+        self._oauth_clients = oauth_clients
 
-    @staticmethod
-    def delete_custom_oauth_client_params(tenant_id: str, provider: str):
-        """
-        delete custom oauth client params
-        """
-        tool_provider = ToolProviderID(provider)
-        with sessionmaker(bind=db.engine).begin() as session:
-            client = session.scalar(
-                select(ToolOAuthTenantClient)
-                .where(
-                    ToolOAuthTenantClient.tenant_id == tenant_id,
-                    ToolOAuthTenantClient.provider == tool_provider.provider_name,
-                    ToolOAuthTenantClient.plugin_id == tool_provider.plugin_id,
-                )
-                .with_for_update()
-            )
-            if client is not None:
-                EndUserConnectionRepository.disconnect_oauth_client_connections(
-                    session,
-                    tenant_id=tenant_id,
-                    provider=str(tool_provider),
-                    source=OAuthClientSource.WORKSPACE,
-                    configuration_id=client.id,
-                )
-                session.delete(client)
+    def delete_custom_oauth_client_params(self, tenant_id: str, provider: str) -> dict[str, str]:
+        """Remove a workspace client and disconnect dependent personal grants atomically."""
+        self._oauth_clients.delete(tenant_id, provider)
         return {"result": "success"}
 
-    @staticmethod
-    def get_builtin_tool_provider_oauth_client_schema(tenant_id: str, provider_name: str):
+    def get_builtin_tool_provider_oauth_client_schema(self, tenant_id: str, provider_name: str):
         """
         get builtin tool provider oauth client schema
         """
@@ -87,17 +60,13 @@ class BuiltinToolManageService:
             tenant_id, provider.plugin_unique_identifier
         )
 
-        is_oauth_custom_client_enabled = BuiltinToolManageService.is_oauth_custom_client_enabled(
-            tenant_id, provider_name
-        )
-        is_system_oauth_params_exists = verified and BuiltinToolManageService.is_oauth_system_client_exists(
-            provider_name
-        )
+        is_oauth_custom_client_enabled = self.is_oauth_custom_client_enabled(tenant_id, provider_name)
+        is_system_oauth_params_exists = verified and self.is_oauth_system_client_exists(provider_name)
         result = {
             "schema": provider.get_oauth_client_schema(),
             "is_oauth_custom_client_enabled": is_oauth_custom_client_enabled,
             "is_system_oauth_params_exists": is_system_oauth_params_exists,
-            "client_params": BuiltinToolManageService.get_custom_oauth_client_params(tenant_id, provider_name),
+            "client_params": self.get_custom_oauth_client_params(tenant_id, provider_name),
             "redirect_uri": f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider_name}/tool/callback",
         }
         return result
@@ -267,98 +236,40 @@ class BuiltinToolManageService:
             )
         return credentials
 
-    @staticmethod
-    def is_oauth_system_client_exists(provider_name: str) -> bool:
-        """
-        check if oauth system client exists
-        """
-        tool_provider = ToolProviderID(provider_name)
-        with Session(db.engine, autoflush=False) as session:
-            system_client = session.scalar(
-                select(ToolOAuthSystemClient)
-                .where(
-                    ToolOAuthSystemClient.plugin_id == tool_provider.plugin_id,
-                    ToolOAuthSystemClient.provider == tool_provider.provider_name,
-                )
-                .limit(1)
-            )
-            return system_client is not None
+    def is_oauth_system_client_exists(self, provider_name: str) -> bool:
+        """Report configuration availability without exposing system credentials."""
+        return self._oauth_clients.system(provider_name) is not None
 
-    @staticmethod
-    def is_oauth_custom_client_enabled(tenant_id: str, provider: str) -> bool:
-        """
-        check if oauth custom client is enabled
-        """
-        tool_provider = ToolProviderID(provider)
-        with Session(db.engine, autoflush=False) as session:
-            user_client = session.scalar(
-                select(ToolOAuthTenantClient)
-                .where(
-                    ToolOAuthTenantClient.tenant_id == tenant_id,
-                    ToolOAuthTenantClient.provider == tool_provider.provider_name,
-                    ToolOAuthTenantClient.plugin_id == tool_provider.plugin_id,
-                    ToolOAuthTenantClient.enabled.is_(True),
-                )
-                .limit(1)
-            )
-            return user_client is not None and user_client.enabled
+    def is_oauth_custom_client_enabled(self, tenant_id: str, provider: str) -> bool:
+        """Report whether this workspace has enabled its own client."""
+        client = self._oauth_clients.workspace(tenant_id, provider)
+        return client is not None and client.enabled
 
-    @staticmethod
     def get_oauth_client(
-        tenant_id: str, provider: str, *, provider_controller: PluginToolProviderController | None = None
+        self, tenant_id: str, provider: str, *, provider_controller: PluginToolProviderController | None = None
     ) -> PluginOAuthClientConfig | None:
-        """
-        get builtin tool provider
-        """
-        tool_provider = ToolProviderID(provider)
+        """Prefer the workspace client. Verify the installed package before reading system secrets."""
         if provider_controller is None:
             provider_controller = ToolManager.get_plugin_provider(provider, tenant_id)
-        plugin_unique_identifier = provider_controller.plugin_unique_identifier
-        encrypter, _ = create_provider_encrypter(
-            tenant_id=tenant_id,
-            config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
-            cache=NoOpProviderCredentialCache(),
-        )
-        with Session(db.engine, autoflush=False) as session:
-            user_client = session.scalar(
-                select(ToolOAuthTenantClient)
-                .where(
-                    ToolOAuthTenantClient.tenant_id == tenant_id,
-                    ToolOAuthTenantClient.provider == tool_provider.provider_name,
-                    ToolOAuthTenantClient.plugin_id == tool_provider.plugin_id,
-                    ToolOAuthTenantClient.enabled.is_(True),
-                )
-                .limit(1)
+        identifier = provider_controller.plugin_unique_identifier
+        client = self._oauth_clients.workspace(tenant_id, provider)
+        if client is not None and client.enabled:
+            encrypter, _ = create_provider_encrypter(
+                tenant_id=tenant_id,
+                config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
+                cache=NoOpProviderCredentialCache(),
             )
-            oauth_params: Mapping[str, Any] | None = None
-            if user_client:
-                oauth_params = encrypter.decrypt(user_client.oauth_params)
-                return PluginOAuthClientConfig(plugin_unique_identifier, dict(oauth_params))
-
-            # only verified provider can use official oauth client
-            is_verified = PluginService.is_plugin_verified(tenant_id, plugin_unique_identifier)
-            if not is_verified:
-                return None
-
-            system_client = session.scalar(
-                select(ToolOAuthSystemClient)
-                .where(
-                    ToolOAuthSystemClient.plugin_id == tool_provider.plugin_id,
-                    ToolOAuthSystemClient.provider == tool_provider.provider_name,
-                )
-                .limit(1)
-            )
-            if system_client:
-                try:
-                    oauth_params = decrypt_system_params(system_client.encrypted_oauth_params)
-                except Exception as e:
-                    raise ValueError(f"Error decrypting system oauth params: {e}") from e
-
-            return (
-                PluginOAuthClientConfig(plugin_unique_identifier, dict(oauth_params))
-                if oauth_params is not None
-                else None
-            )
+            return PluginOAuthClientConfig(identifier, dict(encrypter.decrypt(json.loads(client.encrypted or "{}"))))
+        if not PluginService.is_plugin_verified(tenant_id, identifier):
+            return None
+        encrypted = self._oauth_clients.system(provider)
+        if encrypted is None:
+            return None
+        try:
+            params = decrypt_system_params(encrypted)
+        except Exception as error:
+            raise ValueError(f"Error decrypting system oauth params: {error}") from error
+        return PluginOAuthClientConfig(identifier, dict(params)) if params is not None else None
 
     @staticmethod
     def get_builtin_tool_provider_icon(provider: str) -> tuple[bytes, str]:
@@ -447,8 +358,8 @@ class BuiltinToolManageService:
             credentials=json.loads(record.encrypted_credentials or "{}"),
         )
 
-    @staticmethod
     def save_custom_oauth_client_params(
+        self,
         tenant_id: str,
         provider: str,
         client_params: dict[str, Any] | None = None,
@@ -460,7 +371,6 @@ class BuiltinToolManageService:
         if client_params is None and enable_oauth_custom_client is None:
             return {"result": "success"}
 
-        tool_provider = ToolProviderID(provider)
         provider_controller = ToolManager.get_builtin_provider(provider, tenant_id)
         if not provider_controller:
             raise ToolProviderNotFoundError(f"Provider {provider} not found")
@@ -468,90 +378,37 @@ class BuiltinToolManageService:
         if not isinstance(provider_controller, (BuiltinToolProviderController, PluginToolProviderController)):
             raise ValueError(f"Provider {provider} is not a builtin or plugin provider")
 
-        with sessionmaker(bind=db.engine).begin() as session:
-            custom_client_params = session.scalar(
-                select(ToolOAuthTenantClient)
-                .where(
-                    ToolOAuthTenantClient.tenant_id == tenant_id,
-                    ToolOAuthTenantClient.plugin_id == tool_provider.plugin_id,
-                    ToolOAuthTenantClient.provider == tool_provider.provider_name,
-                )
-                .limit(1)
-                .with_for_update()
-            )
-
-            existing_client = custom_client_params is not None
-            invalidate = False
-
-            # if the record does not exist, create a basic record
-            if custom_client_params is None:
-                custom_client_params = ToolOAuthTenantClient(
-                    tenant_id=tenant_id,
-                    plugin_id=tool_provider.plugin_id,
-                    provider=tool_provider.provider_name,
-                )
-                session.add(custom_client_params)
-
-            if client_params is not None:
-                encrypter, _ = create_provider_encrypter(
-                    tenant_id=tenant_id,
-                    config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
-                    cache=NoOpProviderCredentialCache(),
-                )
-                original_params = encrypter.decrypt(custom_client_params.oauth_params)
-                new_params = {
-                    key: value if value != HIDDEN_VALUE else original_params.get(key, UNKNOWN_VALUE)
-                    for key, value in client_params.items()
-                }
-                if new_params != original_params:
-                    custom_client_params.encrypted_oauth_params = json.dumps(encrypter.encrypt(new_params))
-                    invalidate = True
-
-            if enable_oauth_custom_client is not None:
-                invalidate = invalidate or (custom_client_params.enabled and not enable_oauth_custom_client)
-                custom_client_params.enabled = enable_oauth_custom_client
-
-            if existing_client and invalidate:
-                EndUserConnectionRepository.disconnect_oauth_client_connections(
-                    session,
-                    tenant_id=tenant_id,
-                    provider=str(tool_provider),
-                    source=OAuthClientSource.WORKSPACE,
-                    configuration_id=custom_client_params.id,
-                )
-
-        return {"result": "success"}
-
-    @staticmethod
-    def get_custom_oauth_client_params(tenant_id: str, provider: str):
-        """
-        get custom oauth client params
-        """
-        with Session(db.engine) as session:
-            tool_provider = ToolProviderID(provider)
-            custom_oauth_client_params = session.scalar(
-                select(ToolOAuthTenantClient)
-                .where(
-                    ToolOAuthTenantClient.tenant_id == tenant_id,
-                    ToolOAuthTenantClient.plugin_id == tool_provider.plugin_id,
-                    ToolOAuthTenantClient.provider == tool_provider.provider_name,
-                )
-                .limit(1)
-            )
-            if custom_oauth_client_params is None:
-                return {}
-
-            provider_controller = ToolManager.get_builtin_provider(provider, tenant_id)
-            if not provider_controller:
-                raise ToolProviderNotFoundError(f"Provider {provider} not found")
-
-            if not isinstance(provider_controller, BuiltinToolProviderController):
-                raise ValueError(f"Provider {provider} is not a builtin or plugin provider")
-
+        client = self._oauth_clients.workspace(tenant_id, provider)
+        encrypted = None
+        if client_params is not None:
             encrypter, _ = create_provider_encrypter(
                 tenant_id=tenant_id,
                 config=[x.to_basic_provider_config() for x in provider_controller.get_oauth_client_schema()],
                 cache=NoOpProviderCredentialCache(),
             )
+            original = encrypter.decrypt(json.loads(client.encrypted or "{}") if client else {})
+            params = {
+                key: value if value != HIDDEN_VALUE else original.get(key, UNKNOWN_VALUE)
+                for key, value in client_params.items()
+            }
+            if params != original:
+                encrypted = json.dumps(encrypter.encrypt(params))
+        self._oauth_clients.save(tenant_id, provider, client, encrypted, enable_oauth_custom_client)
+        return {"result": "success"}
 
-            return encrypter.mask_plugin_credentials(encrypter.decrypt(custom_oauth_client_params.oauth_params))
+    def get_custom_oauth_client_params(self, tenant_id: str, provider: str):
+        """Return masked parameters after the client query has released its connection."""
+        client = self._oauth_clients.workspace(tenant_id, provider)
+        if client is None:
+            return {}
+        controller = ToolManager.get_builtin_provider(provider, tenant_id)
+        if not controller:
+            raise ToolProviderNotFoundError(f"Provider {provider} not found")
+        if not isinstance(controller, BuiltinToolProviderController):
+            raise ValueError(f"Provider {provider} is not a builtin or plugin provider")
+        encrypter, _ = create_provider_encrypter(
+            tenant_id=tenant_id,
+            config=[x.to_basic_provider_config() for x in controller.get_oauth_client_schema()],
+            cache=NoOpProviderCredentialCache(),
+        )
+        return encrypter.mask_plugin_credentials(encrypter.decrypt(json.loads(client.encrypted or "{}")))

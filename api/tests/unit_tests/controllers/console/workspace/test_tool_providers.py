@@ -4,6 +4,7 @@ import builtins
 import importlib
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from inspect import unwrap
 from types import ModuleType
 from typing import NamedTuple
@@ -17,6 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
+from clients.plugin.oauth import OAuthHandler
 from controllers.common.rbac import RBACPermission, Workspace
 from controllers.console.workspace.tool_providers import (
     ApiToolProviderAddPayload,
@@ -67,7 +69,12 @@ from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolPr
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter
 from enums import DeploymentEdition
-from extensions.application_services.tools import BuiltinTools, build_builtin_tools
+from extensions.application_services.tools import (
+    BuiltinTools,
+    build_api_tools,
+    build_builtin_tools,
+    build_tool_providers,
+)
 from extensions.ext_redis import redis_client
 from libs.helper import dump_response
 from models import Account as _tool_providers_Account
@@ -78,7 +85,11 @@ from models.credential_permission import CredentialPermission
 from models.enums import PermissionEnum
 from repositories.credentials.query_repository import CredentialQueryRepository
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from services.plugin.oauth_service import OAuthProxyService
+from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.builtin_credentials import BuiltinToolCredentials
+from services.tools.builtin_tools_manage_service import BuiltinToolManageService
+from services.tools.tools_manage_service import ToolCommonService
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
 
 
@@ -266,16 +277,20 @@ def make_account(*, id: str = "u", role: TenantAccountRole = TenantAccountRole.E
 
 
 class _CredentialRegistry(NamedTuple):
+    tool_providers: ToolCommonService
+    api_tools: Callable[[str | None], ApiToolManageService]
     builtin_tools: BuiltinTools
 
 
 def _credential_registry(factory: sessionmaker[Session]) -> _CredentialRegistry:
     return _CredentialRegistry(
+        tool_providers=build_tool_providers(factory),
+        api_tools=partial(build_api_tools, factory),
         builtin_tools=build_builtin_tools(
             database_client=factory,
             queries=CredentialQueryRepository(session_factory=factory),
             redis=redis_client,
-        )
+        ),
     )
 
 
@@ -306,11 +321,11 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.ToolCommonService.list_tool_providers",
+                    "services.tools.tools_manage_service.ToolCommonService.list_tool_providers",
                     return_value=[provider_entity(provider_id="p1").to_dict()],
                 ),
             ):
-                result = method(api, "t1", make_account(id="u1"))
+                result = method(api, "t1")
 
             assert result[0]["id"] == "p1"
             assert result[0]["team_credentials"] == {"api_key": "[__HIDDEN__]"}
@@ -326,7 +341,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.list_builtin_tool_provider_tools",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.list_builtin_tool_provider_tools",
                     return_value=[tool_payload()],
                 ),
             ):
@@ -339,7 +354,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_builtin_tool_provider_info",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.get_builtin_tool_provider_info",
                     return_value=provider_entity(),
                 ),
             ):
@@ -435,7 +450,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_builtin_tool_provider_icon",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.get_builtin_tool_provider_icon",
                     return_value=(b"x", "image/png"),
                 ),
             ):
@@ -449,7 +464,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.list_builtin_provider_credentials_schema",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.list_builtin_provider_credentials_schema",
                     return_value=[provider_config_payload()],
                 ),
             ):
@@ -490,7 +505,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_builtin_tool_provider_oauth_client_schema",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.get_builtin_tool_provider_oauth_client_schema",
                     return_value=oauth_client_schema_payload(),
                 ),
             ):
@@ -516,7 +531,7 @@ class TestToolProviderApisCases:
                     return_value={"result": "success"},
                 ) as create_api_tool_provider,
             ):
-                assert method(api, ApiToolProviderAddPayload(**payload), "t", make_account()) == {"result": "success"}
+                assert method(api, ApiToolProviderAddPayload(**payload), "t", "u") == {"result": "success"}
 
             create_api_tool_provider.assert_called_once()
             assert create_api_tool_provider.call_args.args[3] == emoji_icon()
@@ -533,7 +548,7 @@ class TestToolProviderApisCases:
                     return_value={"schema": openapi_schema},
                 ),
             ):
-                assert method(api, "t", make_account()) == {"schema": openapi_schema}
+                assert method(api, "t", "u") == {"schema": openapi_schema}
 
         def test_list_tools(self, app: Flask) -> None:
             api = ToolApiProviderListToolsApi()
@@ -546,7 +561,7 @@ class TestToolProviderApisCases:
                     return_value=[tool_payload("api_ping")],
                 ),
             ):
-                assert method(api, "t", make_account())[0]["name"] == "api_ping"
+                assert method(api, "t", "u")[0]["name"] == "api_ping"
 
         def test_update(self, app: Flask) -> None:
             api = ToolApiProviderUpdateApi()
@@ -570,9 +585,7 @@ class TestToolProviderApisCases:
                     return_value={"result": "success"},
                 ) as update_api_tool_provider,
             ):
-                assert method(api, ApiToolProviderUpdatePayload(**payload), "t", make_account()) == {
-                    "result": "success"
-                }
+                assert method(api, ApiToolProviderUpdatePayload(**payload), "t", "u") == {"result": "success"}
 
             update_api_tool_provider.assert_called_once()
             assert update_api_tool_provider.call_args.args[4] == emoji_icon()
@@ -589,7 +602,7 @@ class TestToolProviderApisCases:
                 ),
             ):
                 req = ApiToolProviderDeletePayload(provider="p")
-                assert method(api, req, "t", make_account())["result"] == "success"
+                assert method(api, req, "t", "u")["result"] == "success"
 
         def test_get(self, app: Flask) -> None:
             api = ToolApiProviderGetApi()
@@ -602,7 +615,7 @@ class TestToolProviderApisCases:
                     return_value=api_provider_detail_payload(),
                 ),
             ):
-                assert method(api, "t", make_account())["schema"] == "{}"
+                assert method(api, "t", "u")["schema"] == "{}"
 
     class TestWorkflowApis:
         def test_create(self, app: Flask) -> None:
@@ -693,7 +706,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.list_builtin_tools",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.list_builtin_tools",
                     return_value=[provider_entity(provider_id="builtin-1")],
                 ),
             ):
@@ -747,12 +760,12 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_oauth_client",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.get_oauth_client",
                     return_value=None,
                 ),
             ):
                 with pytest.raises(Forbidden):
-                    method(api, "t", make_account(), "provider")
+                    method(api, "t", "u", "provider")
 
         def test_oauth_callback_no_cookie(self, app: Flask) -> None:
             api = ToolOAuthCallback()
@@ -770,7 +783,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/", json={"client_params": {"a": 1}}),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.save_custom_oauth_client_params",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.save_custom_oauth_client_params",
                     return_value={"result": "success"},
                 ),
             ):
@@ -784,7 +797,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.get_custom_oauth_client_params",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.get_custom_oauth_client_params",
                     return_value={"client_id": "x"},
                 ),
             ):
@@ -797,7 +810,7 @@ class TestToolProviderApisCases:
             with (
                 app.test_request_context("/"),
                 patch(
-                    "controllers.console.workspace.tool_providers.BuiltinToolManageService.delete_custom_oauth_client_params",
+                    "services.tools.builtin_tools_manage_service.BuiltinToolManageService.delete_custom_oauth_client_params",
                     return_value={"result": "success"},
                 ),
             ):
@@ -887,7 +900,7 @@ def _mock_credential_encryption(controller_module: ModuleType):
             return_value=MagicMock(),
         ),
         patch.object(
-            controller_module.BuiltinToolManageService,
+            BuiltinToolManageService,
             "create_tool_encrypter",
             return_value=(encrypter, MagicMock()),
         ),
@@ -1079,7 +1092,7 @@ def _invoke_oauth_start(
     if query_string:
         path = f"{path}?{query_string}"
     with app.test_request_context(path, method="GET"):
-        return unwrap(api.get)(api, tenant_id, user, provider=provider)
+        return unwrap(api.get)(api, tenant_id, user.id, provider=provider)
 
 
 @contextmanager
@@ -1087,18 +1100,16 @@ def _mock_oauth_start_deps(controller_module: ModuleType, monkeypatch: pytest.Mo
     """Mock everything ToolPluginOAuthApi.get calls out to and capture the
     create_proxy_context kwargs so tests can assert on extra_data."""
     monkeypatch.setattr(
-        controller_module.BuiltinToolManageService,
+        BuiltinToolManageService,
         "get_oauth_client",
         lambda *_args, **_kwargs: PluginOAuthClientConfig(
             "langgenius/github:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {"client_id": "abc"}
         ),
     )
     create_proxy_context = MagicMock(return_value="ctx-id")
-    monkeypatch.setattr(controller_module.OAuthProxyService, "create_proxy_context", create_proxy_context)
+    monkeypatch.setattr(OAuthProxyService, "create_proxy_context", create_proxy_context)
     auth_response = MagicMock(authorization_url="https://oauth.example.com/authorize", state="s")
-    oauth_handler_instance = MagicMock()
-    oauth_handler_instance.get_authorization_url.return_value = auth_response
-    monkeypatch.setattr(controller_module, "OAuthHandler", MagicMock(return_value=oauth_handler_instance))
+    monkeypatch.setattr(OAuthHandler, "get_authorization_url", MagicMock(return_value=auth_response))
     # dump_response is called with the pydantic response class; short-circuit it.
     monkeypatch.setattr(
         controller_module, "dump_response", lambda _cls, obj: {"authorization_url": obj.authorization_url}
@@ -1122,16 +1133,16 @@ def _invoke_oauth_callback(
         method="GET",
         headers={"Cookie": "context_id=ctx-id"},
     ):
-        with patch.object(controller_module.OAuthProxyService, "use_proxy_context", return_value=ctx):
+        with patch.object(OAuthProxyService, "use_proxy_context", return_value=ctx):
             return unwrap(api.get)(api, provider=provider)
 
 
 @contextmanager
-def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch):
     """Mock everything ToolOAuthCallback.get calls out to and capture the
     add_builtin_tool_provider kwargs so tests can assert visibility."""
     monkeypatch.setattr(
-        controller_module.BuiltinToolManageService,
+        BuiltinToolManageService,
         "get_oauth_client",
         lambda *_args, **_kwargs: PluginOAuthClientConfig(
             "langgenius/github:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", {"client_id": "abc"}
@@ -1144,8 +1155,8 @@ def _mock_oauth_callback_deps(controller_module: ModuleType, monkeypatch: pytest
             return_value={"result": "success", "id": "oauth-credential-1"},
         ) as add_provider,
         patch.object(
-            controller_module.OAuthHandler,
-            "get_credentials",
+            OAuthHandler,
+            "get_credentials_from_raw_request",
             return_value=PluginOAuthCredentialsResponse(credentials={"access_token": "tok"}, expires_at=-1),
         ),
     ):
@@ -1218,13 +1229,13 @@ class TestToolProvidersCases:
 
         service_payload, expected_response = _provider_list_item(controller_module, "builtin", "builtin")
         service_mock = MagicMock(return_value=[service_payload])
-        monkeypatch.setattr(controller_module.ToolCommonService, "list_tool_providers", service_mock)
+        monkeypatch.setattr(ToolCommonService, "list_tool_providers", service_mock)
 
         with app.test_request_context("/workspaces/current/tool-providers?type=builtin"):
             response = controller_module.ToolProviderListApi().get()
 
         assert response == [expected_response]
-        service_mock.assert_called_once_with(user.id, "tenant-456", "builtin")
+        service_mock.assert_called_once_with("tenant-456", "builtin")
 
     @staticmethod
     def test_builtin_provider_add_passes_payload(
@@ -1270,9 +1281,7 @@ class TestToolProvidersCases:
 
         service_payload, expected_response = _tool_response(controller_module, "tool-a")
         service_mock = MagicMock(return_value=[service_payload])
-        monkeypatch.setattr(
-            controller_module.BuiltinToolManageService, "list_builtin_tool_provider_tools", service_mock
-        )
+        monkeypatch.setattr(BuiltinToolManageService, "list_builtin_tool_provider_tools", service_mock)
 
         with app.test_request_context(
             "/workspaces/current/tool-provider/builtin/my-provider/tools",
@@ -1289,7 +1298,7 @@ class TestToolProvidersCases:
         _set_current_account(monkeypatch, controller_module, user, "tenant-9")
         service_payload, expected_response = _provider_entity_response(controller_module, "demo", "builtin")
         service_mock = MagicMock(return_value=service_payload)
-        monkeypatch.setattr(controller_module.BuiltinToolManageService, "get_builtin_tool_provider_info", service_mock)
+        monkeypatch.setattr(BuiltinToolManageService, "get_builtin_tool_provider_info", service_mock)
 
         with app.test_request_context("/info", method="GET"):
             resp = controller_module.ToolBuiltinProviderInfoApi().get(provider="demo")
@@ -1332,7 +1341,7 @@ class TestToolProvidersCases:
             tools=[tool],
         )
         service_mock = MagicMock(return_value=provider)
-        monkeypatch.setattr(controller_module.BuiltinToolManageService, "get_builtin_tool_provider_info", service_mock)
+        monkeypatch.setattr(BuiltinToolManageService, "get_builtin_tool_provider_info", service_mock)
 
         with app.test_request_context("/info", method="GET"):
             resp = controller_module.ToolBuiltinProviderInfoApi().get(provider="demo")
@@ -1471,7 +1480,7 @@ class TestToolProvidersCases:
         service_payload, expected_response = _api_provider_detail_response(controller_module)
         providers = {("tenant-12", "foo"): service_payload}
 
-        def get_api_tool_provider(user_id: str, tenant_id: str, provider: str, *, session: Session) -> dict:
+        def get_api_tool_provider(_self: ApiToolManageService, user_id: str, tenant_id: str, provider: str) -> dict:
             """Serve the providers above; unknown ones raise like the real service."""
             if (tenant_id, provider) not in providers:
                 raise ValueError(f"you have not added provider {provider}")
@@ -1491,7 +1500,7 @@ class TestToolProvidersCases:
         service_payload, expected_response = _provider_config_response(controller_module)
         service_mock = MagicMock(return_value=[service_payload])
         monkeypatch.setattr(
-            controller_module.BuiltinToolManageService,
+            BuiltinToolManageService,
             "list_builtin_provider_credentials_schema",
             service_mock,
         )
@@ -1564,7 +1573,7 @@ class TestToolProvidersCases:
 
         provider, expected_response = _provider_entity_response(controller_module, "builtin", "builtin")
         monkeypatch.setattr(
-            controller_module.BuiltinToolManageService,
+            BuiltinToolManageService,
             "list_builtin_tools",
             MagicMock(return_value=[provider]),
         )
@@ -1746,15 +1755,13 @@ class TestToolProvidersCases:
             "plugin_unique_identifier": f"langgenius/github:1.0.0@{'a' * 64}",
         }
         config = PluginOAuthClientConfig(f"langgenius/github:2.0.0@{'b' * 64}", {"client_secret": "test-secret"})
-        monkeypatch.setattr(controller_module.OAuthProxyService, "use_proxy_context", lambda _context_id: context)
-        monkeypatch.setattr(
-            controller_module.BuiltinToolManageService, "get_oauth_client", lambda *_args, **_kwargs: config
-        )
+        monkeypatch.setattr(OAuthProxyService, "use_proxy_context", lambda _context_id: context)
+        monkeypatch.setattr(BuiltinToolManageService, "get_oauth_client", lambda *_args, **_kwargs: config)
 
         def unexpected_dispatch(*_args: object, **_kwargs: object) -> None:
             raise AssertionError("Changed packages must not receive OAuth credentials")
 
-        monkeypatch.setattr(controller_module.OAuthHandler, "get_credentials", unexpected_dispatch)
+        monkeypatch.setattr(OAuthHandler, "get_credentials_from_raw_request", unexpected_dispatch)
         api = controller_module.ToolOAuthCallback()
         with app.test_request_context("/", headers={"Cookie": "context_id=ctx-id"}):
             with pytest.raises(Forbidden, match="Plugin changed"):
@@ -1775,7 +1782,7 @@ class TestToolProvidersCases:
         stored: str,
         expected: str,
     ):
-        with _mock_oauth_callback_deps(controller_module, monkeypatch) as add_provider:
+        with _mock_oauth_callback_deps(monkeypatch) as add_provider:
             response = _invoke_oauth_callback(controller_module, app, stored_visibility=stored)
 
         assert response.status_code == 302
@@ -1797,7 +1804,7 @@ class TestToolProvidersCases:
     ):
         """Older proxy contexts (pre-feature) and anything unexpected must default
         to only_me — matches the safe-default we apply on the start endpoint."""
-        with _mock_oauth_callback_deps(controller_module, monkeypatch) as add_provider:
+        with _mock_oauth_callback_deps(monkeypatch) as add_provider:
             _invoke_oauth_callback(controller_module, app, stored_visibility=stored)
 
         _, kwargs = add_provider.call_args

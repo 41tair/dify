@@ -41,7 +41,6 @@ from core.tools.__base.tool import ToolParameter
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.errors import ToolProviderNotFoundError
 from extensions.ext_application_services import application_services
-from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.builtin_contracts import (
     ApiKeyUnsupportedError,
     CredentialField,
@@ -108,7 +107,9 @@ _TOOL_SOURCES: Final[dict[ToolSource, Callable[[Context], list[ToolProviderApiEn
     ToolSource.WORKFLOW: lambda ctx: WorkflowToolManageService.list_tenant_workflow_tools(
         ctx.account.id, ctx.workspace.id
     ),
-    ToolSource.API: lambda ctx: ApiToolManageService.list_api_tools(ctx.workspace.id),
+    ToolSource.API: lambda ctx: (
+        application_services().api_tools(None).list_api_tools(ctx.request_context.active_workspace_id)
+    ),
     ToolSource.MCP: _mcp_providers,
 }
 

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
 from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
+from extensions.application_services.tools import build_api_tools
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRole
@@ -44,7 +45,6 @@ from services.data_migration.entities import (
     ResourceType,
 )
 from services.entities.dsl_entities import ImportStatus
-from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow_service import WorkflowService
@@ -490,7 +490,8 @@ class MigrationImportService:
                 report_items.append(ResourceReportItem(ResourceType.API_TOOL, provider_name, provider_name, "skipped"))
                 continue
 
-            schema_info = ApiToolManageService.parser_api_schema(schema=schema)
+            api_tools = build_api_tools(self._session_factory or sessionmaker(db.engine, expire_on_commit=False))
+            schema_info = api_tools.parser_api_schema(schema=schema)
             schema_type = cast(ApiProviderSchemaType, schema_info["schema_type"])
             credentials = (
                 cast(dict[str, Any], tool_data.get("credentials"))
@@ -507,7 +508,7 @@ class MigrationImportService:
             raw_labels = tool_data.get("labels")
             labels = [str(label) for label in raw_labels] if isinstance(raw_labels, list) else []
             if existing is not None:
-                ApiToolManageService.update_api_tool_provider(
+                api_tools.update_api_tool_provider(
                     user_id=target.operator_id,
                     tenant_id=target.tenant_id,
                     provider_name=provider_name,
@@ -519,11 +520,10 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
-                    session_factory=self._session_factory,
                 )
                 status = "updated"
             else:
-                ApiToolManageService.create_api_tool_provider(
+                api_tools.create_api_tool_provider(
                     user_id=target.operator_id,
                     tenant_id=target.tenant_id,
                     provider_name=provider_name,
@@ -534,7 +534,6 @@ class MigrationImportService:
                     custom_disclaimer=self._optional_string(tool_data.get("custom_disclaimer")) or "",
                     labels=labels,
                     icon=icon,
-                    session_factory=self._session_factory,
                 )
                 status = "created"
             target_provider = self._find_api_tool_provider(target.tenant_id, provider_name, session=session)

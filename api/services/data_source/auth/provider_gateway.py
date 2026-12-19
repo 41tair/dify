@@ -9,6 +9,7 @@ from flask import Request
 from pydantic import TypeAdapter
 from werkzeug.test import EnvironBuilder
 
+from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.helper import encrypter
@@ -16,7 +17,6 @@ from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, PluginDatasourceProviderEntity
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.exc import PluginDaemonError, PluginInvokeError
-from core.plugin.impl.oauth import OAuthHandler
 from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType

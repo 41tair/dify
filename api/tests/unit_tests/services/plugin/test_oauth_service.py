@@ -7,10 +7,10 @@ import httpx
 import pytest
 from werkzeug import Request
 
+from clients.plugin.oauth import OAuthHandler
 from core.plugin.impl import base as client_module
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.dynamic_select import DynamicSelectClient
-from core.plugin.impl.oauth import OAuthHandler
 from services.plugin.oauth_service import OAuthProxyService
 
 """OAuth and credential transports preserve the prepared plugin package."""

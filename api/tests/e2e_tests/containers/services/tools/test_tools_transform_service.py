@@ -10,13 +10,12 @@ from core.plugin.plugin_service import PluginService
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
-    ApiProviderSchemaType,
     ToolParameter,
     ToolProviderEntity,
     ToolProviderIdentity,
     ToolProviderType,
 )
-from models.tools import ApiToolProvider, WorkflowToolProvider
+from models.tools import WorkflowToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool
 
@@ -575,115 +574,6 @@ class TestToolTransformService:
         assert result.is_team_authorization is True
         assert result.allow_delete is False
         assert result.masked_credentials == {"api_key": ""}
-
-    def test_api_provider_to_controller_success(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test successful conversion of API provider to controller.
-
-        This test verifies:
-        - Proper controller creation from database provider
-        - Auth type handling for different credential types
-        - Backward compatibility for auth types
-        """
-        # Arrange: Setup test data
-        fake = Faker()
-
-        # Create API tool provider with api_key_header auth
-        provider = ApiToolProvider(
-            name=fake.company(),
-            description=fake.text(max_nb_chars=100),
-            icon='{"background": "#FF6B6B", "content": "🔧"}',
-            tenant_id=fake.uuid4(),
-            user_id=fake.uuid4(),
-            credentials_str='{"auth_type": "api_key_header", "api_key": "test_key"}',
-            schema="{}",
-            schema_type_str=ApiProviderSchemaType.OPENAPI,
-            tools_str="[]",
-        )
-
-        db_session_with_containers.add(provider)
-        db_session_with_containers.commit()
-
-        # Act: Execute the method under test
-        result = ToolTransformService.api_provider_to_controller(provider)
-
-        # Assert: Verify the expected outcomes
-        assert result is not None
-        assert hasattr(result, "from_db")
-        # Additional assertions would depend on the actual controller implementation
-
-    def test_api_provider_to_controller_api_key_query(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test conversion of API provider to controller with api_key_query auth type.
-
-        This test verifies:
-        - Proper auth type handling for query parameter authentication
-        """
-        # Arrange: Setup test data
-        fake = Faker()
-
-        # Create API tool provider with api_key_query auth
-        provider = ApiToolProvider(
-            name=fake.company(),
-            description=fake.text(max_nb_chars=100),
-            icon='{"background": "#FF6B6B", "content": "🔧"}',
-            tenant_id=fake.uuid4(),
-            user_id=fake.uuid4(),
-            credentials_str='{"auth_type": "api_key_query", "api_key": "test_key"}',
-            schema="{}",
-            schema_type_str=ApiProviderSchemaType.OPENAPI,
-            tools_str="[]",
-        )
-
-        db_session_with_containers.add(provider)
-        db_session_with_containers.commit()
-
-        # Act: Execute the method under test
-        result = ToolTransformService.api_provider_to_controller(provider)
-
-        # Assert: Verify the expected outcomes
-        assert result is not None
-        assert hasattr(result, "from_db")
-
-    def test_api_provider_to_controller_backward_compatibility(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test conversion of API provider to controller with backward compatibility auth types.
-
-        This test verifies:
-        - Proper handling of legacy auth type values
-        - Backward compatibility for api_key and api_key_header
-        """
-        # Arrange: Setup test data
-        fake = Faker()
-
-        # Create API tool provider with legacy auth type
-        provider = ApiToolProvider(
-            name=fake.company(),
-            description=fake.text(max_nb_chars=100),
-            icon='{"background": "#FF6B6B", "content": "🔧"}',
-            tenant_id=fake.uuid4(),
-            user_id=fake.uuid4(),
-            credentials_str='{"auth_type": "api_key", "api_key": "test_key"}',
-            schema="{}",
-            schema_type_str=ApiProviderSchemaType.OPENAPI,
-            tools_str="[]",
-        )
-
-        db_session_with_containers.add(provider)
-        db_session_with_containers.commit()
-
-        # Act: Execute the method under test
-        result = ToolTransformService.api_provider_to_controller(provider)
-
-        # Assert: Verify the expected outcomes
-        assert result is not None
-        assert hasattr(result, "from_db")
 
     def test_workflow_provider_to_controller_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies

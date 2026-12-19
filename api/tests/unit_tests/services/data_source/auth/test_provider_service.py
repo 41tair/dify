@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.plugin.oauth import OAuthHandler
 from constants import HIDDEN_VALUE
 from core.helper import encrypter
 from core.plugin.entities.plugin_daemon import (
@@ -20,7 +21,6 @@ from core.plugin.entities.plugin_daemon import (
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.exc import PluginDaemonInternalServerError, PluginInvokeError
-from core.plugin.impl.oauth import OAuthHandler
 from domain.rbac.permissions import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType, PermissionEnum

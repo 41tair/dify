@@ -83,7 +83,7 @@ class TestDatasourceProviderService:
         with (
             patch("core.plugin.impl.datasource.PluginDatasourceManager.fetch_datasource_provider") as fetch_provider,
             patch("services.data_source.credential_adapters.encrypter") as mock_enc,
-            patch("core.plugin.impl.oauth.OAuthHandler") as mock_oauth,
+            patch("clients.plugin.oauth.OAuthHandler") as mock_oauth,
         ):
             mock_enc.encrypt_token.return_value = "enc_tok"
             mock_enc.decrypt_token.return_value = "dec_tok"

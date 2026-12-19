@@ -43,6 +43,7 @@ from controllers.console.wraps import (
     setup_required,
     with_current_tenant_id,
     with_current_user,
+    with_current_user_id,
 )
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
@@ -53,13 +54,11 @@ from core.mcp.error import MCPAuthError, MCPError, MCPRefreshTokenError
 from core.mcp.mcp_client import MCPClient
 from core.mcp.types import OAuthTokens
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
-from core.plugin.impl.oauth import OAuthHandler
 from core.tools.entities.api_entities import (
     ToolApiEntity,
     ToolProviderTypeApiLiteral,
 )
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_bundle import ApiToolBundle
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
     ToolLabel,
@@ -73,23 +72,25 @@ from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import alphanumeric, dump_response, uuid_value
 from libs.login import login_required
+from libs.plugin_oauth_request import serialize_oauth_callback
 from models import Account
-from models.enums import PermissionEnum
-from models.provider_ids import ToolProviderID
-
-# from models.provider_ids import ToolProviderID
-from services.plugin.oauth_service import OAuthProxyService
-from services.tools.api_tools_manage_service import ApiToolManageService, ApiToolPreviewResult
+from services.tools.api_bundle import ApiToolBundle
+from services.tools.api_contracts import ApiToolPreviewResult
+from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.builtin_contracts import ToolProviderCredentialApiEntity, ToolProviderCredentialInfoApiEntity
-from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthDataType
+from services.tools.oauth import ToolOAuthDeniedError
 from services.tools.tool_labels_service import ToolLabelsService
-from services.tools.tools_manage_service import ToolCommonService
 from services.tools.tools_transform_service import ToolTransformService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 
 logger = logging.getLogger(__name__)
+
+
+def _api_tools() -> ApiToolManageService:
+    """Pass the schema environment to this request's tool service."""
+    return application_services().api_tools(request.headers.get("X-Request-Env"))
 
 
 def is_valid_url(url: str) -> bool:
@@ -514,14 +515,13 @@ class ToolProviderListApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
     @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
+    def get(self, tenant_id: str):
         query = query_params_from_request(ToolProviderListQuery)
 
         return _dump_tool_provider_payload_list(
-            ToolCommonService.list_tool_providers(
-                user.id, tenant_id, cast(ToolProviderTypeApiLiteral | None, query.type)
+            application_services().tool_providers.list_tool_providers(
+                tenant_id, cast(ToolProviderTypeApiLiteral | None, query.type)
             ),
         )
 
@@ -707,14 +707,14 @@ class ToolApiProviderAddApi(Resource):
     @is_admin_or_owner_required
     @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
     @model_validate(ApiToolProviderAddPayload)
-    def post(self, req_data: ApiToolProviderAddPayload, tenant_id: str, user: Account):
+    def post(self, req_data: ApiToolProviderAddPayload, tenant_id: str, user_id: str):
         return dump_response(
             SimpleResultResponse,
-            ApiToolManageService.create_api_tool_provider(
-                user.id,
+            _api_tools().create_api_tool_provider(
+                user_id,
                 tenant_id,
                 req_data.provider,
                 req_data.icon.model_dump(mode="json"),
@@ -739,15 +739,15 @@ class ToolApiProviderGetRemoteSchemaApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
+    def get(self, tenant_id: str, user_id: str):
         query = query_params_from_request(UrlQuery)
 
         return dump_response(
             ApiProviderRemoteSchemaResponse,
-            ApiToolManageService.get_api_tool_provider_remote_schema(
-                user.id,
+            _api_tools().get_api_tool_provider_remote_schema(
+                user_id,
                 tenant_id,
                 str(query.url),
             ),
@@ -763,15 +763,15 @@ class ToolApiProviderListToolsApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
+    def get(self, tenant_id: str, user_id: str):
         query = query_params_from_request(ProviderQuery)
 
         return dump_response(
             ToolApiListResponse,
-            ApiToolManageService.list_api_tool_provider_tools(
-                user.id,
+            _api_tools().list_api_tool_provider_tools(
+                user_id,
                 tenant_id,
                 query.provider,
             ),
@@ -787,14 +787,14 @@ class ToolApiProviderUpdateApi(Resource):
     @is_admin_or_owner_required
     @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
     @model_validate(ApiToolProviderUpdatePayload)
-    def post(self, req_data: ApiToolProviderUpdatePayload, tenant_id: str, user: Account):
+    def post(self, req_data: ApiToolProviderUpdatePayload, tenant_id: str, user_id: str):
         return dump_response(
             SimpleResultResponse,
-            ApiToolManageService.update_api_tool_provider(
-                user.id,
+            _api_tools().update_api_tool_provider(
+                user_id,
                 tenant_id,
                 req_data.provider,
                 req_data.original_provider,
@@ -818,14 +818,14 @@ class ToolApiProviderDeleteApi(Resource):
     @is_admin_or_owner_required
     @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
     @model_validate(ApiToolProviderDeletePayload)
-    def post(self, req_data: ApiToolProviderDeletePayload, tenant_id: str, user: Account):
+    def post(self, req_data: ApiToolProviderDeletePayload, tenant_id: str, user_id: str):
         return dump_response(
             SimpleResultResponse,
-            ApiToolManageService.delete_api_tool_provider(
-                user.id,
+            _api_tools().delete_api_tool_provider(
+                user_id,
                 tenant_id,
                 req_data.provider,
             ),
@@ -841,18 +841,12 @@ class ToolApiProviderGetApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
+    def get(self, tenant_id: str, user_id: str):
         query = query_params_from_request(ProviderQuery)
 
-        with session_factory.create_session() as session:
-            provider = ApiToolManageService.get_api_tool_provider(
-                user.id,
-                tenant_id,
-                query.provider,
-                session=session,
-            )
+        provider = _api_tools().get_api_tool_provider(user_id, tenant_id, query.provider)
         return dump_response(ApiProviderDetailResponse, provider)
 
 
@@ -885,7 +879,7 @@ class ToolApiProviderSchemaApi(Resource):
     @account_initialization_required
     @model_validate(ApiToolSchemaPayload)
     def post(self, req_data: ApiToolSchemaPayload):
-        return dump_response(ApiSchemaParseResponse, ApiToolManageService.parser_api_schema(schema=req_data.schema_))
+        return dump_response(ApiSchemaParseResponse, _api_tools().parser_api_schema(schema=req_data.schema_))
 
 
 @console_ns.route("/workspaces/current/tool-provider/api/test/pre")
@@ -904,7 +898,7 @@ class ToolApiProviderPreviousTestApi(Resource):
     def post(self, req_data: ApiToolTestPayload, current_tenant_id: str):
         return dump_response(
             ApiToolPreviewResponse,
-            ApiToolManageService.test_api_tool_preview(
+            _api_tools().test_api_tool_preview(
                 current_tenant_id,
                 req_data.provider_name or "",
                 req_data.tool_name,
@@ -1093,7 +1087,7 @@ class ToolApiListApi(Resource):
         return _dump_tool_provider_payload_list(
             [
                 provider.to_dict()
-                for provider in ApiToolManageService.list_api_tools(
+                for provider in _api_tools().list_api_tools(
                     tenant_id,
                 )
             ],
@@ -1146,50 +1140,16 @@ class ToolPluginOAuthApi(Resource):
     @is_admin_or_owner_required
     @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
     @account_initialization_required
-    @with_current_user
+    @with_current_user_id
     @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account, provider: str):
-        tool_provider = ToolProviderID(provider)
-        plugin_id = tool_provider.plugin_id
-        provider_name = tool_provider.provider_name
-
-        oauth_client_params = BuiltinToolManageService.get_oauth_client(tenant_id=tenant_id, provider=provider)
-        if oauth_client_params is None:
-            raise Forbidden("no oauth available client config found for this tool provider")
-
-        # Visibility is chosen by the user in the frontend before the redirect,
-        # then read back in the callback below when the credential is created.
-        # Only ONLY_ME / ALL_TEAM are accepted; anything else falls back to
-        # ONLY_ME (OAuth tokens are personal by nature).
-        raw_visibility = request.args.get("visibility")
+    def get(self, tenant_id: str, user_id: str, provider: str):
+        oauth = application_services().builtin_tools.oauth
         try:
-            requested_visibility = PermissionEnum(raw_visibility) if raw_visibility else PermissionEnum.ONLY_ME
-        except ValueError:
-            requested_visibility = PermissionEnum.ONLY_ME
-        if requested_visibility not in (PermissionEnum.ONLY_ME, PermissionEnum.ALL_TEAM):
-            requested_visibility = PermissionEnum.ONLY_ME
-
-        oauth_handler = OAuthHandler()
-        context_id = OAuthProxyService.create_proxy_context(
-            user_id=user.id,
-            tenant_id=tenant_id,
-            plugin_id=plugin_id,
-            provider=provider_name,
-            extra_data={
-                "visibility": requested_visibility.value,
-                "plugin_unique_identifier": oauth_client_params.plugin_unique_identifier,
-            },
-        )
-        redirect_uri = f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider}/tool/callback"
-        authorization_url_response = oauth_handler.get_authorization_url(
-            tenant_id=tenant_id,
-            user_id=user.id,
-            plugin_id=plugin_id,
-            provider=provider_name,
-            redirect_uri=redirect_uri,
-            system_credentials=dict(oauth_client_params.credentials),
-            plugin_unique_identifier=oauth_client_params.plugin_unique_identifier,
-        )
+            context_id, authorization_url_response = oauth.authorize(
+                tenant_id, user_id, provider, request.args.get("visibility")
+            )
+        except ToolOAuthDeniedError as error:
+            raise Forbidden(str(error)) from error
         # response-contract:ignore cookie-bearing Flask response
         response = make_response(dump_response(PluginOAuthAuthorizationUrlResponse, authorization_url_response))
         response.set_cookie(
@@ -1197,7 +1157,7 @@ class ToolPluginOAuthApi(Resource):
             context_id,
             httponly=True,
             samesite="Lax",
-            max_age=OAuthProxyService.__MAX_AGE__,
+            max_age=oauth.context_max_age,
         )
         return response
 
@@ -1225,71 +1185,14 @@ class ToolOAuthCallback(Resource):
         if context_id.startswith(END_USER_OAUTH_CONTEXT_PREFIX):
             raise ConnectionOAuthHTTPError()
 
-        context = OAuthProxyService.use_proxy_context(context_id)
-        if context is None:
-            raise Forbidden("Invalid context_id")
-
-        tool_provider = ToolProviderID(provider)
-        plugin_id = tool_provider.plugin_id
-        provider_name = tool_provider.provider_name
-        user_id: str = context["user_id"]
-        tenant_id: str = context["tenant_id"]
-
-        oauth_handler = OAuthHandler()
-        oauth_client_params = BuiltinToolManageService.get_oauth_client(tenant_id, provider)
-        if oauth_client_params is None:
-            raise Forbidden("no oauth available client config found for this tool provider")
-
         try:
-            OAuthProxyService.validate_plugin_context(
-                context,
-                plugin_id=plugin_id,
-                provider=provider_name,
-                plugin_unique_identifier=oauth_client_params.plugin_unique_identifier,
+            connection_id = application_services().builtin_tools.oauth.complete(
+                context_id, provider, serialize_oauth_callback(request)
             )
-        except ValueError as error:
+        except ToolOAuthDeniedError as error:
             raise Forbidden(str(error)) from error
-
-        redirect_uri = f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider}/tool/callback"
-        credentials_response = oauth_handler.get_credentials(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            plugin_id=plugin_id,
-            provider=provider_name,
-            redirect_uri=redirect_uri,
-            system_credentials=dict(oauth_client_params.credentials),
-            plugin_unique_identifier=oauth_client_params.plugin_unique_identifier,
-            request=request,
-        )
-
-        credentials = credentials_response.credentials
-        expires_at = credentials_response.expires_at
-
-        if not credentials:
-            raise Exception("the plugin credentials failed")
-
-        # Visibility was chosen by the user before the redirect and stashed in
-        # the proxy context. Fall back to ONLY_ME for older cookies (or for
-        # anything that somehow wrote an unexpected value) — OAuth tokens are
-        # personal by default.
-        stored_visibility = context.get("visibility")
-        try:
-            visibility = PermissionEnum(stored_visibility) if stored_visibility else PermissionEnum.ONLY_ME
-        except ValueError:
-            visibility = PermissionEnum.ONLY_ME
-        if visibility not in (PermissionEnum.ONLY_ME, PermissionEnum.ALL_TEAM):
-            visibility = PermissionEnum.ONLY_ME
-        connection = application_services().builtin_tools.credentials.add_builtin_tool_provider(
-            user_id=user_id,
-            tenant_id=tenant_id,
-            provider=provider,
-            credentials=dict(credentials),
-            expires_at=expires_at,
-            api_type=CredentialType.OAUTH2,
-            visibility=visibility.value,
-        )
         # response-contract:ignore redirect response
-        return redirect(f"{dify_config.CONSOLE_WEB_URL}/oauth-callback?connection_id={connection['id']}")
+        return redirect(f"{dify_config.CONSOLE_WEB_URL}/oauth-callback?connection_id={connection_id}")
 
 
 @console_ns.route("/workspaces/current/tool-provider/builtin/<path:provider>/default-credential")
@@ -1328,7 +1231,7 @@ class ToolOAuthCustomClient(Resource):
     def post(self, req_data: ToolOAuthCustomClientPayload, tenant_id: str, provider: str):
         return dump_response(
             SimpleResultResponse,
-            BuiltinToolManageService.save_custom_oauth_client_params(
+            application_services().builtin_tools.catalog.save_custom_oauth_client_params(
                 tenant_id=tenant_id,
                 provider=provider,
                 client_params=req_data.client_params or {},
@@ -1349,7 +1252,9 @@ class ToolOAuthCustomClient(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def get(self, current_tenant_id: str, provider: str):
-        return BuiltinToolManageService.get_custom_oauth_client_params(tenant_id=current_tenant_id, provider=provider)
+        return application_services().builtin_tools.catalog.get_custom_oauth_client_params(
+            tenant_id=current_tenant_id, provider=provider
+        )
 
     @console_ns.response(
         200, "Custom OAuth client deleted successfully", console_ns.models[SimpleResultResponse.__name__]
@@ -1363,7 +1268,9 @@ class ToolOAuthCustomClient(Resource):
     def delete(self, current_tenant_id: str, provider: str):
         return dump_response(
             SimpleResultResponse,
-            BuiltinToolManageService.delete_custom_oauth_client_params(tenant_id=current_tenant_id, provider=provider),
+            application_services().builtin_tools.catalog.delete_custom_oauth_client_params(
+                tenant_id=current_tenant_id, provider=provider
+            ),
         )
 
 
@@ -1381,7 +1288,7 @@ class ToolBuiltinProviderGetOauthClientSchemaApi(Resource):
     def get(self, current_tenant_id: str, provider: str):
         return dump_response(
             BuiltinProviderOAuthClientSchemaResponse,
-            BuiltinToolManageService.get_builtin_tool_provider_oauth_client_schema(
+            application_services().builtin_tools.catalog.get_builtin_tool_provider_oauth_client_schema(
                 tenant_id=current_tenant_id, provider_name=provider
             ),
         )

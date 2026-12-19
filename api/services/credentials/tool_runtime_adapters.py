@@ -5,11 +5,11 @@ import logging
 from collections.abc import Mapping
 from hashlib import sha256
 
+from clients.plugin.oauth import OAuthHandler
 from core.entities import PluginCredentialType
 from core.helper.credential_utils import runtime_check_credential_policy_compliance
 from core.helper.provider_encryption import ProviderConfigEncrypter, create_provider_encrypter
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.oauth import OAuthHandler
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -51,7 +51,15 @@ def decrypt_tool_snapshot(
 
 
 class ProviderToolCredentialRuntime:
-    def __init__(self, *, controller: BuiltinToolProviderController, provider_id: str, console_api_url: str) -> None:
+    def __init__(
+        self,
+        *,
+        catalog: BuiltinToolManageService,
+        controller: BuiltinToolProviderController,
+        provider_id: str,
+        console_api_url: str,
+    ) -> None:
+        self._catalog = catalog
         self._controller = controller
         self._provider_id = provider_id
         self._console_api_url = console_api_url
@@ -114,9 +122,7 @@ class ProviderToolCredentialRuntime:
     def refresh(self, record: ToolRuntimeCredential, credentials: Mapping[str, object]) -> RefreshedToolCredential:
         provider = ToolProviderID(self._provider_id)
         controller = self._controller if isinstance(self._controller, PluginToolProviderController) else None
-        client = BuiltinToolManageService.get_oauth_client(
-            record.workspace_id, self._provider_id, provider_controller=controller
-        )
+        client = self._catalog.get_oauth_client(record.workspace_id, self._provider_id, provider_controller=controller)
         identifier = (
             client.plugin_unique_identifier if client else (controller.plugin_unique_identifier if controller else None)
         )
