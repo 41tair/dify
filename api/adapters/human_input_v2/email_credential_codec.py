@@ -1,0 +1,16 @@
+"""Protect Resend authentication credentials with the shared Channel envelope."""
+
+from core.helper import encrypter
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.email_channel import ResendCredentials
+from domain.human_input_v2.values import TenantId
+
+
+def seal_email_credentials(tenant_id: TenantId, credentials: ResendCredentials) -> ChannelEncryptedCredentials:
+    ciphertext = encrypter.encrypt_token(str(tenant_id), credentials.model_dump_json())
+    return ChannelEncryptedCredentials(ciphertext=ciphertext)
+
+
+def load_email_credentials(tenant_id: TenantId, envelope: ChannelEncryptedCredentials) -> ResendCredentials:
+    plaintext = encrypter.decrypt_token(str(tenant_id), envelope.ciphertext)
+    return ResendCredentials.model_validate_json(plaintext)

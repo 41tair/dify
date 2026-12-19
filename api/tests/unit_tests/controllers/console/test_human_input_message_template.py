@@ -12,28 +12,26 @@ from pydantic import JsonValue
 from sqlalchemy import delete
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
+from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from configs import dify_config
 from controllers.console import bp as console_bp
 from controllers.console.app import workflow_human_input_v2 as controller
 from controllers.console.human_input_v2 import channel as channel_controller
-from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import DebugChannel, EmailProviderType, IMProvider
 from domain.human_input_v2.values import AccountId, TenantId
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_mail import mail
 from graphon.variable_loader import VariableLoader
-from libs.key_providers.rsa_key_provider import RSAKeyProvider
 from models.account import Account, AccountStatus, Tenant, TenantAccountRole
 from models.human_input_v2 import HumanInputEmailProvider, HumanInputIMChannel
 from models.model import App
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus
-from services.human_input_v2.email_channel_management_service import HumanInputEmailChannelManagementService
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
-from services.human_input_v2.im_channel_service import WorkspaceIMChannelService
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus
 from services.human_input_v2.message_template_test_service import MessageTemplateTestService
-from services.human_input_v2.resend_channel import ResendProviderGateway
 
 _TEST_CHANNELS_URL = "/console/api/workspaces/current/human-input/v2/test-channels"
 
@@ -53,6 +51,7 @@ def template_console_app() -> Flask:
 
 @pytest.fixture
 def channel_client(
+    application_service_graph: ApplicationServices,
     template_console_app: Flask,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -79,27 +78,7 @@ def channel_client(
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
     monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
     monkeypatch.setattr("libs.login.check_csrf_token", lambda *_args: None)
-    monkeypatch.setattr(
-        channel_controller,
-        "build_workspace_im_channel_service",
-        lambda tenant_id, account_id: WorkspaceIMChannelService(
-            sqlite_session_factory, tenant_id, account_id, RSAKeyProvider()
-        ),
-    )
-    monkeypatch.setattr(
-        channel_controller,
-        "build_human_input_email_channel_management_service",
-        lambda: HumanInputEmailChannelManagementService(
-            ResendProviderGateway(), session_factory=sqlite_session_factory
-        ),
-    )
-    monkeypatch.setattr(
-        channel_controller,
-        "build_message_template_test_service",
-        lambda tenant_id, account_id, account_email: _build_template_service(
-            sqlite_session_factory, tenant_id=tenant_id, account_id=account_id, account_email=account_email
-        ),
-    )
+    monkeypatch.setitem(template_console_app.extensions, "application_services", application_service_graph)
     return template_console_app.test_client(), account
 
 
@@ -210,9 +189,7 @@ def test_test_channel_discovery_requires_dify_authentication_before_channel_read
     def unexpected_read(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("Unauthenticated requests must not read channel configuration")
 
-    monkeypatch.setattr(channel_controller, "_workspace_im_channel_service", unexpected_read)
-    monkeypatch.setattr(channel_controller, "build_human_input_email_channel_management_service", unexpected_read)
-    monkeypatch.setattr(channel_controller, "build_message_template_test_service", unexpected_read)
+    monkeypatch.setattr(channel_controller, "application_services", unexpected_read)
     application = Flask(__name__)
     LoginManager(application)
     application.register_blueprint(console_bp)

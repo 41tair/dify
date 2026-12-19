@@ -12,21 +12,21 @@ import sqlalchemy as sa
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputIMChannel
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import (
+from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
+    DeploymentIMChannelWriter,
+    WorkspaceIMChannelWriter,
+)
+from services.human_input_v2.im_channel_contracts import (
     IMChannel,
     IMChannelAlreadyConfiguredError,
     IMChannelStatus,
     IMChannelWriter,
     WebhookId,
-)
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
-    DeploymentIMChannelWriter,
-    WorkspaceIMChannelWriter,
 )
 from tests.helpers.db_containers import get_test_mysql_image, get_test_postgres_image
 

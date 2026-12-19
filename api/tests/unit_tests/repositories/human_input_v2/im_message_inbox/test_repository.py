@@ -9,7 +9,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_integration.adapters import AuthenticatedIMEvent, IMEventIngressKind
 from core.human_input_v2.im_message_inbox import (
     AcceptanceKind,
     IMInboxRecordId,
@@ -17,6 +16,7 @@ from core.human_input_v2.im_message_inbox import (
     InboxPersistenceError,
 )
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent, IMEventIngressKind
 from domain.human_input_v2.values import IMChannelId
 from models.human_input_v2 import IMMessageEvent
 from repositories.human_input_v2.im_message_inbox.repository import SQLAlchemyIMMessageInboxRepository

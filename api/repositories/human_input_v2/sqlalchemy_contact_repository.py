@@ -31,7 +31,6 @@ from models.human_input_v2 import (
 )
 from models.model import UploadFile
 from repositories.account.avatar import validated_account_avatar
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from services.human_input_v2.binding_contracts import IMBindingKind
 from services.human_input_v2.contact_contracts import (
@@ -46,6 +45,7 @@ from services.human_input_v2.contact_contracts import (
     OrganizationCandidate,
     Page,
 )
+from services.human_input_v2.im_channel_contracts import IMChannel
 
 _CONTACT_ID = "contact_id"
 _CONTACT_TYPE = "contact_type"

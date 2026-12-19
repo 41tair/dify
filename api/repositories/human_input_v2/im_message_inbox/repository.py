@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.im_integration.adapters.entities import AuthenticatedIMEvent
 from core.human_input_v2.im_message_inbox.contracts import (
     AcceptanceKind,
     IMInboxRecord,
@@ -15,6 +14,7 @@ from core.human_input_v2.im_message_inbox.contracts import (
     canonicalize_inbox_event,
     validate_inbox_event,
 )
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent
 from domain.human_input_v2.values import IMChannelId
 from libs.uuid_utils import uuidv7
 from models.human_input_v2 import IMMessageEvent

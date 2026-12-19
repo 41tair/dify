@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import NewType, Protocol
 
-from core.human_input_v2.im_integration.adapters.entities import AuthenticatedIMEvent
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent
 from domain.human_input_v2.values import IMChannelId
 
 IM_INBOX_PROVIDER_METADATA_MAX_LENGTH = 128

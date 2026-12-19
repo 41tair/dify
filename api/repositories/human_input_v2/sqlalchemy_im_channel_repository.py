@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated, Literal
 
 import sqlalchemy as sa
 from pydantic import Field, RootModel, TypeAdapter
 from sqlalchemy.engine import CursorResult, Result
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from domain.human_input_v2.values import AccountId, DeploymentScope, IMChannelId, TenantId, WorkspaceScope
 from models.human_input_v2 import HumanInputIMChannel
-
-from .im_channel_repository import (
+from services.human_input_v2.im_channel_contracts import (
     IMChannel,
     IMChannelAlreadyConfiguredError,
+    IMChannelWriter,
     IMWebhookChannelRoute,
     StaleIMChannelWriteError,
     WebhookId,
@@ -316,3 +316,23 @@ __all__ = [
     "WorkspaceIMChannelReader",
     "WorkspaceIMChannelWriter",
 ]
+
+
+class WorkspaceIMChannelStore:
+    """Pin every operation to the admitted tenant and attribute writes to the same actor."""
+
+    def __init__(self, sessions: sessionmaker[Session], tenant_id: TenantId, account_id: AccountId) -> None:
+        """Bind trusted workspace and actor IDs without opening a session."""
+        self._sessions = sessions
+        self._tenant_id = tenant_id
+        self._account_id = account_id
+
+    def get(self) -> IMChannel | None:
+        """Return the current detached channel or None, closing the read before provider I/O."""
+        with self._sessions() as session:
+            return WorkspaceIMChannelReader(session, self._tenant_id).get()
+
+    def write[T](self, mutation: Callable[[IMChannelWriter], T]) -> T:
+        """Commit one unique-slot or revision-guarded mutation. Roll back all failures."""
+        with self._sessions() as session, session.begin():
+            return mutation(WorkspaceIMChannelWriter(session, self._tenant_id, self._account_id))

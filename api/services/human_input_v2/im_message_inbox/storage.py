@@ -5,13 +5,13 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_integration.adapters.entities import AuthenticatedIMEvent
 from core.human_input_v2.im_message_inbox.contracts import (
     IMInboxRecord,
     IMInboxRecordId,
     InboxAcceptance,
     InboxPersistenceError,
 )
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent
 from domain.human_input_v2.values import IMChannelId
 from repositories.human_input_v2.im_message_inbox.repository import SQLAlchemyIMMessageInboxRepository
 

@@ -13,8 +13,8 @@ from sqlalchemy.orm import ORMExecuteState, Session
 from testcontainers.community.mysql import MySqlContainer
 from testcontainers.community.postgres import PostgresContainer
 
-from core.human_input_v2.im_integration.adapters.message_locator import MessageLocator
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_provider import MessageLocator
 from domain.human_input_v2.values import ContactId, IMBindingId, IMChannelId, IMIdentityId, RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import (

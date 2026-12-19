@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.email_channel import EmailChannelConfiguration
 from domain.human_input_v2.values import (
     AccountId,
     EmailProviderId,
@@ -16,17 +18,15 @@ from domain.human_input_v2.values import (
 )
 from libs.datetime_utils import naive_utc_now
 from models.account import Tenant
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.email_channel import (
+from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
+from services.human_input_v2.email_channel_contracts import (
     CreateEmailConfigurationResult,
     CreateEmailConfigurationStatus,
     DeleteEmailConfigurationResult,
     DeleteEmailConfigurationStatus,
-    EmailChannelConfiguration,
     UpdateEmailConfigurationResult,
     UpdateEmailConfigurationStatus,
 )
-from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
 
 
 def _configuration(tenant_id: TenantId, *, configuration_id: str | None = None) -> EmailChannelConfiguration:

@@ -10,6 +10,7 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
 from domain.human_input_v2.entities import (
     IMProvider,
     IMSyncRemovalReason,
@@ -42,8 +43,6 @@ from models.human_input_v2 import (
     HumanInputIMBinding,
     HumanInputIMSyncRun,
 )
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.mappers import (
     sync_result_to_record,
     sync_run_to_record,
@@ -52,6 +51,7 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import Workspa
 from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
 from services.human_input_v2.contact_contracts import Contact, ContactType
 from services.human_input_v2.identity_contracts import IMIdentity, IMIdentityObservation
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from tasks.im_contact_sync_tasks import reconcile_im_contacts_task
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,

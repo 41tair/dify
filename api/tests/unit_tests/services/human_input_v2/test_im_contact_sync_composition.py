@@ -10,11 +10,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_integration.adapters import (
-    CredentialTestFailure,
-    CredentialTestFailureKind,
-    Directory,
-    DirectoryReadFailure,
+from adapters.human_input_v2.im_provider import (
     IMCardEventDecoder,
     IMDirectory,
     IMDynamicCardMessaging,
@@ -23,11 +19,13 @@ from core.human_input_v2.im_integration.adapters import (
     IMMessaging,
     IMProviderAdapter,
     IMWebhookHandler,
-    SlackCredentials,
 )
-from core.human_input_v2.im_integration.adapters.credentials import FeishuCredentials, IMProviderCredentials
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.credential_test import CredentialTestFailure, CredentialTestFailureKind
 from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
+from domain.human_input_v2.im_credentials import FeishuCredentials, IMProviderCredentials, SlackCredentials
 from domain.human_input_v2.im_integration.sync_records import SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.im_provider import Directory, DirectoryReadFailure
 from domain.human_input_v2.values import (
     AccountId,
     ContactId,
@@ -38,14 +36,13 @@ from domain.human_input_v2.values import (
     WorkspaceScope,
 )
 from libs.uuid_utils import uuidv7
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     DeploymentIMChannelWriter,
     WorkspaceIMChannelWriter,
 )
 from services.human_input_v2.contact_contracts import Contact
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.im_contact_sync import composition
 from services.human_input_v2.im_contact_sync.composition import DifyIMChannelAdapterFactory
 from services.human_input_v2.im_contact_sync.service import IMSyncService

@@ -17,13 +17,13 @@ from controllers.console import bp as console_bp
 from controllers.console.human_input_v2 import channel as channel_controller
 from controllers.console.human_input_v2.config_version import encode_email_config_version
 from controllers.console.wraps import _is_setup_completed
+from domain.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot, ResendCandidate
 from domain.human_input_v2.entities import EmailProviderType, IMProvider
 from domain.human_input_v2.values import AccountId, DirectoryScope, EmailProviderId, IMChannelId, WorkspaceScope
 from enums import DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
 from models.account import Account, AccountStatus, TenantAccountRole
-from repositories.human_input_v2.email_channel import EmailChannelView, EmailConfigurationSnapshot, ResendCandidate
-from repositories.human_input_v2.im_channel_repository import IMChannelStatus
 from services.human_input_v2.errors import (
     ChannelAlreadyConfiguredError,
     ChannelNotFoundError,
@@ -33,7 +33,8 @@ from services.human_input_v2.errors import (
     ReplacementRequiredError,
     UnexpectedChannelProviderError,
 )
-from services.human_input_v2.im_channel_service import IMChannelView
+from services.human_input_v2.im_channel_contracts import IMChannelStatus, IMChannelView
+from services.human_input_v2.workspace_channels import WorkspaceChannels
 from tests.helpers.unit.model_factories import make_tenant
 
 _CANONICAL_ROUTES = {
@@ -51,11 +52,11 @@ _CANONICAL_ROUTES = {
 }
 
 
-def test_human_input_channel_controller_imports_successfully() -> None:
-    try:
-        importlib.import_module("controllers.console.human_input_v2.channel")
-    except (ImportError, SyntaxError) as error:
-        raise AssertionError("the canonical Human Input Channel controller must be importable") from error
+@pytest.fixture
+def channels(application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> WorkspaceChannels:
+    """Expose the real channel selector with test-specific provider and store boundaries."""
+    monkeypatch.setattr(channel_controller, "application_services", lambda: application_service_graph)
+    return application_service_graph.human_input_channels
 
 
 def test_canonical_route_inventory_has_no_kind_specific_discovery_authority() -> None:
@@ -184,6 +185,7 @@ def test_conflict_response_exposes_only_the_two_stable_codes() -> None:
 
 
 def test_kind_mismatch_is_a_generic_not_found_response(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -194,11 +196,7 @@ def test_kind_mismatch_is_a_generic_not_found_response(
         def get(self, _scope: DirectoryScope, _channel_id: EmailProviderId) -> Never:
             raise service_error
 
-    monkeypatch.setattr(
-        module,
-        "build_human_input_email_channel_management_service",
-        EmailOwner,
-    )
+    monkeypatch.setattr(channels, "email", EmailOwner())
 
     with app.test_request_context(method="GET"), pytest.raises(BaseHTTPException) as error_info:
         unwrap(module.EmailChannelApi.get)(
@@ -230,6 +228,7 @@ def test_kind_mismatch_is_a_generic_not_found_response(
     ],
 )
 def test_email_create_translates_expected_errors_with_cause(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     service_error: Exception,
@@ -243,9 +242,7 @@ def test_email_create_translates_expected_errors_with_cause(
         def create(self, *_args: object) -> Never:
             raise service_error
 
-    monkeypatch.setattr(module, "build_human_input_email_channel_management_service", EmailOwner)
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "email", EmailOwner())
 
     with (
         app.test_request_context(
@@ -261,7 +258,7 @@ def test_email_create_translates_expected_errors_with_cause(
         unwrap(module.EmailChannelCreateApi.post)(
             module.EmailChannelCreateApi(),
             "workspace-1",
-            account,
+            "account-1",
         )
 
     assert error_info.value.code == expected_status
@@ -293,6 +290,7 @@ def test_email_create_translates_expected_errors_with_cause(
     ],
 )
 def test_im_update_translates_conflicts_with_cause(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     service_error: Exception,
@@ -307,9 +305,7 @@ def test_im_update_translates_conflicts_with_cause(
         def update(self, *_args: object) -> Never:
             raise service_error
 
-    monkeypatch.setattr(module, "_workspace_im_channel_service", lambda *_args: IMOwner())
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     with (
         app.test_request_context(
@@ -331,7 +327,7 @@ def test_im_update_translates_conflicts_with_cause(
         unwrap(module.IMChannelApi.put)(
             module.IMChannelApi(),
             "workspace-1",
-            account,
+            "account-1",
             UUID(str(channel_id)),
         )
 
@@ -344,6 +340,7 @@ def test_im_update_translates_conflicts_with_cause(
 
 
 def test_im_update_decodes_the_opaque_version_before_calling_the_owner(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -358,9 +355,7 @@ def test_im_update_decodes_the_opaque_version_before_calling_the_owner(
             assert config_version == expected_config_version
             raise ReplacementRequiredError("replacement required")
 
-    monkeypatch.setattr(module, "_workspace_im_channel_service", lambda *_args: IMOwner())
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     with (
         app.test_request_context(
@@ -382,12 +377,13 @@ def test_im_update_decodes_the_opaque_version_before_calling_the_owner(
         ),
         pytest.raises(BaseHTTPException) as error_info,
     ):
-        unwrap(module.IMChannelApi.put)(module.IMChannelApi(), "workspace-1", account, UUID(str(channel_id)))
+        unwrap(module.IMChannelApi.put)(module.IMChannelApi(), "workspace-1", "account-1", UUID(str(channel_id)))
 
     assert error_info.value.error_code == "replacement_required"
 
 
 def test_unexpected_provider_error_is_not_rewrapped(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -398,9 +394,7 @@ def test_unexpected_provider_error_is_not_rewrapped(
         def create(self, *_args: object) -> Never:
             raise service_error
 
-    monkeypatch.setattr(module, "build_human_input_email_channel_management_service", EmailOwner)
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "email", EmailOwner())
 
     with (
         app.test_request_context(
@@ -416,13 +410,14 @@ def test_unexpected_provider_error_is_not_rewrapped(
         unwrap(module.EmailChannelCreateApi.post)(
             module.EmailChannelCreateApi(),
             "workspace-1",
-            account,
+            "account-1",
         )
 
     assert error_info.value is service_error
 
 
 def test_create_returns_the_resulting_canonical_summary(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -451,13 +446,7 @@ def test_create_returns_the_resulting_canonical_summary(
             assert candidate.sender_name == "Dify"
             return snapshot
 
-    monkeypatch.setattr(
-        module,
-        "build_human_input_email_channel_management_service",
-        EmailOwner,
-    )
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "email", EmailOwner())
 
     with app.test_request_context(
         method="POST",
@@ -470,7 +459,7 @@ def test_create_returns_the_resulting_canonical_summary(
         response = unwrap(module.EmailChannelCreateApi.post)(
             module.EmailChannelCreateApi(),
             "workspace-1",
-            account,
+            "account-1",
         )
 
     assert response == {
@@ -491,6 +480,7 @@ def test_create_returns_the_resulting_canonical_summary(
 
 
 def test_email_candidate_test_delegates_the_submitted_candidate_without_a_recipient(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -504,7 +494,7 @@ def test_email_candidate_test_delegates_the_submitted_candidate_without_a_recipi
             assert candidate.sender_name == "Dify"
             assert candidate.credentials.api_key == "resend-secret"
 
-    monkeypatch.setattr(module, "build_human_input_email_channel_management_service", EmailOwner)
+    monkeypatch.setattr(channels, "email", EmailOwner())
 
     with app.test_request_context(
         method="POST",
@@ -528,6 +518,7 @@ def test_email_candidate_test_delegates_the_submitted_candidate_without_a_recipi
 
 
 def test_channel_collection_aggregates_configured_owner_snapshots(
+    channels: WorkspaceChannels,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("configs.dify_config.DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
@@ -563,12 +554,10 @@ def test_channel_collection_aggregates_configured_owner_snapshots(
         def get_current(self) -> IMChannelView:
             return im_snapshot
 
-    monkeypatch.setattr(module, "build_human_input_email_channel_management_service", EmailOwner)
-    monkeypatch.setattr(module, "_workspace_im_channel_service", lambda *_args: IMOwner())
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "email", EmailOwner())
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
-    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), "workspace-1", account)
+    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), "workspace-1", "account-1")
 
     assert isinstance(response, dict)
     assert [channel["kind"] for channel in response["channels"]] == ["email", "im"]
@@ -579,6 +568,7 @@ def test_channel_collection_aggregates_configured_owner_snapshots(
 
 
 def test_channel_collection_omits_unconfigured_owner_snapshots(
+    channels: WorkspaceChannels,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("configs.dify_config.DEPLOYMENT_EDITION", DeploymentEdition.CLOUD)
@@ -592,12 +582,10 @@ def test_channel_collection_omits_unconfigured_owner_snapshots(
         def get_current(self) -> None:
             return None
 
-    monkeypatch.setattr(module, "build_human_input_email_channel_management_service", EmailOwner)
-    monkeypatch.setattr(module, "_workspace_im_channel_service", lambda *_args: IMOwner())
-    account = Account(name="Owner", email="owner@example.com", status=AccountStatus.ACTIVE)
-    account.id = "account-1"
+    monkeypatch.setattr(channels, "email", EmailOwner())
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
-    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), "workspace-1", account)
+    response = unwrap(module.ListChannelsApi.get)(module.ListChannelsApi(), "workspace-1", "account-1")
 
     assert response == {"channels": []}
 
@@ -629,16 +617,7 @@ def test_composite_guard_rejects_a_non_admin_workspace_member(
     def reject_channel_work(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("Unauthorized requests must not enter channel business operations")
 
-    monkeypatch.setattr(
-        channel_controller,
-        "build_human_input_email_channel_management_service",
-        reject_channel_work,
-    )
-    monkeypatch.setattr(
-        channel_controller,
-        "_workspace_im_channel_service",
-        reject_channel_work,
-    )
+    monkeypatch.setattr(channel_controller, "application_services", reject_channel_work)
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", DeploymentEdition.COMMUNITY)
     monkeypatch.setattr(dify_config, "LOGIN_DISABLED", False)
     monkeypatch.setattr(dify_config, "RBAC_ENABLED", rbac_enabled)
@@ -660,6 +639,7 @@ def test_composite_guard_rejects_a_non_admin_workspace_member(
 
 
 def test_composite_guard_allows_a_workspace_owner(
+    channels: WorkspaceChannels,
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -678,8 +658,8 @@ def test_composite_guard_allows_a_workspace_owner(
         def available_providers(self) -> tuple[IMProvider, ...]:
             return ()
 
-    monkeypatch.setattr(module, "build_human_input_email_channel_management_service", EmailOwner)
-    monkeypatch.setattr(module, "_workspace_im_channel_service", lambda *_args: IMOwner())
+    monkeypatch.setattr(channels, "email", EmailOwner())
+    monkeypatch.setattr(channels, "im", lambda *_args: IMOwner())
 
     with (
         app.test_request_context(method="GET"),

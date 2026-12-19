@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from flask import Blueprint
 from sqlalchemy.orm import Session
 
+from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -48,7 +49,6 @@ from repositories.human_input_v2.delivery_repository import (
     IMUserTargetSnapshot,
     SubmissionAuthType,
 )
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
@@ -57,8 +57,8 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import Workspa
 from services.human_input_v2.binding_contracts import IMBindingAssignment, IMBindingKind
 from services.human_input_v2.contact_contracts import ExternalContact
 from services.human_input_v2.form_service import AccountInitiator, CreatedForm
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
-from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from tasks.im_message_inbox_tasks import process_im_message_inbox_record
 from tests.unit_tests.services.human_input_v2.test_form_delivery_runtime import Context
 
@@ -94,7 +94,7 @@ def binding_scope() -> str:
 
 @pytest.fixture
 def approval(context: Context, monkeypatch: pytest.MonkeyPatch, binding_scope: str) -> tuple[str, IMChannelId]:
-    from core.human_input_v2.im_integration.adapters.credentials import SlackCredentials
+    from domain.human_input_v2.im_credentials import SlackCredentials
 
     key_provider = create_autospec(BaseKeyProvider, instance=True)
     key_provider.encrypt.side_effect = lambda _tenant, text: text.encode()
@@ -209,7 +209,9 @@ def callback_app(
 
 
 def _request_body(*, user_id: str = _USER, token: str = _TOKEN) -> bytes:
-    fixture = Path(__file__).parents[2] / "core/human_input_v2/im_provider/fixtures/slack_block_actions_webhook.json"
+    fixture = (
+        Path(__file__).parents[2] / "adapters/human_input_v2/im_provider/fixtures/slack_block_actions_webhook.json"
+    )
     callback = json.loads(fixture.read_text().replace("说明📝", "note").replace("选择🌐", "decision"))
     callback["user"]["id"] = user_id
     metadata = json.dumps({"action_id": "approve", "correlation_token": token, "version": 1})
@@ -234,7 +236,7 @@ def _headers(body: bytes, *, secret: str = _SIGNING_SECRET, age: int = 0) -> dic
 def test_url_verification_returns_provider_response_without_persisting_or_publishing_an_event(
     context: Context, approval: tuple[str, IMChannelId], callback_app: tuple[DifyApp, list[str]], provider: IMProvider
 ) -> None:
-    from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentialsAdapter
+    from domain.human_input_v2.im_credentials import IMProviderCredentialsAdapter
 
     _, channel_id = approval
     app, published = callback_app
@@ -344,7 +346,7 @@ def test_teams_callback_authorizes_the_directory_object_id(
 ) -> None:
     from botframework.connector.auth import ClaimsIdentity, JwtTokenValidation
 
-    from core.human_input_v2.im_integration.adapters.credentials import MSTeamsCredentials
+    from domain.human_input_v2.im_credentials import MSTeamsCredentials
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     form_id, channel_id = approval

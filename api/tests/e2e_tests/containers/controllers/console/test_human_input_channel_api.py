@@ -12,18 +12,18 @@ from cryptography.fernet import Fernet
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session
 
+from adapters.human_input_v2.im_provider import factory as service_module
+from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.human_input_v2.im_integration.adapters.credentials import IMProviderCredentials
-from core.human_input_v2.im_integration.adapters.entities import CredentialTestSuccess
+from domain.human_input_v2.credential_test import CredentialTestSuccess
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import IMProviderCredentials
 from domain.human_input_v2.values import AccountId, IMChannelId, TenantId
+from extensions.ext_application_services import application_services
 from models.human_input_v2 import HumanInputIMChannel
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import WorkspaceIMChannelWriter
-from services.human_input_v2 import im_channel_service as service_module
-from services.human_input_v2.im_channel_service_composition import build_workspace_im_channel_service
-from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
+from services.human_input_v2.im_channel_contracts import IMChannel
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,
@@ -120,7 +120,8 @@ def test_im_update_wires_opaque_version_through_real_service_and_postgresql_cas(
     assert stale_response.status_code == 409
     assert stale_response.get_json()["code"] == "provider_configuration_updated"
 
-    service = build_workspace_im_channel_service(TenantId(tenant.id), AccountId(account.id))
+    with test_client_with_containers.application.app_context():
+        service = application_services().human_input_channels.im(TenantId(tenant.id), AccountId(account.id))
     persisted = service.get(channel_id)
     assert persisted.id == channel_id
     assert persisted.config_version == 2

@@ -12,7 +12,6 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 
-from core.human_input_v2.im_integration.adapters.entities import AuthenticatedIMEvent, EventAcceptance
 from core.human_input_v2.im_message_inbox import (
     AcceptanceKind,
     IMMessageInboxRepository,
@@ -22,6 +21,7 @@ from core.human_input_v2.im_message_inbox import (
     validate_inbox_provider_tenant_id,
 )
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_provider import AuthenticatedIMEvent, EventAcceptance
 from domain.human_input_v2.values import IMChannelId
 from tasks.im_message_inbox_tasks import process_im_message_inbox_record
 

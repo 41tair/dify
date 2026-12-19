@@ -20,7 +20,8 @@ from controllers.console.human_input_v2.providers import (
 from controllers.console.human_input_v2.providers import (
     IMProviderCredentialsInput as ConsoleIMProviderCredentials,
 )
-from core.human_input_v2.im_integration.adapters import (
+from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.im_credentials import (
     DingTalkCredentials,
     FeishuCredentials,
     LarkCredentials,
@@ -28,10 +29,9 @@ from core.human_input_v2.im_integration.adapters import (
     SlackCredentials,
     WeComCredentials,
 )
-from core.human_input_v2.im_integration.adapters.credentials import (
+from domain.human_input_v2.im_credentials import (
     IMProviderCredentials as ProviderIMProviderCredentials,
 )
-from domain.human_input_v2.entities import IMProvider
 
 _IM_CASES = (
     (

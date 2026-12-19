@@ -11,25 +11,27 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_v2.email_credential_codec import load_email_credentials, seal_email_credentials
 from core.helper import encrypter
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.email_channel import EmailChannelConfiguration, ResendCandidate, ResendCredentials
 from domain.human_input_v2.values import AccountId, EmailProviderId, NormalizedEmail, TenantId, WorkspaceScope
 from models.account import Tenant
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.email_channel import (
-    CreateEmailConfigurationStatus,
-    DeleteEmailConfigurationStatus,
-    EmailChannelConfiguration,
-    UpdateEmailConfigurationStatus,
-)
-from repositories.human_input_v2.email_channel.entities import ResendCandidate, ResendCredentials
 from repositories.human_input_v2.email_channel.mappers import (
     email_configuration_from_record,
     email_configuration_to_record,
 )
-from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
+from repositories.human_input_v2.email_channel.repository import (
+    SQLAlchemyEmailChannelRepository,
+    SQLAlchemyEmailChannelStore,
+)
 from services.human_input_v2.credential_update import ResendChannelUpdate, ResendCredentialsUpdate, Unchanged
+from services.human_input_v2.email_channel_contracts import (
+    CreateEmailConfigurationStatus,
+    DeleteEmailConfigurationStatus,
+    UpdateEmailConfigurationStatus,
+)
 from services.human_input_v2.email_channel_management_service import HumanInputEmailChannelManagementService
-from services.human_input_v2.email_credential_codec import load_email_credentials, seal_email_credentials
 from services.human_input_v2.errors import ProviderConfigurationUpdatedError
 
 _NOW = datetime(2026, 7, 28, 8)
@@ -86,7 +88,12 @@ class ProviderGateway:
 
 
 def _service(sessions: sessionmaker[Session], gateway: ProviderGateway) -> HumanInputEmailChannelManagementService:
-    return HumanInputEmailChannelManagementService(gateway, session_factory=sessions)
+    return HumanInputEmailChannelManagementService(
+        gateway,
+        repository=SQLAlchemyEmailChannelStore(sessions),
+        seal=seal_email_credentials,
+        load=load_email_credentials,
+    )
 
 
 def _assert_stored_credentials(sessions: sessionmaker[Session], candidate: ResendCandidate) -> None:

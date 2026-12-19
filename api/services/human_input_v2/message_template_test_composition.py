@@ -2,19 +2,19 @@
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_integration.adapters.factory import build_im_provider_adapter
-from core.human_input_v2.im_integration.adapters.protocols import IMProviderAdapter
+from adapters.human_input_v2.im_provider.factory import build_im_provider_adapter
+from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
+from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
+from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from domain.human_input_v2.values import AccountId, TenantId
 from extensions.ext_database import db
 from extensions.ext_key_provider import key_provider_manager
 from graphon.variable_loader import VariableLoader
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
-from repositories.human_input_v2.im_channel_repository import IMChannel
 from services.human_input_v2.form_service import HumanInputDeliveryTestFormService
+from services.human_input_v2.im_channel_contracts import IMChannel
 from services.human_input_v2.im_credential_codec import IMCredentialCodec
-from services.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from services.human_input_v2.message_template_test_service import MessageTemplateTestService
-from services.human_input_v2.resend_channel import ResendProviderGateway
 from services.workflow_draft_variable_service import DraftVarLoader
 
 

@@ -9,15 +9,13 @@ from typing import override
 from pydantic import NaiveDatetime
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from domain.human_input_v2.email_channel import EmailChannelConfiguration, EmailConfigurationSnapshot
 from domain.human_input_v2.values import TenantId
 from models.account import Tenant
 from models.human_input_v2 import HumanInputEmailProvider
-
-from .entities import EmailChannelConfiguration, EmailConfigurationSnapshot
-from .mappers import email_configuration_from_record, email_configuration_to_record
-from .ports import (
+from services.human_input_v2.email_channel_contracts import (
     CreateEmailConfigurationResult,
     CreateEmailConfigurationStatus,
     DeleteEmailConfigurationResult,
@@ -27,6 +25,8 @@ from .ports import (
     UpdateEmailConfigurationResult,
     UpdateEmailConfigurationStatus,
 )
+
+from .mappers import email_configuration_from_record, email_configuration_to_record
 
 
 class SQLAlchemyEmailChannelRepository(EmailChannelRepository):
@@ -134,3 +134,33 @@ class SQLAlchemyEmailChannelRepository(EmailChannelRepository):
         except SQLAlchemyError as error:
             raise EmailChannelPersistenceError("failed to delete Email channel configuration") from error
         return DeleteEmailConfigurationResult(DeleteEmailConfigurationStatus.DELETED)
+
+
+class SQLAlchemyEmailChannelStore:
+    """Own short transactions around the existing session-bound repository and its CAS checks."""
+
+    def __init__(self, sessions: sessionmaker[Session]) -> None:
+        """Keep the application session factory without opening a transaction."""
+        self._sessions = sessions
+
+    def load(self, tenant_id: TenantId) -> EmailChannelConfiguration | None:
+        """Return the tenant's detached snapshot or None before any provider call."""
+        with self._sessions() as session:
+            return SQLAlchemyEmailChannelRepository(session).load(tenant_id)
+
+    def create(self, configuration: EmailChannelConfiguration) -> CreateEmailConfigurationResult:
+        """Commit the tenant's first configuration under the existing owner lock, reporting conflicts."""
+        with self._sessions.begin() as session:
+            return SQLAlchemyEmailChannelRepository(session).create(configuration)
+
+    def update(
+        self, configuration: EmailChannelConfiguration, *, expected: EmailConfigurationSnapshot, now: NaiveDatetime
+    ) -> UpdateEmailConfigurationResult:
+        """Commit a matching tenant, configuration ID and revision or return stale without changes."""
+        with self._sessions.begin() as session:
+            return SQLAlchemyEmailChannelRepository(session).update(configuration, expected=expected, now=now)
+
+    def delete(self, tenant_id: TenantId, *, expected: EmailConfigurationSnapshot) -> DeleteEmailConfigurationResult:
+        """Delete only the addressed tenant revision and report missing or stale rows unchanged."""
+        with self._sessions.begin() as session:
+            return SQLAlchemyEmailChannelRepository(session).delete(tenant_id, expected=expected)

@@ -13,10 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.mysql import MySqlContainer
 from testcontainers.community.postgres import PostgresContainer
 
-from core.human_input_v2.im_integration.adapters import (
-    CredentialTestFailure,
-    CredentialTestFailureKind,
-    Directory,
+from adapters.human_input_v2.im_provider import (
     IMCardEventDecoder,
     IMDynamicCardMessaging,
     IMEventConsumer,
@@ -24,10 +21,13 @@ from core.human_input_v2.im_integration.adapters import (
     IMMessaging,
     IMWebhookHandler,
 )
+from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials
+from domain.human_input_v2.credential_test import CredentialTestFailure, CredentialTestFailureKind
 from domain.human_input_v2.directory import DirectoryEntry, ProviderUserId
 from domain.human_input_v2.entities import IMProvider, IMSyncRunStatus
 from domain.human_input_v2.im_integration import IMSyncRun
 from domain.human_input_v2.im_integration.sync_records import AccountIMSyncInitiator, SysUserId, SysUserIMSyncInitiator
+from domain.human_input_v2.im_provider import Directory
 from domain.human_input_v2.values import (
     AccountId,
     ContactId,
@@ -49,8 +49,6 @@ from models.human_input_v2 import (
     HumanInputIMSyncRun,
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
-from repositories.human_input_v2.channel_credentials import ChannelEncryptedCredentials
-from repositories.human_input_v2.im_channel_repository import IMChannel, IMChannelStatus, WebhookId
 from repositories.human_input_v2.im_integration.repository import SQLAlchemyIMControlPlaneRepository
 from repositories.human_input_v2.im_integration.sync_store import SQLAlchemyIMSyncStore
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
@@ -58,6 +56,7 @@ from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
     WorkspaceIMChannelWriter,
 )
 from services.human_input_v2.contact_contracts import Contact
+from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus, WebhookId
 from services.human_input_v2.im_contact_sync.coordinator import IMChannelReconciliationService
 from services.human_input_v2.im_contact_sync.errors import IMSyncRunNotFoundError
 from services.human_input_v2.im_contact_sync.service import IMSyncService
