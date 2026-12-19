@@ -1,12 +1,9 @@
 from collections.abc import Generator
-from dataclasses import dataclass
-from datetime import datetime
 from inspect import getsource
 from typing import Self
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError, NotFound
 
 from controllers.console import console_ns
@@ -18,41 +15,12 @@ from controllers.console.agent.roster import (
 )
 from controllers.console.app import completion as completion_controller
 from controllers.console.app.error import CompletionRequestError
-from models.account import Account, TenantAccountRole
-from models.model import App, AppMode, IconType
-from services.app_generate_service import AppGenerateService
-from tests.helpers.unit.model_factories import make_account
 from tests.helpers.unit.rbac_fakes import RBACDomain
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
 @pytest.fixture(autouse=True)
 def rbac_services(monkeypatch: pytest.MonkeyPatch, rbac_domain: RBACDomain) -> None:
     monkeypatch.setattr(roster_controller, "application_services", lambda: rbac_domain)
-
-
-@dataclass
-class _ApplicationServicesStub:
-    app_generation: AppGenerateService
-
-
-@pytest.fixture
-def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
-    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
-    monkeypatch.setattr(completion_controller, "application_services", lambda: _ApplicationServicesStub(service))
-    return service
-
-
-def _version_response(version_id: str = "version-1") -> dict[str, object]:
-    return {
-        "id": version_id,
-        "agent_id": "agent-1",
-        "version": 1,
-        "summary": None,
-        "version_note": None,
-        "created_by": "account-1",
-        "created_at": None,
-    }
 
 
 def test_agent_log_query_values_accepts_repeated_and_indexed_arrays() -> None:
@@ -67,54 +35,6 @@ def test_agent_log_query_values_accepts_repeated_and_indexed_arrays() -> None:
 
     with app.test_request_context("/?source%5B0%5D=workflow:app-3"):
         assert roster_controller.agent_log_query_values("sources", "source") == ["workflow:app-3"]
-
-
-def _app_detail_obj(**overrides: object) -> App:
-    data: dict[str, object] = {
-        "id": "app-1",
-        "tenant_id": "tenant-1",
-        "name": "Iris",
-        "description": "Agent app",
-        "mode": AppMode.AGENT,
-        "icon_type": "emoji",
-        "icon": "robot",
-        "icon_background": "#fff",
-        "enable_site": False,
-        "enable_api": False,
-        "tracing": None,
-        "use_icon_as_answer_icon": False,
-        "created_by": "account-1",
-        "created_at": datetime(2025, 1, 1),
-        "updated_by": "account-1",
-        "updated_at": datetime(2025, 1, 1),
-        "max_active_requests": 0,
-    }
-    overrides.pop("bound_agent_id", None)
-    data.update(overrides)
-    data["icon_type"] = IconType(data["icon_type"])
-    app = App()
-    for key, value in data.items():
-        setattr(app, key, value)
-    return app
-
-
-def _account(*, account_id: str = "account-1", privileged: bool = False, timezone: str | None = None) -> Account:
-    return make_account(
-        account_id=account_id,
-        name="Agent Controller Tester",
-        email=f"{account_id}@example.com",
-        timezone=timezone,
-        role=TenantAccountRole.OWNER if privileged else None,
-    )
-
-
-def _candidates_response(variant: str) -> dict[str, object]:
-    return {
-        "variant": variant,
-        "allowed_node_job_candidates": {},
-        "allowed_soul_candidates": {},
-        "capabilities": {"human_roster_available": False},
-    }
 
 
 def test_agent_v2_console_routes_are_agent_id_first() -> None:
@@ -275,13 +195,13 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> No
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (completion_controller.services.errors.conversation.ConversationNotExistsError(), NotFound),
+        (completion_controller.conversation.ConversationNotExistsError(), NotFound),
         (
-            completion_controller.services.errors.conversation.ConversationCompletedError(),
+            completion_controller.conversation.ConversationCompletedError(),
             completion_controller.ConversationCompletedError,
         ),
         (
-            completion_controller.services.errors.app_model_config.AppModelConfigBrokenError(),
+            completion_controller.app_model_config.AppModelConfigBrokenError(),
             completion_controller.AppUnavailableError,
         ),
         (
@@ -298,21 +218,10 @@ def test_drain_streaming_generate_response_raises_when_stream_ends_early() -> No
         (RuntimeError("unexpected"), InternalServerError),
     ],
 )
-def test_agent_chat_helper_maps_generation_errors(
-    app_generation: AppGenerateService,
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    error: Exception,
-    expected: type[Exception],
-    unbound_session: Session,
-) -> None:
-    app_model = _app_detail_obj(id="app-1", mode=AppMode.CHAT)
-    monkeypatch.setattr(app_generation, "generate", lambda **_: (_ for _ in ()).throw(error))
-    with app.test_request_context(json={"inputs": {}, "query": "hello"}):
-        with pytest.raises(expected):
-            completion_controller._create_chat_message(
-                current_user=_account(), app_model=app_model, session=unbound_session
-            )
+def test_agent_chat_helper_maps_generation_errors(error: Exception, expected: type[Exception]) -> None:
+    """The transport translates model and conversation errors before sending any SSE frames."""
+    with pytest.raises(expected), completion_controller._chat_generation_errors():
+        raise error
 
 
 def test_dify_tool_candidate_response_keeps_granularity_fields() -> None:

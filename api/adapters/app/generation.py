@@ -19,7 +19,7 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
-from enums import DeploymentEdition, QuotaType
+from enums import QuotaType
 from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
@@ -40,7 +40,7 @@ from services.errors.app import (
     WorkflowNotPublishedError,
 )
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.quota_service import QuotaService, unlimited
+from services.quota_service import QuotaService
 from services.workflow_execution_identity import build_workflow_execution_identity
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
@@ -204,14 +204,10 @@ class AppGenerateService:
         streaming: bool,
         action: Callable[[RateLimit, str], Any],
     ):
-        """Bind the legacy dispatcher's app and deployment settings to the shared admission policy."""
+        """Apply tenant quota and app concurrency policy before generation."""
         return run_with_generation_limits(
             tenant_id=app_model.tenant_id,
-            reserve=lambda: (
-                QuotaService.reserve(QuotaType.WORKFLOW, app_model.tenant_id)
-                if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
-                else unlimited()
-            ),
+            reserve=lambda: QuotaService.reserve(QuotaType.WORKFLOW, app_model.tenant_id),
             limiter=lambda: RateLimit(app_model.id, cls.get_max_active_requests(app_model)),
             streaming=streaming,
             action=action,

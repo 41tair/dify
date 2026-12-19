@@ -16,6 +16,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
+from adapters.app.generation import AppGenerateService
 from adapters.app_rate_limit import RateLimit
 from adapters.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
@@ -75,7 +76,6 @@ from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTrigger
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
-from services.app_generate_service import AppGenerateService
 from services.errors.app import QuotaExceededError
 from services.errors.base import NoPermissionError
 from services.errors.evaluation import (

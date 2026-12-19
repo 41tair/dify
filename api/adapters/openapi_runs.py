@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from enums.app import AppMode
 from enums.creator import CreatorUserRole
 from libs.stream import close_stream
@@ -14,7 +15,6 @@ from models.model import EndUser
 from repositories.conversation_access import original_run_creator
 from runtime_contracts.generation import InvokeFrom
 from services.account.adapters import AccountIdentityGateway
-from services.app_generate_service import AppGenerateService
 from services.app_service import AppService
 from services.run_job.contracts import JobOwner, RunPlan
 from services.run_job.generation import RunAppUnavailableError, RunCallerMissingError

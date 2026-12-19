@@ -11,7 +11,6 @@ from jinja2 import TemplateError
 from jinja2.sandbox import SandboxedEnvironment
 
 from core.helper.code_executor.code_executor import CodeExecutionError, CodeExecutor
-from core.workflow.generator.types import GraphDict, PlannerResultDict, WorkflowGenerateResultDict
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.node_events.base import NodeRunResult
@@ -20,6 +19,7 @@ from graphon.nodes.template_transform.entities import TemplateTransformNodeData
 from graphon.nodes.template_transform.template_transform_node import TemplateTransformNode
 from graphon.runtime import RuntimeState, VariablePool
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_generation import GraphDict, PlannerResultDict, WorkflowGenerateResultDict
 from services.workflow_generation.runner import WorkflowGenerator
 from tests.unit_tests.services.workflow_generation.test_runner import _ParallelBuilderModel
 from tests.workflow_test_utils import build_test_graph_init_params

@@ -10,7 +10,6 @@ from typing import Unpack, override
 import pytest
 from typing_extensions import TypedDict
 
-from core.app.app_config.entities import ModelConfig
 from domain.dify_builder.models import (
     Action,
     Actor,
@@ -24,6 +23,7 @@ from domain.dify_builder.models import (
     Turn,
 )
 from domain.dify_builder.state import PcState
+from runtime_contracts.instructions import ModelConfig
 from services.app.console_gateway import _CHATFLOW_STARTER_GRAPH
 from services.dify_builder.agent import build, resources
 from services.dify_builder.agent.graph_translate import to_intents

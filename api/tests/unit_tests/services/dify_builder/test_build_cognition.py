@@ -7,11 +7,11 @@ import sqlalchemy.orm
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session as OrmSession
 
-from core.app.app_config.entities import ModelConfig
 from domain.dify_builder.contract import ResourceOption
 from domain.dify_builder.models import BuildNodesResult, Graph, Inputs
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
+from runtime_contracts.instructions import ModelConfig
 from services.dify_builder.agent import build, resources
 from services.dify_builder.plan import WorkflowPlan
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -832,8 +832,8 @@ def test_analyze_goal_rejects_secret_text_mislabeled_as_boolean() -> None:
 
 
 def test_grounding_preserves_retrieval_config_without_dataset_assignment(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.app.app_config.entities import ModelConfig
     from domain.dify_builder.models import MutationIntent
+    from runtime_contracts.instructions import ModelConfig
 
     _stub_inventory(monkeypatch, datasets=[resources.ResourceRef(id="kb-real", label="Company KB")])
     intent = MutationIntent(
@@ -1035,7 +1035,7 @@ def test_bind_resources_allows_schema_binding_without_borrowing_a_private_creden
 
 
 def _session_model_config() -> ModelConfig:
-    from core.app.app_config.entities import ModelConfig
+    from runtime_contracts.instructions import ModelConfig
 
     return ModelConfig.model_validate({"provider": "anthropic", "name": "x", "mode": "chat", "completion_params": {}})
 

@@ -44,7 +44,7 @@ class TestAppGenerateHandler:
         If AppGenerateService.generate parameters change, this test will fail,
         prompting developers to update the handler's parameter extraction logic.
         """
-        from services.app_generate_service import AppGenerateService
+        from adapters.app.generation import AppGenerateService
 
         handler = AppGenerateHandler()
         service = AppGenerateService(knowledge_retrieval=knowledge_retrieval)

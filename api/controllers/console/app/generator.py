@@ -1,11 +1,10 @@
 import json
-from collections.abc import Generator, Sequence
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any, Literal
 
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from controllers.common.fields import ErrorMessageResponse, SimpleDataResponse
 from controllers.common.schema import register_enum_models, register_response_schema_models, register_schema_models
@@ -16,55 +15,29 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.console.app.wraps import with_session
-from controllers.console.wraps import (
-    account_initialization_required,
-    model_validate,
-    setup_required,
-    with_current_tenant_id,
-)
-from core.app.app_config.entities import ModelConfig
-from core.helper.code_executor.code_node_provider import CodeNodeProvider
-from core.helper.code_executor.javascript.javascript_code_provider import JavascriptCodeProvider
-from core.helper.code_executor.python3.python3_code_provider import Python3CodeProvider
-from core.llm_generator.entities import RuleCodeGeneratePayload, RuleGeneratePayload, RuleStructuredOutputPayload
-from core.llm_generator.llm_generator import LLMGenerator
-from core.workflow.generator.types import WorkflowGenerateErrorCode, WorkflowGraphMode
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.wraps import model_validate
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import compact_generate_response, dump_response
-from libs.login import login_required
-from models import App
-from services.workflow_generator_service import WorkflowGeneratorService
-from services.workflow_service import WorkflowService
-
-
-class InstructionGeneratePayload(BaseModel):
-    flow_id: str = Field(..., description="Workflow/Flow ID")
-    node_id: str = Field(default="", description="Node ID for workflow context")
-    current: str = Field(default="", description="Current instruction text")
-    language: str = Field(default="javascript", description="Programming language (javascript/python)")
-    instruction: str = Field(..., description="Instruction for generation")
-    model_config_data: ModelConfig = Field(
-        ...,
-        alias="model_config",
-        description="Model configuration",
-    )
-    ideal_output: str = Field(default="", description="Expected ideal output")
+from machinery.context import RequestContext
+from runtime_contracts.instructions import (
+    InstructionGeneratePayload,
+    ModelConfig,
+    RuleCodeGeneratePayload,
+    RuleGeneratePayload,
+    RuleStructuredOutputPayload,
+)
+from runtime_contracts.workflow_generation import WorkflowGenerateErrorCode, WorkflowGraphMode
+from services.app.instructions import InstructionTargetMissingError, InvalidInstructionError, WorkflowOptions
 
 
 class InstructionTemplatePayload(BaseModel):
     type: str = Field(..., description="Instruction template type")
-
-
-# Upper bound for the generator's free-text inputs. Generous for prose (a
-# detailed instruction rarely passes 2k chars) while keeping the
-# planner+builder prompts well inside every mainstream context window.
-# Mirrored by the ``maxLength`` on the frontend generator textarea.
-_MAX_INSTRUCTION_LENGTH = 10_000
 
 
 class WorkflowGraphPosition(BaseModel):
@@ -280,6 +253,39 @@ register_response_schema_models(
 )
 
 
+@contextmanager
+def _model_errors() -> Generator[None]:
+    """Map provider failures before the HTTP response begins."""
+    try:
+        yield
+    except ProviderTokenNotInitError as ex:
+        raise ProviderNotInitializeError(ex.description) from ex
+    except QuotaExceededError as caught_error:
+        raise ProviderQuotaExceededError() from caught_error
+    except ModelCurrentlyNotSupportError as caught_error:
+        raise ProviderModelCurrentlyNotSupportError() from caught_error
+    except InvokeError as e:
+        raise CompletionRequestError(e.description) from e
+
+
+def _rejection(error: InvalidInstructionError) -> tuple[dict[str, Any], int]:
+    """Keep validation errors free of optional node metadata absent from the request."""
+    return {"error": str(error), "errors": [{"code": error.code, "detail": error.detail}]}, 400
+
+
+def _workflow_options(payload: WorkflowGeneratePayload) -> WorkflowOptions:
+    """Preserve graph extensions and exclude omitted fields when passing editor inputs to generation."""
+    return WorkflowOptions(
+        mode=payload.mode,
+        instruction=payload.instruction,
+        model_config=payload.model_config_data,
+        ideal_output=payload.ideal_output,
+        current_graph=payload.current_graph.model_dump(by_alias=True, exclude_none=True)
+        if payload.current_graph
+        else None,
+    )
+
+
 @console_ns.route("/rule-generate")
 class RuleGenerateApi(Resource):
     @error_responses(
@@ -297,23 +303,12 @@ class RuleGenerateApi(Resource):
         console_ns.models[RuleGenerateResponse.__name__],
     )
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(RuleGeneratePayload)
-    def post(self, req_data: RuleGeneratePayload, current_tenant_id: str):
-        try:
-            rules = LLMGenerator.generate_rule_config(tenant_id=current_tenant_id, args=req_data)
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-
+    def post(self, req_data: RuleGeneratePayload, context: RequestContext):
+        """Generate a prompt for the admitted workspace and validate its response fields."""
+        with _model_errors():
+            rules = application_services().instructions.rule(context, req_data)
         return dump_response(RuleGenerateResponse, rules)
 
 
@@ -330,27 +325,12 @@ class RuleCodeGenerateApi(Resource):
     @console_ns.expect(console_ns.models[RuleCodeGeneratePayload.__name__])
     @console_ns.response(200, "Code rules generated successfully", console_ns.models[GeneratorResponse.__name__])
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(RuleCodeGeneratePayload)
-    def post(self, req_data: RuleCodeGeneratePayload, current_tenant_id: str):
-        try:
-            code_result = LLMGenerator.generate_code(
-                tenant_id=current_tenant_id,
-                args=req_data,
-            )
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-
-        return code_result
+    def post(self, req_data: RuleCodeGeneratePayload, context: RequestContext):
+        """Return the generated rule or the Console provider error."""
+        with _model_errors():
+            return application_services().instructions.rule(context, req_data)
 
 
 @console_ns.route("/rule-structured-output-generate")
@@ -370,27 +350,12 @@ class RuleStructuredOutputGenerateApi(Resource):
         console_ns.models[StructuredOutputGenerateResponse.__name__],
     )
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(RuleStructuredOutputPayload)
-    def post(self, req_data: RuleStructuredOutputPayload, current_tenant_id: str):
-        try:
-            structured_output = LLMGenerator.generate_structured_output(
-                tenant_id=current_tenant_id,
-                args=req_data,
-            )
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-
-        return structured_output
+    def post(self, req_data: RuleStructuredOutputPayload, context: RequestContext):
+        """Return the generated rule or the Console provider error."""
+        with _model_errors():
+            return application_services().instructions.rule(context, req_data)
 
 
 @console_ns.route("/instruction-generate")
@@ -410,98 +375,15 @@ class InstructionGenerateApi(Resource):
         "Invalid request parameters or flow/workflow not found",
         console_ns.models[ErrorMessageResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @with_session(write=False)
+    @console_account_admission()
     @model_validate(InstructionGeneratePayload)
-    def post(self, req_data: InstructionGeneratePayload, session: Session, current_tenant_id: str):
-        providers: list[type[CodeNodeProvider]] = [Python3CodeProvider, JavascriptCodeProvider]
-        code_provider: type[CodeNodeProvider] | None = next(
-            (p for p in providers if p.is_accept_language(req_data.language)), None
-        )
-        code_template = code_provider.get_default_code() if code_provider else ""
-        try:
-            # Generate from nothing for a workflow node
-            if (req_data.current in (code_template, "")) and req_data.node_id != "":
-                app = session.scalar(
-                    select(App).where(App.id == req_data.flow_id, App.tenant_id == current_tenant_id).limit(1)
-                )
-                if not app:
-                    return {"error": f"app {req_data.flow_id} not found"}, 400
-                workflow = WorkflowService().get_draft_workflow(app_model=app, session=session)
-                if not workflow:
-                    return {"error": f"workflow {req_data.flow_id} not found"}, 400
-                nodes: Sequence = workflow.graph_dict["nodes"]
-                node = [node for node in nodes if node["id"] == req_data.node_id]
-                if len(node) == 0:
-                    return {"error": f"node {req_data.node_id} not found"}, 400
-                node_type = node[0]["data"]["type"]
-                match node_type:
-                    case "llm":
-                        return LLMGenerator.generate_rule_config(
-                            current_tenant_id,
-                            app_id=req_data.flow_id,
-                            args=RuleGeneratePayload(
-                                instruction=req_data.instruction,
-                                model_config=req_data.model_config_data,
-                                no_variable=True,
-                            ),
-                        )
-                    case "agent":
-                        return LLMGenerator.generate_rule_config(
-                            current_tenant_id,
-                            app_id=req_data.flow_id,
-                            args=RuleGeneratePayload(
-                                instruction=req_data.instruction,
-                                model_config=req_data.model_config_data,
-                                no_variable=True,
-                            ),
-                        )
-                    case "code":
-                        return LLMGenerator.generate_code(
-                            tenant_id=current_tenant_id,
-                            app_id=req_data.flow_id,
-                            args=RuleCodeGeneratePayload(
-                                instruction=req_data.instruction,
-                                model_config=req_data.model_config_data,
-                                code_language=req_data.language,
-                            ),
-                        )
-                    case _:
-                        return {"error": f"invalid node type: {node_type}"}
-            if req_data.node_id == "" and req_data.current != "":  # For legacy app without a workflow
-                return LLMGenerator.instruction_modify_legacy(
-                    tenant_id=current_tenant_id,
-                    flow_id=req_data.flow_id,
-                    current=req_data.current,
-                    instruction=req_data.instruction,
-                    model_config=req_data.model_config_data,
-                    ideal_output=req_data.ideal_output,
-                    session=session,
-                )
-            if req_data.node_id != "" and req_data.current != "":  # For workflow node
-                return LLMGenerator.instruction_modify_workflow(
-                    tenant_id=current_tenant_id,
-                    flow_id=req_data.flow_id,
-                    node_id=req_data.node_id,
-                    current=req_data.current,
-                    instruction=req_data.instruction,
-                    model_config=req_data.model_config_data,
-                    ideal_output=req_data.ideal_output,
-                    workflow_service=WorkflowService(),
-                    session=session,
-                )
-            return {"error": "incompatible parameters"}, 400
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
+    def post(self, req_data: InstructionGeneratePayload, context: RequestContext):
+        """Generate editor instructions and preserve target lookup errors as HTTP 400."""
+        with _model_errors():
+            try:
+                return application_services().instructions.instruction(context, req_data)
+            except InstructionTargetMissingError as exc:
+                return {"error": str(exc)}, 400
 
 
 @console_ns.route("/instruction-generate/template")
@@ -511,76 +393,11 @@ class InstructionGenerationTemplateApi(Resource):
     @console_ns.expect(console_ns.models[InstructionTemplatePayload.__name__])
     @console_ns.response(200, "Template retrieved successfully", console_ns.models[SimpleDataResponse.__name__])
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
+    @console_account_admission()
     @model_validate(InstructionTemplatePayload)
-    def post(self, req_data: InstructionTemplatePayload):
-        match req_data.type:
-            case "prompt":
-                from core.llm_generator.prompts import INSTRUCTION_GENERATE_TEMPLATE_PROMPT
-
-                return {"data": INSTRUCTION_GENERATE_TEMPLATE_PROMPT}
-            case "code":
-                from core.llm_generator.prompts import INSTRUCTION_GENERATE_TEMPLATE_CODE
-
-                return {"data": INSTRUCTION_GENERATE_TEMPLATE_CODE}
-            case _:
-                raise ValueError(f"Invalid type: {req_data.type}")
-
-
-def _instruction_text_guard(instruction: str) -> tuple[dict, int] | None:
-    """Reject an empty / oversized instruction with the shared error codes.
-
-    Separate from ``_workflow_instruction_guard`` because the improvement
-    endpoint carries no ``ideal_output`` field, and that guard's wording names
-    both. Rejecting here keeps a whitespace-only or pasted-document input from
-    spending an LLM round-trip.
-    """
-    if not instruction.strip():
-        return {
-            "error": "Instruction is required",
-            "errors": [{"code": WorkflowGenerateErrorCode.EMPTY_INSTRUCTION, "detail": "Instruction is required"}],
-        }, 400
-    if len(instruction) > _MAX_INSTRUCTION_LENGTH:
-        return {
-            "error": "Instruction is too long",
-            "errors": [
-                {
-                    "code": WorkflowGenerateErrorCode.INSTRUCTION_TOO_LONG,
-                    "detail": f"Instruction must be at most {_MAX_INSTRUCTION_LENGTH} characters",
-                }
-            ],
-        }, 400
-    return None
-
-
-def _workflow_instruction_guard(args: WorkflowGeneratePayload) -> tuple[dict, int] | None:
-    """Shared boundary guard for the workflow-generate endpoints.
-
-    Returns a ``(body, 400)`` tuple when the instruction is empty / whitespace
-    or either free-text field exceeds the cap, else ``None``. Pydantic only
-    validates the field is a str; a whitespace-only or pasted-document input
-    would otherwise waste a slow planner+builder roundtrip on a response the
-    validator rejects anyway. Both the blocking and streaming endpoints call
-    this so they reject identical inputs.
-    """
-    if not args.instruction.strip():
-        return {
-            "error": "Instruction is required",
-            "errors": [{"code": WorkflowGenerateErrorCode.EMPTY_INSTRUCTION, "detail": "Instruction is required"}],
-        }, 400
-    if len(args.instruction) > _MAX_INSTRUCTION_LENGTH or len(args.ideal_output) > _MAX_INSTRUCTION_LENGTH:
-        return {
-            "error": "Instruction is too long",
-            "errors": [
-                {
-                    "code": WorkflowGenerateErrorCode.INSTRUCTION_TOO_LONG,
-                    "detail": f"Instruction and ideal output must each be at most {_MAX_INSTRUCTION_LENGTH} characters",
-                }
-            ],
-        }, 400
-    return None
+    def post(self, req_data: InstructionTemplatePayload, context: RequestContext):
+        """Return the requested template to the admitted member."""
+        return {"data": application_services().instructions.template(req_data.type)}
 
 
 @console_ns.route("/workflow-generate")
@@ -609,38 +426,15 @@ class WorkflowGenerateApi(Resource):
     @console_ns.response(
         400, "Invalid request parameters", console_ns.models[WorkflowGenerateRejectedResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(WorkflowGeneratePayload)
-    def post(self, req_data: WorkflowGeneratePayload, current_tenant_id: str):
-        # Reject empty / over-length instructions at the boundary (shared with
-        # the streaming endpoint) before spending a planner+builder roundtrip.
-        guard = _workflow_instruction_guard(req_data)
-        if guard is not None:
-            return guard
-
-        try:
-            result = WorkflowGeneratorService.generate_workflow_graph(
-                tenant_id=current_tenant_id,
-                mode=req_data.mode,
-                instruction=req_data.instruction,
-                model_config=req_data.model_config_data,
-                ideal_output=req_data.ideal_output,
-                current_graph=req_data.current_graph.model_dump(by_alias=True, exclude_none=True)
-                if req_data.current_graph
-                else None,
-            )
-        except ProviderTokenNotInitError as ex:
-            raise ProviderNotInitializeError(ex.description) from ex
-        except QuotaExceededError as caught_error:
-            raise ProviderQuotaExceededError() from caught_error
-        except ModelCurrentlyNotSupportError as caught_error:
-            raise ProviderModelCurrentlyNotSupportError() from caught_error
-        except InvokeError as e:
-            raise CompletionRequestError(e.description) from e
-
+    def post(self, req_data: WorkflowGeneratePayload, context: RequestContext):
+        """Serialize a blocking result or return the editor's validation envelope."""
+        with _model_errors():
+            try:
+                result = application_services().instructions.workflow(context, _workflow_options(req_data))
+            except InvalidInstructionError as exc:
+                return _rejection(exc)
         return dump_response(WorkflowGenerateResponse, result)
 
 
@@ -663,17 +457,12 @@ class WorkflowInstructionSuggestionsApi(Resource):
         console_ns.models[WorkflowInstructionSuggestionsResponse.__name__],
     )
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(WorkflowInstructionSuggestionsPayload)
-    def post(self, req_data: WorkflowInstructionSuggestionsPayload, current_tenant_id: str):
-        suggestions = LLMGenerator.generate_workflow_instruction_suggestions(
-            tenant_id=current_tenant_id,
-            mode=req_data.mode,
-            language=req_data.language,
-            count=req_data.count,
+    def post(self, req_data: WorkflowInstructionSuggestionsPayload, context: RequestContext):
+        """An empty suggestions list is a valid response."""
+        suggestions = application_services().instructions.suggestions(
+            context, mode=req_data.mode, language=req_data.language, count=req_data.count
         )
         return dump_response(WorkflowInstructionSuggestionsResponse, {"suggestions": suggestions})
 
@@ -698,27 +487,17 @@ class WorkflowInstructionImproveApi(Resource):
         console_ns.models[WorkflowInstructionImproveResponse.__name__],
     )
     @console_ns.response(400, "Invalid request parameters")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(WorkflowInstructionImprovePayload)
-    def post(self, req_data: WorkflowInstructionImprovePayload, current_tenant_id: str):
-        guard = _instruction_text_guard(req_data.instruction)
-        if guard is not None:
-            return guard
-
-        original = req_data.instruction.strip()
-        improved = LLMGenerator.improve_workflow_instruction(
-            tenant_id=current_tenant_id,
-            instruction=original,
-            mode=req_data.mode,
-            language=req_data.language,
-        )
-        return dump_response(
-            WorkflowInstructionImproveResponse,
-            {"instruction": improved or original, "changed": bool(improved)},
-        )
+    def post(self, req_data: WorkflowInstructionImprovePayload, context: RequestContext):
+        """Serialize the model rewrite or its unchanged fallback, preserving validation failures."""
+        try:
+            instruction, changed = application_services().instructions.improve(
+                context, instruction=req_data.instruction, mode=req_data.mode, language=req_data.language
+            )
+        except InvalidInstructionError as exc:
+            return _rejection(exc)
+        return dump_response(WorkflowInstructionImproveResponse, {"instruction": instruction, "changed": changed})
 
 
 @console_ns.route("/workflow-generate/stream")
@@ -744,32 +523,19 @@ class WorkflowGenerateStreamApi(Resource):
     @console_ns.response(
         400, "Invalid request parameters", console_ns.models[WorkflowGenerateRejectedResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(WorkflowGeneratePayload)
-    def post(self, req_data: WorkflowGeneratePayload, current_tenant_id: str):
-        # Same boundary guards as the blocking endpoint — return a normal 400
-        # JSON for these BEFORE opening the stream.
-        guard = _workflow_instruction_guard(req_data)
-        if guard is not None:
-            return guard
+    def post(self, req_data: WorkflowGeneratePayload, context: RequestContext):
+        """Reject invalid input before SSE, then serialize the plan, result or terminal provider failure."""
+        try:
+            events = application_services().instructions.workflow_stream(context, _workflow_options(req_data))
+        except InvalidInstructionError as exc:
+            return _rejection(exc)
 
         def generate() -> Generator[str]:
+            """Frame each event once and release the planner on disconnect or serialization failure."""
             try:
-                for event_name, payload in WorkflowGeneratorService.generate_workflow_graph_stream(
-                    tenant_id=current_tenant_id,
-                    mode=req_data.mode,
-                    instruction=req_data.instruction,
-                    model_config=req_data.model_config_data,
-                    ideal_output=req_data.ideal_output,
-                    current_graph=(
-                        req_data.current_graph.model_dump(by_alias=True, exclude_none=True)
-                        if req_data.current_graph
-                        else None
-                    ),
-                ):
+                for event_name, payload in events:
                     body = {"event": event_name, **payload}
                     if event_name == "plan":
                         plan_event = WorkflowGeneratePlanEventResponse.model_validate(body)
@@ -792,5 +558,9 @@ class WorkflowGenerateStreamApi(Resource):
                 }
                 error_event = WorkflowGenerateResultEventResponse.model_validate(error_body)
                 yield f"data: {json.dumps(error_event.model_dump(mode='json'))}\n\n"
+
+            finally:
+                if hasattr(events, "close"):
+                    events.close()
 
         return compact_generate_response(generate())

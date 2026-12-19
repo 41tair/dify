@@ -4,11 +4,11 @@ from collections.abc import Mapping
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from adapters.generation_session import run_generation
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from runtime_contracts.generation import GenerationResponse, InvokeFrom
-from services.app_generate_service import AppGenerateService
 from services.conversation_service import ConversationService
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 

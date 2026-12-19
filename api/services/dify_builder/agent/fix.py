@@ -11,11 +11,6 @@ from collections.abc import Callable
 from typing import Any
 
 from core.model_manager import ModelInstance
-from core.workflow.generator.prompts.builder_prompts import (
-    CODE_FAILURE_POLICY_RULES,
-    TOOL_OUTPUT_SEMANTICS_RULES,
-    TOOL_PARAMETER_SEMANTICS_RULES,
-)
 from domain.dify_builder.models import (
     ChecklistError,
     Diagnosis,
@@ -40,6 +35,11 @@ from services.dify_builder.agent import graph_prompt, llm
 from services.dify_builder.application.cognition_policy import CognitionPolicyDeniedError
 from services.dify_builder.cognition_model_gateway import PolicyModelInstance
 from services.dify_builder.repair_gate import NO_REPAIR_REASON
+from services.workflow_generation.prompts.builder_prompts import (
+    CODE_FAILURE_POLICY_RULES,
+    TOOL_OUTPUT_SEMANTICS_RULES,
+    TOOL_PARAMETER_SEMANTICS_RULES,
+)
 
 _SEVERITIES = {"low", "medium", "high"}
 

@@ -16,7 +16,7 @@ from core.tools.mcp_tool.provider import MCPToolProviderController
 from models.tools import MCPToolProvider
 
 if TYPE_CHECKING:
-    from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+    from adapters.tools.tool_catalogue import ToolCatalogueEntry
 
 logger = logging.getLogger(__name__)
 

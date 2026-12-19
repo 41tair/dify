@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from inspect import unwrap
-from unittest.mock import create_autospec
 from uuid import uuid4
 
 import pytest
@@ -11,9 +10,9 @@ from flask.typing import ResponseReturnValue
 from flask_restx import Resource
 from sqlalchemy.orm import Session
 
+from adapters.app import model_selection as model_config_manager_module
 from adapters.model_catalog.models import ProviderConfigurations
 from controllers.console.app import completion as completion_module
-from core.app.app_config.easy_ui_based_app.model_config import manager as model_config_manager_module
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums import DeploymentEdition
@@ -22,10 +21,10 @@ from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from libs.external_api import ExternalApi
+from machinery.context import AppRequestContext, RequestContext
+from models.account import TenantAccountJoin, TenantAccountRole
 from models.model import AppMode, AppModelConfig
-from services.app_generate_service import AppGenerateService
-from tests.helpers.unit.model_factories import make_account, make_app
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 _TENANT_ID = "tenant-1"
 _PROVIDER_ID = "langgenius/openai/openai"
@@ -79,6 +78,7 @@ def _install_model_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
     sqlite_session: Session,
+    application_service_graph: ApplicationServices,
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
 ) -> None:
@@ -101,7 +101,15 @@ def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
         max_active_requests=0,
         created_by=account.id,
     )
-    sqlite_session.add_all([stored_config, app_model])
+    sqlite_session.add_all(
+        [
+            stored_config,
+            app_model,
+            account,
+            make_tenant(),
+            TenantAccountJoin(tenant_id=_TENANT_ID, account_id=account.id, role=TenantAccountRole.EDITOR),
+        ]
+    )
     sqlite_session.commit()
 
     class ChatMessageHttpResource(Resource):
@@ -109,14 +117,14 @@ def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
             # Admission is supplied by this harness; parsing, generation validation,
             # and HTTP error translation remain the real production path.
             return unwrap(completion_module.ChatMessageApi.post)(
-                completion_module.ChatMessageApi(), sqlite_session, account, app_model
+                completion_module.ChatMessageApi(),
+                RequestContext("req", None, account.id, _TENANT_ID),
+                AppRequestContext(tenant_id=_TENANT_ID, app_id=app_id),
             )
 
     http_app = Flask(__name__)
     http_app.config.update(TESTING=True)
-    services = create_autospec(ApplicationServices, instance=True)
-    services.app_generation = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
-    http_app.extensions["application_services"] = services
+    http_app.extensions["application_services"] = application_service_graph
     ExternalApi(http_app).add_resource(ChatMessageHttpResource, "/chat-messages")
 
     response = http_app.test_client().post(
@@ -146,3 +154,25 @@ def test_chat_message_rejects_empty_agent_tool_as_invalid_param(
         "message": "Each item in agent_mode.tools must be a non-empty object",
         "status": 400,
     }
+
+
+@pytest.mark.parametrize("consumed", [1, 2, 3])
+def test_agent_disconnect_closes_execution_during_and_after_preflight(consumed: int) -> None:
+    """Closing the client during the replayed ping or a later chunk must release the source exactly once."""
+    closed = []
+
+    def source() -> Generator[str]:
+        try:
+            yield "event: ping\n\n"
+            yield 'data: {"event":"message"}\n\n'
+            yield 'data: {"event":"message_end"}\n\n'
+        finally:
+            closed.append(True)
+
+    execution = source()
+    output = completion_module._raise_agent_stream_error_before_response(execution)
+    assert isinstance(output, Generator)
+    for _ in range(consumed):
+        next(output)
+    output.close()
+    assert closed == [True]

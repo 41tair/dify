@@ -319,7 +319,7 @@ class TestChatAppGenerator:
 
         with (
             flask_app.app_context(),
-            patch("core.app.apps.chat.app_generator.validate_model_config", return_value=override_config),
+            patch("adapters.app.debug_config.validate_model_config", return_value=override_config),
             patch("core.app.apps.chat.app_generator.ModelConfigConverter.convert", return_value=model_config),
             patch("core.app.apps.chat.app_generator.MessageBasedAppQueueManager", DummyQueueManager),
             patch(

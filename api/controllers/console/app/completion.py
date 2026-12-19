@@ -9,17 +9,17 @@ from uuid import UUID
 from flask import Response, request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
-import services
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.trace_headers import get_external_trace_id
 from controllers.console import console_ns
+from controllers.console.app.admission import console_app_admission
 from controllers.console.app.error import (
     AgentPreviewUnavailableError,
+    AppNotFoundError,
     AppUnavailableError,
     CompletionRequestError,
     ConversationCompletedError,
@@ -27,17 +27,10 @@ from controllers.console.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
-    account_initialization_required,
-    edit_permission_required,
     model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_user,
-    with_current_user_id,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from domain.model_runtime.errors import (
@@ -45,27 +38,26 @@ from domain.model_runtime.errors import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from enums.account import TenantAccountRole
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import uuid_value
-from libs.login import login_required
-from machinery.context import RequestContext
-from models import Account
-from models.account import TenantAccountRole
-from models.agent import AgentConfigDraftType
-from models.model import App, AppMode
-from runtime_contracts.generation import InvokeFrom
+from machinery.context import AppRequestContext, RequestContext
 from services.agent.agent_app_contracts import AgentAppNotFoundError
-from services.agent.console_runtime import (
+from services.agent.errors import AgentNotFoundError
+from services.app.console_generation import (
+    CHAT_MODES,
+    COMPLETION_MODES,
     AgentConsoleBlockingUnsupportedError,
     AgentConsoleConversationMissingError,
     AgentConsolePreviewDisabledError,
 )
-from services.agent.errors import AgentNotFoundError
-from services.app_task_service import AppTaskService
+from services.errors import app_model_config, conversation
+from services.errors.app import ConsoleAppNotFoundError
 from services.errors.llm import InvokeRateLimitError
 
 logger = logging.getLogger(__name__)
@@ -129,28 +121,12 @@ def _is_explicit_blocking_request(raw_payload: object, payload: ChatMessagePaylo
     return isinstance(raw_payload, dict) and "response_mode" in raw_payload and payload.response_mode == "blocking"
 
 
-_BUILD_CHAT_FINALIZATION_QUERY = """Finalize this Build chat configuration for the agent.
-
-This step is only for persisting Agent config changes discovered in the current Build chat. Do not install packages,
-edit workspace files, run validation or debugging commands, make exploratory checks, or perform other work.
-
-Use only the current Build chat message history to identify changes that need to be persisted. Do not inspect, test, or
-validate old config unless the message history already shows that the old config is invalid.
-
-Only update the build-draft config note when the current Build chat contains durable context that later runs need.
-Write the config note in the language used by the message history.
-Do not create, update, delete, inspect, or fill gaps in other Agent config resources, including config files, config
-skills, config env, tools, models, knowledge, or prompt settings.
-
-When updating the config note with the Agent config CLI usage provided in the runtime prompt, record only durable
-context needed by later runs, such as:
-
-- what you installed or configured outside the workspace for this agent,
-- where those external updates live, including CLI tools, packages, and persistent $HOME paths,
-- how the agent should use it in later runs,
-- any setup, authentication, or user action still required.
-
-After config persistence completes, respond FINISHED."""
+def _chat_arguments(payload: ChatMessagePayload) -> dict[str, Any]:
+    """Preserve aliases, omit nulls and propagate a valid external trace for chat routes."""
+    args = payload.model_dump(exclude_none=True, by_alias=True)
+    if trace_id := get_external_trace_id(request):
+        args["external_trace_id"] = trace_id
+    return args
 
 
 register_schema_models(console_ns, CompletionMessagePayload, ChatMessagePayload)
@@ -174,37 +150,27 @@ class CompletionMessageApi(Resource):
     @console_ns.response(200, "Completion generated successfully")
     @console_ns.response(400, "Invalid request parameters")
     @console_ns.response(404, "App not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @with_session
-    @get_app_model(mode=AppMode.COMPLETION)
+    @console_account_admission(rbac_checks=[RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())])
+    @console_app_admission(modes=COMPLETION_MODES)
     @model_validate(CompletionMessagePayload)
-    def post(self, req_data: CompletionMessagePayload, session: Session, current_user: Account, app_model: App):
+    def post(self, req_data: CompletionMessagePayload, context: RequestContext, app: AppRequestContext):
+        """Dispatch after App admission and preserve completion-specific error translation."""
         args = req_data.model_dump(exclude_none=True, by_alias=True)
-
-        streaming = req_data.response_mode != "blocking"
-        args["auto_generate_name"] = False
-
         try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=current_user,
-                args=args,
-                invoke_from=InvokeFrom.DEBUGGER,
-                streaming=streaming,
+            response = (
+                application_services()
+                .console_generation.generate(context, app, args=args, modes=COMPLETION_MODES, blocking_requested=False)
+                .output
             )
-
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
+        except conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except ProviderTokenNotInitError as ex:
@@ -224,25 +190,18 @@ class CompletionMessageApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/completion-messages/<string:task_id>/stop")
 class CompletionMessageStopApi(Resource):
+    @error_responses(AppNotFoundError)
     @console_ns.doc("stop_completion_message")
     @console_ns.doc(description="Stop a running completion message generation")
     @console_ns.doc(params={"app_id": "Application ID", "task_id": "Task ID to stop"})
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user_id
-    @get_app_model(mode=AppMode.COMPLETION)
-    def post(self, current_user_id: str, app_model: App, task_id: str):
-        AppTaskService.stop_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            invoke_from=InvokeFrom.DEBUGGER,
-            user_id=current_user_id,
-            app_mode=AppMode.value_of(app_model.mode),
-        )
-
+    @console_account_admission()
+    def post(self, context: RequestContext, app_id: UUID, task_id: str):
+        """Acknowledge the stop signal only after checking visibility and the permitted App modes."""
+        try:
+            application_services().console_generation.stop_app(context, str(app_id), task_id, modes=COMPLETION_MODES)
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
@@ -265,16 +224,28 @@ class ChatMessageApi(Resource):
     @console_ns.response(200, "Chat message generated successfully")
     @console_ns.response(400, "Invalid request parameters")
     @console_ns.response(404, "App or conversation not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @with_current_user
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @with_session
-    @get_app_model(mode=[AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.AGENT])
-    def post(self, session: Session, current_user: Account, app_model: App):
-        return _create_chat_message(session=session, current_user=current_user, app_model=app_model)
+    @console_account_admission(
+        allowed_roles=_AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())]
+    )
+    @console_app_admission(modes=CHAT_MODES)
+    def post(self, context: RequestContext, app: AppRequestContext):
+        """Parse chat after App admission and surface immediate Agent stream errors before HTTP 200."""
+        raw = console_ns.payload or {}
+        payload = ChatMessagePayload.model_validate(raw)
+        args = _chat_arguments(payload)
+        with _chat_generation_errors():
+            result = application_services().console_generation.generate(
+                context,
+                app,
+                args=args,
+                modes=CHAT_MODES,
+                blocking_requested=_is_explicit_blocking_request(raw, payload),
+            )
+        output = (
+            _raise_agent_stream_error_before_response(result.output) if result.preflight_agent_stream else result.output
+        )
+        # response-contract:ignore compact_generate_response
+        return helper.compact_generate_response(output)
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages")
@@ -303,20 +274,12 @@ class AgentChatMessageApi(Resource):
         """Start the admitted Agent's debug conversation and preflight its stream before responding."""
         raw = console_ns.payload or {}
         payload = ChatMessagePayload.model_validate(raw)
-        if _is_explicit_blocking_request(raw, payload):
-            raise BadRequest("Agent App only supports streaming response mode.")
-        args = payload.model_dump(exclude_none=True, by_alias=True)
-        args.update(response_mode="streaming", auto_generate_name=False)
-        trace_id = get_external_trace_id(request)
-        if trace_id:
-            args["external_trace_id"] = trace_id
         with _chat_generation_errors():
-            stream = application_services().agent_apps.runtime.generate_chat(
+            stream = application_services().console_generation.agent_chat(
                 context,
                 str(agent_id),
-                args=args,
-                draft_type=AgentConfigDraftType(payload.draft_type),
-                conversation_id=payload.conversation_id,
+                args=_chat_arguments(payload),
+                blocking_requested=_is_explicit_blocking_request(raw, payload),
             )
         # response-contract:ignore compact_generate_response
         return helper.compact_generate_response(_raise_agent_stream_error_before_response(stream))
@@ -344,19 +307,9 @@ class AgentBuildChatFinalizeApi(Resource):
     )
     def post(self, context: RequestContext, agent_id: UUID) -> tuple[dict[str, str], HTTPStatus]:
         """Drain the admitted account's Build turn to the first message-end event."""
-        args: dict[str, Any] = {
-            "query": _BUILD_CHAT_FINALIZATION_QUERY,
-            "inputs": {},
-            "response_mode": "streaming",
-            "draft_type": "debug_build",
-            "auto_generate_name": False,
-        }
-        trace_id = get_external_trace_id(request)
-        if trace_id:
-            args["external_trace_id"] = trace_id
         with _chat_generation_errors():
-            stream = application_services().agent_apps.runtime.generate_chat(
-                context, str(agent_id), args=args, draft_type=AgentConfigDraftType.DEBUG_BUILD, conversation_id=None
+            stream = application_services().console_generation.finalize(
+                context, str(agent_id), get_external_trace_id(request)
             )
         if isinstance(stream, Mapping):
             raise CompletionRequestError("Build chat finalization did not complete.")
@@ -366,17 +319,21 @@ class AgentBuildChatFinalizeApi(Resource):
 
 @console_ns.route("/apps/<uuid:app_id>/chat-messages/<string:task_id>/stop")
 class ChatMessageStopApi(Resource):
+    @error_responses(AppNotFoundError)
     @console_ns.doc("stop_chat_message")
     @console_ns.doc(description="Stop a running chat message generation")
     @console_ns.doc(params={"app_id": "Application ID", "task_id": "Task ID to stop"})
     @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user_id
-    @get_app_model(mode=[AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT])
-    def post(self, current_user_id: str, app_model: App, task_id: str):
-        return _stop_chat_message(current_user_id=current_user_id, app_model=app_model, task_id=task_id)
+    @console_account_admission()
+    def post(self, context: RequestContext, app_id: UUID, task_id: str):
+        """Acknowledge the stop signal only after checking visibility and the permitted App modes."""
+        try:
+            application_services().console_generation.stop_app(
+                context, str(app_id), task_id, modes=(*CHAT_MODES, AppMode.ADVANCED_CHAT)
+            )
+        except ConsoleAppNotFoundError as exc:
+            raise AppNotFoundError(str(exc)) from exc
+        return SimpleResultResponse(result="success").model_dump(mode="json"), 200
 
 
 @console_ns.route("/agent/<uuid:agent_id>/chat-messages/<string:task_id>/stop")
@@ -390,45 +347,10 @@ class AgentChatMessageStopApi(Resource):
     def post(self, context: RequestContext, agent_id: UUID, task_id: str) -> tuple[dict[str, str], HTTPStatus]:
         """Stop a task owned by the admitted account after resolving the Agent's runtime App."""
         try:
-            application_services().agent_apps.access.resolve_runtime_app_id(context, str(agent_id))
+            application_services().console_generation.stop_agent(context, str(agent_id), task_id)
         except AgentAppNotFoundError as exc:
             raise AgentNotFoundError from exc
-        application_services().app_tasks.stop_task(task_id, InvokeFrom.DEBUGGER, context.account_id)
         return {"result": "success"}, HTTPStatus.OK
-
-
-def _create_chat_message(*, session: Session, current_user: Account, app_model: App):
-    """Generate debug chat for an admitted App; Agent generation always streams."""
-    raw_payload = console_ns.payload or {}
-    args_model = ChatMessagePayload.model_validate(raw_payload)
-    args = args_model.model_dump(exclude_none=True, by_alias=True)
-    args["auto_generate_name"] = False
-
-    external_trace_id = get_external_trace_id(request)
-    if external_trace_id:
-        args["external_trace_id"] = external_trace_id
-
-    if AppMode.value_of(app_model.mode) == AppMode.AGENT:
-        args["response_mode"] = "streaming"
-        with _chat_generation_errors():
-            stream = application_services().agent_apps.runtime.generate_chat_for_app(
-                session=session,
-                app_model=app_model,
-                user=current_user,
-                args=args,
-                draft_type=AgentConfigDraftType(args_model.draft_type),
-                conversation_id=args_model.conversation_id,
-                blocking_requested=_is_explicit_blocking_request(raw_payload, args_model),
-            )
-        return helper.compact_generate_response(_raise_agent_stream_error_before_response(stream))
-
-    return _generate_chat_message_response(
-        session=session,
-        current_user=current_user,
-        app_model=app_model,
-        args=args,
-        streaming=args_model.response_mode != "blocking",
-    )
 
 
 def _drain_streaming_generate_response(response: Iterable[str]) -> None:
@@ -441,32 +363,13 @@ def _drain_streaming_generate_response(response: Iterable[str]) -> None:
     """
     try:
         for chunk in response:
-            for raw_event in chunk.split("\n\n"):
-                if not raw_event.strip():
-                    continue
-
-                event_name: str | None = None
-                data_lines: list[str] = []
-                for line in raw_event.splitlines():
-                    if line.startswith("event: "):
-                        event_name = line.removeprefix("event: ").strip()
-                    elif line.startswith("data: "):
-                        data_lines.append(line.removeprefix("data: "))
-
-                if not data_lines:
-                    if event_name == "ping":
-                        continue
-                    continue
-
-                payload = json.loads("\n".join(data_lines))
-                if not isinstance(payload, dict):
-                    continue
-
-                payload_event = payload.get("event")
-                if payload_event == "message_end":
-                    return
-                if payload_event == "error":
-                    raise CompletionRequestError(str(payload.get("message") or "Build chat finalization failed."))
+            for data in _sse_data(chunk):
+                payload = json.loads(data)
+                if isinstance(payload, dict):
+                    if payload.get("event") == "message_end":
+                        return
+                    if payload.get("event") == "error":
+                        raise CompletionRequestError(str(payload.get("message") or "Build chat finalization failed."))
     finally:
         if isinstance(response, _ClosableStream):
             response.close()
@@ -474,41 +377,24 @@ def _drain_streaming_generate_response(response: Iterable[str]) -> None:
     raise CompletionRequestError("Build chat finalization did not complete.")
 
 
-def _generate_chat_message(
-    *,
-    session: Session,
-    current_user: Account,
-    app_model: App,
-    args: dict[str, Any],
-    streaming: bool,
-):
-    with _chat_generation_errors():
-        return application_services().app_generation.generate(
-            session=session,
-            app_model=app_model,
-            user=current_user,
-            args=args,
-            invoke_from=InvokeFrom.DEBUGGER,
-            streaming=streaming,
-        )
-
-
 @contextmanager
 def _chat_generation_errors() -> Generator[None]:
     """Translate the existing generation errors before an HTTP stream has started."""
     try:
         yield
+    except ConsoleAppNotFoundError as exc:
+        raise AppNotFoundError(str(exc)) from exc
     except AgentConsoleConversationMissingError as exc:
         raise AgentChatConversationNotFoundError from exc
     except AgentConsolePreviewDisabledError as exc:
         raise AgentPreviewUnavailableError from exc
     except AgentConsoleBlockingUnsupportedError as exc:
         raise BadRequest("Agent App only supports streaming response mode.") from exc
-    except services.errors.conversation.ConversationNotExistsError as caught_error:
+    except conversation.ConversationNotExistsError as caught_error:
         raise NotFound("Conversation Not Exists.") from caught_error
-    except services.errors.conversation.ConversationCompletedError as caught_error:
+    except conversation.ConversationCompletedError as caught_error:
         raise ConversationCompletedError() from caught_error
-    except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+    except app_model_config.AppModelConfigBrokenError as caught_error:
         logger.exception("App model config broken.")
         raise AppUnavailableError() from caught_error
     except ProviderTokenNotInitError as ex:
@@ -534,37 +420,6 @@ def _chat_generation_errors() -> Generator[None]:
         raise InternalServerError() from e
 
 
-def _generate_chat_message_response(
-    *,
-    session: Session,
-    current_user: Account,
-    app_model: App,
-    args: dict[str, Any],
-    streaming: bool,
-):
-    response = _generate_chat_message(
-        session=session,
-        current_user=current_user,
-        app_model=app_model,
-        args=args,
-        streaming=streaming,
-    )
-    return helper.compact_generate_response(response)
-
-
-def _stop_chat_message(*, current_user_id: str, app_model: App, task_id: str):
-    AppTaskService.stop_task(
-        tenant_id=app_model.tenant_id,
-        app_id=app_model.id,
-        task_id=task_id,
-        invoke_from=InvokeFrom.DEBUGGER,
-        user_id=current_user_id,
-        app_mode=AppMode.value_of(app_model.mode),
-    )
-
-    return SimpleResultResponse(result="success").model_dump(mode="json"), 200
-
-
 def _raise_agent_stream_error_before_response(response):
     """Surface immediate Agent App stream errors as HTTP errors before SSE starts.
 
@@ -579,51 +434,49 @@ def _raise_agent_stream_error_before_response(response):
 
     buffered: list[str] = []
     iterator = iter(response)
-    while True:
-        try:
-            chunk = next(iterator)
-        except StopIteration:
-            return iter(buffered)
-
-        if not isinstance(chunk, str):
-            return _prepend_stream_chunks(buffered, chunk, iterator)
-
-        if _is_sse_ping(chunk):
-            buffered.append(chunk)
-            continue
-
-        error_payload = _extract_sse_error_payload(chunk)
-        if error_payload is not None:
-            if isinstance(response, _ClosableStream):
-                response.close()
-            message = error_payload.get("message")
-            raise CompletionRequestError(str(message or "Agent App chat failed."))
-
-        return _prepend_stream_chunks(buffered, chunk, iterator)
+    try:
+        for chunk in iterator:
+            if isinstance(chunk, str) and chunk.strip() == "event: ping":
+                buffered.append(chunk)
+            else:
+                error = _extract_sse_error_payload(chunk) if isinstance(chunk, str) else None
+                if error is not None:
+                    raise CompletionRequestError(str(error.get("message") or "Agent App chat failed."))
+                return _prepend_stream_chunks(buffered, chunk, iterator)
+    except Exception:
+        if isinstance(response, _ClosableStream):
+            response.close()
+        raise
+    return iter(buffered)
 
 
 def _prepend_stream_chunks(buffered: list[Any], first: Any, iterator: Iterator[Any]) -> Generator[Any]:
-    yield from buffered
-    yield first
+    """Replay preflight frames and close the execution even if the client disconnects during a buffered ping."""
+    try:
+        yield from buffered
+        yield first
+    except GeneratorExit:
+        if isinstance(iterator, _ClosableStream):
+            iterator.close()
+        raise
     yield from iterator
 
 
-def _is_sse_ping(chunk: str) -> bool:
-    return chunk.strip() == "event: ping"
+def _sse_data(chunk: str) -> Iterator[str]:
+    """Yield event data, including multiline payloads. Ignore ping frames without data."""
+    for raw_event in chunk.split("\n\n"):
+        lines = [line.removeprefix("data: ") for line in raw_event.splitlines() if line.startswith("data: ")]
+        if lines:
+            yield "\n".join(lines)
 
 
 def _extract_sse_error_payload(chunk: str) -> dict[str, Any] | None:
-    for raw_event in chunk.split("\n\n"):
-        data_lines: list[str] = []
-        for line in raw_event.splitlines():
-            if line.startswith("data: "):
-                data_lines.append(line.removeprefix("data: "))
-        if not data_lines:
-            continue
+    """Only a parsed error frame changes the initial HTTP status."""
+    for data in _sse_data(chunk):
         try:
-            payload = json.loads("\n".join(data_lines))
+            payload = json.loads(data)
         except json.JSONDecodeError:
-            continue
+            payload = None
         if isinstance(payload, dict) and payload.get("event") == "error":
             return payload
     return None

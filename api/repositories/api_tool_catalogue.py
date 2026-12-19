@@ -18,7 +18,7 @@ from models.tools import ApiToolProvider
 from services.tools.api_bundle import ApiToolBundle
 
 if TYPE_CHECKING:
-    from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+    from adapters.tools.tool_catalogue import ToolCatalogueEntry
 
 logger = logging.getLogger(__name__)
 

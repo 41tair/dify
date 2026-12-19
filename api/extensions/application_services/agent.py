@@ -54,7 +54,6 @@ from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.config_assets_store import AgentConfigFileReader
 from services.agent.config_service import AgentConfigService
 from services.agent.config_skill_normalize_service import ConfigSkillNormalizeService
-from services.agent.console_runtime import AgentConsoleRuntime
 from services.agent.difyctl_pat_service import AgentDifyctlPatService, PersonalAccessTokenIssuer
 from services.agent.file_request_service import AgentFileRequestService
 from services.agent.invite_options import AgentInviteOptionsService
@@ -86,7 +85,6 @@ from services.app.console_gateway import (
     notify_app_created,
     notify_app_deleted,
 )
-from services.app_generate_service import AppGenerateService
 from services.app_service import AppService
 from services.enterprise.rbac_service import RBACService
 from services.entities.app_entities import AppEvent
@@ -124,7 +122,6 @@ class AgentAppServices:
     composer: AgentAppComposer
     config_assets: AgentConfigService
     knowledge: AgentKnowledgeGateway
-    runtime: AgentConsoleRuntime
 
 
 def _can_restore_version(
@@ -244,7 +241,6 @@ def build_agent_app_services(
     rbac_members: MemberService,
     roster: AgentInviteOptionsStore,
     apps: AgentAppRepository,
-    app_generation: AppGenerateService,
     config_files: AgentConfigFileReader,
     workspace_skills: WorkspaceSkillReader,
 ) -> AgentAppServices:
@@ -284,12 +280,6 @@ def build_agent_app_services(
             inherit_webapp_access=inherit_agent_webapp_access,
         ),
         features=AgentAppFeatureConfigService(features=apps, validator=AgentAppFeatureValidator()),
-        runtime=AgentConsoleRuntime(
-            session_factory=database_client,
-            preview_enabled=FeatureService.is_agent_preview_enabled,
-            generate=app_generation.generate,
-            collect_resources=enqueue_agent_resource_collection,
-        ),
         config_assets=AgentConfigService(
             storage=storage,
             signer=AgentConfigFileSigner(files_url=dify_config.FILES_URL),

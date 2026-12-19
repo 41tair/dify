@@ -105,8 +105,8 @@ def test_agent_contract_reaches_planning_without_private_soul_values(
     """An eligible real SQL projection must survive both planning consumers intact."""
     import json
 
-    from core.app.app_config.entities import ModelConfig
     from models.agent_config_entities import WorkflowNodeJobConfig
+    from runtime_contracts.instructions import ModelConfig
     from services.dify_builder.agent import build, resources
     from services.dify_builder.agent_binding import native_node_data
     from services.dify_builder.agent_catalog import project_published_agent

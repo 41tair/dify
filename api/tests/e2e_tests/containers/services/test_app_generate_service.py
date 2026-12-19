@@ -8,6 +8,7 @@ from faker import Faker
 from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import Session
 
+from adapters.app.generation import AppGenerateService
 from enums import DeploymentEdition
 from enums.app import AppMode
 from models import App
@@ -16,7 +17,6 @@ from models.model import EndUser
 from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
 from runtime_contracts.generation import InvokeFrom
-from services.app_generate_service import AppGenerateService
 from services.billing_client import billing
 from services.errors.app import WorkflowIdFormatError, WorkflowNotFoundError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -36,22 +36,18 @@ class TestAppGenerateService:
         """Mock setup for external service dependencies."""
         with (
             patch("services.billing_service.BillingService", autospec=True) as mock_billing_service,
-            patch("services.app_generate_service.WorkflowService", autospec=True) as mock_workflow_service,
-            patch("services.app_generate_service.RateLimit", autospec=True) as mock_rate_limit,
-            patch("services.app_generate_service.CompletionAppGenerator", autospec=True) as mock_completion_generator,
-            patch("services.app_generate_service.ChatAppGenerator", autospec=True) as mock_chat_generator,
-            patch("services.app_generate_service.AgentChatAppGenerator", autospec=True) as mock_agent_chat_generator,
-            patch(
-                "services.app_generate_service.AdvancedChatAppGenerator", autospec=True
-            ) as mock_advanced_chat_generator,
-            patch("services.app_generate_service.WorkflowAppGenerator", autospec=True) as mock_workflow_generator,
-            patch(
-                "services.app_generate_service.MessageBasedAppGenerator", autospec=True
-            ) as mock_message_based_generator,
+            patch("adapters.app.generation.WorkflowService", autospec=True) as mock_workflow_service,
+            patch("adapters.app.generation.RateLimit", autospec=True) as mock_rate_limit,
+            patch("adapters.app.generation.CompletionAppGenerator", autospec=True) as mock_completion_generator,
+            patch("adapters.app.generation.ChatAppGenerator", autospec=True) as mock_chat_generator,
+            patch("adapters.app.generation.AgentChatAppGenerator", autospec=True) as mock_agent_chat_generator,
+            patch("adapters.app.generation.AdvancedChatAppGenerator", autospec=True) as mock_advanced_chat_generator,
+            patch("adapters.app.generation.WorkflowAppGenerator", autospec=True) as mock_workflow_generator,
+            patch("adapters.app.generation.MessageBasedAppGenerator", autospec=True) as mock_message_based_generator,
             patch(
                 "services.account.login_adapters.SystemFeatureService", autospec=True
             ) as mock_account_feature_service,
-            patch("services.app_generate_service.dify_config") as mock_dify_config,
+            patch("adapters.app.generation.dify_config") as mock_dify_config,
             patch("services.quota_service.dify_config") as mock_quota_dify_config,
             patch("configs.dify_config") as mock_global_dify_config,
         ):
@@ -1116,7 +1112,7 @@ class TestAppGenerateService:
         }
 
         # Execute the method under test
-        with patch("services.app_generate_service.AppExecutionParams", autospec=True) as mock_exec_params:
+        with patch("adapters.app.generation.AppExecutionParams", autospec=True) as mock_exec_params:
             mock_payload = MagicMock()
             mock_payload.workflow_run_id = fake.uuid4()
             mock_payload.model_dump_json.return_value = "{}"

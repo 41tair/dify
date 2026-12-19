@@ -14,6 +14,7 @@ from flask_restx import Namespace, Resource
 from sqlalchemy import Engine, delete, event, select, text
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from controllers.service_api import bp as service_api_blueprint
 from controllers.service_api.flask_admission import (
     service_api_account_admission,
@@ -36,7 +37,6 @@ from models.resource_access_token import (
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from runtime_contracts.generation import InvokeFrom
 from services.app.audio import upload as audio_upload
-from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations, change_during_audio_parse
 
 

@@ -8,7 +8,7 @@ cannot acquire a new representation promise from a refinement plan.
 import json
 from typing import Any
 
-from core.workflow.generator.types import PlannerOutputContractDict
+from runtime_contracts.workflow_generation import PlannerOutputContractDict
 
 
 def normalize_output_contracts(

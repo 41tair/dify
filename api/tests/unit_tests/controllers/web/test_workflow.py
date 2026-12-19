@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 
+from adapters.app.generation import AppGenerateService
 from controllers.web.error import (
     NotWorkflowAppError,
     ProviderNotInitializeError,
@@ -17,7 +18,6 @@ from controllers.web.workflow import WorkflowRunApi, WorkflowTaskStopApi
 from domain.model_runtime.errors import ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from models.model import AppMode
-from services.app_generate_service import AppGenerateService
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
@@ -43,7 +43,7 @@ class TestWorkflowRunApi:
                 WorkflowRunApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @patch("controllers.web.workflow.helper.compact_generate_response", return_value={"result": "ok"})
-    @patch("services.app_generate_service.AppGenerateService.generate")
+    @patch("adapters.app.generation.AppGenerateService.generate")
     @patch("controllers.web.workflow.web_ns")
     def test_happy_path(
         self,
@@ -62,7 +62,7 @@ class TestWorkflowRunApi:
         assert mock_gen.call_args.kwargs["streaming"] is True
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=ProviderTokenNotInitError(description="not init"),
     )
     @patch("controllers.web.workflow.web_ns")
@@ -75,7 +75,7 @@ class TestWorkflowRunApi:
                 WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=TriggerWorkflowServiceModeUnavailableServiceError(),
     )
     @patch("controllers.web.workflow.web_ns")
@@ -96,7 +96,7 @@ class TestWorkflowRunApi:
         assert exc_info.value.error_code == "trigger_workflow_service_mode_unavailable"
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=QuotaExceededError(),
     )
     @patch("controllers.web.workflow.web_ns")

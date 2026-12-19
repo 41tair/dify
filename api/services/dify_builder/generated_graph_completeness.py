@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from core.workflow.generator.types import WorkflowGraphMode
+from runtime_contracts.workflow_generation import WorkflowGraphMode
 
 if TYPE_CHECKING:
     from domain.dify_builder.models import MutationIntent

@@ -11,7 +11,7 @@ default values) belongs in the builders. The planner commits to the minimum
 topology and node types so every builder gets a tight scaffold.
 """
 
-from core.workflow.generator.prompts.builder_prompts import (
+from services.workflow_generation.prompts.builder_prompts import (
     CODE_FAILURE_POLICY_RULES,
     TOOL_OUTPUT_SEMANTICS_RULES,
     TOOL_PARAMETER_SEMANTICS_RULES,
@@ -234,15 +234,11 @@ def format_existing_graph_section(current_graph: dict | None) -> str:
     nodes = current_graph.get("nodes") or []
     edges = current_graph.get("edges") or []
     node_lines = []
-    for node in nodes:
-        if not isinstance(node, dict):
-            continue
+    for node in (item for item in nodes if isinstance(item, dict)):
         data = node.get("data") or {}
         node_lines.append(f"- id={node.get('id', '')!r} type={data.get('type', '')!r} title={data.get('title', '')!r}")
     edge_lines = []
-    for edge in edges:
-        if not isinstance(edge, dict):
-            continue
+    for edge in (item for item in edges if isinstance(item, dict)):
         # Branch wiring (if-else case ids, classifier class ids, human-input
         # action ids) lives in ``sourceHandle``. The planner is the only
         # source of edges for the rebuilt graph, so the real handle must be

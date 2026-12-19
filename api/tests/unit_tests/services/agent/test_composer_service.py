@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
+from adapters.app.debug_config import resolve_debug_draft
 from extensions.application_services.agent import build_workflow_composer
 from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
 from machinery.context import RequestContext
@@ -28,7 +29,6 @@ from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
-from services.agent.composer_service import AgentComposerService
 from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
     WorkflowComposerSourceSnapshotChangedError,
@@ -276,11 +276,12 @@ def test_get_or_create_normal_agent_draft_rebases_stale_workflow_only_draft(sqli
     session.add_all([agent, draft, active_snapshot])
     session.commit()
 
-    resolved = AgentComposerService.get_or_create_normal_agent_draft(
+    resolved = resolve_debug_draft(
         session=session,
         tenant_id="tenant-1",
         agent=agent,
-        created_by="account-2",
+        draft_type=None,
+        account_id=None,
     )
 
     assert resolved is draft
@@ -317,11 +318,12 @@ def test_get_or_create_normal_agent_draft_keeps_roster_draft_edits(sqlite_sessio
     session.add_all([agent, draft])
     session.commit()
 
-    resolved = AgentComposerService.get_or_create_normal_agent_draft(
+    resolved = resolve_debug_draft(
         session=session,
         tenant_id="tenant-1",
         agent=agent,
-        created_by="account-1",
+        draft_type=None,
+        account_id=None,
     )
 
     assert resolved is draft

@@ -15,8 +15,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound
 
-import services.app_generate_service as ags_module
+import adapters.app.generation as ags_module
 from adapters import workflow_replay
+from adapters.app.generation import AppGenerateService
 from adapters.workflow_replay import _build_paused_snapshot_events
 from controllers.service_api.app.error import NotWorkflowAppError
 from controllers.service_api.app.workflow_events import WorkflowEventsApi
@@ -58,7 +59,6 @@ from models.workflow import Workflow, WorkflowRun, WorkflowType
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.app_generate_service import AppGenerateService
 from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.workflow_events import RUN_ID, persist_run

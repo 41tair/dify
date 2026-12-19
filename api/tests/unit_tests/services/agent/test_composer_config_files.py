@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from services.agent.composer_service import AgentComposerService
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.agent_config import AgentConfigFileSigner
@@ -34,7 +35,6 @@ from services.agent.agent_config_contracts import (
     AgentConfigSelection,
     AgentConfigVersionKind,
 )
-from services.agent.composer_service import AgentComposerService
 from services.agent.config_service import AgentConfigService
 from services.agent.config_skill_normalize_service import ConfigSkillNormalizeService
 from services.agent.skill_package_service import SkillPackageService
@@ -327,7 +327,8 @@ def test_locking_the_latest_draft_keeps_pending_agent_profile_edits(
             session=session,
             tenant_id=target.tenant_id,
             agent=agent,
-            created_by=target.account_id,
+            draft_type=None,
+            account_id=None,
         )
         assert agent.name == "Renamed in this transaction"
         assert [item.file_id for item in draft.config_snapshot.config_files] == [target.upload_ids[0]]

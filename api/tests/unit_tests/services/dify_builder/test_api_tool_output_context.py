@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.engine import Engine
 
 from adapters.tools.api_parser import ApiBasedToolSchemaParser
-from core.workflow.generator.tool_catalogue import ToolCatalogueEntry, build_tool_catalogue, find_tool_entry
+from adapters.tools.tool_catalogue import ToolCatalogueEntry, build_tool_catalogue, find_tool_entry
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,

@@ -6,10 +6,10 @@ from pydantic import BaseModel, Field
 from domain.app.features import TextToSpeechEntity
 from domain.app.moderation import SensitiveWordAvoidanceEntity
 from graphon.file import FileUploadConfig
-from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.message_entities import PromptMessageRole
 from graphon.variables.input_entities import VariableEntity as WorkflowVariableEntity
 from models.model import AppMode
+from runtime_contracts.instructions import ModelConfig
 from services.knowledge.entities.metadata import MetadataFilteringCondition
 from services.knowledge.entities.retrieval_settings import RerankingModelDict, WeightsDict
 
@@ -111,13 +111,6 @@ class ExternalDataVariableEntity(BaseModel):
     variable: str
     type: str
     config: dict[str, Any] = Field(default_factory=dict)
-
-
-class ModelConfig(BaseModel):
-    provider: str
-    name: str
-    mode: LLMMode
-    completion_params: dict[str, Any] = Field(default_factory=dict)
 
 
 class DatasetRetrieveConfigEntity(BaseModel):

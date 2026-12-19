@@ -7,13 +7,13 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from extensions import ext_application_services
 from extensions.ext_application_services import ApplicationServices
 from models.account import Account
 from models.account_webapp import AccountWebApp
 from models.model import App, AppMode, EndUser
 from runtime_contracts.generation import InvokeFrom
-from services.app_generate_service import AppGenerateService
 from services.consumer_service import ConsumerAppsQuery
 from tests.helpers.consumer import make_consumer_harness
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

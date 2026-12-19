@@ -34,7 +34,7 @@ def test_chat_run_reaches_the_generator(
         }
 
     monkeypatch.setattr(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         staticmethod(_fake_generate),
     )
     client = flask_app.test_client()
@@ -124,7 +124,7 @@ def test_completion_run_reaches_the_generator(
         }
 
     monkeypatch.setattr(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         staticmethod(_fake_generate),
     )
     client = flask_app.test_client()
@@ -162,7 +162,7 @@ def test_workflow_run_reaches_the_generator(
         }
 
     monkeypatch.setattr(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         staticmethod(_fake_generate),
     )
     client = flask_app.test_client()
@@ -231,7 +231,7 @@ def test_run_streaming_returns_event_stream(
         yield 'event: message\ndata: {"x": 1}\n\n'
 
     monkeypatch.setattr(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         staticmethod(lambda **_kwargs: _stream()),
     )
 

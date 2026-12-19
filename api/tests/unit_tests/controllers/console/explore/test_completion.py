@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.completion as completion_module
 import services.installed_app_generation_service as completion_service_module
+from adapters.app.generation import AppGenerateService
 from adapters.explore_generation import AppGenerateServiceRuntime
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
@@ -17,7 +18,6 @@ from models.enums import ConversationFromSource
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
 from runtime_contracts.generation import GenerationResponse
 from services.account_errors import AccountNotFoundError
-from services.app_generate_service import AppGenerateService
 from services.entities.explore import InstalledAppRef
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError

@@ -31,6 +31,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, NotFound
 
+from adapters.app.generation import AppGenerateService
 from controllers.service_api.app.error import (
     CompletionRequestError,
     NotWorkflowAppError,
@@ -60,7 +61,6 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
-from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskControlService
 from services.billing_client import transport
 from services.billing_service import BillingService

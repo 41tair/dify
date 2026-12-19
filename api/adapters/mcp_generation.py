@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from enums.app import AppMode
 from libs.generation_stream import RateLimitGenerator
 from repositories.app.mcp_server_repository import require_active_binding
@@ -23,7 +24,6 @@ from services.app.mcp_runtime import (
     ToolArgumentsDict,
     ToolExecutionError,
 )
-from services.app_generate_service import AppGenerateService
 from services.enterprise.base import MCPTokenError
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError

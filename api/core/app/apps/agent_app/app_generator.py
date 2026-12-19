@@ -21,6 +21,7 @@ from flask import Flask, current_app
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
+from adapters.app.debug_config import resolve_debug_draft
 from adapters.app.features.file_upload import FileUploadConfigManager
 from clients.agent_backend import AgentBackendRunEventAdapter
 from clients.agent_backend.factory import create_agent_backend_run_client
@@ -102,10 +103,6 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             session=session,
             conversation=conversation,
         )
-        session_scope_config_version_id = self._session_scope_config_version_id(
-            invoke_from=invoke_from,
-            config_version_id=agent_config_id,
-        )
 
         # Build the EasyUI-shaped config from the Agent Soul so the chat pipeline
         # can persist usage; the answer itself comes from the agent backend.
@@ -169,7 +166,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
             agent_id=agent.id,
             agent_config_snapshot_id=agent_config_id,
             agent_config_version_kind=agent_config_version_kind,
-            agent_session_scope_config_version_id=session_scope_config_version_id,
+            agent_session_scope_config_version_id=agent_config_id,
             agent_llm_gateway_enabled=True,
         )
 
@@ -441,7 +438,7 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         if agent is None:
             raise AgentAppGeneratorError("Agent App has no bound Agent")
         if invoke_from == InvokeFrom.DEBUGGER:
-            draft = self._resolve_debug_draft(
+            draft = resolve_debug_draft(
                 tenant_id=app_model.tenant_id,
                 agent=agent,
                 draft_type=draft_type,
@@ -511,57 +508,6 @@ class AgentAppGenerator(MessageBasedAppGenerator):
         if binding is None or binding.agent_id != agent_id:
             raise AgentAppGeneratorError("Conversation participant Binding is unavailable")
         return binding
-
-    @staticmethod
-    def _session_scope_config_version_id(*, invoke_from: InvokeFrom, config_version_id: str) -> str | None:
-        """Return the config version id that scopes Agent App session reuse.
-
-        Console preview/debug chat uses a stable Agent draft row id; build mode
-        uses the current user's build-draft row id. Published/web/API runs use
-        immutable published snapshot ids. This keeps Workspace Binding continuity
-        inside one editable surface without mixing draft/build/published state.
-        """
-        del invoke_from
-        return config_version_id
-
-    @staticmethod
-    def _resolve_debug_draft(
-        *,
-        tenant_id: str,
-        agent: Agent,
-        draft_type: Any,
-        account_id: str | None,
-        session: Session,
-        draft_id: str | None = None,
-    ) -> AgentConfigDraft:
-        effective_draft_type = (
-            AgentConfigDraftType.DEBUG_BUILD
-            if draft_type == AgentConfigDraftType.DEBUG_BUILD.value
-            else AgentConfigDraftType.DRAFT
-        )
-        if effective_draft_type == AgentConfigDraftType.DRAFT:
-            from services.agent.composer_service import AgentComposerService
-
-            return AgentComposerService.get_or_create_normal_agent_draft(
-                session=session,
-                tenant_id=tenant_id,
-                agent=agent,
-                created_by=agent.updated_by or agent.created_by,
-            )
-        if not account_id:
-            raise AgentAppGeneratorError("Build draft requires an account user")
-        stmt = select(AgentConfigDraft).where(
-            AgentConfigDraft.tenant_id == tenant_id,
-            AgentConfigDraft.agent_id == agent.id,
-            AgentConfigDraft.draft_type == AgentConfigDraftType.DEBUG_BUILD,
-            AgentConfigDraft.account_id == account_id,
-        )
-        if draft_id is not None:
-            stmt = stmt.where(AgentConfigDraft.id == draft_id)
-        draft = session.scalar(stmt.order_by(AgentConfigDraft.updated_at.desc()).limit(1))
-        if draft is not None:
-            return draft
-        raise AgentAppGeneratorError("Agent build draft not found")
 
     @staticmethod
     def _resolve_agent_by_id(

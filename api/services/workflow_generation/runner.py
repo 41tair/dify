@@ -37,39 +37,28 @@ from typing import Any, ClassVar, TypedDict, cast
 from jinja2 import TemplateSyntaxError
 from jinja2.sandbox import SandboxedEnvironment
 
-from configs import dify_config
-from core.workflow.generator.prompts.node_builder_prompts import (
-    NODE_BUILDER_USER_PROMPT,
-    format_mode_section,
-    format_node_outputs_section,
-    format_parallel_plan,
-    format_start_inputs_section,
-    get_node_builder_system_prompt,
-)
-from core.workflow.generator.prompts.node_builder_prompts import (
-    format_tool_catalogue_section as format_node_tool_catalogue_section,
-)
-from core.workflow.generator.prompts.planner_prompts import (
-    PLANNER_SYSTEM_PROMPT,
-    PLANNER_USER_PROMPT,
-    format_existing_graph_section,
-    format_ideal_output_section,
-    format_tool_catalogue_section,
-)
-from core.workflow.generator.prompts.tool_router_prompts import TOOL_ROUTER_SYSTEM_PROMPT, TOOL_ROUTER_USER_PROMPT
-from core.workflow.generator.tool_catalogue import (
+from adapters.tools.tool_catalogue import (
     DIRECT_TOOL_INJECTION_LIMIT,
-    LegacyToolFallbackSelection,
     ToolCapabilityQuery,
     ToolCatalogueEntry,
+    ToolFallbackSelection,
     find_tool_entry,
     format_tool_builder_context,
     format_tool_catalogue,
     resolve_tool_entry,
-    select_legacy_fallback_selection,
+    select_fallback_tools,
     select_tool_candidates,
 )
-from core.workflow.generator.types import (
+from configs import dify_config
+from graphon.enums import BuiltinNodeTypes
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
+from graphon.model_runtime.entities.message_entities import SystemPromptMessage, UserPromptMessage
+from graphon.model_runtime.errors.invoke import (
+    InvokeConnectionError,
+    InvokeRateLimitError,
+    InvokeServerUnavailableError,
+)
+from runtime_contracts.workflow_generation import (
     GraphDict,
     GraphViewportDict,
     PlannerOutputContractDict,
@@ -79,14 +68,6 @@ from core.workflow.generator.types import (
     WorkflowGenerateResultDict,
     WorkflowGenerationMode,
     WorkflowGenerationModeRequest,
-)
-from graphon.enums import BuiltinNodeTypes
-from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-from graphon.model_runtime.entities.message_entities import SystemPromptMessage, UserPromptMessage
-from graphon.model_runtime.errors.invoke import (
-    InvokeConnectionError,
-    InvokeRateLimitError,
-    InvokeServerUnavailableError,
 )
 from services.dify_builder.api_tool_output_context import (
     format_api_tool_code_system_rules,
@@ -120,6 +101,25 @@ from services.dify_builder.native_http_output_contract import (
 )
 from services.workflow_generation import graph_normalizers
 from services.workflow_generation.output_contracts import format_output_contracts_section, normalize_output_contracts
+from services.workflow_generation.prompts.node_builder_prompts import (
+    NODE_BUILDER_USER_PROMPT,
+    format_mode_section,
+    format_node_outputs_section,
+    format_parallel_plan,
+    format_start_inputs_section,
+    get_node_builder_system_prompt,
+)
+from services.workflow_generation.prompts.node_builder_prompts import (
+    format_tool_catalogue_section as format_node_tool_catalogue_section,
+)
+from services.workflow_generation.prompts.planner_prompts import (
+    PLANNER_SYSTEM_PROMPT,
+    PLANNER_USER_PROMPT,
+    format_existing_graph_section,
+    format_ideal_output_section,
+    format_tool_catalogue_section,
+)
+from services.workflow_generation.prompts.tool_router_prompts import TOOL_ROUTER_SYSTEM_PROMPT, TOOL_ROUTER_USER_PROMPT
 from services.workflow_generator_response import parse_workflow_generator_response
 
 logger = logging.getLogger(__name__)
@@ -547,7 +547,7 @@ def _log_tool_catalogue_fallback(
     reason: str,
     total: int,
     query_count: int,
-    selection: LegacyToolFallbackSelection,
+    selection: ToolFallbackSelection,
     started_at: float,
 ) -> None:
     """Record selected and omitted identities for legacy catalogue fallback."""
@@ -595,7 +595,7 @@ class WorkflowGenerator:
     Generates a Dify workflow graph from a natural-language instruction.
 
     Domain layer — receives an already-constructed model instance. Use
-    ``services.workflow_generator_service.WorkflowGeneratorService`` to
+    ``adapters.app.workflow_generator.WorkflowGeneratorService`` to
     call this from controllers.
     """
 
@@ -997,7 +997,7 @@ class WorkflowGenerator:
             )
             candidate_count = len(selection.entries)
             if selection.unmatched_queries:
-                fallback_selection = select_legacy_fallback_selection(
+                fallback_selection = select_fallback_tools(
                     tool_catalogue_entries,
                     explicit_text=explicit_text,
                     current_graph=current_graph,
@@ -1025,7 +1025,7 @@ class WorkflowGenerator:
         except CognitionPolicyDeniedError:
             raise
         except Exception as e:
-            fallback_selection = select_legacy_fallback_selection(
+            fallback_selection = select_fallback_tools(
                 tool_catalogue_entries,
                 explicit_text=explicit_text,
                 current_graph=current_graph,

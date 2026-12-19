@@ -6,11 +6,11 @@ from collections.abc import Sequence
 
 import pytest
 
-from core.app.app_config.entities import ModelConfig
-from core.workflow.generator.types import WorkflowGenerateResultDict, WorkflowGraphMode
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage
 from graphon.nodes.llm.entities import LLMNodeData
+from runtime_contracts.instructions import ModelConfig
+from runtime_contracts.workflow_generation import WorkflowGenerateResultDict, WorkflowGraphMode
 from services.dify_builder import graph_ops
 from services.dify_builder.agent import build
 from services.workflow_generation.runner import WorkflowGenerator

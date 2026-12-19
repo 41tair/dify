@@ -10,6 +10,7 @@ from flask import Flask
 from pydantic import ValidationError
 from werkzeug.exceptions import BadRequest, InternalServerError
 
+from adapters.app.generation import AppGenerateService
 from controllers.web.completion import ChatApi, ChatStopApi, CompletionApi, CompletionStopApi
 from controllers.web.error import (
     AgentNotPublishedError,
@@ -26,7 +27,6 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import AppMode
 from runtime_contracts.agent_app import AgentAppNotPublishedError
-from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
@@ -54,7 +54,7 @@ def test_unexpected_generation_error_hides_internal_details(
 ) -> None:
     error = RuntimeError("internal provider failure")
     with (
-        patch("services.app_generate_service.AppGenerateService.generate", side_effect=error),
+        patch("adapters.app.generation.AppGenerateService.generate", side_effect=error),
         app.test_request_context(path, method="POST", json={"inputs": {}, "query": "hello"}),
         pytest.raises(InternalServerError) as exc_info,
     ):
@@ -75,7 +75,7 @@ class TestCompletionApi:
                 CompletionApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "hi"})
-    @patch("services.app_generate_service.AppGenerateService.generate")
+    @patch("adapters.app.generation.AppGenerateService.generate")
     @patch("controllers.web.completion.web_ns")
     def test_happy_path(
         self,
@@ -94,7 +94,7 @@ class TestCompletionApi:
         assert "external_retrieval" not in mock_gen.call_args.kwargs
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=ProviderTokenNotInitError(description="not init"),
     )
     @patch("controllers.web.completion.web_ns")
@@ -106,7 +106,7 @@ class TestCompletionApi:
                 CompletionApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=QuotaExceededError(),
     )
     @patch("controllers.web.completion.web_ns")
@@ -118,7 +118,7 @@ class TestCompletionApi:
                 CompletionApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=ModelCurrentlyNotSupportError(),
     )
     @patch("controllers.web.completion.web_ns")
@@ -159,7 +159,7 @@ class TestChatApi:
         connection_id = str(uuid.uuid4())
         revision = str(uuid.uuid4())
         with (
-            patch("services.app_generate_service.AppGenerateService.generate", return_value={}) as generate,
+            patch("adapters.app.generation.AppGenerateService.generate", return_value={}) as generate,
             patch("services.conversation_service.ConversationService.get_conversation") as get_conversation,
             app.test_request_context(
                 "/chat-messages",
@@ -184,7 +184,7 @@ class TestChatApi:
     @pytest.mark.parametrize("conversation_id", ["not-a-uuid", " "])
     def test_invalid_conversation_is_rejected_before_generation(self, app: Flask, conversation_id: str) -> None:
         with (
-            patch("services.app_generate_service.AppGenerateService.generate") as generate,
+            patch("adapters.app.generation.AppGenerateService.generate") as generate,
             app.test_request_context(
                 "/chat-messages",
                 method="POST",
@@ -202,7 +202,7 @@ class TestChatApi:
                 ChatApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
     @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "reply"})
-    @patch("services.app_generate_service.AppGenerateService.generate")
+    @patch("adapters.app.generation.AppGenerateService.generate")
     @patch("controllers.web.completion.web_ns")
     def test_happy_path(
         self,
@@ -221,7 +221,7 @@ class TestChatApi:
         assert "external_retrieval" not in mock_gen.call_args.kwargs
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=InvokeError(description="rate limit"),
     )
     @patch("controllers.web.completion.web_ns")
@@ -233,7 +233,7 @@ class TestChatApi:
                 ChatApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @patch(
-        "services.app_generate_service.AppGenerateService.generate",
+        "adapters.app.generation.AppGenerateService.generate",
         side_effect=AgentAppNotPublishedError("Agent has not been published"),
     )
     @patch("controllers.web.completion.web_ns")
@@ -245,7 +245,7 @@ class TestChatApi:
             with pytest.raises(AgentNotPublishedError):
                 ChatApi().post(app_model, passport_user())
 
-    @patch("services.app_generate_service.AppGenerateService.generate", return_value="response")
+    @patch("adapters.app.generation.AppGenerateService.generate", return_value="response")
     @patch("services.conversation_service.ConversationService.get_conversation")
     @patch("controllers.web.completion.web_ns")
     def test_conversation_validation_releases_read_session_before_generation(

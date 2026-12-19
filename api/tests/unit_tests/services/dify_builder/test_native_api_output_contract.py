@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.workflow.generator.types import GraphDict, WorkflowGenerateErrorDict
+from runtime_contracts.workflow_generation import GraphDict, WorkflowGenerateErrorDict
 from services.workflow_generation.runner import WorkflowGenerator
 from tests.unit_tests.services.dify_builder.typed_fixtures import dictionaries, graph_node, graph_payload, strings
 

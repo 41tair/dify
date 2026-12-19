@@ -16,16 +16,16 @@ from urllib.parse import urlsplit
 
 import json_repair
 
-from core.app.app_config.entities import ModelConfig
-from core.workflow.generator.prompts.builder_prompts import CODE_FAILURE_POLICY_RULES, TOOL_OUTPUT_SEMANTICS_RULES
-from core.workflow.generator.tool_catalogue import score_tool_relevance
-from core.workflow.generator.types import WorkflowGraphMode
+from adapters.app.workflow_generator import WorkflowGeneratorService
+from adapters.tools.tool_catalogue import score_tool_relevance
 from domain.dify_builder import urls
 from domain.dify_builder.contract import ResourceOption
 from domain.dify_builder.models import BuildNodesResult, MutationIntent
 from graphon.enums import BUILT_IN_NODE_TYPES
 from runtime_contracts.builder.copy_ids import BuilderCopyId
 from runtime_contracts.builder.presentation import copy_text
+from runtime_contracts.instructions import ModelConfig
+from runtime_contracts.workflow_generation import WorkflowGraphMode
 from services.dify_builder import knowledge_spaces, preflight, trace_diagnostics
 from services.dify_builder.agent import form_schema, graph_translate, llm, resources, user_supplied
 from services.dify_builder.agent.model_resolver import resolve_model_instance
@@ -52,7 +52,7 @@ from services.dify_builder.plan import (
     parse_build_plan_response,
 )
 from services.dify_builder.tool_setup import reconcile_generated_tool_setup
-from services.workflow_generator_service import WorkflowGeneratorService
+from services.workflow_generation.prompts.builder_prompts import CODE_FAILURE_POLICY_RULES, TOOL_OUTPUT_SEMANTICS_RULES
 
 logger = logging.getLogger(__name__)
 
@@ -421,7 +421,7 @@ def _degraded_form(goal_text: str) -> dict[str, Any]:
 # onto any real node, failing only after the user had approved the plan.
 #
 # Deliberately Builder-only. The generator's own whitelist lives in the SHARED
-# core/workflow/generator/prompts/planner_prompts.py, which cmd+K also uses and
+# services/workflow_generation/prompts/planner_prompts.py, which cmd+K also uses and
 # which this package must not touch. Keep the two conceptually aligned, but do
 # not try to import across that boundary.
 _DIFY_NODE_VOCABULARY = """\

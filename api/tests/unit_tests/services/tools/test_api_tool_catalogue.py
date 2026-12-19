@@ -16,7 +16,7 @@ from sqlalchemy import insert, text
 from sqlalchemy.engine import Engine
 
 from adapters.tools.api_parser import ApiBasedToolSchemaParser
-from core.workflow.generator.tool_catalogue import (
+from adapters.tools.tool_catalogue import (
     ToolCapabilityQuery,
     ToolCatalogueEntry,
     build_tool_catalogue,
@@ -25,8 +25,8 @@ from core.workflow.generator.tool_catalogue import (
     installed_tool_keys,
     select_tool_candidates,
 )
-from core.workflow.generator.types import GraphDict
 from models.tools import ApiToolProvider
+from runtime_contracts.workflow_generation import GraphDict
 from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
     ACCOUNT_A,
     ACCOUNT_B,
@@ -319,7 +319,7 @@ def test_api_only_resources_stay_bindable_without_credential_queries(
 ) -> None:
     engine, forbidden, _sql = public_inventory
     _add_provider(engine)
-    from core.workflow.generator import tool_catalogue
+    from adapters.tools import tool_catalogue
     from services.dify_builder.agent import build, resources
 
     # Isolate the API inventory: builtin credentials are an independent owner.

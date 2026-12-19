@@ -2,8 +2,8 @@
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from services.app.public_generation import PublicGenerationService, PublicTasks
-from services.app_generate_service import AppGenerateService
 from services.feature_service import FeatureService
 from services.web_generation_adapters import PublicGenerationRuntime
 from services.workflow.run_queries import RunReader

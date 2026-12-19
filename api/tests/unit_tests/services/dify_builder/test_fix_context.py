@@ -395,7 +395,7 @@ def test_code_diagnosis_and_proposal_share_failure_policy_at_source_boundary(
     monkeypatch: pytest.MonkeyPatch, boundary: str
 ) -> None:
     """A diagnosis must not prescribe identity grouping that the repair policy forbids."""
-    from core.workflow.generator.prompts.builder_prompts import CODE_FAILURE_POLICY_RULES
+    from services.workflow_generation.prompts.builder_prompts import CODE_FAILURE_POLICY_RULES
 
     source = (
         "def classify(record, input_index):\n"

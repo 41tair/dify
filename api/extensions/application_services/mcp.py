@@ -2,12 +2,12 @@
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.app.generation import AppGenerateService
 from adapters.mcp_generation import MCPGeneration, verify_identity
 from repositories.app.mcp_server_repository import AppMCPServerRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from services.app.mcp_runtime import AppMCPRuntime
 from services.app.mcp_server_service import AppMCPServerService
-from services.app_generate_service import AppGenerateService
 from services.feature_service import FeatureService
 
 

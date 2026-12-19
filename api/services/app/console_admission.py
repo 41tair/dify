@@ -51,8 +51,7 @@ class ConsoleAppAdmission:
 
         Visibility precedes mode restrictions. No request transaction or mutable model escapes the lookup.
         """
-        mode = self._visible_mode(context, app_id)
-        require_app_mode(mode, modes)
+        self.require_mode(context, app_id, modes=modes)
         return AppRequestContext(tenant_id=context.active_workspace_id, app_id=app_id)
 
     def require_message_app(
@@ -66,6 +65,12 @@ class ConsoleAppAdmission:
         if chat is not None and mode not in CHAT_MODES:
             raise ConsoleAppNotFoundError(f"App mode does not support {chat.value}")
         return ConsoleMessageApp(tenant_id=context.active_workspace_id, app_id=app_id, mode=mode)
+
+    def require_mode(self, context: RequestContext, app_id: str, *, modes: Collection[AppMode] | None) -> AppMode:
+        """Resolve visibility before enforcing mode constraints for generation."""
+        mode = self._visible_mode(context, app_id)
+        require_app_mode(mode, modes)
+        return mode
 
     def _visible_mode(self, context: RequestContext, app_id: str) -> AppMode:
         """Read the active workspace's visible mode or fail without revealing foreign and hidden apps."""

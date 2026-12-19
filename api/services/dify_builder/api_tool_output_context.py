@@ -10,11 +10,11 @@ import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from core.workflow.generator.prompts.builder_prompts import TOOL_OUTPUT_SEMANTICS_RULES
-from core.workflow.generator.tool_catalogue import resolve_tool_entry
+from adapters.tools.tool_catalogue import resolve_tool_entry
+from services.workflow_generation.prompts.builder_prompts import TOOL_OUTPUT_SEMANTICS_RULES
 
 if TYPE_CHECKING:
-    from core.workflow.generator.tool_catalogue import ToolCatalogueEntry
+    from adapters.tools.tool_catalogue import ToolCatalogueEntry
 
 _MAX_PLAN_CHARS = 1_000_000
 _MAX_PLAN_NODES = 512
