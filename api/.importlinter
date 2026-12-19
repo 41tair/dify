@@ -5031,10 +5031,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:openapi-admission-transport-boundary]
-name = OpenAPI catalog and bearer admission stay independent of configuration and persistence
+name = OpenAPI request parsing, catalog and bearer admission stay independent of ORM context and persistence
 type = forbidden
 source_modules =
     controllers.openapi._catalog
+    controllers.openapi._contract
     controllers.openapi.apps_permitted_external
     controllers.openapi.auth.bearer
     controllers.openapi.auth.spec
@@ -5043,6 +5044,7 @@ forbidden_modules =
     celery
     configs
     controllers.common.session
+    controllers.openapi.auth.context
     core
     extensions.ext_database
     models

@@ -38,7 +38,6 @@ from controllers.openapi._stream_result import answers_stream_or_job, check_stre
 from controllers.openapi._transfer import answers_file_as_transfer
 from controllers.openapi._upload import file_fields, folder_fields
 from controllers.openapi.auth.admission import Admission
-from controllers.openapi.auth.context import Context, end_read_transaction
 from controllers.openapi.auth.requirements import Requirement
 from controllers.openapi.auth.router import subject_router
 from controllers.openapi.auth.spec import AdmissionContext, CatalogMeta, Effect, EndpointSpec, Example, Kind
@@ -159,12 +158,6 @@ def accepts(
             try:
                 if query is not None:
                     kwargs["query"] = query_params_from_request(query, list_fields=query_list_fields)
-                if body_file_fields:
-                    # End the login step's read transaction, so the body's files (multipart parts or transfers)
-                    # are never read while it holds a connection.
-                    ctx = kwargs.get("ctx")
-                    if isinstance(ctx, Context):
-                        end_read_transaction(ctx)
                 if body is not None:
                     kwargs["body"] = body.model_validate(_read_body(body_file_fields, body_folder_fields))
             except ValidationError as exc:
@@ -260,7 +253,7 @@ def endpoint(
 
     Admission finishes its reads before dispatch. Only ORM handlers open a handler session.
 
-    - "orm" (default) passes a Context with attached app and handler transaction.
+    - "orm" (default) passes the handler Context used by dataset and knowledge base routes.
     - "identity" passes the verified subject, allowed scopes and optional workspace.
     - "workspace" passes a RequestContext with account and workspace identity.
     - "app" passes an AppRequestContext with tenant and app identity.

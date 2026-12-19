@@ -3,23 +3,21 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import event, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, object_session
 from werkzeug.exceptions import Forbidden, NotFound
 
 from constants.oauth_bearer import TokenType
 from controllers.openapi.auth.admission import RouteContractError
-from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context, orm_context
+from controllers.openapi.auth.context import Context, orm_context
 from controllers.openapi.auth.requirements import CheckWorkspaceMember
 from controllers.openapi.auth.subjects import ResourceAccessSubject
-from enums.creator import CreatorUserRole
 from machinery.context import RequestContext
 from machinery.logging_context import clear_request_context, init_request_context
 from models import TenantAccountJoin
 from models.account import TenantAccountRole
 from models.model import EndUser
 from services.app.service_api_contracts import ServiceApiAppRecord
-from services.entities.upload_file import FileUploadActor, FileUploadContext
 from tests.e2e_tests.containers.controllers.openapi.conftest import context_for
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
@@ -35,7 +33,6 @@ from tests.helpers.unit.controllers.openapi.auth._world import (
     make_membership,
     make_tenant,
     persist,
-    sso_subject,
 )
 
 """The store hands handlers what the route loaded, and nothing else."""
@@ -46,7 +43,6 @@ READERS: dict[str, Callable[[Context], object]] = {
     "workspace": lambda ctx: ctx.workspace,
     "workspace_role": lambda ctx: ctx.workspace_role,
     "caller": lambda ctx: ctx.caller,
-    "file_upload": file_upload_context,
     "account": lambda ctx: ctx.account,
     "request_context": lambda ctx: ctx.request_context,
 }
@@ -59,19 +55,6 @@ def test_an_unloaded_slot_is_an_error_not_a_fetch(sqlite_session: Session, read:
         read(ctx)
 
 
-def test_an_idle_handler_needs_no_commit_before_storage_io(sqlite_session: Session) -> None:
-    def unexpected_commit(_session: Session) -> None:
-        pytest.fail("An idle session should not start a logical transaction just to commit it")
-
-    ctx = make_ctx(sqlite_session)
-    event.listen(sqlite_session, "after_commit", unexpected_commit)
-    try:
-        end_read_transaction(ctx)
-    finally:
-        event.remove(sqlite_session, "after_commit", unexpected_commit)
-
-
-# spec: openapi-auth/app-outside-the-bindings-or-not-runnable
 @pytest.mark.parametrize("machine", [True, False], ids=["resource", "account"])
 @pytest.mark.parametrize("change", ["missing", "moved", "abnormal", "api_disabled"])
 def test_handler_rechecks_the_admitted_app_before_opening_a_transaction(
@@ -102,20 +85,6 @@ def test_handler_rechecks_the_admitted_app_before_opening_a_transaction(
         with pytest.raises(NotFound, match="app not found"):
             orm_context(admitted, sqlite_session)
     assert not sqlite_session.in_transaction()
-
-
-def test_external_upload_uses_the_resolved_app_end_user_after_admission_closes(sqlite_session: Session) -> None:
-    """The token owns transfers, while a persisted upload belongs to the resolved app user."""
-    ctx = make_ctx(sqlite_session, sso_subject(), app_id=APP_ID)
-    ctx._workspace = make_tenant()
-    ctx._caller = EndUser(id="app-end-user")
-    uploader = file_upload_context(ctx)
-    sqlite_session.close()
-
-    assert uploader == FileUploadContext(
-        actor=FileUploadActor(id="app-end-user", creator_role=CreatorUserRole.END_USER), tenant_id=TENANT_ID
-    )
-    assert uploader.actor.id != ctx.caller_identity.account_id
 
 
 def test_the_caller_is_read_as_what_it_is(sqlite_session: Session) -> None:

@@ -19,6 +19,7 @@ from werkzeug.exceptions import RequestEntityTooLarge, UnprocessableEntity
 
 from controllers.common.schema import register_response_schema_model, register_schema_model
 from controllers.openapi import openapi_ns
+from controllers.openapi._catalog import iter_handlers
 from controllers.openapi._contract import (
     MULTIPART_HEADER_BYTES_PER_PART,
     CapRequestBody,
@@ -29,8 +30,9 @@ from controllers.openapi._contract import (
 )
 from controllers.openapi._errors import RequestOverRouteLimits
 from controllers.openapi._models import Hint, PaginationEnvelope
-from controllers.openapi._upload import UploadPart
+from controllers.openapi._upload import UploadPart, file_fields
 from controllers.openapi.auth.context import Context
+from controllers.openapi.auth.spec import spec_of
 from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission, make_ctx
 
 
@@ -84,6 +86,18 @@ def _guard_like[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 
 class _Page(PaginationEnvelope[int]):
     pass
+
+
+def test_only_dataset_routes_can_receive_orm_context_and_none_parse_uploads(openapi_app: Flask) -> None:
+    """Inspect registered route specs, including operations hidden from the current catalog."""
+    orm_routes = {
+        spec.catalog.op: (handler.__module__, spec.catalog.body)
+        for _, _, handler in iter_handlers(openapi_app)
+        if (spec := spec_of(handler)) is not None and spec.context == "orm"
+    }
+    for op, (module, body) in orm_routes.items():
+        assert module in {"controllers.openapi.datasets", "controllers.openapi.knowledge_bases"}, op
+        assert body is None or not file_fields(body), op
 
 
 def test_paginated_fills_the_next_page_hint_from_the_call_and_leaves_the_rest_alone() -> None:

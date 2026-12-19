@@ -26,7 +26,6 @@ from machinery.scope import UNRESTRICTED, IdScope
 from models.account import Account
 from models.model import App
 from services.app.service_api_contracts import ServiceApiAppNotFoundError, ServiceApiAppRecord
-from services.entities.upload_file import FileUploadActor, FileUploadContext
 from services.errors.app import AppAbnormalStatusError, ConsoleAppNotFoundError
 from services.openapi.admission import require_selected_app
 
@@ -96,26 +95,6 @@ class Context:
         if not isinstance(caller, Account):
             raise RouteContractError(f"the caller is a {type(caller).__name__}, not the Account this handler reads")
         return caller
-
-
-def file_upload_context(ctx: Context) -> FileUploadContext:
-    """Snapshot the resolved caller and workspace before releasing admission for storage I/O.
-
-    An external caller uploads as the app's EndUser. The bearer token only owns temporary transfers.
-    """
-    return FileUploadContext(
-        actor=FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-        tenant_id=ctx.workspace.id,
-    )
-
-
-def end_read_transaction(ctx: Context) -> None:
-    """Release the router's connection before reading files, calling storage or waiting for a job.
-
-    Only handlers sharing the router session need this. Its non-expiring rows remain readable after commit.
-    """
-    if ctx.session.in_transaction():
-        ctx.session.commit()
 
 
 def _loaded[T](value: T | None, name: str) -> T:

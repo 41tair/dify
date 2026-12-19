@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from flask import Flask
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.test import TestResponse
@@ -28,7 +28,6 @@ from constants import BYTES_PER_MIB, HEADER_NAME_IDEMPOTENCY_KEY
 from constants.oauth_bearer import TokenType
 from controllers.openapi import _transfer, transfers
 from controllers.openapi._catalog import current_catalog
-from controllers.openapi._contract import accepts
 from controllers.openapi._errors import (
     OpenApiErrorCode,
     SkillPackageInvalid,
@@ -41,9 +40,7 @@ from controllers.openapi._models import FileUploadPayload, SkillImportPayload
 from controllers.openapi._multipart import body_from_request
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi._upload import UploadParts, file_fields, folder_fields
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext, reset_auth_ctx, set_auth_ctx
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.skills import SkillImportApi
 from controllers.openapi.transfers import DOWNLOAD_EVENT, NEXT_STEPS, UPLOAD_EVENT
 from enums.creator import CreatorUserRole
@@ -611,32 +608,35 @@ def test_ids_in_lists_nested_dicts_and_two_fields_count_against_one_request_tota
     assert f"{_LIMITS.max_bytes / BYTES_PER_MIB:g} MiB." in description
 
 
-def test_the_read_transaction_is_ended_before_a_transfer_is_loaded(
-    world: TransferWorld, openapi_app: Flask, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+def test_upload_releases_admission_connections_before_reading_a_transfer(
+    world: TransferWorld, recording_files: RecordingFiles, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    doc = _received(world, b"x", "x.txt")
-    in_transaction_at_load: list[bool] = []
+    prepared = world.prepare().get_json()
+    world.upload(prepared["upload_url"], content=b"x", name="x.txt")
+    connections: set[object] = set()
     load = world.service.load
 
+    def checkout(connection: object, *_args: object) -> None:
+        connections.add(connection)
+
+    def checkin(connection: object, *_args: object) -> None:
+        connections.discard(connection)
+
     def watched_load(owner_id: str, transfer_id: str, *, may_hold: int, folder: bool) -> LoadedTransfer:
-        in_transaction_at_load.append(sqlite_session.in_transaction())
+        assert not connections
         return load(owner_id, transfer_id, may_hold=may_hold, folder=folder)
 
     monkeypatch.setattr(world.service, "load", watched_load)
-    sqlite_session.execute(text("SELECT 1"))
-    ctx = Context(AccountSubject(_OWNER_AUTH), sqlite_session, {}, grant_scopes=frozenset())
+    event.listen(sqlite_engine, "checkout", checkout)
+    event.listen(sqlite_engine, "checkin", checkin)
+    try:
+        response = _uploaded_with_json(world, {"file": prepared["id"]})
+    finally:
+        event.remove(sqlite_engine, "checkout", checkout)
+        event.remove(sqlite_engine, "checkin", checkin)
 
-    def parsed(*, ctx: Context, body: FileUploadPayload | None = None) -> FileUploadPayload:
-        del ctx
-        assert body is not None
-        return body
-
-    handler = accepts(body=FileUploadPayload)(parsed)
-
-    with as_login(openapi_app, _OWNER_AUTH, json={"file": doc}):
-        handler(ctx=ctx)
-
-    assert in_transaction_at_load == [False]
+    assert response.status_code == 201
+    assert recording_files.received == [("x.txt", b"x", "text/plain")]
 
 
 @pytest.mark.usefixtures("every_slot_taken")

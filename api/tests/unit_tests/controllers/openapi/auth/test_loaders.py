@@ -13,6 +13,7 @@ from controllers.openapi.auth.loaders import (
     load_workspace,
     load_workspace_role,
 )
+from enums.creator import CreatorUserRole
 from models import Account, EndUser, TenantAccountJoin
 from models.account import TenantAccountRole, TenantStatus
 from models.enums import EndUserType
@@ -212,6 +213,11 @@ class TestExternalSsoResolveCaller:
         assert persisted.app_id == APP_ID
         assert persisted.type == EndUserType.OPENAPI
         assert persisted.external_user_id == SSO_EMAIL
+
+        uploader = ctx.app_caller.uploader
+        assert uploader.tenant_id == TENANT_ID
+        assert uploader.actor.id == persisted.id != ctx.identity.caller_identity.account_id
+        assert uploader.actor.creator_role == CreatorUserRole.END_USER
 
     def test_rejects_a_token_without_an_external_identity(self) -> None:
         subject = sso_subject(subject_email=None)
