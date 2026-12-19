@@ -389,6 +389,13 @@ def test_workflow_trace_loads_only_descendants_of_its_owned_tools(
         ("foreign-caller", "llm", "caller-engine-id", "other-workflow", {}),
         ("orphan", "llm", "unrelated-tool", "workflow-1", {}),
         ("wrong-origin", "llm", "caller-engine-id", "workflow-1", {"triggered_from": "workflow-run"}),
+        (
+            "wrong-definition",
+            "llm",
+            "caller-engine-id",
+            "workflow-1",
+            {"triggered_from": "workflow-run", "app_id": WORKFLOW_APP_ID},
+        ),
         ("paused", "llm", "caller-engine-id", "workflow-1", {"status": "paused"}),
     ]
     for index, (row_id, node_type, caller, caller_workflow, overrides) in enumerate(rows):
@@ -396,7 +403,7 @@ def test_workflow_trace_loads_only_descendants_of_its_owned_tools(
             id=row_id,
             node_execution_id=f"{row_id}-engine",
             tenant_id=overrides.get("tenant_id", TENANT_ID),
-            app_id="child-app",
+            app_id=overrides.get("app_id", "child-app"),
             workflow_id="child-workflow",
             workflow_run_id=overrides.get("workflow_run_id", run.id),
             triggered_from=WorkflowNodeExecutionTriggeredFrom(overrides.get("triggered_from", "workflow-tool")),
@@ -479,3 +486,18 @@ def test_suggested_questions_preserve_prompt_or_fall_back_to_query(
     sqlite_session.refresh(message)
     assert message.message == prompt
     assert message.query == query
+
+
+@pytest.mark.usefixtures("records")
+def test_message_trace_does_not_export_another_apps_user_session(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    """A stale end-user link must not expose a different app's customer session to this trace sink."""
+    user = sqlite_session.get_one(EndUser, "end-user-1")
+    user.app_id = "other-app"
+    sqlite_session.commit()
+    record = _assembler(sqlite_session_factory).assemble(
+        _event(MessageCompleted(message_id=MESSAGE_ID, conversation_id="conversation-1"))
+    )
+    assert isinstance(record, MessageTraceInfo)
+    assert record.metadata["end_user_session_id"] is None

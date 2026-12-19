@@ -25,6 +25,10 @@ class AgentSourceFilter:
     node_id: str | None = None
     invoke_from: InvokeFrom | None = None
 
+    def includes_webapp(self, app_id: str) -> bool:
+        """Match an admitted runtime App against either a general or an App-specific WebApp selector."""
+        return self.kind in {"all", "webapp"} and self.app_id in {None, app_id}
+
 
 _SOURCE_ALIASES: dict[str, InvokeFrom] = {
     "api": InvokeFrom.SERVICE_API,

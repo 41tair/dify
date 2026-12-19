@@ -1920,3 +1920,31 @@ class TestWorkflowToolAgentStatisticsCases:
             bound_datetimes = [value for value in stmt.compile().params.values() if isinstance(value, datetime)]
             assert bound_datetimes == [datetime(2026, 7, 23, 8, 0), datetime(2026, 7, 24, 8, 0)]
             assert all(dt.tzinfo is None for dt in bound_datetimes)
+
+
+def test_agent_log_and_statistics_match_only_the_selected_runtime_webapp(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The runtime app filter applies to both reads. Extra likes must not duplicate message usage."""
+    monkeypatch.setattr(observability_repository_module, "convert_datetime_to_date", lambda field: f"DATE({field})")
+    app = _agent_observability_service_app()
+    sqlite_session.add_all(
+        [
+            app,
+            _agent_observability_service_conversation(),
+            _agent_observability_service_message(),
+            _feedback(),
+            _feedback(source=FeedbackFromSource.ADMIN),
+        ]
+    )
+    sqlite_session.flush()
+    queries = AgentObservabilityQueries(sqlite_session)
+    for source, expected in (("webapp:other", 0), (f"webapp:{app.id}", 1)):
+        logs = queries.list_logs(app=app, agent_id="agent-1", params=AgentLogQueryParams(sources=(source,)))
+        assert logs["total"] == expected
+        stats = queries.get_statistics_summary(
+            app=app, agent_id="agent-1", params=AgentStatisticsQueryParams(source=source)
+        )
+        assert stats["summary"]["total_messages"] == expected
+        assert stats["summary"]["total_tokens"] == expected * 7
+        assert stats["summary"]["user_satisfaction_rate"] == expected * 100
