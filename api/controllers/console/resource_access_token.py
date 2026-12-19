@@ -10,18 +10,15 @@ from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.common.resource_access_token_errors import resource_access_token_errors
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import console_account_admission, console_resource_token_owner_required
 from controllers.console.wraps import model_validate
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response, to_timestamp
-from libs.login import current_account_with_tenant
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.auth.resource_access_token_contracts import (
-    ResourceAccessTokenForbiddenError,
     ResourceAccessTokenResource,
-    ResourceAccessTokenRow,
 )
 
 
@@ -96,23 +93,6 @@ register_response_schema_models(
 _OWNER_ROLES = frozenset({TenantAccountRole.OWNER})
 
 
-def _require_token_management() -> None:
-    # Machine credentials remain owner-only even when RBAC replaces legacy
-    # admission role checks. No delegated token-management permission exists.
-    if current_account_with_tenant().account.role != TenantAccountRole.OWNER:
-        raise ResourceAccessTokenForbiddenError("Only workspace owners may manage resource access tokens.")
-
-
-def _dump_rows(rows: tuple[ResourceAccessTokenRow, ...]) -> list[dict[str, object]]:
-    return [
-        dump_response(
-            ResourceAccessTokenRowResponse,
-            ResourceAccessTokenRowResponse.model_validate(row, from_attributes=True),
-        )
-        for row in rows
-    ]
-
-
 @console_ns.route("/resource-access-tokens")
 class ResourceAccessTokenListApi(Resource):
     @console_ns.doc("list_resource_access_tokens")
@@ -120,30 +100,17 @@ class ResourceAccessTokenListApi(Resource):
     @console_ns.response(200, "Resource access tokens", console_ns.models[ResourceAccessTokenListResponse.__name__])
     @console_account_admission(allowed_roles=_OWNER_ROLES)
     @model_validate(ResourceAccessTokenListQuery)
+    @console_resource_token_owner_required
     def get(
         self,
         query: ResourceAccessTokenListQuery,
         context: RequestContext,
     ) -> dict[str, object]:
         with resource_access_token_errors():
-            _require_token_management()
-            rows = application_services().resource_access_tokens.list_rows(
-                context,
-                page=query.page,
-                limit=query.limit,
-                keyword=query.keyword,
+            page = application_services().resource_access_tokens.list_rows(
+                context, page=query.page, limit=query.limit, keyword=query.keyword
             )
-            total = application_services().resource_access_tokens.count_rows(context, keyword=query.keyword)
-        return dump_response(
-            ResourceAccessTokenListResponse,
-            {
-                "data": _dump_rows(rows),
-                "page": query.page,
-                "limit": query.limit,
-                "total": total,
-                "has_more": query.page * query.limit < total,
-            },
-        )
+        return dump_response(ResourceAccessTokenListResponse, page)
 
     @console_ns.doc("create_resource_access_token")
     @console_ns.expect(console_ns.models[ResourceAccessTokenCreatePayload.__name__])
@@ -154,13 +121,13 @@ class ResourceAccessTokenListApi(Resource):
     )
     @console_account_admission(allowed_roles=_OWNER_ROLES)
     @model_validate(ResourceAccessTokenCreatePayload)
+    @console_resource_token_owner_required
     def post(
         self,
         payload: ResourceAccessTokenCreatePayload,
         context: RequestContext,
     ) -> tuple[dict[str, object], int]:
         with resource_access_token_errors():
-            _require_token_management()
             result = application_services().resource_access_tokens.create(
                 context,
                 name=payload.name,
@@ -170,7 +137,7 @@ class ResourceAccessTokenListApi(Resource):
             )
         return dump_response(
             ResourceAccessTokenCreateResponse,
-            {"token": result.token, "data": _dump_rows(result.rows)},
+            {"token": result.token, "data": result.rows},
         ), 201
 
 
@@ -185,6 +152,7 @@ class ResourceAccessTokenApi(Resource):
     )
     @console_account_admission(allowed_roles=_OWNER_ROLES)
     @model_validate(ResourceAccessTokenUpdatePayload)
+    @console_resource_token_owner_required
     def patch(
         self,
         payload: ResourceAccessTokenUpdatePayload,
@@ -192,7 +160,6 @@ class ResourceAccessTokenApi(Resource):
         token_id: UUID,
     ) -> dict[str, object]:
         with resource_access_token_errors():
-            _require_token_management()
             rows = application_services().resource_access_tokens.update(
                 context,
                 token_id=str(token_id),
@@ -204,7 +171,7 @@ class ResourceAccessTokenApi(Resource):
         return dump_response(
             ResourceAccessTokenListResponse,
             {
-                "data": _dump_rows(rows),
+                "data": rows,
                 "page": 1,
                 "limit": len(rows),
                 "total": len(rows),
@@ -218,6 +185,7 @@ class ResourceAccessTokenRelationApi(Resource):
     @console_ns.doc("delete_resource_access_token_relation")
     @console_ns.response(204, "Resource access token relation deleted")
     @console_account_admission(allowed_roles=_OWNER_ROLES)
+    @console_resource_token_owner_required
     def delete(
         self,
         context: RequestContext,
@@ -225,7 +193,6 @@ class ResourceAccessTokenRelationApi(Resource):
         relation_id: UUID,
     ) -> tuple[str, int]:
         with resource_access_token_errors():
-            _require_token_management()
             application_services().resource_access_tokens.delete_relation(
                 context,
                 token_id=str(token_id),

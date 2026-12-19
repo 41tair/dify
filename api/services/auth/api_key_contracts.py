@@ -28,6 +28,10 @@ class ApiKeyCache(Protocol):
     def delete(self, token: str, scope: str | None = None) -> bool | None: ...
 
 
+class AppApiKeyNotReadyError(Exception):
+    """An Agent App needs a publish-visible snapshot before it can issue a key."""
+
+
 class ApiKeyResourceNotFoundError(Exception):
     pass
 

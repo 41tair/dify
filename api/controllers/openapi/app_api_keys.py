@@ -32,12 +32,12 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.subjects import AccountSubject
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
-from services.app.api_key_service import AppApiKeyNotReadyError
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
     ApiKeyNotFoundError,
     ApiKeyRecord,
     ApiKeyResourceNotFoundError,
+    AppApiKeyNotReadyError,
 )
 from services.errors.base import NoPermissionError
 

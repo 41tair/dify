@@ -28,9 +28,9 @@ from extensions.ext_application_services import ApplicationServices
 from machinery.context import AccountRequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode, AppModelConfig
+from services.auth.personal_access_token_contracts import PersonalAccessTokenScopes
 from services.authorization_server.contracts import BearerVerifier, InvalidToken, VerifiedBearer
 from services.feature_service import FeatureService
-from services.personal_access_token_service import PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     CALL_READ_OP,

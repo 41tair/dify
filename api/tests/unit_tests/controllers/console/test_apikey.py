@@ -27,12 +27,12 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.dataset import Dataset
 from models.model import ApiToken
 from repositories.workspace.workspace_repository import WorkspaceRepository
-from services.app.api_key_service import AppApiKeyNotReadyError
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
     ApiKeyNotFoundError,
     ApiKeyRecord,
     ApiKeyResourceNotFoundError,
+    AppApiKeyNotReadyError,
 )
 
 RESOURCE_ID = UUID("00000000-0000-0000-0000-000000000001")

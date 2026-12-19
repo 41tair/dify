@@ -8,6 +8,7 @@ from enums import DeploymentEdition
 from libs.token import extract_console_cookie_token, extract_csrf_token, extract_csrf_token_from_cookie
 from repositories.personal_access_token_repository import PersonalAccessTokenRepository
 from services.app.console_service import ConsoleAppService
+from services.auth.personal_access_token_resources import ConsolePersonalAccessTokenResources
 from services.knowledge.datasets.application import DatasetApplicationService
 from services.personal_access_token_deployments import ConsolePersonalAccessTokenDeploymentCatalog
 from services.personal_access_token_service import PersonalAccessTokenService
@@ -24,8 +25,8 @@ def build_personal_access_token_service(
             headers=_console_headers,
             enabled=lambda: dify_config.DEPLOYMENT_EDITION == DeploymentEdition.ENTERPRISE,
         ),
-        apps=apps,
-        datasets=datasets,
+        resources=ConsolePersonalAccessTokenResources(apps=apps, datasets=datasets),
+        signing_key=lambda: dify_config.SECRET_KEY,
     )
 
 

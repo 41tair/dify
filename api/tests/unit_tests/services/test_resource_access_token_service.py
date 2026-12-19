@@ -14,6 +14,7 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenResource,
     ResourceAccessTokenRow,
 )
+from services.auth.token_page import TokenPage
 from services.resource_access_token_service import ResourceAccessTokenService
 
 CONTEXT = RequestContext("request", None, "owner", "workspace")
@@ -44,10 +45,7 @@ class FakeResourceAccessTokenStore:
 
     def list_rows(
         self, tenant_id: str, page: int, limit: int, keyword: str | None = None
-    ) -> tuple[ResourceAccessTokenRow, ...]:
-        raise NotImplementedError
-
-    def count_tokens(self, tenant_id: str, keyword: str | None = None) -> int:
+    ) -> TokenPage[ResourceAccessTokenRow]:
         raise NotImplementedError
 
     def delete(self, tenant_id: str, token_id: str, relation_id: str) -> None:

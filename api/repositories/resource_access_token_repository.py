@@ -1,15 +1,15 @@
 """Resource access token persistence with repository-owned transactions and value results."""
 
-from typing import override
 from uuid import uuid4
 
-from sqlalchemy import String, delete, func, or_, select
+from sqlalchemy import String, delete, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from constants.resource_access_token import TOKEN_PREFIX, ResourceAccessTokenResourceType
 from libs.datetime_utils import naive_utc_now
+from libs.pagination import paginate_query
 from models.account import Tenant, TenantStatus
 from models.dataset import Dataset
 from models.model import App
@@ -26,14 +26,13 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenRow,
     mask_token,
 )
-from services.resource_access_token_service import ResourceAccessTokenCleanupStore, ResourceAccessTokenStore
+from services.auth.token_page import TokenPage
 
 
-class ResourceAccessTokenRepository(ResourceAccessTokenStore):
+class ResourceAccessTokenRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
-    @override
     def create(
         self, tenant_id: str, created_by: str, name: str, resources: tuple[ResourceAccessTokenResource, ...]
     ) -> ResourceAccessTokenCreateResult:
@@ -57,62 +56,38 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 rows=self._rows(session, tenant_id, (token.id,), include_token=True),
             )
 
-    @override
     def list_rows(
         self, tenant_id: str, page: int, limit: int, keyword: str | None = None
-    ) -> tuple[ResourceAccessTokenRow, ...]:
-        with self._session_factory() as session:
-            token_query = (
-                select(ResourceAccessToken.id, ResourceAccessToken.created_at)
-                .outerjoin(
-                    ResourceAccessTokenRelation,
-                    ResourceAccessTokenRelation.token_id == ResourceAccessToken.id,
-                )
-                .outerjoin(
-                    App,
-                    (App.id == ResourceAccessTokenRelation.app_id) & (App.tenant_id == tenant_id),
-                )
-                .outerjoin(
-                    Dataset,
-                    (Dataset.id == ResourceAccessTokenRelation.dataset_id) & (Dataset.tenant_id == tenant_id),
-                )
-                .where(ResourceAccessToken.tenant_id == tenant_id)
-            )
-            if keyword:
-                token_query = token_query.where(self._keyword_filter(keyword))
-            token_ids = tuple(
-                row.id
-                for row in session.execute(
-                    token_query.distinct()
-                    .order_by(ResourceAccessToken.created_at.desc())
-                    .offset(max(page - 1, 0) * limit)
-                    .limit(limit)
-                )
-            )
-            return self._rows(session, tenant_id, token_ids, include_token=False)
+    ) -> TokenPage[ResourceAccessTokenRow]:
+        """Page distinct tenant credentials, then expand every binding of the selected tokens.
 
-    @override
-    def count_tokens(self, tenant_id: str, keyword: str | None = None) -> int:
-        with self._session_factory() as session:
-            count_query = (
-                select(func.count(func.distinct(ResourceAccessToken.id)))
-                .outerjoin(
-                    ResourceAccessTokenRelation,
-                    ResourceAccessTokenRelation.token_id == ResourceAccessToken.id,
+        Search can match just one binding. Counting and selection use the same
+        predicates and short session. The returned rows never contain the secret.
+        """
+        query = select(ResourceAccessToken.id, ResourceAccessToken.created_at).where(
+            ResourceAccessToken.tenant_id == tenant_id
+        )
+        if keyword:
+            query = (
+                query.outerjoin(
+                    ResourceAccessTokenRelation, ResourceAccessTokenRelation.token_id == ResourceAccessToken.id
                 )
+                .outerjoin(App, (App.id == ResourceAccessTokenRelation.app_id) & (App.tenant_id == tenant_id))
                 .outerjoin(
-                    App,
-                    (App.id == ResourceAccessTokenRelation.app_id) & (App.tenant_id == tenant_id),
+                    Dataset, (Dataset.id == ResourceAccessTokenRelation.dataset_id) & (Dataset.tenant_id == tenant_id)
                 )
-                .outerjoin(
-                    Dataset,
-                    (Dataset.id == ResourceAccessTokenRelation.dataset_id) & (Dataset.tenant_id == tenant_id),
-                )
-                .where(ResourceAccessToken.tenant_id == tenant_id)
+                .where(self._keyword_filter(keyword))
+                .distinct()
             )
-            if keyword:
-                count_query = count_query.where(self._keyword_filter(keyword))
-            return session.scalar(count_query) or 0
+        with self._session_factory() as session:
+            tokens = paginate_query(
+                query.order_by(ResourceAccessToken.created_at.desc(), ResourceAccessToken.id.desc()),
+                session=session,
+                page=page,
+                per_page=limit,
+            )
+            rows = self._rows(session, tenant_id, tuple(tokens.items), include_token=False) if tokens.items else ()
+            return TokenPage(rows, tokens.page, tokens.per_page, tokens.total)
 
     @staticmethod
     def _keyword_filter(keyword: str) -> ColumnElement[bool]:
@@ -127,7 +102,6 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
             Dataset.name.ilike(pattern, escape="\\"),
         )
 
-    @override
     def update(
         self, tenant_id: str, token_id: str, name: str, resources: tuple[ResourceAccessTokenResource, ...] | None
     ) -> tuple[ResourceAccessTokenRow, ...]:
@@ -154,7 +128,6 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
             session.flush()
             return self._rows(session, tenant_id, (token.id,), include_token=False)
 
-    @override
     def delete(self, tenant_id: str, token_id: str, relation_id: str) -> None:
         with self._session_factory.begin() as session:
             token = self._get_token(session, tenant_id, token_id)
@@ -169,17 +142,14 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
             session.execute(delete(ResourceAccessTokenRelation).where(ResourceAccessTokenRelation.token_id == token.id))
             session.delete(token)
 
-    @override
     def access_by_secret(self, token: str) -> ResourceAccessTokenAccess:
         with self._session_factory() as session:
             return self._access(session, ResourceAccessToken.token == token)
 
-    @override
     def access_by_id(self, token_id: str) -> ResourceAccessTokenAccess:
         with self._session_factory() as session:
             return self._access(session, ResourceAccessToken.id == token_id)
 
-    @override
     def record_usage(self, tenant_id: str, token_id: str) -> None:
         with self._session_factory.begin() as session:
             token = session.scalar(
@@ -276,7 +246,11 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
                 Dataset, (Dataset.id == ResourceAccessTokenRelation.dataset_id) & (Dataset.tenant_id == tenant_id)
             )
             .where(ResourceAccessToken.tenant_id == tenant_id, ResourceAccessToken.id.in_(token_ids))
-            .order_by(ResourceAccessToken.created_at.desc(), ResourceAccessTokenRelation.created_at.desc())
+            .order_by(
+                ResourceAccessToken.created_at.desc(),
+                ResourceAccessToken.id.desc(),
+                ResourceAccessTokenRelation.created_at.desc(),
+            )
         )
         return tuple(
             ResourceAccessTokenRow(
@@ -348,11 +322,10 @@ class ResourceAccessTokenRepository(ResourceAccessTokenStore):
         return ResourceAccessTokenAccess(token.id, token.tenant_id, tenant_status == TenantStatus.NORMAL, resources)
 
 
-class ResourceAccessTokenCleanupRepository(ResourceAccessTokenCleanupStore):
+class ResourceAccessTokenCleanupRepository:
     def __init__(self, *, session: Session) -> None:
         self._session = session
 
-    @override
     def delete_resource_relations(
         self, *, tenant_id: str, resource_type: ResourceAccessTokenResourceType, resource_id: str
     ) -> None:

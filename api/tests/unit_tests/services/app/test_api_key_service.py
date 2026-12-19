@@ -10,8 +10,8 @@ from models.agent import Agent, AgentConfigRevision, AgentConfigRevisionOperatio
 from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
 from repositories.app.api_key_repository import AppApiKeyRepository
-from services.app.api_key_service import AppApiKeyNotReadyError, AppApiKeyService
-from services.auth.api_key_contracts import ApiKeyNotFoundError, ApiKeyResourceNotFoundError
+from services.app.api_key_service import AppApiKeyService
+from services.auth.api_key_contracts import ApiKeyNotFoundError, ApiKeyResourceNotFoundError, AppApiKeyNotReadyError
 
 
 @dataclass

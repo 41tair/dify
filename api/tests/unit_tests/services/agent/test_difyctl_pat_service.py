@@ -46,7 +46,7 @@ from repositories.agent.agent_difyctl_pat_repository import AgentDifyctlPatRepos
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.agent.difyctl_pat_store import DifyctlPatAgentArchivedError, DifyctlPatAgentNotFoundError
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenCreateResult,
     PersonalAccessTokenScopes,
     PersonalAccessTokenSummary,

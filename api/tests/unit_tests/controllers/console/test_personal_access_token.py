@@ -100,6 +100,22 @@ def client(
         yield browser
 
 
+@pytest.mark.parametrize(("password", "code"), [("", "not_setup"), ("bootstrap", "not_init_validated")])
+def test_self_hosted_setup_precedes_token_admission(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, password: str, code: str
+) -> None:
+    """Even without a browser session, self-hosted callers see the applicable setup gate first."""
+    from controllers.console.wraps import _is_setup_completed
+
+    client.delete_cookie("access_token")
+    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD=password)
+    _is_setup_completed.reset_success()
+    for path in (BASE, "/console/api/resource-access-tokens", f"/console/api/apps/{uuid4()}/api-keys"):
+        response = client.get(path)
+        assert response.status_code == 401
+        assert response.get_json()["code"] == code
+
+
 def test_created_pat_is_listed_without_exposing_its_secret(client: FlaskClient) -> None:
     created = client.post(BASE, json={"name": "  release-pipeline  "})
     assert created.status_code == 201, created.get_json()
@@ -116,6 +132,21 @@ def test_created_pat_is_listed_without_exposing_its_secret(client: FlaskClient) 
     assert "secret" not in row
     assert "secret_ciphertext" not in row
     assert "secret_digest" not in row
+
+
+def test_personal_token_pages_without_a_current_workspace(client: FlaskClient) -> None:
+    """Revoked tokens do not affect the page or count and even the empty page retains its total."""
+    tokens = [client.post(BASE, json={"name": name}).get_json() for name in ("one", "two", "three")]
+    assert client.delete(f"{BASE}/{tokens[1]['id']}").status_code == 204
+    pages = [client.get(BASE, query_string={"page": page, "limit": 1}).get_json() for page in (1, 2, 3)]
+    assert [(page["page"], page["limit"], page["total"], page["has_more"]) for page in pages] == [
+        (1, 1, 2, True),
+        (2, 1, 2, False),
+        (3, 1, 2, False),
+    ]
+    rows = [row for page in pages for row in page["data"]]
+    assert [row["id"] for row in rows] == [tokens[2]["id"], tokens[0]["id"]]
+    assert all("secret" not in row for row in rows)
 
 
 def test_secret_is_returned_only_at_creation(client: FlaskClient) -> None:
@@ -251,16 +282,23 @@ def test_created_pat_persists_only_the_secret_digest(
         assert stored.secret_digest != hashlib.sha256(token["secret"].encode()).hexdigest()
 
 
+def _set_pat_time(monkeypatch: pytest.MonkeyPatch, now: datetime) -> None:
+    """Freeze issuance, authentication and the displayed status at the same UTC instant."""
+    from services import personal_access_token_service
+    from services.auth import personal_access_token_contracts
+
+    monkeypatch.setattr(personal_access_token_service, "naive_utc_now", lambda: now)
+    monkeypatch.setattr(personal_access_token_contracts, "naive_utc_now", lambda: now)
+
+
 def test_expired_pat_remains_visible_but_cannot_authenticate(
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from services import personal_access_token_service
-
-    monkeypatch.setattr(personal_access_token_service, "naive_utc_now", lambda: datetime(2026, 1, 1))
+    _set_pat_time(monkeypatch, datetime(2026, 1, 1))
     token = client.post(BASE, json={"name": "short-lived", "expiration": "30_days"}).get_json()
     assert datetime.fromisoformat(token["expires_at"]) == datetime(2026, 1, 31, tzinfo=UTC)
-    monkeypatch.setattr(personal_access_token_service, "naive_utc_now", lambda: datetime(2026, 1, 31))
+    _set_pat_time(monkeypatch, datetime(2026, 1, 31))
     headers = {
         "Authorization": f"Bearer {token['secret']}",
         CATALOG_HEADER: client.get("/openapi/v1/_catalog").headers[CATALOG_HEADER],
@@ -1207,18 +1245,16 @@ def test_expiration_rejects_new_business_requests_at_the_exact_boundary(
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from services import personal_access_token_service
-
-    monkeypatch.setattr(personal_access_token_service, "naive_utc_now", lambda: datetime(2026, 1, 1))
+    _set_pat_time(monkeypatch, datetime(2026, 1, 1))
     token = client.post(BASE, json={"name": "expires", "expiration": "30_days"}).get_json()
     secret = token["secret"]
     headers = {
         "Authorization": f"Bearer {secret}",
         CATALOG_HEADER: client.get("/openapi/v1/_catalog").headers[CATALOG_HEADER],
     }
-    monkeypatch.setattr(personal_access_token_service, "naive_utc_now", lambda: datetime(2026, 1, 30, 23, 59, 59))
+    _set_pat_time(monkeypatch, datetime(2026, 1, 30, 23, 59, 59))
     assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 200
-    monkeypatch.setattr(personal_access_token_service, "naive_utc_now", lambda: datetime(2026, 1, 31))
+    _set_pat_time(monkeypatch, datetime(2026, 1, 31))
     assert client.get("/openapi/v1/workspaces", headers=headers).status_code == 401
     assert client.patch(f"{BASE}/{token['id']}", json={"name": "late", "version": token["version"]}).status_code == 403
 

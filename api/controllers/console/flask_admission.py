@@ -70,6 +70,22 @@ def console_personal_account_admission[T, **P, R](
     return admitted
 
 
+def console_resource_token_owner_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
+    """After workspace admission and input validation, enforce the non-delegable owner policy.
+
+    Ordinary role checks run before validation only when RBAC is disabled.
+    No RBAC grant can authorize managing workspace machine credentials.
+    """
+
+    @wraps(view)
+    def check_owner(*args: P.args, **kwargs: P.kwargs) -> R:
+        if current_account_with_tenant().account.role != TenantAccountRole.OWNER:
+            raise Forbidden("Only workspace owners may manage resource access tokens.")
+        return view(*args, **kwargs)
+
+    return check_owner
+
+
 def console_account_only_identity[F: Callable[..., object]](view: F) -> F:
     """Resolve this view's signed-in account without requiring a current workspace."""
     setattr(view, ACCOUNT_ONLY_ADMISSION_ATTR, True)

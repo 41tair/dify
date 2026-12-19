@@ -5,12 +5,11 @@ from typing import Literal
 import pytest
 
 from machinery.scope import UNRESTRICTED
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenResourceRef,
     PersonalAccessTokenScopes,
-    workspace_discovery_ids,
-    workspace_scope_ids,
 )
+from services.personal_access_token_service import workspace_discovery_ids, workspace_scope_ids
 
 WORKSPACE_A = "workspace-a"
 WORKSPACE_B = "workspace-b"

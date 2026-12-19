@@ -7,24 +7,23 @@ from uuid import UUID
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest, Forbidden, NotFound
 
-from controllers.common.rbac import AgentBehindApp, DatasetId, PlainApp, RBACCheck
+from controllers.common.rbac import AgentBehindApp, DatasetId, PlainApp, RBACCheck, RBACPermission
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.error import ApiKeyLimitExceededHTTPError
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import RBACPermission
+from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.api_key_fields import ApiKeyItem, ApiKeyList, build_masked_api_key_list
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
 from services.agent.errors import AgentAccessNotReadyError
-from services.app.api_key_service import AppApiKeyNotReadyError
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
     ApiKeyNotFoundError,
     ApiKeyResourceNotFoundError,
+    AppApiKeyNotReadyError,
 )
 from services.errors.base import NoPermissionError
 from services.knowledge.api_key_service import UnknownDatasetIdsError, UnknownKnowledgeSpaceIdsError

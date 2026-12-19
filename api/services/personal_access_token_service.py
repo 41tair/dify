@@ -8,76 +8,36 @@ import json
 import logging
 import secrets
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
-from configs import dify_config
 from constants.oauth_bearer import TokenType
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from machinery.context import AccountRequestContext, RequestContext
 from machinery.scope import UNRESTRICTED, IdScope
-from services.app.console_service import ConsoleAppService
-from services.entities.app_entities import AppListParams
-from services.knowledge.datasets.application import DatasetApplicationService, DatasetListFilter
+from services.auth.personal_access_token_contracts import (
+    PersonalAccessTokenAccessDeniedError,
+    PersonalAccessTokenCreateResult,
+    PersonalAccessTokenDeploymentSnapshot,
+    PersonalAccessTokenDetails,
+    PersonalAccessTokenGrant,
+    PersonalAccessTokenInvalidError,
+    PersonalAccessTokenRecord,
+    PersonalAccessTokenResourcePage,
+    PersonalAccessTokenResourceView,
+    PersonalAccessTokenScopes,
+    PersonalAccessTokenSigningKeyUnavailableError,
+    PersonalAccessTokenSummary,
+    PersonalAccessTokenWorkspacePage,
+    PersonalAccessTokenWorkspaceView,
+)
+from services.auth.token_page import TokenPage
 
 logger = logging.getLogger(__name__)
-
-
-class PersonalAccessTokenNotFoundError(Exception):
-    """No live PAT is owned by the requesting account."""
-
-
-class PersonalAccessTokenExpiredError(Exception):
-    """An expired PAT cannot be copied or edited."""
-
-
-class PersonalAccessTokenCreateConflictError(Exception):
-    """An idempotency key was reused for a different or revoked creation."""
-
-
-class PersonalAccessTokenAccessDeniedError(Exception):
-    """A newly selected object is unavailable to this account."""
-
-
-class PersonalAccessTokenUpdateConflictError(Exception):
-    """Another edit changed the PAT since this draft was loaded."""
-
-
-class PersonalAccessTokenInvalidError(Exception):
-    """A bearer does not identify a live PAT and active holder."""
-
-
-class PersonalAccessTokenSigningKeyUnavailableError(Exception):
-    """The server signing key must be initialized before issuing or verifying PATs."""
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenGrant:
-    """Discovery filters: ``UNRESTRICTED`` leaves that domain unrestricted by the
-    PAT; an empty set denies every object; a nonempty set permits only those IDs.
-    Current account permissions remain mandatory for all three cases.
-    """
-
-    app_ids: IdScope = UNRESTRICTED
-    workspace_ids: IdScope = UNRESTRICTED
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenResourceRef:
-    resource_type: Literal["app", "dataset", "app_deployment"]
-    resource_id: str
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenScopes:
-    resource_mode: Literal["all", "selected", "none"] = "all"
-    resources: tuple[PersonalAccessTokenResourceRef, ...] = ()
-    workspace_mode: Literal["all", "selected", "none"] = "all"
-    workspace_ids: tuple[str, ...] = ()
 
 
 def workspace_scope_ids(scopes: PersonalAccessTokenScopes) -> IdScope:
@@ -96,109 +56,10 @@ def workspace_discovery_ids(scopes: PersonalAccessTokenScopes, resource_workspac
     return scoped | resource_workspace_ids if scopes.resource_mode == "selected" else scoped
 
 
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenResourceView:
-    resource_type: str
-    resource_id: str
-    workspace_id: str
-    display_name: str
-    workspace_name: str
-    available: bool
-    reason: str | None
-    maintainer: str | None = None
-    api_enabled: bool = True
-    parent_app_id: str | None = None
-    display_name_snapshot: str = ""
-    workspace_name_snapshot: str = ""
-    app_deployments: tuple[PersonalAccessTokenResourceView, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenWorkspaceView:
-    workspace_id: str
-    display_name: str
-    available: bool
-    reason: str | None
-    role: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenResourcePage:
-    data: tuple[PersonalAccessTokenResourceView, ...]
-    next_cursor: int | None
-
-    @property
-    def has_more(self) -> bool:
-        return self.next_cursor is not None
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenWorkspacePage:
-    data: tuple[PersonalAccessTokenWorkspaceView, ...]
-    next_cursor: int | None
-
-    @property
-    def has_more(self) -> bool:
-        return self.next_cursor is not None
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenSummary:
-    id: str
-    name: str
-    secret_last_four: str
-    created_at: datetime
-    expires_at: datetime | None
-    resource_scope_mode: str
-    workspace_scope_mode: str
-    version: int = 1
-    has_access_issue: bool = False
-    last_used_at: datetime | None = None
-    resource_count: int = 0
-    workspace_count: int = 0
-    unavailable_count: int = 0
-
-    @property
-    def status(self) -> Literal["active", "expired", "access_issue"]:
-        if self.expires_at is not None and self.expires_at <= naive_utc_now():
-            return "expired"
-        return "access_issue" if self.has_access_issue else "active"
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenDetails:
-    token: PersonalAccessTokenSummary
-    resources: tuple[PersonalAccessTokenResourceView, ...]
-    workspaces: tuple[PersonalAccessTokenWorkspaceView, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenRecord:
-    summary: PersonalAccessTokenSummary
-    account_id: str
-    secret_digest: str = field(repr=False)
-    creation_key: str | None = None
-    creation_fingerprint: str | None = None
-    scopes: PersonalAccessTokenScopes = PersonalAccessTokenScopes()
-    validated_resources: tuple[PersonalAccessTokenResourceView, ...] = field(default=(), repr=False)
-    # Populated by store reads (`get`/`authenticate`); empty on create inputs.
-    resource_workspace_ids: frozenset[str] = frozenset()
-
-
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenDeploymentSnapshot:
-    current_workspace_id: str | None
-    resources: tuple[PersonalAccessTokenResourceView, ...]
-
-
 class PersonalAccessTokenDeploymentCatalog(Protocol):
     def snapshot(
         self, account_id: str, *, app_ids: frozenset[str] | None = None
     ) -> PersonalAccessTokenDeploymentSnapshot: ...
-
-
-class PersonalAccessTokenCatalogUnavailableError(Exception):
-    """Deployment metadata could not be checked; this is not permission loss."""
 
 
 class PersonalAccessTokenStore(Protocol):
@@ -206,9 +67,9 @@ class PersonalAccessTokenStore(Protocol):
 
     def find_creation(self, account_id: str, key: str, fingerprint: str) -> PersonalAccessTokenSummary | None: ...
 
-    def list_details(self, account_id: str, *, page: int, limit: int) -> tuple[PersonalAccessTokenDetails, ...]: ...
-
-    def count_tokens(self, account_id: str) -> int: ...
+    def list_details(self, account_id: str, *, page: int, limit: int) -> TokenPage[PersonalAccessTokenDetails]:
+        """Read a live account page, its saved references and total before consulting external catalogs."""
+        ...
 
     def get(self, account_id: str, token_id: str) -> PersonalAccessTokenRecord: ...
 
@@ -244,10 +105,18 @@ class PersonalAccessTokenStore(Protocol):
     ) -> tuple[PersonalAccessTokenWorkspaceView, ...]: ...
 
 
-@dataclass(frozen=True, slots=True)
-class PersonalAccessTokenCreateResult:
-    token: PersonalAccessTokenSummary
-    secret: str | None
+class PersonalAccessTokenResources(Protocol):
+    def fetch_page(
+        self,
+        context: RequestContext,
+        workspace_name: str,
+        kind: str,
+        keyword: str | None,
+        page: int,
+        ids: Sequence[str] | None,
+    ) -> tuple[tuple[PersonalAccessTokenResourceView, ...], bool]:
+        """List visible workspace candidates, optionally by keyword or IDs, and whether more remain."""
+        ...
 
 
 class PersonalAccessTokenService:
@@ -255,13 +124,14 @@ class PersonalAccessTokenService:
         self,
         *,
         tokens: PersonalAccessTokenStore,
-        apps: ConsoleAppService,
-        datasets: DatasetApplicationService,
+        resources: PersonalAccessTokenResources,
+        signing_key: Callable[[], str],
         deployments: PersonalAccessTokenDeploymentCatalog,
     ) -> None:
+        """Bind account storage, policy-aware candidate lookups and the current signing key supplier."""
         self._tokens = tokens
-        self._apps = apps
-        self._datasets = datasets
+        self._resources = resources
+        self._signing_key = signing_key
         self._deployments = deployments
 
     def create(
@@ -338,14 +208,17 @@ class PersonalAccessTokenService:
 
     def list_tokens(
         self, context: AccountRequestContext, *, page: int, limit: int
-    ) -> tuple[PersonalAccessTokenSummary, ...]:
-        rows = self._tokens.list_details(context.account_id, page=page, limit=limit)
-        decisions = self._configuration_decisions(context.account_id, tuple(r for row in rows for r in row.resources))
-        deployments = self._deployment_snapshot(context.account_id, rows)
-        return tuple(self._project_access(context.account_id, row, decisions, deployments).token for row in rows)
-
-    def count_tokens(self, context: AccountRequestContext) -> int:
-        return self._tokens.count_tokens(context.account_id)
+    ) -> TokenPage[PersonalAccessTokenSummary]:
+        """Return the admitted account's page without secrets, projecting current access after storage closes."""
+        saved = self._tokens.list_details(context.account_id, page=page, limit=limit)
+        decisions = self._configuration_decisions(
+            context.account_id, tuple(r for row in saved.data for r in row.resources)
+        )
+        deployments = self._deployment_snapshot(context.account_id, saved.data)
+        summaries = tuple(
+            self._project_access(context.account_id, row, decisions, deployments).token for row in saved.data
+        )
+        return TokenPage(summaries, saved.page, saved.limit, saved.total)
 
     def authenticate(self, secret: str) -> PersonalAccessTokenRecord:
         """Verify a live PAT's account-bound HMAC before recording authenticated usage.
@@ -372,14 +245,13 @@ class PersonalAccessTokenService:
             raise PersonalAccessTokenInvalidError()
         return record
 
-    @staticmethod
-    def _secret_digest(secret: str, *, token_id: str, account_id: str) -> str:
+    def _secret_digest(self, secret: str, *, token_id: str, account_id: str) -> str:
         """Bind the verifier to this PAT and account using the initialized server key.
 
         Domain separation prevents reuse across other SECRET_KEY consumers.
         Rotating SECRET_KEY invalidates existing PATs; no unkeyed fallback exists.
         """
-        key = dify_config.SECRET_KEY
+        key = self._signing_key()
         if not key:
             raise PersonalAccessTokenSigningKeyUnavailableError()
         message = json.dumps(["dify.pat.v1", token_id, account_id, secret], separators=(",", ":")).encode()
@@ -673,11 +545,11 @@ class PersonalAccessTokenService:
                 count = 0
                 has_more = True
                 while has_more and count < prefix_limit:
-                    values, has_more = self._fetch_resource_page(
+                    values, has_more = self._resources.fetch_page(
                         workspace_context, workspace.display_name, kind, search, page, None
                     )
                     values = values[: prefix_limit - count]
-                    resources.extend(self._resource_views(kind, values))
+                    resources.extend(values)
                     count += len(values)
                     page += 1
         resources.sort(key=lambda r: (r.display_name, r.resource_type, r.resource_id, r.workspace_id))
@@ -695,72 +567,11 @@ class PersonalAccessTokenService:
         for kind in ("app", "dataset"):
             selected_ids = sorted(resource_id for resource_type, resource_id in resource_refs if resource_type == kind)
             for start in range(0, len(selected_ids), 100):
-                values, _ = self._fetch_resource_page(
+                values, _ = self._resources.fetch_page(
                     context, workspace_name, kind, None, 1, selected_ids[start : start + 100]
                 )
-                resources.extend(self._resource_views(kind, values))
+                resources.extend(values)
         return tuple(resources)
-
-    def _fetch_resource_page(
-        self,
-        context: RequestContext,
-        workspace_name: str,
-        kind: str,
-        keyword: str | None,
-        page: int,
-        ids: Sequence[str] | None,
-    ) -> tuple[list[tuple[str, str, str | None, bool, str, str]], bool]:
-        if kind == "app":
-            result = self._apps.list_apps(
-                context,
-                AppListParams(
-                    page=page,
-                    limit=100,
-                    name=keyword,
-                    status="normal",
-                    for_selection=True,
-                    resource_ids=list(ids) if ids is not None else None,
-                ),
-            )
-            return [
-                (r.id, r.name, r.maintainer, r.enable_api, context.active_workspace_id, workspace_name)
-                for r in result.data
-            ], result.has_more
-        dataset_page = self._datasets.list_accessible_datasets(
-            context,
-            DatasetListFilter(
-                page=page,
-                limit=100,
-                keyword=keyword,
-                for_selection=True,
-                ids=tuple(ids) if ids is not None else (),
-            ),
-        )
-        return [
-            (r["id"], r["name"], r["maintainer"], r["enable_api"], context.active_workspace_id, workspace_name)
-            for r in dataset_page["data"]
-        ], dataset_page["has_more"]
-
-    @staticmethod
-    def _resource_views(
-        kind: str, values: Sequence[tuple[str, str, str | None, bool, str, str]]
-    ) -> list[PersonalAccessTokenResourceView]:
-        return [
-            PersonalAccessTokenResourceView(
-                resource_type=kind,
-                resource_id=resource_id,
-                workspace_id=workspace_id,
-                display_name=name,
-                workspace_name=workspace_name,
-                available=True,
-                reason=None,
-                maintainer=maintainer,
-                api_enabled=api_enabled,
-                display_name_snapshot=name,
-                workspace_name_snapshot=workspace_name,
-            )
-            for resource_id, name, maintainer, api_enabled, workspace_id, workspace_name in values
-        ]
 
     def workspace_candidates(
         self,

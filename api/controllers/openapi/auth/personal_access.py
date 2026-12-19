@@ -14,7 +14,7 @@ from controllers.openapi.auth.loaders import load_app, load_workspace, route_has
 from controllers.openapi.auth.requirements import Rank, Requirement
 from controllers.openapi.auth.subjects import Subject
 from extensions.ext_application_services import application_services
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenAccessDeniedError,
     PersonalAccessTokenInvalidError,
     PersonalAccessTokenNotFoundError,
