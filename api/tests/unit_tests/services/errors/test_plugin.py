@@ -1,14 +1,8 @@
-"""Unit tests for core.plugin.plugin_service.PluginService.
-
-Covers: version caching with Redis, install permission/scope gates,
-icon URL construction, asset retrieval with MIME guessing, plugin
-verification, marketplace upgrade flows, and uninstall with credential cleanup.
-"""
+"""Plugin lifecycle, verification, icon URLs and credential cleanup."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from typing import cast
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -68,153 +62,26 @@ def _plugin_config(config_overrides: Callable[..., None]) -> None:
     )
 
 
-class TestFetchLatestPluginVersion:
-    @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.redis_client")
-    def test_returns_cached_version(self, mock_redis: MagicMock, mock_marketplace: MagicMock) -> None:
-        cached_json = PluginService.LatestPluginCache(
-            plugin_id="p1",
-            version="1.0.0",
-            unique_identifier="uid-1",
-            status="active",
-            deprecated_reason="",
-            alternative_plugin_id="",
-        ).model_dump_json()
-        mock_redis.get.return_value = cached_json
-
-        result = PluginService.fetch_latest_plugin_version(["p1"])
-
-        cached = result["p1"]
-        assert cached is not None
-        assert cached.version == "1.0.0"
-        mock_marketplace.batch_fetch_plugin_manifests.assert_not_called()
-
-    @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.redis_client")
-    def test_fetches_from_marketplace_on_cache_miss(self, mock_redis: MagicMock, mock_marketplace: MagicMock) -> None:
-        mock_redis.get.return_value = None
-        manifest = MagicMock()
-        manifest.plugin_id = "p1"
-        manifest.latest_version = "2.0.0"
-        manifest.latest_package_identifier = "uid-2"
-        manifest.status = "active"
-        manifest.deprecated_reason = ""
-        manifest.alternative_plugin_id = ""
-        mock_marketplace.batch_fetch_plugin_manifests.return_value = [manifest]
-
-        result = PluginService.fetch_latest_plugin_version(["p1"])
-
-        fetched = result["p1"]
-        assert fetched is not None
-        assert fetched.version == "2.0.0"
-        mock_redis.setex.assert_called_once()
-
-    @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.redis_client")
-    def test_returns_none_for_unknown_plugin(self, mock_redis: MagicMock, mock_marketplace: MagicMock) -> None:
-        mock_redis.get.return_value = None
-        no_manifests: list[object] = []
-        mock_marketplace.batch_fetch_plugin_manifests.return_value = no_manifests
-
-        result = PluginService.fetch_latest_plugin_version(["unknown"])
-
-        assert result["unknown"] is None
-
-    @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.redis_client")
-    def test_handles_marketplace_exception_gracefully(self, mock_redis: MagicMock, mock_marketplace: MagicMock) -> None:
-        mock_redis.get.return_value = None
-        mock_marketplace.batch_fetch_plugin_manifests.side_effect = RuntimeError("network error")
-
-        result = PluginService.fetch_latest_plugin_version(["p1"])
-
-        assert result == {}
-
-
 class TestCheckMarketplaceOnlyPermission:
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     def test_raises_when_restricted(self, mock_fs: MagicMock) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission(restrict_to_marketplace=True)
 
         with pytest.raises(PluginInstallationForbiddenError):
             PluginService._check_marketplace_only_permission()
 
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     def test_passes_when_not_restricted(self, mock_fs: MagicMock) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission(restrict_to_marketplace=False)
 
         PluginService._check_marketplace_only_permission()  # should not raise
 
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     def test_raises_when_scope_denies_all(self, mock_fs: MagicMock) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission(scope=PluginInstallationScope.NONE)
 
         with pytest.raises(PluginInstallationForbiddenError, match="not allowed"):
             PluginService._check_marketplace_only_permission()
-
-
-class TestCheckPluginInstallationScope:
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_official_only_allows_langgenius(self, mock_fs: MagicMock) -> None:
-        mock_fs.get_plugin_installation_permission.return_value = _make_permission(
-            scope=PluginInstallationScope.OFFICIAL_ONLY
-        )
-        verification = MagicMock()
-        verification.authorized_category = PluginVerification.AuthorizedCategory.Langgenius
-
-        PluginService._check_plugin_installation_scope(verification)  # should not raise
-
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_official_only_rejects_third_party(self, mock_fs: MagicMock) -> None:
-        mock_fs.get_plugin_installation_permission.return_value = _make_permission(
-            scope=PluginInstallationScope.OFFICIAL_ONLY
-        )
-
-        with pytest.raises(PluginInstallationForbiddenError):
-            PluginService._check_plugin_installation_scope(None)
-
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_official_and_partners_allows_partner(self, mock_fs: MagicMock) -> None:
-        mock_fs.get_plugin_installation_permission.return_value = _make_permission(
-            scope=PluginInstallationScope.OFFICIAL_AND_SPECIFIC_PARTNERS
-        )
-        verification = MagicMock()
-        verification.authorized_category = PluginVerification.AuthorizedCategory.Partner
-
-        PluginService._check_plugin_installation_scope(verification)  # should not raise
-
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_official_and_partners_rejects_none(self, mock_fs: MagicMock) -> None:
-        mock_fs.get_plugin_installation_permission.return_value = _make_permission(
-            scope=PluginInstallationScope.OFFICIAL_AND_SPECIFIC_PARTNERS
-        )
-
-        with pytest.raises(PluginInstallationForbiddenError):
-            PluginService._check_plugin_installation_scope(None)
-
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_none_scope_always_raises(self, mock_fs: MagicMock) -> None:
-        mock_fs.get_plugin_installation_permission.return_value = _make_permission(scope=PluginInstallationScope.NONE)
-        verification = MagicMock()
-        verification.authorized_category = PluginVerification.AuthorizedCategory.Langgenius
-
-        with pytest.raises(PluginInstallationForbiddenError):
-            PluginService._check_plugin_installation_scope(verification)
-
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_all_scope_passes_any(self, mock_fs: MagicMock) -> None:
-        mock_fs.get_plugin_installation_permission.return_value = _make_permission(scope=PluginInstallationScope.ALL)
-
-        PluginService._check_plugin_installation_scope(None)  # should not raise
-
-    @patch("core.plugin.plugin_service.SystemFeatureService")
-    def test_unknown_scope_always_raises(self, mock_fs: MagicMock) -> None:
-        permission = _make_permission()
-        permission.plugin_installation_scope = cast(PluginInstallationScope, "unknown-scope")
-        mock_fs.get_plugin_installation_permission.return_value = permission
-
-        with pytest.raises(PluginInstallationForbiddenError, match="policy is invalid"):
-            PluginService._check_plugin_installation_scope(None)
 
 
 class TestGetPluginIconUrl:
@@ -224,25 +91,6 @@ class TestGetPluginIconUrl:
         assert "tenant_id=tenant-1" in url
         assert "filename=icon.svg" in url
         assert "/plugin/icon" in url
-
-
-class TestGetAsset:
-    @patch("core.plugin.plugin_service.PluginAssetManager")
-    def test_returns_bytes_and_guessed_mime(self, mock_asset_cls: MagicMock) -> None:
-        mock_asset_cls.return_value.fetch_asset.return_value = b"<svg/>"
-
-        data, mime = PluginService.get_asset("t1", "icon.svg")
-
-        assert data == b"<svg/>"
-        assert "svg" in mime
-
-    @patch("core.plugin.plugin_service.PluginAssetManager")
-    def test_fallback_to_octet_stream_for_unknown(self, mock_asset_cls: MagicMock) -> None:
-        mock_asset_cls.return_value.fetch_asset.return_value = b"\x00"
-
-        _, mime = PluginService.get_asset("t1", "unknown_file")
-
-        assert mime == "application/octet-stream"
 
 
 class TestIsPluginVerified:
@@ -271,7 +119,7 @@ class TestUpgradePluginWithMarketplace:
             PluginService.upgrade_plugin_with_marketplace("t1", "same-uid", "same-uid")
 
     @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_skips_download_when_already_installed(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_marketplace: MagicMock
@@ -286,8 +134,8 @@ class TestUpgradePluginWithMarketplace:
         mock_marketplace.record_install_plugin_event.assert_called_once_with("new-uid")
         installer.upgrade_plugin.assert_called_once()
 
-    @patch("core.plugin.plugin_service.download_plugin_pkg")
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.download_plugin_pkg")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_downloads_when_not_installed(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
@@ -310,9 +158,9 @@ class TestUpgradePluginWithMarketplace:
         "scope",
         [PluginInstallationScope.OFFICIAL_ONLY, PluginInstallationScope.OFFICIAL_AND_SPECIFIC_PARTNERS],
     )
-    @patch("core.plugin.plugin_service.download_plugin_pkg")
+    @patch("services.plugin.installation.download_plugin_pkg")
     @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_rejects_cached_pkg_outside_scope(
         self,
@@ -338,7 +186,7 @@ class TestUpgradePluginWithMarketplace:
         mock_download.assert_not_called()
         installer.upload_pkg.assert_not_called()
 
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_rejects_before_touching_daemon_when_scope_is_none(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock
@@ -353,7 +201,7 @@ class TestUpgradePluginWithMarketplace:
         installer.upgrade_plugin.assert_not_called()
 
     @patch("core.plugin.plugin_service.marketplace")
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_allows_cached_official_pkg_under_official_only(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_marketplace: MagicMock
@@ -374,7 +222,7 @@ class TestUpgradePluginWithMarketplace:
 
 
 class TestUpgradePluginWithGithub:
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_checks_marketplace_permission_and_delegates(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock
@@ -391,7 +239,7 @@ class TestUpgradePluginWithGithub:
 
 
 class TestUploadPkg:
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_runs_permission_and_scope_checks(self, mock_installer_cls: MagicMock, mock_fs: MagicMock) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
@@ -411,8 +259,8 @@ class TestInstallFromMarketplacePkg:
         with pytest.raises(ValueError, match="marketplace is not enabled"):
             PluginService.install_from_marketplace_pkg("t1", ["uid-1"])
 
-    @patch("core.plugin.plugin_service.download_plugin_pkg")
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.download_plugin_pkg")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_downloads_when_not_cached(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock
@@ -434,7 +282,7 @@ class TestInstallFromMarketplacePkg:
         call_args = installer.install_from_identifiers.call_args[0]
         assert call_args[1] == ["resolved-uid"]
 
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_uses_cached_when_already_downloaded(self, mock_installer_cls: MagicMock, mock_fs: MagicMock) -> None:
         mock_fs.get_plugin_installation_permission.return_value = _make_permission()
@@ -451,8 +299,8 @@ class TestInstallFromMarketplacePkg:
         call_args = installer.install_from_identifiers.call_args[0]
         assert call_args[1] == ["uid-1"]
 
-    @patch("core.plugin.plugin_service.download_plugin_pkg")
-    @patch("core.plugin.plugin_service.SystemFeatureService")
+    @patch("services.plugin.installation.download_plugin_pkg")
+    @patch("services.plugin.installation.SystemFeatureService")
     @patch("core.plugin.plugin_service.PluginInstaller")
     def test_rejects_cached_pkg_outside_scope(
         self, mock_installer_cls: MagicMock, mock_fs: MagicMock, mock_download: MagicMock

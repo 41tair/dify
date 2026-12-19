@@ -85,6 +85,7 @@ from extensions.application_services.knowledge_agent import (
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
+from extensions.application_services.plugin import build_plugin_catalog
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.application_services.tracing import TracingServices, build_tracing_services
@@ -289,6 +290,7 @@ from services.oauth_server_service import OAUTH_ACCESS_TOKEN_EXPIRES_IN, OAuthSe
 from services.openapi_execution_service import OpenApiExecutionService
 from services.personal_access_token_service import PersonalAccessTokenService
 from services.plugin.app_invocation import PluginAppInvocationService
+from services.plugin.catalog_service import PluginCatalogService
 from services.plugin.node_invocation import PluginNodeInvocationService
 from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
@@ -442,6 +444,7 @@ class ApplicationServices:
     agent_llm: AgentLLMInnerService
     agent_tools: AgentToolInnerService
     agent_sandbox_usage: SandboxUsageService
+    plugin_catalog: PluginCatalogService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
@@ -675,11 +678,12 @@ def build_application_services(
     installation_state = InstallationStateRepository(session_factory=database_client)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
+    plugin_catalog = build_plugin_catalog(redis)
     app_definitions = AppDefinitionQueryService(
         definitions=app_definition_repository,
         plugin_verified=PluginService.is_plugin_verified,
-        plugin_readme=PluginService.fetch_plugin_readme,
-        plugin_asset=PluginService.extract_asset,
+        plugin_readme=plugin_catalog.content.fetch_plugin_readme,
+        plugin_asset=plugin_catalog.content.extract_asset,
         connection_revisions=PluginConnectionRevisions(
             providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
             snapshots=EndUserConnectionRepository(session_factory=database_client),
@@ -1028,6 +1032,7 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         agent_sandbox_usage=build_agent_sandbox_usage_service(database_client=database_client),
+        plugin_catalog=plugin_catalog,
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,

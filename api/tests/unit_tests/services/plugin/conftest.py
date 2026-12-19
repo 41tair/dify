@@ -35,6 +35,6 @@ def mock_features() -> Iterator[MagicMock]:
     from unittest.mock import patch
 
     features = make_features()
-    with patch("core.plugin.plugin_service.SystemFeatureService") as mock_fs:
+    with patch("services.plugin.installation.SystemFeatureService") as mock_fs:
         mock_fs.get_plugin_installation_permission.return_value = features
         yield features

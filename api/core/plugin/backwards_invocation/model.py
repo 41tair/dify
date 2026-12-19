@@ -29,7 +29,7 @@ from core.plugin.entities.request import (
     RequestListModels,
 )
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-from core.plugin.plugin_service import PluginService
+from core.plugin.impl.plugin import PluginInstaller
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.utils.model_invocation_utils import ModelInvocationUtils
 from graphon.model_runtime.entities.llm_entities import (
@@ -319,7 +319,7 @@ class PluginModelBackwardsInvocation(BaseBackwardsInvocation):
         )
 
         installed_identities: dict[str, str] = {}
-        for plugin in PluginService.list(tenant_id):
+        for plugin in PluginInstaller().list_plugins(tenant_id):
             existing = installed_identities.get(plugin.plugin_id)
             if existing is not None and existing != plugin.plugin_unique_identifier:
                 raise ValueError(f"Ambiguous installed identity for model plugin {plugin.plugin_id}")

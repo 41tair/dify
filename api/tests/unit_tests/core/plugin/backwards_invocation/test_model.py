@@ -365,7 +365,7 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
             "core.plugin.backwards_invocation.model.create_plugin_provider_manager",
             return_value=provider_manager,
         ),
-        patch("core.plugin.backwards_invocation.model.PluginService.list", return_value=[installed_plugin]),
+        patch("core.plugin.backwards_invocation.model.PluginInstaller.list_plugins", return_value=[installed_plugin]),
         patch.object(
             PluginModelBackwardsInvocation,
             "_model_token_limits",
