@@ -6,12 +6,8 @@ from sqlalchemy import case, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.model import Message, MessageFile, UploadFile
-from services.message_file_preview_service import (
-    MessageFilePreviewAccessDeniedError,
-    MessageFilePreviewNotFoundError,
-    MessageFilePreviewQuery,
-    MessageFilePreviewRecord,
-)
+from services.errors.message import MessageFilePreviewAccessDeniedError, MessageFilePreviewNotFoundError
+from services.message_file_preview_service import MessageFilePreviewQuery, MessageFilePreviewRecord
 
 
 class MessageFilePreviewQueryRepository(MessageFilePreviewQuery):

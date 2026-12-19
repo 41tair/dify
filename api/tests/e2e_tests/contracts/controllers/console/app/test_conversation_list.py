@@ -20,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
+from adapters.conversation.message_queries import MessageFileResolver
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.rbac import RBAC_CHECKS_ATTR, PlainApp, RBACCheck, RBACPermission
 from controllers.console import wraps as console_wraps
@@ -59,7 +60,6 @@ from repositories.conversation_repository import ConversationRepository
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.feature_service import FeatureService
-from services.message_query_adapters import MessageFileResolver
 from services.retention import log_export_storage as log_export_storage_module
 from services.retention.conversation.log_export_csv import ConversationLogCsvWriter
 from services.retention.log_export_access import LogExportAccess

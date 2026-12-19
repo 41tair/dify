@@ -9,24 +9,20 @@ import pytest
 from sqlalchemy import Engine, delete, event, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.conversation.message_queries import MessageFileResolver
 from models.enums import ConversationFromSource, InvokeFrom
 from models.model import App, AppMode, Conversation, InstalledApp, Message
 from models.utils.file_input_compat import restore_input_files
 from repositories.conversation_repository import ConversationRepository
 from services.conversation_command_service import ConversationCleanup, ConversationCommandService
-from services.conversation_name_service import (
-    ConversationNameGenerator,
-    ConversationNameRequiredError,
-    ConversationNameService,
-)
+from services.conversation_name_service import ConversationNameGenerator, ConversationNameService
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import InstalledAppConversationRef
 from services.entities.explore import ExploreNotChatError, InstalledAppNotFoundError, InstalledAppRef
-from services.errors.conversation import ConversationNotExistsError
+from services.errors.conversation import ConversationNameRequiredError, ConversationNotExistsError
 from services.installed_app_conversation_service import (
     InstalledAppConversationService,
 )
-from services.message_query_adapters import MessageFileResolver
 
 _TIME = datetime(2024, 1, 1)
 

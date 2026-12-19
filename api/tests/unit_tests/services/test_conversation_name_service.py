@@ -13,12 +13,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from models.enums import ConversationFromSource, EndUserType
 from models.model import App, AppMode, Conversation, EndUser, Message
 from repositories.conversation_repository import ConversationRepository
-from services.conversation_name_service import (
-    ConversationNameRequiredError,
-    ConversationNameService,
-)
+from services.conversation_name_service import ConversationNameService
 from services.entities.conversation_entities import ConversationRecord, EndUserConversationRef
-from services.errors.conversation import ConversationNotExistsError
+from services.errors.conversation import ConversationNameRequiredError, ConversationNotExistsError
 from services.errors.message import MessageNotExistsError
 
 _TIME = datetime(2024, 1, 1, 12, 0)

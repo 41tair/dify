@@ -8,15 +8,14 @@ from functools import partial
 from typing import TYPE_CHECKING, cast
 
 from dify_trace_sdk.events import SuggestedQuestionsGenerated
-from flask import current_app
 
+from adapters.conversation.model_session import isolated_model_session, release_model_session
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy, get_credit_usage_app_type
 from core.model_context import use_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.base import use_plugin_daemon_request_timeout
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from domain.model_runtime.parameters import normalize_completion_params
-from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterType
@@ -93,9 +92,9 @@ class SuggestedQuestionsGenerator:
         """Yield a request-local generator, or None if its history model is unavailable."""
         # Model resolution and tracing may use or commit the scoped session.
         # Isolate them from the caller, retaining one app context across phases.
-        with current_app.app_context():
+        with isolated_model_session():
             history_model = self._get_history_model(tenant_id=context.tenant_id)
-            db.session.remove()
+            release_model_session()
             if history_model is None:
                 yield None
             else:
@@ -124,7 +123,7 @@ class SuggestedQuestionsGenerator:
             use_credit_usage_metadata({"app_type": get_credit_usage_app_type(context.app_mode)}),
         ):
             model = self._prepare_model(tenant_id=context.tenant_id, model_config=model_config)
-            db.session.remove()
+            release_model_session()
             questions: list[str] = (
                 list(self._invoke(prepared_model=model, histories=histories, instruction_prompt=instruction_prompt))
                 if model is not None
@@ -133,7 +132,7 @@ class SuggestedQuestionsGenerator:
 
         # Invocation catches provider failures, including failed database
         # transactions. Tracing always starts with a fresh scoped session.
-        db.session.remove()
+        release_model_session()
         trace_scope = self._trace_scopes.for_app(
             tenant_id=context.tenant_id, app_id=context.app_id, user_id=None, correlation=UNCORRELATED
         )

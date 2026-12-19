@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 
+from adapters.conversation.suggested_questions import _default_suggested_questions_model_parameters
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
@@ -21,7 +22,6 @@ from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.provider import ProviderType
 from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
-from services.message_suggested_questions_generator import _default_suggested_questions_model_parameters
 
 
 @pytest.mark.parametrize(

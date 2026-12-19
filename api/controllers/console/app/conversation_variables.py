@@ -22,7 +22,8 @@ from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
-from services.conversation_variable_query import CONVERSATION_VARIABLE_LIMIT, ConversationVariableAppNotFoundError
+from services.conversation_variable_query import CONVERSATION_VARIABLE_LIMIT
+from services.errors.conversation import ConversationVariableAppNotFoundError
 
 
 class ConversationVariablesQuery(BaseModel):

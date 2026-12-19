@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 import controllers.console.wraps as console_wraps
+from adapters.conversation.suggested_questions import SuggestedQuestionsGenerator
+from adapters.conversation.suggested_questions_query import SuggestedQuestionsQuery
 from controllers.console.app import message as controller
 from enums import DeploymentEdition
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
@@ -57,8 +59,6 @@ from services.agent.roster_package import RosterAgentPackageExporter
 from services.app_tracing_config_service import AppTracingConfigService
 from services.entities.message_entities import MessageAccount
 from services.evaluation_service import EvaluationService
-from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
-from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
     MessageSuggestedQuestions,
     MessageSuggestedQuestionsService,

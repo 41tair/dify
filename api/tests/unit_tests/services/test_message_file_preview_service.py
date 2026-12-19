@@ -12,12 +12,8 @@ from graphon.file import FileTransferMethod, FileType
 from models.enums import ConversationFromSource
 from models.model import MessageFile
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
-from services.message_file_preview_service import (
-    MessageFilePreviewAccessDeniedError,
-    MessageFilePreviewNotFoundError,
-    MessageFilePreviewRecord,
-    MessageFilePreviewService,
-)
+from services.errors.message import MessageFilePreviewAccessDeniedError, MessageFilePreviewNotFoundError
+from services.message_file_preview_service import MessageFilePreviewRecord, MessageFilePreviewService
 from tests.helpers.unit.model_factories import make_message, make_upload_file
 
 

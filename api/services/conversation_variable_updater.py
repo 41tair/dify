@@ -4,10 +4,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from graphon.variables.variables import VariableBase
 from models import App, ConversationVariable
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
-
-
-class ConversationVariableNotFoundError(Exception):
-    pass
+from services.errors.conversation import ConversationVariableNotFoundError
 
 
 class ConversationVariableUpdater:

@@ -9,11 +9,11 @@ from collections.abc import Iterator, Mapping
 from typing import Any, cast
 from uuid import uuid4
 
-from flask import current_app
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.app.features.file_upload import FileUploadConfigManager
+from adapters.conversation.model_session import isolated_model_session, release_model_session
 from adapters.files.access import DatabaseFileAccessController
 from context.file_access import FileAccessScope, bind_file_access_scope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
@@ -21,7 +21,6 @@ from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom
 from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
-from extensions.ext_database import db
 from factories import file_factory
 from graphon.file import FileTransferMethod
 from graphon.file.constants import FILE_MODEL_IDENTITY
@@ -37,6 +36,7 @@ from services.entities.message_entities import (
     MoreLikeThisResponse,
     MoreLikeThisSource,
 )
+from services.errors.message import MessageAttachmentError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
@@ -95,7 +95,7 @@ class MessageMoreLikeThisGenerator:
         # Credential resolution can commit its scoped session. Isolate it from
         # pending work in the caller; this scope also cleans up preparation errors.
         with (
-            current_app.app_context(),
+            isolated_model_session(),
             bind_file_access_scope(scope),
         ):
             config_dict = cast(AppModelConfigDict, model_config)
@@ -118,11 +118,11 @@ class MessageMoreLikeThisGenerator:
                 config_dict=config_dict,
                 config_from=EasyUIBasedAppModelConfigFrom.ARGS,
             )
-            db.session.remove()
+            release_model_session()
             model = ModelConfigConverter.convert(app_config)
-            db.session.remove()
+            release_model_session()
             inputs = _restore_inputs(source.inputs, tenant_id=source.tenant_id)
-            db.session.remove()
+            release_model_session()
             entity = CompletionAppGenerateEntity(
                 task_id=str(uuid4()),
                 app_config=app_config,
@@ -154,15 +154,15 @@ def _file_mapping(file: MoreLikeThisFile) -> dict[str, object]:
         tool_file_id = file.upload_file_id
         if tool_file_id is None:
             if file.url is None:
-                raise ValueError(f"MessageFile {file.id} has no tool file reference")
+                raise MessageAttachmentError(f"MessageFile {file.id} has no tool file reference")
             tool_file_id = file.url.split("/")[-1].split(".")[0]
         mapping["tool_file_id"] = tool_file_id
     elif file.transfer_method == FileTransferMethod.LOCAL_FILE and file.upload_file_id is None:
-        raise ValueError(f"MessageFile {file.id} is a local file but has no upload_file_id")
+        raise MessageAttachmentError(f"MessageFile {file.id} is a local file but has no upload_file_id")
     elif file.transfer_method == FileTransferMethod.REMOTE_URL and file.url is None:
-        raise ValueError(f"MessageFile {file.id} is a remote url but has no url")
+        raise MessageAttachmentError(f"MessageFile {file.id} is a remote url but has no url")
     elif file.transfer_method == FileTransferMethod.DATASOURCE_FILE:
-        raise ValueError(f"MessageFile {file.id} has an invalid transfer_method {file.transfer_method}")
+        raise MessageAttachmentError(f"MessageFile {file.id} has an invalid transfer_method {file.transfer_method}")
     return mapping
 
 

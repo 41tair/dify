@@ -17,13 +17,16 @@ from repositories.app.console_repository import find_console_app
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
 from services.conversation_variable_query import (
     CONVERSATION_VARIABLE_LIMIT,
-    ConversationVariableAppNotFoundError,
     ConversationVariablePage,
     ConversationVariableQuery,
     ConversationVariableRecord,
 )
 from services.entities.conversation_entities import EndUserConversationRef
-from services.errors.conversation import ConversationNotExistsError, ConversationVariableNotExistsError
+from services.errors.conversation import (
+    ConversationNotExistsError,
+    ConversationVariableAppNotFoundError,
+    ConversationVariableNotExistsError,
+)
 
 
 class ConversationVariableRepository(ConversationVariableQuery):

@@ -6,13 +6,12 @@ from typing import override
 import json_repair
 from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import ConversationNamed
-from flask import current_app
 
+from adapters.conversation.model_session import isolated_model_session, release_model_session
 from core.app.entities.app_invoke_entities import get_credit_usage_app_type
 from core.credit_usage import CreditUsageCreatedBy
 from core.model_context import use_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
-from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -72,6 +71,7 @@ def generate_conversation_name(
             tenant_id=tenant_id,
             model_type=ModelType.LLM,
         )
+        release_model_session()
     prompts: list[PromptMessage] = [UserPromptMessage(content=prompt)]
 
     with measure_time() as timer:
@@ -124,7 +124,7 @@ class DefaultModelConversationNameGenerator(ConversationNameGenerator):
         """Release model-preparation sessions before LLM I/O, preserving the caller's session."""
         # Provider resolution may commit; own its scope so it cannot affect the caller.
         with (
-            current_app.app_context(),
+            isolated_model_session(),
             use_credit_usage_metadata(
                 {"app_type": get_credit_usage_app_type(app_mode), "created_by": CreditUsageCreatedBy.CONVERSATION_NAME}
             ),
@@ -132,7 +132,7 @@ class DefaultModelConversationNameGenerator(ConversationNameGenerator):
             model = ModelManager.for_tenant(tenant_id=tenant_id).get_default_model_instance(
                 tenant_id=tenant_id, model_type=ModelType.LLM
             )
-            db.session.remove()
+            release_model_session()
             return generate_conversation_name(
                 tenant_id=tenant_id,
                 conversation_id=conversation_id,

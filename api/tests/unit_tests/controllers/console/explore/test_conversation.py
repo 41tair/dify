@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 import controllers.console.explore.conversation as module
+from adapters.conversation.message_queries import MessageFileResolver
 from enums.creator import CreatorUserRole
 from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
@@ -25,7 +26,6 @@ from services.conversation_command_service import ConversationCommandService
 from services.conversation_name_service import ConversationNameService
 from services.conversation_query_service import ConversationQueryService
 from services.installed_app_conversation_service import InstalledAppConversationService
-from services.message_query_adapters import MessageFileResolver
 from tests.unit_tests.controllers.console.explore.test_installed_app_admission import (
     _assert_json_response,
     _Harness,

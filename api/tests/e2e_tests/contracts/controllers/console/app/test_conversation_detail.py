@@ -14,6 +14,7 @@ from sqlalchemy import Connection, event, select, text, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
+from adapters.conversation.message_queries import MessageFileResolver
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.rbac import RBAC_CHECKS_ATTR, PlainApp, RBACCheck, RBACPermission
 from controllers.console.app.conversation import ChatConversationDetailApi, CompletionConversationDetailApi
@@ -39,7 +40,6 @@ from models.utils.file_input_compat import restore_input_files
 from repositories.conversation_repository import ConversationRepository
 from services.conversation_command_service import ConversationCommandService
 from services.conversation_query_service import ConversationQueryService
-from services.message_query_adapters import MessageFileResolver
 from tests.e2e_tests.contracts.controllers.console.app import test_conversation_delete as delete_tests
 from tests.e2e_tests.contracts.controllers.console.app.test_conversation_delete import _Harness as DeleteHarness
 from tests.helpers.unit.model_factories import make_account, make_message

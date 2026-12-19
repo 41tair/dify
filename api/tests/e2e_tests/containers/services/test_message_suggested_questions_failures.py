@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, SessionTransaction
 from werkzeug.serving import make_server
 from yarl import URL
 
+from adapters.conversation.suggested_questions import SuggestedQuestionsGenerator
 from configs import dify_config
 from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
 from core.model_context import get_credit_usage_metadata
@@ -40,7 +41,6 @@ from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import LoadBalancingModelConfig, Provider, ProviderModelSetting, TenantDefaultModel
 from services.entities.message_entities import MessageAccount, SuggestedQuestionsContext
-from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,

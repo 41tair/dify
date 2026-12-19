@@ -29,10 +29,6 @@ class ConversationVariablePage:
     data: tuple[ConversationVariableRecord, ...]
 
 
-class ConversationVariableAppNotFoundError(Exception):
-    """The app is unavailable to this workspace or has an unsupported mode."""
-
-
 class ConversationVariableQuery(Protocol):
     def require_app(self, context: RequestContext, app_id: str) -> None:
         """Check app access before the controller validates query parameters."""

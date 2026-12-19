@@ -11,6 +11,11 @@ from flask import Flask
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.conversation.naming import (
+    CONVERSATION_TITLE_PROMPT,
+    DefaultModelConversationNameGenerator,
+    generate_conversation_name,
+)
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.model_manager import ModelInstance
@@ -24,11 +29,6 @@ from graphon.model_runtime.errors.invoke import InvokeServerUnavailableError
 from models import App, AppMode, Tenant
 from models.provider import Provider, TenantDefaultModel
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
-from services.conversation_name_generator import (
-    CONVERSATION_TITLE_PROMPT,
-    DefaultModelConversationNameGenerator,
-    generate_conversation_name,
-)
 from services.tracing.scopes import TraceScopes
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.helpers.unit.services.conversation_name_fixtures import _MODEL, _PROVIDER, NamingPlugin

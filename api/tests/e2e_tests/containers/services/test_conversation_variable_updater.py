@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.ext_database import db
 from graphon.variables import StringVariable
 from models.workflow import ConversationVariable
-from services.conversation_variable_updater import ConversationVariableNotFoundError, ConversationVariableUpdater
+from services.conversation_variable_updater import ConversationVariableUpdater
+from services.errors.conversation import ConversationVariableNotFoundError
 from tests.helpers.unit.model_factories import make_app
 
 

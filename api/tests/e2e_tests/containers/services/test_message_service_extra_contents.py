@@ -5,12 +5,12 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.conversation.message_queries import ExecutionExtraContentReader, MessageFileResolver
 from libs.helper import to_timestamp
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import Message
 from repositories.message_repository import MessageRepository
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
-from services.message_query_adapters import ExecutionExtraContentReader, MessageFileResolver
 from services.message_query_service import MessageQueryService
 from tests.e2e_tests.containers.helpers.execution_extra_content import (
     create_human_input_message_fixture,

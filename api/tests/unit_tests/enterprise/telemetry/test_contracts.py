@@ -172,7 +172,7 @@ class TestEventRoutingMetadata:
             assert hasattr(cls, "trace_payload")
 
     def test_metric_log_events(self) -> None:
-        from adapters.message_feedback import FeedbackCreatedEvent
+        from adapters.conversation.feedback import FeedbackCreatedEvent
         from core.telemetry.events import (
             AppCreatedEvent,
             AppDeletedEvent,

@@ -1699,42 +1699,31 @@ def test_chatbot_title_generated_during_claim_is_discarded(
     monkeypatch: pytest.MonkeyPatch,
     redis_transport: tuple[RedisClientWrapper, MagicMock],
 ) -> None:
-    from core.app.entities.task_entities import EasyUITaskState
-    from core.app.task_pipeline import message_cycle_manager
-    from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-    from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-    from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
-    from services import conversation_name_generator
+    from adapters.conversation import background, naming
 
     base = harness.oauth.base
-    monkeypatch.setattr(message_cycle_manager, "redis_client", redis_transport[0])
+    monkeypatch.setattr(background, "redis_client", redis_transport[0])
     conversation_id, message_id, _, _ = persist_migration_history(harness, base.context)
     configure_chatbot(harness)
     entity = chatbot_entity(harness)
-    manager = MessageCycleManager(
-        application_generate_entity=entity,
-        task_state=EasyUITaskState(
-            llm_result=LLMResult(
-                model="test-model",
-                prompt_messages=[],
-                message=AssistantPromptMessage(content=""),
-                usage=LLMUsage.empty_usage(),
-            )
-        ),
-    )
 
     def complete_model_call(*_args: object, **_kwargs: object) -> str:
-        assert harness.claim().get_json()["data"][0]["status"] == "success"
+        # The claim is a separate HTTP request and must not retain its Flask context in the naming worker.
+        claimant = replace(harness, client=harness.client.application.test_client())
+        assert claimant.claim().get_json()["data"][0]["status"] == "success"
         with base.sessions.begin() as session:
             session.execute(
                 sa.update(Conversation).where(Conversation.id == conversation_id).values(name="Account title")
             )
         return "Late Guest title"
 
-    monkeypatch.setattr(conversation_name_generator, "generate_conversation_name", complete_model_call)
-    manager._generate_conversation_name_worker(
-        harness.client.application, conversation_id, "Original query", message_id
-    )
+    monkeypatch.setattr(naming, "generate_conversation_name", complete_model_call)
+    monkeypatch.setattr(background.Timer, "start", lambda _self: None)
+    with harness.client.application.app_context():
+        timer = background.schedule_first_message_name(
+            entity=entity, conversation_id=conversation_id, query="Original query", message_id=message_id
+        )
+    timer.run()
     with base.sessions() as session:
         assert session.scalar(sa.select(Conversation.name).where(Conversation.id == conversation_id)) == "Account title"
 

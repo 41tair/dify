@@ -17,6 +17,12 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, Engine, delete, event, func, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.conversation.more_like_this import (
+    MessageMoreLikeThisGenerator,
+    _file_mapping,
+    _MoreLikeThisEventStream,
+    _restore_inputs,
+)
 from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.hosting_configuration import HostingProvider, TrialHostingQuota
 from extensions import ext_hosting_provider
@@ -33,12 +39,7 @@ from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.provider_entities import QuotaUnit
 from services.entities.message_entities import MessageEndUser, MoreLikeThisFile, MoreLikeThisResponse
-from services.message_more_like_this_generator import (
-    MessageMoreLikeThisGenerator,
-    _file_mapping,
-    _MoreLikeThisEventStream,
-    _restore_inputs,
-)
+from services.errors.message import MessageAttachmentError
 from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
@@ -320,7 +321,7 @@ def test_invalid_stored_attachment_reports_the_message_file_id(
     transfer_method: FileTransferMethod, url: str | None, upload_file_id: str | None, expected: str
 ) -> None:
     file = MoreLikeThisFile("message-file-id", "image", transfer_method, url, upload_file_id)
-    with pytest.raises(ValueError, match=f"MessageFile message-file-id .*{expected}"):
+    with pytest.raises(MessageAttachmentError, match=f"MessageFile message-file-id .*{expected}"):
         _file_mapping(file)
 
 

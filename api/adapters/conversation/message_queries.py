@@ -6,11 +6,12 @@ from typing import cast
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.conversation.extra_content import load_message_extra_contents
 from adapters.files.access import DatabaseFileAccessController
 from factories import file_factory
-from graphon.file import FILE_MODEL_IDENTITY, FileTransferMethod
+from graphon.file import FileTransferMethod
 from models.model import Message, MessageFileInfo
-from models.utils.file_input_compat import build_file_from_input_mapping
+from models.utils.file_input_compat import restore_input_files
 from repositories.execution_extra_content_repository import ExecutionExtraContentRepository
 from services.entities.message_entities import (
     MessageFileProjection,
@@ -18,7 +19,7 @@ from services.entities.message_entities import (
     MessageFileReference,
     MessageInputValue,
 )
-from services.message_extra_content_service import load_message_extra_contents
+from services.errors.message import MessageAttachmentError
 
 
 class MessageFileResolver:
@@ -33,25 +34,7 @@ class MessageFileResolver:
         answer: str,
         files: Sequence[MessageFileReference],
     ) -> MessageFileProjection:
-        restored_inputs = dict(inputs)
-
-        def owner_tenant_id() -> str:
-            return tenant_id
-
-        for key, value in inputs.items():
-            if isinstance(value, dict) and value.get("dify_model_identity") == FILE_MODEL_IDENTITY:
-                restored_inputs[key] = build_file_from_input_mapping(
-                    file_mapping=value, tenant_resolver=owner_tenant_id
-                )
-            elif isinstance(value, list) and all(
-                isinstance(item, dict) and item.get("dify_model_identity") == FILE_MODEL_IDENTITY for item in value
-            ):
-                restored_inputs[key] = [
-                    build_file_from_input_mapping(file_mapping=item, tenant_resolver=owner_tenant_id)
-                    for item in value
-                    if isinstance(item, dict)
-                ]
-
+        restored_inputs = restore_input_files(inputs=inputs, tenant_resolver=lambda: tenant_id)
         restored_files = [self._file(file, tenant_id=tenant_id) for file in files]
         # Keep the model's legacy URL grammar and signing behavior in one place.
         # This transient bridge has no ORM session and cannot commit a message read.
@@ -69,10 +52,10 @@ class MessageFileResolver:
         match source.transfer_method:
             case FileTransferMethod.LOCAL_FILE:
                 if upload_file_id is None:
-                    raise ValueError(f"MessageFile {source.id} is a local file but has no upload_file_id")
+                    raise MessageAttachmentError(f"MessageFile {source.id} is a local file but has no upload_file_id")
             case FileTransferMethod.REMOTE_URL:
                 if source.url is None:
-                    raise ValueError(f"MessageFile {source.id} is a remote url but has no url")
+                    raise MessageAttachmentError(f"MessageFile {source.id} is a remote url but has no url")
                 mapping["url"] = source.url
             case FileTransferMethod.TOOL_FILE:
                 if upload_file_id is None:
@@ -81,7 +64,9 @@ class MessageFileResolver:
                     upload_file_id = source.url.split("/")[-1].split(".")[0]
                 mapping["tool_file_id"] = upload_file_id
             case _:
-                raise ValueError(f"MessageFile {source.id} has an invalid transfer_method {source.transfer_method}")
+                raise MessageAttachmentError(
+                    f"MessageFile {source.id} has an invalid transfer_method {source.transfer_method}"
+                )
 
         file = cast(
             MessageFileInfo,

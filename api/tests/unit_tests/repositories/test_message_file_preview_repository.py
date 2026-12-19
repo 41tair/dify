@@ -13,11 +13,8 @@ from models.base import TypeBase
 from models.enums import ConversationFromSource
 from models.model import Message, MessageFile, UploadFile
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
-from services.message_file_preview_service import (
-    MessageFilePreviewAccessDeniedError,
-    MessageFilePreviewNotFoundError,
-    MessageFilePreviewRecord,
-)
+from services.errors.message import MessageFilePreviewAccessDeniedError, MessageFilePreviewNotFoundError
+from services.message_file_preview_service import MessageFilePreviewRecord
 
 
 @pytest.fixture

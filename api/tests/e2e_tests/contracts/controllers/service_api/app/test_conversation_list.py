@@ -11,6 +11,7 @@ from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session, SessionTransaction
 from werkzeug.test import TestResponse
 
+from adapters.conversation.message_queries import MessageFileResolver
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.conversation import ConversationApi
 from machinery.context import RequestContext
@@ -23,7 +24,6 @@ from repositories.conversation_repository import ConversationRepository
 from services.auth.resource_access_token_contracts import ResourceAccessTokenResource
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import ConversationSort
-from services.message_query_adapters import MessageFileResolver
 from tests.e2e_tests.contracts.controllers.service_api.app import test_conversation_rename as rename_tests
 from tests.e2e_tests.contracts.controllers.service_api.app.test_conversation_rename import _Harness as RenameHarness
 from tests.e2e_tests.contracts.controllers.service_api.app.test_conversation_rename import _Services as RenameServices

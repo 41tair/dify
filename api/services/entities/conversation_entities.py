@@ -244,3 +244,13 @@ class ConsoleConversationDetailSource:
     tenant_id: str
     record: ConsoleChatConversationDetail | ConsoleCompletionConversationDetail
     files: tuple[MessageFileReference, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FirstMessageNameTarget:
+    """The original app scope and optional Web actor to fence when committing a generated title."""
+
+    tenant_id: str
+    app_id: str
+    conversation_id: str
+    web_end_user_id: str | None

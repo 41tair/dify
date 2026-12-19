@@ -11,6 +11,7 @@ from models.model import App, AppMode, EndUser
 from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.conversation_service import ConversationService
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
+from services.errors.conversation import GenerationScopeMismatchError
 
 
 def web_generation_models(app: WebPassportApp, user: WebPassportEndUser) -> tuple[App, EndUser]:
@@ -21,7 +22,7 @@ def web_generation_models(app: WebPassportApp, user: WebPassportEndUser) -> tupl
     These transient inputs must never be saved. Neither is a source for rechecking live access.
     """
     if app.id != user.app_id or app.tenant_id != user.tenant_id:
-        raise ValueError("Web generation requires a matching app and end user.")
+        raise GenerationScopeMismatchError("Web generation requires a matching app and end user.")
     return (
         App(
             id=app.id,

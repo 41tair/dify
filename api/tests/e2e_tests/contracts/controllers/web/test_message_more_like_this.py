@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 import controllers.web.message as module
+from adapters.conversation.more_like_this import MessageMoreLikeThisGenerator
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
@@ -37,7 +38,6 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Me
 from models.provider import Provider
 from models.workflow import Workflow
 from repositories.message_repository import MessageRepository
-from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
 from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message
 

@@ -19,6 +19,11 @@ from yarl import URL
 
 import core.plugin.impl.base as plugin_base
 import core.plugin.impl.model_runtime as model_runtime_module
+from adapters.conversation.suggested_questions import (
+    PreparedSuggestedQuestionsModel,
+    SuggestedQuestionsGenerator,
+    _default_suggested_questions_model_parameters,
+)
 from core.memory.token_buffer_memory import HistoryPrompt, PreparedHistory
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance, ModelManager
@@ -34,11 +39,6 @@ from libs.plugin_errors import PluginDaemonInnerError
 from models.provider import Provider, TenantDefaultModel
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
 from services.entities.message_entities import MessageEndUser, SuggestedQuestionsContext
-from services.message_suggested_questions_generator import (
-    PreparedSuggestedQuestionsModel,
-    SuggestedQuestionsGenerator,
-    _default_suggested_questions_model_parameters,
-)
 from services.tracing.scopes import TraceScopes
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 from tests.helpers.unit.model_factories import make_app

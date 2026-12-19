@@ -14,6 +14,8 @@ from flask import Flask
 from sqlalchemy import Connection, Engine, event, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.conversation.suggested_questions import SuggestedQuestionsGenerator
+from adapters.conversation.suggested_questions_query import SuggestedQuestionsQuery
 from context.file_access import FileAccessScope, bind_file_access_scope
 from core.memory.token_buffer_memory import PreparedHistory
 from extensions.ext_database import db
@@ -54,8 +56,6 @@ from services.errors.message import (
     MessageNotExistsError,
     SuggestedQuestionsAfterAnswerDisabledError,
 )
-from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
-from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import MessageSuggestedQuestionsService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.helpers.unit.services.tracing_ports import untraced_scopes

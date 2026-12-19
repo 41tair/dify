@@ -6,12 +6,9 @@ from typing import Protocol
 
 from libs.datetime_utils import naive_utc_now
 from services.entities.conversation_entities import ConversationNameSource, ConversationRecord, ConversationRef
+from services.errors.conversation import ConversationNameRequiredError
 
 logger = logging.getLogger(__name__)
-
-
-class ConversationNameRequiredError(ValueError):
-    """A manual rename must provide a name."""
 
 
 class ConversationNameGenerator(Protocol):

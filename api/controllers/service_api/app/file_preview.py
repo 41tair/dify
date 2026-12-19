@@ -24,11 +24,8 @@ from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from machinery.context import ServiceApiEndUserContext
-from services.message_file_preview_service import (
-    MessageFilePreview,
-    MessageFilePreviewAccessDeniedError,
-    MessageFilePreviewNotFoundError,
-)
+from services.errors.message import MessageFilePreviewAccessDeniedError, MessageFilePreviewNotFoundError
+from services.message_file_preview_service import MessageFilePreview
 
 
 class FilePreviewQuery(BaseModel):

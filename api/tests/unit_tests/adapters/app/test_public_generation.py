@@ -5,8 +5,9 @@ from dataclasses import replace
 import pytest
 from sqlalchemy.orm import object_session
 
+from adapters.app.public_generation import web_generation_models
 from models.enums import EndUserType
-from services.web_generation_adapters import web_generation_models
+from services.errors.conversation import GenerationScopeMismatchError
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
@@ -37,5 +38,5 @@ def test_rejects_foreign_actor(actor_field: str) -> None:
         if actor_field == "app_id"
         else replace(passport_user(), tenant_id="foreign")
     )
-    with pytest.raises(ValueError, match="matching app"):
+    with pytest.raises(GenerationScopeMismatchError, match="matching app"):
         web_generation_models(passport_app("chat"), actor)

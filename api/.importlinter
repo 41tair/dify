@@ -250,11 +250,9 @@ forbidden_modules =
     extensions.ext_redis
     models
     repositories
-    adapters.app.generation
     services.app_task_service
     services.conversation_service
     services.feature_service
-    services.web_generation_adapters
     sqlalchemy
     tasks
 allow_indirect_imports = True
@@ -276,11 +274,9 @@ forbidden_modules =
     flask
     models
     repositories
-    adapters.app.generation
     services.app_task_service
     services.conversation_service
     services.feature_service
-    services.web_generation_adapters
     sqlalchemy
     tasks
     werkzeug
@@ -1069,6 +1065,10 @@ source_modules =
     services.conversation_variable_query
     services.entities.conversation_entities
     services.entities.message_entities
+    services.errors.conversation
+    services.errors.message
+    services.message_file_preview_service
+    services.message_suggested_questions_parser
     services.message_feedback_service
     services.message_more_like_this_service
     services.message_query_service
@@ -1084,14 +1084,27 @@ forbidden_modules =
     flask
     models
     repositories
-    services.conversation_name_generator
-    services.message_more_like_this_generator
-    services.message_query_adapters
-    services.message_suggested_questions_generator
-    services.message_suggested_questions_queries
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:conversation-model-adapters]
+name = Message model adapters isolate scoped sessions and do not access HTTP transport
+type = forbidden
+source_modules =
+    adapters.conversation.naming
+    adapters.conversation.more_like_this
+    adapters.conversation.suggested_questions
+    adapters.conversation.message_queries
+    adapters.conversation.suggested_questions_query
+    adapters.app.public_generation
+forbidden_modules =
+    controllers
+    extensions.ext_database
+    flask
+    libs.login
+    werkzeug
+allow_indirect_imports = True
 
 [importlinter:contract:end-user-conversation-controllers]
 name = Web and Service API conversation handlers use admitted identities and composed operations
@@ -1110,14 +1123,9 @@ forbidden_modules =
     extensions.ext_database
     models
     repositories
-    services.conversation_name_generator
     services.conversation_service
     services.message_feedback_service
-    services.message_more_like_this_generator
     services.message_more_like_this_service
-    services.message_query_adapters
-    services.message_suggested_questions_generator
-    services.message_suggested_questions_queries
     services.saved_message_service
     sqlalchemy
     tasks
@@ -2222,8 +2230,8 @@ name = Suggested questions do not call the App execution adapter
 type = forbidden
 source_modules =
     services.message_suggested_questions_service
-    services.message_suggested_questions_queries
-    services.message_suggested_questions_generator
+    adapters.conversation.suggested_questions_query
+    adapters.conversation.suggested_questions
     repositories.message_repository
 forbidden_modules =
     adapters.app.generation

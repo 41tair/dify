@@ -27,6 +27,7 @@ from services.entities.message_entities import (
     SuggestedQuestionsContext,
     SuggestedQuestionsInvokeFrom,
 )
+from services.errors.message import SuggestedQuestionsConfigNotFoundError
 from services.workflow_service import WorkflowService
 
 
@@ -140,7 +141,7 @@ class SuggestedQuestionsQuery:
                 session=session, app_id=app.id, config_id=conversation.app_model_config_id
             )
         if model_config is None:
-            raise ValueError("did not find app model config")
+            raise SuggestedQuestionsConfigNotFoundError("did not find app model config")
         return model_config.suggested_questions_after_answer_dict
 
     def load_history(self, context: SuggestedQuestionsContext) -> PreparedHistory:

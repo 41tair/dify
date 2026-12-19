@@ -15,6 +15,7 @@ from sqlalchemy import Connection, Engine, delete, event, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
+from adapters.conversation.naming import DefaultModelConversationNameGenerator
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from controllers.web.conversation import ConversationRenameApi
 from domain.model_runtime.errors import ProviderTokenNotInitError
@@ -36,7 +37,6 @@ from models.enums import ConversationFromSource, CustomizeTokenStrategy
 from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Message, Site
 from models.workflow import WorkflowType
 from repositories.conversation_repository import ConversationRepository
-from services.conversation_name_generator import DefaultModelConversationNameGenerator
 from services.conversation_name_service import ConversationNameService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message, make_workflow
 from tests.helpers.unit.services.tracing_ports import untraced_scopes

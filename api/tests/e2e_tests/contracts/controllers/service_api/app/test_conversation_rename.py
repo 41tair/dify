@@ -14,6 +14,7 @@ from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
+from adapters.conversation.naming import DefaultModelConversationNameGenerator
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.conversation import ConversationRenameApi
 from domain.model_runtime.errors import ProviderTokenNotInitError
@@ -31,7 +32,6 @@ from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.conversation_repository import ConversationRepository
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.auth.resource_access_token_contracts import ResourceAccessTokenResource
-from services.conversation_name_generator import DefaultModelConversationNameGenerator
 from services.conversation_name_service import ConversationNameService
 from services.resource_access_token_service import ResourceAccessTokenService
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user, make_message

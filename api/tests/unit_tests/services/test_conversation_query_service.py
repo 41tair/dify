@@ -17,6 +17,7 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.conversation.message_queries import MessageFileResolver
 from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
 from core.helper import http_client_pooling
 from extensions.storage.storage_type import StorageType
@@ -43,7 +44,6 @@ from services.entities.conversation_entities import (
     InstalledAppConversationScope,
 )
 from services.entities.explore import InstalledAppRef
-from services.message_query_adapters import MessageFileResolver
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 
 

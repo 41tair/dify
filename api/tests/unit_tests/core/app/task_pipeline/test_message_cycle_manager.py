@@ -1,6 +1,5 @@
 """Unit tests for the message cycle manager optimization."""
 
-import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -11,6 +10,7 @@ from flask import Flask, current_app
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.conversation import background
 from core.app.app_config.entities import AppAdditionalFeatures
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueRetrieverResourcesEvent
 from core.app.entities.task_entities import MessageStreamResponse, StreamEvent, TaskStateMetadata, WorkflowTaskState
@@ -19,10 +19,10 @@ from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from graphon.file import FileTransferMethod, FileType
 from models.account import Account
 from models.base import TypeBase
-from models.enums import ConversationFromSource, CreatorUserRole, MessageFileBelongsTo
+from models.enums import CreatorUserRole, MessageFileBelongsTo
 from models.model import App, Conversation, MessageAnnotation, MessageFile
+from services.entities.conversation_entities import FirstMessageNameTarget
 from services.knowledge.entities.citation import RetrievalSourceMetadata
-from tests.helpers.unit.model_factories import make_app, make_conversation
 
 
 @dataclass(frozen=True)
@@ -49,21 +49,6 @@ def cycle_db(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator
         monkeypatch.setattr(message_cycle_manager_module, "db", sqlite_db)
         monkeypatch.setattr(message_cycle_manager_module.session_factory, "create_session", owned_session_factory)
         yield request_session
-
-
-def _app(*, app_id: str = "app-id", tenant_id: str = "tenant-1") -> App:
-    return make_app(app_id=app_id, tenant_id=tenant_id, icon_type=None, max_active_requests=0)
-
-
-def _conversation(*, conversation_id: str = "conv-1", app_id: str = "app-id") -> Conversation:
-    return make_conversation(
-        conversation_id=conversation_id,
-        app_id=app_id,
-        name="",
-        status="normal",
-        from_source=ConversationFromSource.API,
-        inputs={},
-    )
 
 
 def _message_file(
@@ -95,6 +80,9 @@ class TestMessageCycleManagerOptimization:
         """Create a mock application generate entity."""
         entity = Mock()
         entity.task_id = "test-task-id"
+        entity.app_config.app_id = "app-id"
+        entity.app_config.tenant_id = "tenant-1"
+        entity.trace_scope = None
         return entity
 
     @pytest.fixture
@@ -261,169 +249,43 @@ class TestMessageCycleManagerOptimization:
 
         assert result is None
 
-    def test_generate_conversation_name_starts_thread_and_flips_first_message_flag(self, message_cycle_manager):
-        """Spawn background generation thread for the first chat message."""
-        message_cycle_manager._application_generate_entity.is_new_conversation = True
-        message_cycle_manager._application_generate_entity.extras = {"auto_generate_conversation_name": True}
-        flask_app = object()
-
-        class DummyTimer:
-            def __init__(self, interval, function, args=None, kwargs=None):
-                self.interval = interval
-                self.function = function
-                self.args = args or []
-                self.kwargs = kwargs
-                self.daemon = False
-                self.started = False
-
-            def start(self):
-                self.started = True
-
-        with (
-            patch(
-                "core.app.task_pipeline.message_cycle_manager.current_app",
-                new=SimpleNamespace(_get_current_object=lambda: flask_app),
-            ),
-            patch("core.app.task_pipeline.message_cycle_manager.Timer", DummyTimer),
-        ):
+    def test_generate_conversation_name_starts_thread_and_flips_first_message_flag(
+        self,
+        message_cycle_manager: MessageCycleManager,
+        mock_application_generate_entity: Mock,
+    ) -> None:
+        """Submit a detached snapshot once, even if the first message is handled again."""
+        mock_application_generate_entity.is_new_conversation = True
+        mock_application_generate_entity.extras = {"auto_generate_conversation_name": True}
+        app = Flask(__name__)
+        with app.app_context(), patch.object(background.Timer, "start") as start:
             thread = message_cycle_manager.generate_conversation_name(
                 conversation_id="conv-1", query="hello", message_id="message-1"
             )
-
-        assert isinstance(thread, DummyTimer)
+            assert message_cycle_manager.generate_conversation_name(conversation_id="conv-1", query="again") is None
+        start.assert_called_once_with()
+        assert isinstance(thread, background.Timer)
         assert thread.interval == 1
-        assert thread.function == message_cycle_manager._generate_conversation_name_worker
-        assert thread.started is True
+        assert thread.function == background.name_first_message
         assert thread.daemon is True
-        assert thread.kwargs["flask_app"] is flask_app
-        assert thread.kwargs["conversation_id"] == "conv-1"
+        assert thread.kwargs["flask_app"] is app
+        assert thread.kwargs["target"] == FirstMessageNameTarget(
+            tenant_id="tenant-1", app_id="app-id", conversation_id="conv-1", web_end_user_id=None
+        )
         assert thread.kwargs["query"] == "hello"
         assert thread.kwargs["message_id"] == "message-1"
-        assert message_cycle_manager._application_generate_entity.is_new_conversation is False
 
-    def test_generate_conversation_name_skips_thread_when_auto_generate_disabled(self, message_cycle_manager):
-        """Skip thread creation when auto naming is disabled but still mark conversation as not new."""
-        message_cycle_manager._application_generate_entity.is_new_conversation = True
-        message_cycle_manager._application_generate_entity.extras = {"auto_generate_conversation_name": False}
-
-        with patch("core.app.task_pipeline.message_cycle_manager.Timer") as mock_timer:
-            result = message_cycle_manager.generate_conversation_name(conversation_id="conv-2", query="hello")
-
-        assert result is None
-        assert message_cycle_manager._application_generate_entity.is_new_conversation is False
-        mock_timer.assert_not_called()
-
-    def test_generate_conversation_name_worker_returns_when_conversation_missing(
-        self, message_cycle_manager, cycle_db: Session
-    ):
-        """Return early when the conversation cannot be found."""
-        flask_app = Flask(__name__)
-        assert list(cycle_db.scalars(select(Conversation)).all()) == []
-
-        message_cycle_manager._generate_conversation_name_worker(flask_app, "conv-missing", "hello")
-
-        assert list(cycle_db.scalars(select(Conversation)).all()) == []
-
-    def test_generate_conversation_name_worker_returns_when_app_missing(self, message_cycle_manager, cycle_db: Session):
-        """Return early when non-completion conversation has no app relation."""
-        flask_app = Flask(__name__)
-        conversation = _conversation()
-        cycle_db.add(conversation)
-        cycle_db.commit()
-
-        message_cycle_manager._generate_conversation_name_worker(flask_app, "conv-1", "hello")
-
-        assert cycle_db.get(Conversation, "conv-1").name == ""
-        assert cycle_db.get(App, "app-id") is None
-
-    def test_generate_conversation_name_worker_uses_cached_name(
-        self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine
-    ):
-        """Use cached conversation name when present and avoid LLM call."""
-        flask_app = Flask(__name__)
-        cycle_db.add_all([_app(), _conversation()])
-        cycle_db.commit()
-
-        with (
-            patch("core.app.task_pipeline.message_cycle_manager.redis_client") as mock_redis,
-            patch("core.app.task_pipeline.message_cycle_manager.LLMGenerator") as mock_llm_generator,
-        ):
-            mock_redis.get.return_value = b"cached-title"
-
-            message_cycle_manager._generate_conversation_name_worker(flask_app, "conv-1", "hello")
-
-        assert cycle_db.in_transaction() is False
-        with Session(sqlite_engine) as verification_session:
-            conversation = verification_session.get(Conversation, "conv-1")
-        assert conversation is not None
-        assert conversation.name == "cached-title"
-        mock_llm_generator.generate_conversation_name.assert_not_called()
-        mock_redis.setex.assert_not_called()
-
-    def test_generate_conversation_name_worker_generates_and_caches_name(
-        self, message_cycle_manager, cycle_db: Session, sqlite_engine: Engine
-    ):
-        """Generate conversation name and write it to redis cache on cache miss."""
-        flask_app = Flask(__name__)
-        cycle_db.add_all([_app(), _conversation()])
-        cycle_db.commit()
-
-        with (
-            patch("core.app.task_pipeline.message_cycle_manager.redis_client") as mock_redis,
-            patch("core.app.task_pipeline.message_cycle_manager.LLMGenerator") as mock_llm_generator,
-        ):
-            mock_redis.get.return_value = None
-            mock_llm_generator.generate_conversation_name.return_value = "generated-title"
-
-            message_cycle_manager._generate_conversation_name_worker(
-                flask_app, "conv-1", "hello", message_id="message-1"
-            )
-
-        assert cycle_db.in_transaction() is False
-        with Session(sqlite_engine) as verification_session:
-            conversation = verification_session.get(Conversation, "conv-1")
-        assert conversation is not None
-        assert conversation.name == "generated-title"
-        mock_llm_generator.generate_conversation_name.assert_called_once_with(
-            "tenant-1",
-            "hello",
-            "conv-1",
-            "app-id",
-            message_id="message-1",
-            trace_scope=message_cycle_manager._application_generate_entity.trace_scope,
-        )
-        mock_redis.setex.assert_called_once()
-
-    def test_generate_conversation_name_worker_falls_back_when_generation_fails(
+    def test_generate_conversation_name_skips_thread_when_auto_generate_disabled(
         self,
-        message_cycle_manager,
-        cycle_db: Session,
-        sqlite_engine: Engine,
-        caplog: pytest.LogCaptureFixture,
-        config_overrides,
-    ):
-        """Fallback to truncated query when LLM generation fails."""
-        config_overrides(DEBUG=True)
-        flask_app = Flask(__name__)
-        cycle_db.add_all([_app(), _conversation()])
-        cycle_db.commit()
-        long_query = "q" * 60
-
-        with (
-            patch("core.app.task_pipeline.message_cycle_manager.redis_client") as mock_redis,
-            patch("core.app.task_pipeline.message_cycle_manager.LLMGenerator") as mock_llm_generator,
-        ):
-            mock_redis.get.return_value = None
-            mock_llm_generator.generate_conversation_name.side_effect = RuntimeError("generation failed")
-            with caplog.at_level(logging.ERROR, logger="core.app.task_pipeline.message_cycle_manager"):
-                message_cycle_manager._generate_conversation_name_worker(flask_app, "conv-1", long_query)
-
-        assert cycle_db.in_transaction() is False
-        with Session(sqlite_engine) as verification_session:
-            conversation = verification_session.get(Conversation, "conv-1")
-        assert conversation is not None
-        assert conversation.name == (long_query[:47] + "...")
-        assert any(record.levelno == logging.ERROR for record in caplog.records)
+        message_cycle_manager: MessageCycleManager,
+        mock_application_generate_entity: Mock,
+    ) -> None:
+        """Skip thread creation when auto naming is disabled but still mark conversation as not new."""
+        mock_application_generate_entity.is_new_conversation = True
+        mock_application_generate_entity.extras = {"auto_generate_conversation_name": False}
+        assert message_cycle_manager.generate_conversation_name(conversation_id="conv-2", query="hello") is None
+        mock_application_generate_entity.extras = {"auto_generate_conversation_name": True}
+        assert message_cycle_manager.generate_conversation_name(conversation_id="conv-2", query="hello") is None
 
     @pytest.mark.parametrize("author_name", ["Alice", "", None])
     def test_handle_annotation_reply_reads_author_in_one_query(

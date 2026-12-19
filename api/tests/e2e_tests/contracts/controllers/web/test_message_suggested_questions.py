@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 import controllers.web.message as message_controller
+from adapters.conversation.suggested_questions import SuggestedQuestionsGenerator
+from adapters.conversation.suggested_questions_query import SuggestedQuestionsQuery
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
@@ -35,8 +37,6 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Me
 from models.provider import Provider, TenantDefaultModel
 from models.workflow import Workflow
 from repositories.message_repository import MessageRepository
-from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
-from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
     MessageSuggestedQuestionsService,
 )
@@ -238,7 +238,7 @@ def test_chat_modes_return_empty_questions_when_stored_provider_config_is_invali
     failures = [
         record.exc_info[1]
         for record in caplog.records
-        if record.name == "services.message_suggested_questions_generator" and isinstance(record.exc_info, tuple)
+        if record.name == "adapters.conversation.suggested_questions" and isinstance(record.exc_info, tuple)
     ]
     assert len(failures) == 1
     assert isinstance(failures[0], ValueError)

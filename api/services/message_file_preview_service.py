@@ -4,14 +4,6 @@ from collections.abc import Iterator
 from typing import NamedTuple, Protocol
 
 
-class MessageFilePreviewNotFoundError(Exception):
-    """Raised when a requested file is not attached to a message."""
-
-
-class MessageFilePreviewAccessDeniedError(Exception):
-    """Raised when a requested file is outside the authenticated app scope."""
-
-
 class MessageFilePreviewRecord(NamedTuple):
     key: str
     name: str

@@ -14,6 +14,8 @@ from werkzeug.test import TestResponse
 import controllers.console.explore.trial as trial_module
 import controllers.console.wraps as console_wraps
 import libs.login as login_module
+from adapters.conversation.suggested_questions import SuggestedQuestionsGenerator
+from adapters.conversation.suggested_questions_query import SuggestedQuestionsQuery
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from core.memory.token_buffer_memory import PreparedHistory
 from enums import DeploymentEdition
@@ -32,8 +34,6 @@ from models.provider import Provider, TenantDefaultModel
 from repositories.message_repository import MessageRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.trial_app_repository import TrialAppRepository
-from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
-from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import (
     MessageSuggestedQuestionsService,
 )

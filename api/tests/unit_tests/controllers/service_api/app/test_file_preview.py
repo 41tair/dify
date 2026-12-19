@@ -11,12 +11,8 @@ from flask import Response
 from controllers.service_api.app.error import FileAccessDeniedError, FileNotFoundError
 from controllers.service_api.app.file_preview import FilePreviewApi, FilePreviewQuery
 from machinery.context import ServiceApiEndUserContext
-from services.message_file_preview_service import (
-    MessageFilePreview,
-    MessageFilePreviewAccessDeniedError,
-    MessageFilePreviewNotFoundError,
-    MessageFilePreviewRecord,
-)
+from services.errors.message import MessageFilePreviewAccessDeniedError, MessageFilePreviewNotFoundError
+from services.message_file_preview_service import MessageFilePreview, MessageFilePreviewRecord
 
 
 def _preview(

@@ -249,7 +249,7 @@ def test_owner_provider_resolution_failure_returns_empty_questions(
     failures = [
         record.exc_info[1]
         for record in caplog.records
-        if record.name == "services.message_suggested_questions_generator" and isinstance(record.exc_info, tuple)
+        if record.name == "adapters.conversation.suggested_questions" and isinstance(record.exc_info, tuple)
     ]
     assert len(failures) == 1
     assert isinstance(failures[0], ValueError)

@@ -12,6 +12,7 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, Engine, event, func, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.conversation.more_like_this import MessageMoreLikeThisGenerator
 from extensions.ext_database import db
 from graphon.file import FileTransferMethod, FileType
 from models import Account, App, AppMode, AppModelConfig, Conversation, EndUser, Message, MessageFile
@@ -35,7 +36,6 @@ from services.errors.message import (
     MoreLikeThisConfigNotFoundError,
     MoreLikeThisNotCompletionError,
 )
-from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
 from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

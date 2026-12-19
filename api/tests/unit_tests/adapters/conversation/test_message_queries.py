@@ -16,6 +16,7 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.conversation.message_queries import ExecutionExtraContentReader, MessageFileResolver
 from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
 from context.file_access import FileAccessScope, bind_file_access_scope
 from core.helper import encrypter, http_client_pooling
@@ -40,7 +41,6 @@ from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchem
 from runtime_contracts.file_reference import build_file_reference, resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.message_entities import MessageFileReference, MessageInputValue
-from services.message_query_adapters import ExecutionExtraContentReader, MessageFileResolver
 from tests.e2e_tests.containers.helpers.execution_extra_content import create_human_input_message_fixture
 
 

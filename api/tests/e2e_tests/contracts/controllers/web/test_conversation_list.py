@@ -12,6 +12,7 @@ from sqlalchemy import Engine, event, update
 from sqlalchemy.orm import Session, SessionTransaction
 from werkzeug.test import TestResponse
 
+from adapters.conversation.message_queries import MessageFileResolver
 from constants import HEADER_NAME_APP_CODE, HEADER_NAME_PASSPORT
 from controllers.web.conversation import ConversationListApi
 from graphon.file import File, FileTransferMethod, FileType
@@ -22,7 +23,6 @@ from models.web import PinnedConversation
 from repositories.conversation_repository import ConversationRepository
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import ConversationSort
-from services.message_query_adapters import MessageFileResolver
 from tests.e2e_tests.contracts.controllers.web import test_conversation_rename as rename_tests
 from tests.e2e_tests.contracts.controllers.web.test_conversation_rename import _Harness as RenameHarness
 from tests.helpers.unit.model_factories import make_conversation

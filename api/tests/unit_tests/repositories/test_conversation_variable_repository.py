@@ -17,9 +17,12 @@ from models import App, AppMode, ConversationVariable
 from models.enums import ConversationFromSource
 from models.model import Conversation, EndUser
 from repositories.conversation_variable_repository import ConversationVariableRepository
-from services.conversation_variable_query import ConversationVariableAppNotFoundError
 from services.entities.conversation_entities import EndUserConversationRef
-from services.errors.conversation import ConversationNotExistsError, ConversationVariableNotExistsError
+from services.errors.conversation import (
+    ConversationNotExistsError,
+    ConversationVariableAppNotFoundError,
+    ConversationVariableNotExistsError,
+)
 from tests.helpers.unit.model_factories import make_app, make_conversation, make_end_user
 
 CONTEXT = RequestContext(request_id="request", trace_id=None, account_id="account-1", active_workspace_id="tenant-1")

@@ -58,7 +58,11 @@ from extensions.application_services.authorization_server import (
     build_authorization_server_services,
 )
 from extensions.application_services.consumer import build_consumer_service
-from extensions.application_services.conversation import build_conversation_variable_commands, build_message_feedback
+from extensions.application_services.conversation import (
+    build_conversation_services,
+    build_conversation_variable_commands,
+    build_message_feedback,
+)
 from extensions.application_services.credentials import build_runtime_credentials
 from extensions.application_services.data_sources import (
     DataSourceServices,
@@ -156,7 +160,6 @@ from extensions.ext_storage import storage
 from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
-from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository
@@ -186,7 +189,6 @@ from repositories.recommended_app_catalog_repository import DatabaseRecommendedA
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
-from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
 from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourStateRepository
 from repositories.tag_repository import TagRepository
 from repositories.tools.mcp_providers import MCPProviders
@@ -251,10 +253,8 @@ from services.code_based_extension_service import CodeBasedExtensionService
 from services.compliance_download_service import ComplianceDownloadService
 from services.consumer_service import ConsumerService
 from services.conversation_command_service import ConversationCommandService
-from services.conversation_name_generator import DefaultModelConversationNameGenerator
 from services.conversation_name_service import ConversationNameService
 from services.conversation_query_service import ConversationQueryService
-from services.conversation_service import ConversationService
 from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
@@ -292,13 +292,9 @@ from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.knowledge_fs.workflow_runtime import build_knowledge_fs_node_dependencies
 from services.message_feedback_service import MessageFeedbackService
 from services.message_file_preview_service import MessageFilePreviewService
-from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
 from services.message_more_like_this_service import MessageMoreLikeThisService
-from services.message_query_adapters import ExecutionExtraContentReader, MessageFileResolver
 from services.message_query_service import MessageQueryService
-from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
-from services.message_suggested_questions_queries import SuggestedQuestionsQuery
-from services.message_suggested_questions_service import MessageSuggestedQuestions, MessageSuggestedQuestionsService
+from services.message_suggested_questions_service import MessageSuggestedQuestions
 from services.model_provider.catalog import ModelCatalogService
 from services.model_provider.settings import ModelSettingsService
 from services.moderation_service import ModerationService
@@ -406,7 +402,6 @@ from tasks.annotation.delete_annotation_index_task import delete_annotation_inde
 from tasks.annotation.disable_annotation_reply_task import disable_annotation_reply_task
 from tasks.annotation.enable_annotation_reply_task import enable_annotation_reply_task
 from tasks.annotation.update_annotation_to_index_task import update_annotation_to_index_task
-from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 from tasks.mail_inner_task import enqueue_inner_mail
 
 _EXTENSION_KEY = "application_services"
@@ -620,11 +615,6 @@ def _build_oauth_device_service(
         external_approval_limiter=RedisExternalApprovalLimiter(redis=redis),
         settings=DifyConfigOAuthDeviceSettings(),
     )
-
-
-def _collect_agent_workspaces(*, tenant_id: str, agent_workspace_ids: tuple[str, ...]) -> None:
-    """Enqueue physical collection of committed RETIRED Agent workspaces of a tenant."""
-    enqueue_agent_resource_collection(tenant_id=tenant_id, workspace_ids=agent_workspace_ids)
 
 
 def _get_annotation_import_quota(*, tenant_id: str) -> AnnotationImportQuota | None:
@@ -862,23 +852,16 @@ def build_application_services(
         initialization_password=initialization_password,
     )
     conversations = ConversationRepository(session_factory=database_client)
-    conversation_names = ConversationNameService(
+    conversation_services = build_conversation_services(
+        database_client=database_client,
         conversations=conversations,
-        generate_name=DefaultModelConversationNameGenerator(trace_scopes=tracing.scopes),
-    )
-    conversation_commands = ConversationCommandService(
-        conversations=conversations,
-        enqueue_delete_cleanup=ConversationService.enqueue_delete_cleanup,
-        collect_agent_workspaces=_collect_agent_workspaces,
-    )
-    message_files = MessageFileResolver()
-    conversation_queries = ConversationQueryService(
-        conversations=conversations, restore_inputs=restore_input_files, files=message_files
+        messages=messages,
+        trace_scopes=tracing.scopes,
+        knowledge_retrieval=knowledge.retrieval,
     )
     conversation_variables = ConversationVariableRepository(session_factory=database_client)
     annotations = AnnotationRepository(session_factory=database_client)
     workflow_comment_repository = WorkflowCommentRepository(session_factory=database_client)
-    suggested_questions = SuggestedQuestionsQuery(session_factory=database_client, repository=messages)
     end_user_connections = build_end_user_connections(database_client=database_client)
     end_user_connection_oauth = build_end_user_connection_oauth(database_client=database_client)
     end_user_connection_preflight = build_end_user_connection_preflight(
@@ -887,9 +870,9 @@ def build_application_services(
     explore_generation = AppGenerateServiceRuntime(session_factory=database_client, app_generation=app_generation)
     installed_apps = build_installed_app_services(
         runtime=explore_generation,
-        conversation_queries=conversation_queries,
-        conversation_names=conversation_names,
-        conversation_commands=conversation_commands,
+        conversation_queries=conversation_services.queries,
+        conversation_names=conversation_services.names,
+        conversation_commands=conversation_services.commands,
         app_definitions=app_definitions,
         database_client=database_client,
         webapp_access=webapp_access,
@@ -912,7 +895,7 @@ def build_application_services(
         resources=rbac.queries,
         apps=console_apps,
         conversations=conversations,
-        queries=conversation_queries,
+        queries=conversation_services.queries,
         workflow_logs=workflow_app_logs,
         agent_logs=agent_observability,
     )
@@ -991,9 +974,9 @@ def build_application_services(
             disable_task=disable_annotation_reply_task.delay,
         ),
         rbac=rbac,
-        conversation_names=conversation_names,
-        conversation_commands=conversation_commands,
-        conversation_queries=conversation_queries,
+        conversation_names=conversation_services.names,
+        conversation_commands=conversation_services.commands,
+        conversation_queries=conversation_services.queries,
         conversation_log_exports=retention.conversations,
         log_export_command=retention.command,
         log_export_access=retention.access,
@@ -1201,29 +1184,13 @@ def build_application_services(
         human_input_file_uploads=uploads_v1,
         human_input_v2_file_uploads=uploads_v2,
         message_feedbacks=build_message_feedback(repository=messages),
-        message_queries=MessageQueryService(
-            messages=messages,
-            files=message_files,
-            extra_contents=ExecutionExtraContentReader(
-                repository=SQLAlchemyExecutionExtraContentRepository(session_maker=database_client),
-                session_factory=database_client,
-            ),
-        ),
+        message_queries=conversation_services.message_queries,
         message_file_previews=MessageFilePreviewService(
             files=MessageFilePreviewQueryRepository(session_factory=database_client),
             storage=storage,
         ),
-        message_more_like_this=MessageMoreLikeThisService(
-            repository=messages,
-            generator=MessageMoreLikeThisGenerator(
-                session_factory=database_client,
-                knowledge_retrieval=knowledge.retrieval,
-            ),
-        ),
-        message_suggested_questions=MessageSuggestedQuestionsService(
-            queries=suggested_questions,
-            generator=SuggestedQuestionsGenerator(trace_scopes=tracing.scopes),
-        ),
+        message_more_like_this=conversation_services.more_like_this,
+        message_suggested_questions=conversation_services.suggested_questions,
         plugin_file_uploads=build_plugin_file_uploads(database_client),
         tool_file_downloads=build_tool_file_downloads(file_grant_repository),
         upload_file_delivery=build_upload_file_delivery(database_client, access=external_agents.test_file_access),
