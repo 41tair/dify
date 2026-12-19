@@ -34,7 +34,7 @@ from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERAT
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
 from services.knowledge_fs.revocation_commands import KnowledgeFSRevocationCommandProducer
-from services.knowledge_fs.service_api_authorization import (
+from services.knowledge_fs.service_api_contracts import (
     KnowledgeFSServiceApiProfile,
     KnowledgeFSServiceApiScopeError,
 )

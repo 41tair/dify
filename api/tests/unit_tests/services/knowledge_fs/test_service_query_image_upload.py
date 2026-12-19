@@ -4,19 +4,21 @@ from datetime import datetime
 from io import BytesIO
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.datastructures import FileStorage
+from sqlalchemy.pool import QueuePool
 
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.enums import ApiTokenType, CreatorUserRole
 from models.model import ApiToken, UploadFile
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
-from services.knowledge_fs import query_images, service_query_image_upload
+from services.knowledge_fs import image_validation, service_query_image_upload
 from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError, KnowledgeFSQueryImageError
+from services.knowledge_fs.image_contracts import IncomingImage
 from services.knowledge_fs.query_image_service import QueryImageService
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.service_api_contracts import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.service_query_image_upload import ServiceQueryImageUpload
 from tests.helpers.unit.config_override import apply_config_overrides
 
 TOKEN_ID = "00000000-0000-4000-8000-000000000001"
@@ -28,11 +30,20 @@ PROFILE = KnowledgeFSServiceApiProfile(TENANT_ID, "control", TOKEN_ID, TOKEN_ID,
 SUBJECT = f"dify-dataset-api-key:{TOKEN_ID}"
 
 
+@pytest.fixture
+def uploads(sqlite_session_factory: sessionmaker[Session]) -> ServiceQueryImageUpload:
+    return ServiceQueryImageUpload(
+        files=SQLAlchemyQueryImageFileRepository(session_maker=sqlite_session_factory),
+        storage=storage,
+        storage_type=lambda: StorageType.LOCAL.value,
+    )
+
+
 def _install(monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     """Fake object storage only; database access runs against the shared SQLite fixture."""
     objects: dict[str, bytes] = {}
-    monkeypatch.setattr(service_query_image_upload.storage, "save", lambda key, body: objects.__setitem__(key, body))
-    monkeypatch.setattr(service_query_image_upload.storage, "delete", lambda key: objects.pop(key, None))
+    monkeypatch.setattr(storage, "save", lambda key, body: objects.__setitem__(key, body))
+    monkeypatch.setattr(storage, "delete", lambda key: objects.pop(key, None))
     monkeypatch.setattr(storage, "load", lambda key, **_kwargs: iter([objects[key]]))
     apply_config_overrides(monkeypatch, STORAGE_TYPE="local")
     return objects
@@ -49,8 +60,8 @@ def _seed_token(
     sqlite_session.commit()
 
 
-def _file(body: bytes = PNG, *, mime_type: str = "image/png", filename: str = "image.png") -> FileStorage:
-    return FileStorage(stream=BytesIO(body), filename=filename, content_type=mime_type)
+def _file(body: bytes = PNG, *, mime_type: str = "image/png", filename: str = "image.png") -> IncomingImage:
+    return IncomingImage(filename=filename, mimetype=mime_type, read=BytesIO(body).read)
 
 
 def _record(*, role: CreatorUserRole = CreatorUserRole.DATASET_API_KEY, owner: str = TOKEN_ID) -> UploadFile:
@@ -72,12 +83,15 @@ def _record(*, role: CreatorUserRole = CreatorUserRole.DATASET_API_KEY, owner: s
 
 
 def test_upload_admission_and_inner_load_use_same_active_key_owner(
-    image_reader: QueryImageService, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+    uploads: ServiceQueryImageUpload,
+    image_reader: QueryImageService,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     objects = _install(monkeypatch)
     _seed_token(sqlite_session)
 
-    response = service_query_image_upload.upload_service_query_image(profile=PROFILE, file=_file())
+    response = uploads.upload(profile=PROFILE, file=_file())
 
     upload = sqlite_session.get(UploadFile, response["upload_file_id"])
     assert upload is not None
@@ -88,7 +102,9 @@ def test_upload_admission_and_inner_load_use_same_active_key_owner(
     assert response == {"upload_file_id": upload.id, "byte_size": len(PNG), "mime_type": "image/png"}
     assert objects[upload.key] == PNG
 
-    service_query_image_upload.validate_service_query_image_references(profile=PROFILE, upload_file_ids=[upload.id])
+    service_query_image_upload.validate_service_query_image_references(
+        uploads.files, profile=PROFILE, upload_file_ids=[upload.id]
+    )
 
     sqlite_session.expire_all()
     marked = sqlite_session.get(UploadFile, upload.id)
@@ -164,17 +180,21 @@ def test_revoked_or_invalid_service_subject_cannot_read(
         (_file(b"<svg/>", mime_type="image/svg+xml"), 422),
         (_file(b"not-an-image", mime_type="image/png"), 422),
         (_file(filename="../image.png"), 422),
-        (_file(b"x" * (query_images.QUERY_IMAGE_MAX_BYTES + 1)), 413),
+        (_file(b"x" * (image_validation.QUERY_IMAGE_MAX_BYTES + 1)), 413),
     ],
 )
 def test_upload_rejects_invalid_input_before_storage(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, file: FileStorage | None, status: int
+    uploads: ServiceQueryImageUpload,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    file: IncomingImage | None,
+    status: int,
 ) -> None:
     objects = _install(monkeypatch)
     _seed_token(sqlite_session)
 
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
-        service_query_image_upload.upload_service_query_image(profile=PROFILE, file=file)
+        uploads.upload(profile=PROFILE, file=file)
     assert error.value.status_code == status
     assert not objects
     assert sqlite_session.scalar(select(UploadFile)) is None
@@ -182,7 +202,7 @@ def test_upload_rejects_invalid_input_before_storage(
 
 @pytest.mark.parametrize("failure", ["commit", "storage", "revoke"])
 def test_upload_failure_cleans_its_object(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, failure: str
+    uploads: ServiceQueryImageUpload, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     objects = _install(monkeypatch)
     _seed_token(sqlite_session)
@@ -202,19 +222,56 @@ def test_upload_failure_cleans_its_object(
             sqlite_session.execute(delete(ApiToken).where(ApiToken.id == TOKEN_ID))
             sqlite_session.commit()
 
-    monkeypatch.setattr(service_query_image_upload.storage, "save", save)
+    monkeypatch.setattr(storage, "save", save)
     with pytest.raises((RuntimeError, KnowledgeFSProductRequestRejectedError)):
-        service_query_image_upload.upload_service_query_image(profile=PROFILE, file=_file())
+        uploads.upload(profile=PROFILE, file=_file())
     assert not objects
 
 
 def test_service_admission_reports_revoked_reference_as_safe_rejection(
+    uploads: ServiceQueryImageUpload,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install(monkeypatch)
     # No ApiToken row: the dataset credential was revoked.
 
     with pytest.raises(KnowledgeFSProductRequestRejectedError) as error:
-        service_query_image_upload.validate_service_query_image_references(profile=PROFILE, upload_file_ids=[FILE_ID])
+        service_query_image_upload.validate_service_query_image_references(
+            uploads.files, profile=PROFILE, upload_file_ids=[FILE_ID]
+        )
     assert error.value.status_code == 422
     assert error.value.violations == [{"field": ["queryImages"], "type": "QUERY_IMAGE_NOT_FOUND"}]
+
+
+def test_service_upload_releases_connection_before_stream_and_storage(
+    uploads: ServiceQueryImageUpload,
+    sqlite_session: Session,
+    sqlite_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_token(sqlite_session)
+    calls: list[str] = []
+
+    def read(limit: int) -> bytes:
+        assert isinstance(sqlite_engine.pool, QueuePool)
+        assert sqlite_engine.pool.checkedout() == 0
+        assert limit == image_validation.QUERY_IMAGE_MAX_BYTES + 1
+        calls.append("read")
+        return PNG
+
+    def save(_key: str, data: bytes) -> None:
+        assert isinstance(sqlite_engine.pool, QueuePool)
+        assert sqlite_engine.pool.checkedout() == 0
+        assert data == PNG
+        calls.append("save")
+
+    monkeypatch.setattr(storage, "save", save)
+    uploads.upload(profile=PROFILE, file=IncomingImage("input.png", "image/png", read))
+    assert calls == ["read", "save"]
+
+
+def test_missing_key_rejects_upload_before_consuming_stream(uploads: ServiceQueryImageUpload) -> None:
+    image = IncomingImage("input.png", "image/png", lambda _limit: pytest.fail("Should not read the upload"))
+    with pytest.raises(KnowledgeFSProductRequestRejectedError) as caught:
+        uploads.upload(profile=PROFILE, file=image)
+    assert caught.value.status_code == 422

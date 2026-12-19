@@ -24,6 +24,7 @@ from services.knowledge_fs.control_space_commands import (
     KnowledgeFSProvisionIntent,
     KnowledgeFSProvisionIntentResult,
 )
+from services.knowledge_fs.image_contracts import KnowledgeFSQueryImageMetadata, KnowledgeFSQueryImagePreview
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAppBindingListResponse,
     KnowledgeFSAppBindingPayload,
@@ -40,7 +41,6 @@ from services.knowledge_fs.product_dto import (
 )
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
 from services.knowledge_fs.product_service import AuthorizedKnowledgeFSControlSpace
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata, KnowledgeFSQueryImagePreview
 from services.knowledge_fs_capability import CapabilityPublicJwk, CapabilityPublicJwks
 from tests.helpers.unit.knowledge_fs_console import RecordingCapabilityIssuer, RecordingRemote
 

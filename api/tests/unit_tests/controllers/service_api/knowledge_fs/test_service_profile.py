@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from inspect import unwrap
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 import pytest
 from flask import Flask
@@ -35,9 +35,9 @@ from enums import DeploymentEdition
 from models.enums import ApiTokenType
 from models.model import ApiToken
 from services.knowledge_fs.capability_broker import KnowledgeFSIssuedProductCapability
+from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
-    KnowledgeFSQueryAdmissionResponse,
     KnowledgeFSQueryCreatePayload,
     KnowledgeFSSpaceCreatePayload,
 )
@@ -46,9 +46,10 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
     KnowledgeFSRemoteSSEResponse,
+    UnavailableKnowledgeFSProductRemote,
 )
-from services.knowledge_fs.runtime import KnowledgeFSRuntime
-from services.knowledge_fs.service_api_authorization import (
+from services.knowledge_fs.service_api import KnowledgeFSServiceAPI
+from services.knowledge_fs.service_api_contracts import (
     KnowledgeFSServiceApiAuthorizationError,
     KnowledgeFSServiceApiProfile,
     KnowledgeFSServiceApiScopeError,
@@ -58,10 +59,13 @@ from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import (
     FakeComponent,
     FakeRuntime,
     Recorder,
+    ServiceAccess,
+    ServiceGraph,
     invocation,
     narrowed,
     raising,
 )
+from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedCapabilityIssuer, UnexpectedImageReferences
 
 _API_ROOT = Path(__file__).resolve().parents[5]
 
@@ -449,7 +453,11 @@ class TestKnowledgeFsProductControllersCases:
                 )
             )
         )
-        monkeypatch.setattr(service_resources, "_runtime", lambda: FakeRuntime(facade=facade))
+        monkeypatch.setattr(
+            service_resources,
+            "application_services",
+            lambda: ServiceGraph(ServiceAccess(lambda: FakeRuntime(facade=facade))),
+        )
         app = Flask(__name__)
 
         with app.test_request_context(
@@ -515,7 +523,8 @@ class TestKnowledgeFsProductControllersCases:
         profile = _service_profile("control-1")
         authorization = FakeComponent(authorize=Recorder(profile))
 
-        class Broker:
+        class Broker(UnexpectedCapabilityIssuer):
+            @override
             def issue_service(self, **kwargs: object) -> KnowledgeFSIssuedProductCapability:
                 calls.append(kwargs)
                 return _issued_capability(token="service-capability", operation_id="createQuery")
@@ -523,12 +532,21 @@ class TestKnowledgeFsProductControllersCases:
         @dataclass(frozen=True)
         class ServiceRuntime:
             service_api_authorization: FakeComponent
-            broker: Broker
+            facade: KnowledgeFSDataFacade
 
-        runtime = ServiceRuntime(service_api_authorization=authorization, broker=Broker())
+        runtime = ServiceRuntime(
+            service_api_authorization=authorization,
+            facade=KnowledgeFSDataFacade(
+                broker=Broker(),
+                remote=UnavailableKnowledgeFSProductRemote(),
+                image_references=UnexpectedImageReferences(),
+            ),
+        )
         monkeypatch.setattr(service_resources, "validate_and_get_api_token", Recorder(_dataset_api_token()))
         apply_config_overrides(monkeypatch, SERVICE_API_URL="https://api.dify.test")
-        monkeypatch.setattr(service_resources, "_runtime", lambda: runtime)
+        monkeypatch.setattr(
+            service_resources, "application_services", lambda: ServiceGraph(ServiceAccess(lambda: runtime))
+        )
         app = Flask(__name__)
 
         with app.test_request_context(
@@ -974,7 +992,9 @@ class TestKnowledgeFsResourceDelegationCases:
         runtime = FakeRuntime(facade=facade)
         profile = object()
         validate_profile = Recorder(profile)
-        monkeypatch.setattr(service_resources, "_runtime", lambda: runtime)
+        monkeypatch.setattr(
+            service_resources, "application_services", lambda: ServiceGraph(ServiceAccess(lambda: runtime))
+        )
         monkeypatch.setattr(service_resources, "_profile", validate_profile)
         monkeypatch.setattr(service_resources, "_payload", lambda _: object())
         monkeypatch.setattr(service_resources, "dump_response", lambda schema, raw: (schema.__name__, raw))
@@ -996,44 +1016,8 @@ class TestKnowledgeFsResourceDelegationCases:
             assert facade.execute_service.last_call.kwargs["query"] == expected_query
 
     @staticmethod
-    def test_service_query_admission_binds_profile_space_and_payload(monkeypatch: pytest.MonkeyPatch) -> None:
-        broker = FakeComponent(issue_service=Recorder(issued_capability()))
-        runtime = FakeRuntime(broker=broker)
-        profile = object()
-        apply_config_overrides(monkeypatch, SERVICE_API_URL="https://api.dify.example")
-        monkeypatch.setattr(service_resources, "_runtime", lambda: runtime)
-        monkeypatch.setattr(service_resources, "_profile", lambda *_args, **_kwargs: profile)
-        monkeypatch.setattr(service_resources, "_payload", lambda _: KnowledgeFSQueryCreatePayload(query="question"))
-        monkeypatch.setattr(service_resources, "dump_response", lambda _, response: response)
+    def test_service_resource_helpers_validate_headers_and_boolean_queries() -> None:
         app = Flask(__name__)
-
-        with app.test_request_context("/", method="POST"):
-            response = _invoke(
-                service_resources.KnowledgeFSServiceQueryAdmissionApi,
-                service_resources.KnowledgeFSServiceQueryAdmissionApi.post,
-                "space-1",
-            )
-
-        assert broker.issue_service.calls == [invocation(profile=profile, operation_id="createQuery")]
-        response = narrowed(response, KnowledgeFSQueryAdmissionResponse)
-        assert response.request.knowledge_space_id == "knowledge-space-1"
-        assert response.request.query == "question"
-        assert response.url == "https://api.dify.example/v1/knowledge-fs/query-stream"
-
-    @staticmethod
-    def test_service_resource_helpers_validate_feature_bearer_headers_and_boolean_queries(
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        runtime = FakeRuntime()
-        session_maker = object()
-        get_runtime = Recorder(runtime)
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, KNOWLEDGE_FS_ENABLED=True)
-        monkeypatch.setattr(service_resources.session_factory, "get_session_maker", lambda: session_maker)
-        monkeypatch.setattr(service_resources, "get_knowledge_fs_runtime", get_runtime)
-        app = Flask(__name__)
-
-        assert service_resources._runtime() is runtime
-        assert get_runtime.calls == [invocation(session_maker)]
 
         class Query(BaseModel):
             enabled: bool = True
@@ -1055,17 +1039,6 @@ class TestKnowledgeFsResourceDelegationCases:
             assert service_resources._payload(KnowledgeFSQueryCreatePayload).query == "question"
             assert service_resources._idempotency_key() == "request-key"
 
-        apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
-        with pytest.raises(NotFound):
-            service_resources._runtime()
-
-        apply_config_overrides(monkeypatch, KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED=True)
-        assert service_resources._runtime() is runtime
-
-        apply_config_overrides(monkeypatch, KNOWLEDGE_FS_ENABLED=False)
-        with pytest.raises(NotFound):
-            service_resources._runtime()
-
     @staticmethod
     def test_service_error_adapter_maps_every_domain_boundary_to_the_stable_http_contract() -> None:
         from pydantic import ValidationError
@@ -1073,7 +1046,7 @@ class TestKnowledgeFsResourceDelegationCases:
         from services.knowledge_fs.product_remote import (
             KnowledgeFSProductRemoteError,
         )
-        from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiAuthorizationError
+        from services.knowledge_fs.service_api_contracts import KnowledgeFSServiceApiAuthorizationError
 
         with pytest.raises(ValidationError) as raised_validation:
             KnowledgeFSQueryCreatePayload.model_validate({"query": ""})
@@ -1119,7 +1092,7 @@ class TestKnowledgeFsResourceDelegationCases:
     ) -> None:
         authorization = FakeComponent(authorize=Recorder())
         # The profile check must fail before it touches any runtime component but authorization.
-        runtime = cast(KnowledgeFSRuntime, FakeRuntime(service_api_authorization=authorization))
+        runtime = cast(KnowledgeFSServiceAPI, FakeRuntime(service_api_authorization=authorization))
         monkeypatch.setattr(service_resources, "product_operation_action", raising(KeyError("unknown")))
 
         with pytest.raises(KnowledgeFSOperationUnavailableError, match="unknownOperation"):
@@ -1139,7 +1112,9 @@ class TestKnowledgeFsResourceDelegationCases:
         payload = KnowledgeFSQueryCreatePayload(query="question")
         facade = FakeComponent(execute_service=Recorder({"id": "result-1"}))
         runtime = FakeRuntime(facade=facade)
-        monkeypatch.setattr(service_resources, "_runtime", lambda: runtime)
+        monkeypatch.setattr(
+            service_resources, "application_services", lambda: ServiceGraph(ServiceAccess(lambda: runtime))
+        )
         monkeypatch.setattr(service_resources, "_profile", Recorder(profile))
 
         result = service_resources._execute_service_operation(

@@ -3,33 +3,34 @@ from __future__ import annotations
 import inspect
 import uuid
 from collections.abc import Callable
-from typing import Protocol, runtime_checkable
+from typing import NamedTuple, Protocol, runtime_checkable
 
 import pytest
 from flask import Flask
 from pydantic import BaseModel, ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import NotFound
 from werkzeug.routing.rules import Rule
 
-from constants.oauth_bearer import TokenType
 from controllers.openapi import bp as openapi_bp
 from controllers.openapi._catalog import CATALOG_HEADER
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from enums import DeploymentEdition
-from services.knowledge_fs.feature_service import KnowledgeFSFeatures
+from machinery.context import RequestContext
 from services.knowledge_fs.product_dto import KnowledgeFSListQuery
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import (
     FakeComponent,
-    FakeRuntime,
     Recorder,
-    invocation,
     narrowed,
     raising,
 )
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld
+
+
+class _KnowledgeFS(NamedTuple):
+    filesystem: Callable[[], FakeComponent]
+
+
+class _Graph(NamedTuple):
+    knowledge_fs: _KnowledgeFS
 
 
 @runtime_checkable
@@ -112,7 +113,7 @@ def test_list_controller_adapts_public_pagination_to_the_product_operation(monke
             )
         )
     )
-    monkeypatch.setattr(module, "_knowledge_fs_facade", lambda: facade)
+    monkeypatch.setattr(module, "application_services", lambda: _Graph(_KnowledgeFS(lambda: facade)))
     account_id = uuid.uuid4()
     api = KnowledgeFsEntryListApi()
     app = Flask(__name__)
@@ -128,22 +129,7 @@ def test_list_controller_adapts_public_pagination_to_the_product_operation(monke
             api,
             workspace_id="workspace-1",
             knowledge_space_id="space-1",
-            ctx=Context(
-                subject=AccountSubject(
-                    AuthContext(
-                        token_type=TokenType.OAUTH_ACCOUNT,
-                        account_id=account_id,
-                        subject_email=None,
-                        subject_issuer=None,
-                        client_id=None,
-                        token_id=uuid.uuid4(),
-                        expires_at=None,
-                    )
-                ),
-                session=Session(),
-                view_args={},
-                grant_scopes=frozenset(),
-            ),
+            ctx=RequestContext("request", None, str(account_id), "workspace-1"),
         )
 
     assert status == 200
@@ -286,7 +272,7 @@ def test_each_custom_interface_delegates_with_an_internal_product_query(
     }
     delegate = Recorder(product_responses[facade_method])
     facade = FakeComponent(**{facade_method: delegate})
-    monkeypatch.setattr(module, "_knowledge_fs_facade", lambda: facade)
+    monkeypatch.setattr(module, "application_services", lambda: _Graph(_KnowledgeFS(lambda: facade)))
     account_id = uuid.uuid4()
     api_class, handler = {
         "KnowledgeFsEntryTreeApi": (module.KnowledgeFsEntryTreeApi, module.KnowledgeFsEntryTreeApi.get),
@@ -316,22 +302,7 @@ def test_each_custom_interface_delegates_with_an_internal_product_query(
         api_class(),
         workspace_id="workspace-1",
         knowledge_space_id="space-1",
-        ctx=Context(
-            subject=AccountSubject(
-                AuthContext(
-                    token_type=TokenType.OAUTH_ACCOUNT,
-                    account_id=account_id,
-                    subject_email=None,
-                    subject_issuer=None,
-                    client_id=None,
-                    token_id=uuid.uuid4(),
-                    expires_at=None,
-                )
-            ),
-            session=Session(),
-            view_args={},
-            grant_scopes=frozenset(),
-        ),
+        ctx=RequestContext("request", None, str(account_id), "workspace-1"),
         **({"body": public_model} if method_name == "post" else {"query": public_model}),
     )
 
@@ -353,41 +324,6 @@ def test_each_custom_interface_delegates_with_an_internal_product_query(
     )
     for field, value in expected_fields.items():
         assert call["query"].model_dump()[field] == value
-
-
-def test_knowledge_fs_facade_uses_the_configured_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
-    from controllers.openapi import knowledge_fs as module
-
-    session_maker = object()
-    facade = FakeComponent()
-    get_runtime = Recorder(FakeRuntime(facade=facade))
-    monkeypatch.setattr(
-        module,
-        "get_knowledge_fs_features",
-        lambda: KnowledgeFSFeatures(enabled=True, upload_enabled=False, agent_enabled=False),
-    )
-    monkeypatch.setattr(module.session_factory, "get_session_maker", lambda: session_maker)
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", get_runtime)
-
-    assert module._knowledge_fs_facade() is facade
-    assert get_runtime.calls == [invocation(session_maker)]
-
-
-def test_knowledge_fs_facade_does_not_start_runtime_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    from controllers.openapi import knowledge_fs as module
-
-    get_runtime = Recorder(None)
-    monkeypatch.setattr(
-        module,
-        "get_knowledge_fs_features",
-        lambda: KnowledgeFSFeatures(enabled=False, upload_enabled=False, agent_enabled=False),
-    )
-    monkeypatch.setattr(module, "get_knowledge_fs_runtime", get_runtime)
-
-    with pytest.raises(NotFound):
-        module._knowledge_fs_facade()
-
-    assert get_runtime.calls == []
 
 
 def test_knowledge_fs_error_adapter_uses_stable_domain_errors() -> None:
@@ -444,3 +380,41 @@ def test_knowledge_fs_catalog_gate_precedes_request_validation(admitted_bearer: 
     assert refused.status_code == 412
     assert refused.get_json()["code"] == "catalog_stale"
     assert admitted.status_code == 422  # Required path/body absent; the catalog gate admitted it.
+
+
+def test_workspace_bearer_supplies_stable_identity_and_disabled_route_never_opens_runtime(
+    admitted_bearer: AdmittedWorld, config_overrides: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from controllers.openapi import knowledge_fs as module
+    from services.knowledge_fs.product_dto import KnowledgeFSListResponse
+
+    space = str(uuid.uuid4())
+    facade = FakeComponent(
+        list_knowledge_fs=Recorder(
+            KnowledgeFSListResponse.model_validate({"items": [], "path": "/knowledge", "truncated": False})
+        )
+    )
+    resolved: list[str] = []
+
+    def filesystem() -> FakeComponent:
+        resolved.append("opened")
+        return facade
+
+    monkeypatch.setattr(module, "application_services", lambda: _Graph(_KnowledgeFS(filesystem)))
+    config_overrides(KNOWLEDGE_FS_ENABLED=False)
+    url = (
+        f"/openapi/v1/workspaces/{admitted_bearer.workspace_id}"
+        f"/knowledge-fs/knowledge-spaces/{space}/fs:ls?path=/knowledge"
+    )
+    hidden = admitted_bearer.client.get(url, headers=admitted_bearer.headers)
+    assert hidden.status_code == 404
+    assert not resolved
+
+    config_overrides(KNOWLEDGE_FS_ENABLED=True, KNOWLEDGE_FS_COMMUNITY_DEV_ENABLED=True)
+    result = admitted_bearer.client.get(url, headers=admitted_bearer.headers)
+    assert result.status_code == 200
+    assert resolved == ["opened"]
+    forwarded = facade.list_knowledge_fs.only_call.kwargs
+    assert forwarded["tenant_id"] == admitted_bearer.workspace_id
+    assert forwarded["control_space_id"] == space
+    assert forwarded["account_id"]

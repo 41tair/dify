@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from configs import dify_config
 from extensions.application_services.authorization_server import AuthorizationServerServices
 from libs.datetime_utils import utc_now
 from repositories.knowledge_agent.connection_repository import SQLAlchemyKnowledgeAgentConnectionRepository
@@ -17,7 +16,7 @@ from services.knowledge_agent.mcp_server import KnowledgeAgentMcpServer
 from services.knowledge_agent.policy import KnowledgeAgentAccessPolicy
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.documents.application import DocumentsService
-from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.knowledge_fs.feature_service import knowledge_agent_access_enabled
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.knowledge_fs.tidy.application import TidyService
@@ -39,7 +38,7 @@ def build_knowledge_agent_policy(*, database_client: sessionmaker[Session]) -> K
             session_factory=database_client, rbac=DifyKnowledgeFSProductRBACPort()
         ),
         switch=SQLAlchemyKnowledgeAgentConnectionRepository(session_factory=database_client),
-        enabled=lambda: bool(dify_config.KNOWLEDGE_AGENT_ACCESS_ENABLED) and get_knowledge_fs_features().enabled,
+        enabled=knowledge_agent_access_enabled,
     )
 
 

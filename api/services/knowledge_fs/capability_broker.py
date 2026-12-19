@@ -36,7 +36,7 @@ from services.knowledge_fs.operations import KnowledgeFSProductPermission
 from services.knowledge_fs.product_operations import KNOWLEDGE_FS_PRODUCT_OPERATIONS, is_product_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSOperationUnavailableError
 from services.knowledge_fs.product_service import KnowledgeFSProductService
-from services.knowledge_fs.service_api_authorization import (
+from services.knowledge_fs.service_api_contracts import (
     KnowledgeFSServiceApiProfile,
     KnowledgeFSServiceApiScopeError,
 )

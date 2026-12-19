@@ -10,13 +10,13 @@ from services.knowledge_fs.errors import (
     KnowledgeFSOperationUnavailableError,
     KnowledgeFSQueryImageError,
 )
+from services.knowledge_fs.image_contracts import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.operation_specs import KNOWLEDGE_FS_OPERATION_SPECS, KnowledgeFSTransport
 from services.knowledge_fs.operations import KnowledgeFSOperation
 from services.knowledge_fs.product_dto import KnowledgeFSResearchTaskLimits
 from services.knowledge_fs.product_operations import is_operation_ready
 from services.knowledge_fs.product_remote import KnowledgeFSRemoteSSERequest, KnowledgeFSRemoteSSEResponse
 from services.knowledge_fs.query_image_previews.adapters import QueryImageReply
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageMetadata
 from services.knowledge_fs.remote_calls import KnowledgeFSRemoteCalls, compact_body, json_object, resolve_product_path
 from services.knowledge_fs.remote_replies import ITEMS_OR_DATA, KnowledgeFSReply, ReplyReader
 from services.knowledge_fs.retrieval.contracts import (

@@ -1,4 +1,4 @@
-"""Composition root for the Agent Knowledge Base (KnowledgeFS) console and inner use cases."""
+"""Composition root for the Agent Knowledge Base (KnowledgeFS) public, console and inner use cases."""
 
 import time
 from collections.abc import Callable
@@ -25,12 +25,14 @@ from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.capability_keys.contracts import PublicKeySource
 from services.knowledge_fs.control_space_commands import KnowledgeFSControlSpaceCommandService
+from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
 from services.knowledge_fs.document_detail.adapters import ObjectStorageDocumentAssetStore, RemoteDocumentDetailGateway
 from services.knowledge_fs.document_detail.application import DocumentDetailService
 from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.download_service import KnowledgeFSDownloadService
 from services.knowledge_fs.image_contracts import KnowledgeFSResolvedRemoteImage
+from services.knowledge_fs.image_validation import QUERY_IMAGE_MAX_BYTES, detect_image_mime_type
 from services.knowledge_fs.index_contracts import TextPayload, TextResult, VectorRequest, VectorResult
 from services.knowledge_fs.index_gateway import run_text, run_vector
 from services.knowledge_fs.initial_source_preview import KnowledgeFSInitialSourcePreviewService
@@ -40,11 +42,7 @@ from services.knowledge_fs.quality.adapters import RemoteQualityGateway
 from services.knowledge_fs.quality.application import QualityService
 from services.knowledge_fs.query_image_previews.adapters import UploadedQueryImagePreviews
 from services.knowledge_fs.query_image_service import QueryImageService
-from services.knowledge_fs.query_images import (
-    QUERY_IMAGE_MAX_BYTES,
-    _detect_image_mime_type,
-    decode_workflow_query_image_grant,
-)
+from services.knowledge_fs.query_images import decode_workflow_query_image_grant
 from services.knowledge_fs.remote_calls import KnowledgeFSFileRemoteCalls, KnowledgeFSRemoteCalls
 from services.knowledge_fs.remote_images import load_remote_image
 from services.knowledge_fs.retrieval.adapters import (
@@ -54,6 +52,8 @@ from services.knowledge_fs.retrieval.adapters import (
 )
 from services.knowledge_fs.retrieval.application import RetrievalService
 from services.knowledge_fs.runtime import KnowledgeFSRuntime, get_knowledge_fs_runtime
+from services.knowledge_fs.service_api import KnowledgeFSServiceAPI
+from services.knowledge_fs.service_query_image_upload import ServiceQueryImageUpload
 from services.knowledge_fs.source_imports.adapters import CeleryImportFinisher, RemoteSourceImportsGateway
 from services.knowledge_fs.source_imports.application import SourceImportsService
 from services.knowledge_fs.source_previews.adapters import PluginDatasourcePreviews, RemotePreviewJobsGateway
@@ -127,7 +127,7 @@ def build_inner_services(
             files=files,
             open_stream=storage.load_stream,
             verify_grant=decode_workflow_query_image_grant,
-            detect_mime=_detect_image_mime_type,
+            detect_mime=detect_image_mime_type,
             max_bytes=QUERY_IMAGE_MAX_BYTES,
         ),
         remote_image=load_remote_image,
@@ -140,6 +140,8 @@ def build_inner_services(
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
+    filesystem: Callable[[], KnowledgeFSDataFacade]
+    service_api: Callable[[], KnowledgeFSServiceAPI]
     inner: KnowledgeFSInnerServices
     app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
@@ -182,7 +184,20 @@ def build_knowledge_fs_services(
         policy_revisions=policy_revisions,
         finisher=CeleryImportFinisher(),
     )
+    images = ServiceQueryImageUpload(
+        files=query_image_files,
+        storage=storage,
+        storage_type=lambda: dify_config.STORAGE_TYPE,
+    )
+
+    def service_api() -> KnowledgeFSServiceAPI:
+        """Bind one admitted request to one runtime without exposing the broker to the transport."""
+        runtime = load_runtime()
+        return KnowledgeFSServiceAPI(runtime.service_api_authorization, runtime.facade, images)
+
     return KnowledgeFSServices(
+        filesystem=lambda: load_runtime().facade,
+        service_api=service_api,
         inner=build_inner_services(objects=object_storage, files=query_image_files),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(

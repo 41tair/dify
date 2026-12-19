@@ -6,7 +6,6 @@ from typing import Literal
 from flask import Response, jsonify
 from flask_restx import Resource
 
-from configs import dify_config
 from controllers.common.schema import register_response_schema_models
 from controllers.console import console_ns
 from controllers.console.knowledge_fs.error import (
@@ -17,7 +16,7 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from services.knowledge_fs.capability_keys.errors import CapabilityKeysUnavailableError
-from services.knowledge_fs.feature_service import get_knowledge_fs_features
+from services.knowledge_fs.feature_service import capability_key_cache_age, get_knowledge_fs_features
 
 
 class KnowledgeFSJWKResponse(ResponseModel):
@@ -45,7 +44,8 @@ class KnowledgeFSJWKSApi(Resource):
     )
     def get(self) -> Response:
         # Public: KnowledgeFS reads it without a console session, and caches it as told.
-        if not get_knowledge_fs_features().enabled or not dify_config.KNOWLEDGE_FS_CAPABILITY_V2_ENABLED:
+        max_age = capability_key_cache_age(get_knowledge_fs_features())
+        if max_age is None:
             raise KnowledgeFSDisabledHTTPError()
         try:
             keys = application_services().knowledge_fs.capability_keys.public_keys()
@@ -54,7 +54,5 @@ class KnowledgeFSJWKSApi(Resource):
         if keys is None:
             raise KnowledgeFSDisabledHTTPError()
         response = jsonify(dump_response(KnowledgeFSJWKSResponse, {"keys": keys}))
-        response.headers["Cache-Control"] = (
-            f"public, max-age={dify_config.KNOWLEDGE_FS_JWKS_CACHE_MAX_AGE_SECONDS}, must-revalidate"
-        )
+        response.headers["Cache-Control"] = f"public, max-age={max_age}, must-revalidate"
         return response

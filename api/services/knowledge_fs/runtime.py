@@ -8,6 +8,8 @@ from typing import NamedTuple
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
+from repositories.knowledge_fs.service_api_access import SQLAlchemyServiceSpaceAccess
 from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
     SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
 )
@@ -123,8 +125,10 @@ def create_knowledge_fs_runtime(session_maker: sessionmaker[Session]) -> Knowled
         product=product,
         issuer=issuer,
     )
-    facade = KnowledgeFSDataFacade(broker=broker, remote=remote)
-    service_api_authorization = KnowledgeFSServiceApiAuthorizationService(session_maker)
+    facade = KnowledgeFSDataFacade(
+        broker=broker, remote=remote, image_references=SQLAlchemyQueryImageFileRepository(session_maker=session_maker)
+    )
+    service_api_authorization = KnowledgeFSServiceApiAuthorizationService(SQLAlchemyServiceSpaceAccess(session_maker))
     app_admission = KnowledgeFSAppAdmissionService(session_maker, revocations=revocations)
     return KnowledgeFSRuntime(
         app_admission=app_admission,

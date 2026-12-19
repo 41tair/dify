@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Literal, Protocol
+from typing import Literal, Never, Protocol
 
 import pytest
 from flask import Flask
 from flask_restx import Resource
 from pydantic import BaseModel, ValidationError
-from werkzeug.datastructures import FileStorage
 
 from controllers.service_api.knowledge_fs import resources
 from controllers.service_api.knowledge_fs.error import (
@@ -18,6 +17,8 @@ from enums import DeploymentEdition
 from fields.knowledge_fs.documents import KnowledgeFSBulkDocumentDeletePayload, KnowledgeFSLogicalDocumentDeletePayload
 from fields.knowledge_fs.idempotency import KnowledgeFSIdempotencyHeader
 from libs.exception import BaseHTTPException
+from services.knowledge_fs.data_facade import KnowledgeFSDataFacade
+from services.knowledge_fs.image_contracts import IncomingImage
 from services.knowledge_fs.product_dto import (
     KnowledgeFSAdmittedQueryRequest,
     KnowledgeFSBulkJobResponse,
@@ -29,15 +30,19 @@ from services.knowledge_fs.product_dto import (
     KnowledgeFSServiceSourceCreatePayload,
     KnowledgeFSServiceSourceUpdatePayload,
 )
-from services.knowledge_fs.service_api_authorization import KnowledgeFSServiceApiProfile
+from services.knowledge_fs.product_remote import UnavailableKnowledgeFSProductRemote
+from services.knowledge_fs.service_api_contracts import KnowledgeFSServiceApiProfile
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.controllers.knowledge_fs_controller_fakes import (
     FakeComponent,
     FakeRuntime,
     Recorder,
+    ServiceAccess,
+    ServiceGraph,
     invocation,
     narrowed,
 )
+from tests.helpers.unit.services.knowledge_fs_fakes import UnexpectedCapabilityIssuer
 from tests.unit_tests.conftest import app as app  # noqa: PLC0414
 
 _NOW = "2026-09-17T00:00:00Z"
@@ -108,7 +113,7 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> FakeRuntime:
         external_access_epoch=1,
         content_policy_revision=1,
     )
-    monkeypatch.setattr(resources, "_runtime", lambda: value)
+    monkeypatch.setattr(resources, "application_services", lambda: ServiceGraph(ServiceAccess(lambda: value)))
     monkeypatch.setattr(resources, "_profile", lambda *_args, **_kwargs: profile)
     return value
 
@@ -401,28 +406,35 @@ def test_service_preserves_temporary_failure_status_and_safe_violations(status: 
     assert error.value.data["violations"] == [{"field": ["query"], "type": "too_long"}]
 
 
-@pytest.mark.usefixtures("runtime")
-def test_service_image_upload_uses_authenticated_profile_and_typed_response(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_service_image_upload_uses_authenticated_profile_and_typed_response(runtime: FakeRuntime) -> None:
     import io
 
     upload = Recorder({"upload_file_id": "image-1", "byte_size": 8, "mime_type": "image/png"})
-    monkeypatch.setattr(resources, "upload_service_query_image", upload)
+    runtime.images = FakeComponent(upload=upload)
     with Flask(__name__).test_request_context("/", method="POST", data={"file": (io.BytesIO(b"fakepng"), "image.png")}):
         response, status = resources.KnowledgeFSServiceQueryImagesApi().post("control-1")
     assert status == 201
     assert response == {"upload_file_id": "image-1", "byte_size": 8, "mime_type": "image/png"}
     assert narrowed(upload.last_call.kwargs["profile"], KnowledgeFSServiceApiProfile).tenant_id == "tenant-1"
-    assert narrowed(upload.last_call.kwargs["file"], FileStorage).filename == "image.png"
+    assert narrowed(upload.last_call.kwargs["file"], IncomingImage).filename == "image.png"
 
 
-def test_image_admission_checks_ownership_before_issuing_a_capability(
-    runtime: FakeRuntime, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from services.knowledge_fs.errors import KnowledgeFSProductRequestRejectedError
+def test_image_admission_checks_ownership_before_issuing_a_capability(runtime: FakeRuntime) -> None:
+    from services.knowledge_fs.errors import KnowledgeFSQueryImageError
 
-    runtime.broker = FakeComponent(issue_service=Recorder())
-    validator = Recorder(raises=KnowledgeFSProductRequestRejectedError(status_code=422))
-    monkeypatch.setattr(resources, "validate_service_query_image_references", validator)
+    calls = []
+
+    class RejectImages:
+        def check_references(self, **kwargs: object) -> Never:
+            calls.append(kwargs)
+            raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "not found")
+
+    facade = KnowledgeFSDataFacade(
+        image_references=RejectImages(),
+        broker=UnexpectedCapabilityIssuer(),
+        remote=UnavailableKnowledgeFSProductRemote(),
+    )
+    runtime.facade = FakeComponent(admit_service_query=Recorder(effect=facade.admit_service_query))
     with Flask(__name__).test_request_context(
         "/",
         method="POST",
@@ -431,8 +443,14 @@ def test_image_admission_checks_ownership_before_issuing_a_capability(
         with pytest.raises(BaseHTTPException) as error:
             resources.KnowledgeFSServiceQueryAdmissionApi().post("control-1")
     assert error.value.code == 422
-    assert runtime.broker.issue_service.calls == []
-    assert len(validator.calls) == 1
+    assert calls == [
+        {
+            "tenant_id": "tenant-1",
+            "account_id": "dify-dataset-api-key:token-1",
+            "upload_file_ids": ["b3d672a0-f379-4c3a-ad89-6eac80aa3efd"],
+            "mark_used": True,
+        }
+    ]
 
 
 def test_atomic_crawl_edit_rejects_inline_document_content() -> None:

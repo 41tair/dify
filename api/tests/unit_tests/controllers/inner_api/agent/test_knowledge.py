@@ -149,9 +149,9 @@ def test_queues_once_per_space_with_original_identity(boundary: _Boundary) -> No
     assert response.status_code == 202
     assert response.get_json() == {"accepted": True}
     assert boundary.enqueue.call_count == 2
-    assert {call.kwargs["control_space_id"] for call in boundary.enqueue.call_args_list} == {
+    assert [call.kwargs["control_space_id"] for call in boundary.enqueue.call_args_list] == sorted(
         binding["control_space_id"] for binding in boundary.payload["bindings"]
-    }
+    )
     assert all(
         call.kwargs["report"]["investigation_id"] == boundary.payload["investigation_id"]
         for call in boundary.enqueue.call_args_list
@@ -186,3 +186,11 @@ def test_swagger_documents_report_and_queue_admission(boundary: _Boundary) -> No
     assert route["responses"]["202"]["content"]["application/json"]["schema"]["$ref"] == (
         "#/components/schemas/KnowledgeInvestigationAcceptedResponse"
     )
+
+
+def test_disabled_investigation_cannot_publish(boundary: _Boundary) -> None:
+    with config_overrides_context(KNOWLEDGE_FS_ENABLED=False):
+        response = boundary.client.post(PATH, json=boundary.payload, headers=HEADERS)
+    assert response.status_code == 503
+    assert response.get_json()["code"] == "KNOWLEDGE_UNAVAILABLE"
+    boundary.enqueue.assert_not_called()

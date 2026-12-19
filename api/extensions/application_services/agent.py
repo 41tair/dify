@@ -99,6 +99,13 @@ from services.rbac.members import MemberService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
+def _publish_investigation(report: dict[str, object], control_space_id: str) -> None:
+    """Send one authorized space report to its existing task, propagating broker failures."""
+    from tasks.knowledge_fs_agent_investigation_tasks import capture_agent_knowledge_investigation_task
+
+    capture_agent_knowledge_investigation_task.delay(report=report, control_space_id=control_space_id)
+
+
 @dataclass(frozen=True, slots=True)
 class AgentAppServices:
     access: AgentAppAccessService
@@ -283,6 +290,8 @@ def build_agent_app_services(
         knowledge=AgentKnowledgeGateway(
             configs=configs,
             contexts=knowledge_store,
+            base_url=lambda: dify_config.KNOWLEDGE_FS_BASE_URL,
+            publish_investigation=_publish_investigation,
             load_runtime=lambda: get_knowledge_fs_runtime(database_client),
             validate_query_images=SQLAlchemyQueryImageFileRepository(session_maker=database_client).check_references,
         ),
