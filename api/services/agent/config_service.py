@@ -13,38 +13,39 @@ Soul reference only.
 from __future__ import annotations
 
 import io
-import mimetypes
-import os.path
-import urllib.parse
 import zipfile
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
-from enum import StrEnum
 from operator import itemgetter
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field
 
-from adapters.files.access import DatabaseFileAccessController
-from adapters.files.file_runtime import DifyWorkflowFileRuntime
-from adapters.files.signature import bind_file_uri, sign_tool_file_uri
-from configs import dify_config
 from domain.agent.config_names import validate_config_name, validate_config_skill_name
-from extensions.ext_storage import storage
+from domain.agent.skill_package import SkillPackageError
 from models.agent_config_entities import (
     AgentConfigFileRefConfig,
     AgentConfigSkillRefConfig,
     AgentEnvVariableConfig,
     AgentSoulConfig,
 )
-from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
+from services.agent.agent_config_contracts import (
+    AgentConfigMutationSurface,
+    AgentConfigSelection,
+    AgentConfigServiceError,
+    ConfigDownload,
+    ConfigDownloadRequest,
+    ConfigPushFileItem,
+    ConfigPushPayload,
+    ConfigPushSkillItem,
+)
 from services.agent.config_assets_store import (
+    AgentConfigDownloadSigner,
     AgentConfigEdit,
     AgentConfigFileReader,
     AgentConfigFileSource,
     AgentConfigFileSourceError,
+    AgentConfigStorage,
     AgentConfigStore,
     AgentConfigTarget,
     AgentConfigTargetError,
@@ -52,58 +53,8 @@ from services.agent.config_assets_store import (
     WorkspaceSkillSelection,
 )
 from services.agent.config_skill_normalize_service import ConfigSkillNormalizeService
-from services.agent.skill_package_service import SkillPackageError
 from services.agent.workspace_skills import WorkspaceSkillReader, WorkspaceSkillUnavailableError
 from services.entities.file_grant_entities import FileContentRecord, FileKind
-
-
-class AgentConfigMutationSurface(StrEnum):
-    AGENT_STUB = "agent_stub"
-    CONSOLE = "console"
-
-
-class ConfigFileRef(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["upload_file", "tool_file"]
-    id: str
-
-
-class AgentConfigServiceError(Exception):
-    """Config operation failure mapped to HTTP status at controller boundaries."""
-
-    code: str
-    message: str
-    status_code: int
-
-    def __init__(self, code: str, message: str, *, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-
-
-class ConfigPushFileItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    file_ref: ConfigFileRef | None = None
-
-
-class ConfigPushSkillItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    file_ref: ConfigFileRef | None = None
-
-
-class ConfigPushPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    files: list[ConfigPushFileItem] = Field(default_factory=list)
-    skills: list[ConfigPushSkillItem] = Field(default_factory=list)
-    env_text: str | None = None
-    note: str | None = None
 
 
 def _target_error(error: AgentConfigTargetError) -> AgentConfigServiceError:
@@ -115,23 +66,6 @@ def _target_error(error: AgentConfigTargetError) -> AgentConfigServiceError:
         if error.code in {AgentConfigTargetErrorCode.AGENT_NOT_FOUND, AgentConfigTargetErrorCode.VERSION_NOT_FOUND}
         else 400,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class ConfigDownload:
-    filename: str
-    mime_type: str
-    payload: bytes
-
-
-@dataclass(frozen=True, slots=True)
-class ConfigDownloadRequest:
-    """Short-lived data-plane metadata for one authorized Config asset."""
-
-    filename: str
-    mime_type: str
-    size: int
-    download_uri: str
 
 
 class AgentConfigService:
@@ -149,25 +83,24 @@ class AgentConfigService:
         configs: AgentConfigStore,
         files: AgentConfigFileReader,
         workspace_skills: WorkspaceSkillReader,
-        skill_normalize_service: ConfigSkillNormalizeService | None = None,
+        skill_normalize_service: ConfigSkillNormalizeService,
+        storage: AgentConfigStorage,
+        signer: AgentConfigDownloadSigner,
     ) -> None:
         """Use detached readers and a store that owns configuration edit transactions."""
         self._configs = configs
         self._files = files
         self._skills = workspace_skills
-        self._skill_normalizer = skill_normalize_service or ConfigSkillNormalizeService()
+        self._skill_normalizer = skill_normalize_service
+        self._storage = storage
+        self._signer = signer
 
     def resolve_target(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        user_id: str | None = None,
+        selection: AgentConfigSelection,
     ) -> AgentConfigTarget:
         """Read the addressed version through its repository and return detached configuration."""
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         try:
             return self._configs.get_config_target(selection)
         except AgentConfigTargetError as exc:
@@ -176,37 +109,17 @@ class AgentConfigService:
     def manifest(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        user_id: str | None = None,
+        selection: AgentConfigSelection,
     ) -> dict[str, object]:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         return self._manifest_for_target(target)
 
     def list_skills(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        user_id: str | None = None,
+        selection: AgentConfigSelection,
     ) -> dict[str, object]:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         return {
             "agent_id": target.agent_id,
             "config_version": self._config_version_payload(target),
@@ -216,19 +129,9 @@ class AgentConfigService:
     def list_files(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        user_id: str | None = None,
+        selection: AgentConfigSelection,
     ) -> dict[str, object]:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         return {
             "agent_id": target.agent_id,
             "config_version": self._config_version_payload(target),
@@ -238,27 +141,17 @@ class AgentConfigService:
     def request_download(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         kind: Literal["file", "skill"],
         name: str,
-        user_id: str | None = None,
     ) -> ConfigDownloadRequest:
         """Sign an asset from the authorized version. Only a missing attachment permits workspace lookup."""
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         if kind == "skill":
             try:
                 skill = self._require_skill(target.agent_soul, name=name)
                 return self._resolve_download_request(
-                    tenant_id=tenant_id,
+                    tenant_id=selection.tenant_id,
                     file_kind=skill.file_kind,
                     file_id=self._available_skill_file_id(skill),
                     filename=f"{skill.name}.zip",
@@ -284,7 +177,7 @@ class AgentConfigService:
 
         file_ref = self._require_file(target.agent_soul, name=name)
         return self._resolve_download_request(
-            tenant_id=tenant_id,
+            tenant_id=selection.tenant_id,
             file_kind=file_ref.file_kind,
             file_id=self._available_file_id(file_ref),
             filename=file_ref.name,
@@ -296,46 +189,24 @@ class AgentConfigService:
     def download_skill_url(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
-        user_id: str | None = None,
     ) -> str:
-        result = self.request_download(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            kind="skill",
-            name=name,
-            user_id=user_id,
-        )
-        return bind_file_uri(result.download_uri, dify_config.FILES_URL)
+        result = self.request_download(selection=selection, kind="skill", name=name)
+        return self._signer.console_url(result.download_uri)
 
     def inspect_skill(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
-        user_id: str | None = None,
     ) -> dict[str, object]:
         """Inspect the selected Skill's files and matching metadata, raising a config error if unavailable."""
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         try:
             skill = self._require_skill(target.agent_soul, name=name)
             file_id = self._available_skill_file_id(skill)
-            archive_bytes, _mime_type = self._load_tool_file_bytes(tenant_id=tenant_id, file_id=file_id)
+            archive_bytes, _mime_type = self._load_tool_file_bytes(tenant_id=selection.tenant_id, file_id=file_id)
             skill_item = self._serialize_skill_item(skill)
         except AgentConfigServiceError as exc:
             if exc.code != "config_skill_not_found":
@@ -370,26 +241,16 @@ class AgentConfigService:
     def preview_skill_file(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
         path: str,
-        user_id: str | None = None,
     ) -> dict[str, object]:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         skill = self._require_skill(target.agent_soul, name=name)
         file_id = self._available_skill_file_id(skill)
         member_path = self._normalize_archive_member_path(path)
         payload = self._load_skill_archive_member(
-            tenant_id=tenant_id,
+            tenant_id=selection.tenant_id,
             file_id=file_id,
             path=member_path,
         )
@@ -398,26 +259,16 @@ class AgentConfigService:
     def pull_skill_file(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
         path: str,
-        user_id: str | None = None,
     ) -> ConfigDownload:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         skill = self._require_skill(target.agent_soul, name=name)
         file_id = self._available_skill_file_id(skill)
         member_path = self._normalize_archive_member_path(path)
         payload = self._load_skill_archive_member(
-            tenant_id=tenant_id,
+            tenant_id=selection.tenant_id,
             file_id=file_id,
             path=member_path,
         )
@@ -430,158 +281,52 @@ class AgentConfigService:
     def resolve_skill_file_member_path(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
         path: str,
-        user_id: str | None = None,
     ) -> str:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         skill = self._require_skill(target.agent_soul, name=name)
         file_id = self._available_skill_file_id(skill)
         member_path = self._normalize_archive_member_path(path)
         self._load_skill_archive_member(
-            tenant_id=tenant_id,
+            tenant_id=selection.tenant_id,
             file_id=file_id,
             path=member_path,
         )
         return member_path
 
-    def pull_file(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        name: str,
-        user_id: str | None = None,
-    ) -> ConfigDownload:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
-        file_ref = self._require_file(target.agent_soul, name=name)
-        file_id = self._available_file_id(file_ref)
-        payload, filename, mime_type = self._load_file_ref_bytes(
-            tenant_id=tenant_id,
-            file_kind=file_ref.file_kind,
-            file_id=file_id,
-        )
-        return ConfigDownload(
-            filename=filename or file_ref.name, mime_type=mime_type or "application/octet-stream", payload=payload
-        )
-
     def download_file_url(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
-        user_id: str | None = None,
     ) -> str:
-        result = self.request_download(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            kind="file",
-            name=name,
-            user_id=user_id,
-        )
-        return bind_file_uri(result.download_uri, dify_config.FILES_URL)
-
-    def upload_skill(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        content: bytes,
-        filename: str,
-    ) -> dict[str, object]:
-        return self._upload_skill(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            user_id=user_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            content=content,
-            filename=filename,
-            surface=AgentConfigMutationSurface.AGENT_STUB,
-        )
+        result = self.request_download(selection=selection, kind="file", name=name)
+        return self._signer.console_url(result.download_uri)
 
     def upload_skill_for_console(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         content: bytes,
         filename: str,
-    ) -> dict[str, object]:
-        return self._upload_skill(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            user_id=user_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            content=content,
-            filename=filename,
-            surface=AgentConfigMutationSurface.CONSOLE,
-        )
-
-    def _upload_skill(
-        self,
-        *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        content: bytes,
-        filename: str,
-        surface: AgentConfigMutationSurface,
     ) -> dict[str, object]:
         """Normalize an authorized upload before acquiring the edit lock, then attach it to the latest draft."""
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
-        self._require_writable(target, surface=surface)
+        target = self.resolve_target(selection=selection)
+        self._require_writable(target, surface=AgentConfigMutationSurface.CONSOLE)
         try:
             skill_ref = self._skill_normalizer.normalize(
                 content=content,
                 filename=filename,
                 requested_name=None,
-                tenant_id=tenant_id,
-                user_id=user_id,
+                tenant_id=selection.tenant_id,
+                user_id=selection.require_account(),
             )
         except SkillPackageError as exc:
             raise AgentConfigServiceError(exc.code, exc.message, status_code=exc.status_code) from exc
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
-            target = self._lock_writable_target(edit, surface=surface)
+            target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.CONSOLE)
             target.agent_soul.config_skills = self._merge_skill_updates(
                 current=target.agent_soul.config_skills, updates=[(skill_ref.name, skill_ref)]
             )
@@ -593,55 +338,34 @@ class AgentConfigService:
     def push(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         payload: ConfigPushPayload,
     ) -> dict[str, object]:
-        return self._push(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            user_id=user_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            payload=payload,
-            surface=AgentConfigMutationSurface.AGENT_STUB,
-        )
+        return self._push(selection=selection, payload=payload, surface=AgentConfigMutationSurface.AGENT_STUB)
 
     def push_for_console(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         payload: ConfigPushPayload,
     ) -> dict[str, object]:
-        return self._push(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            user_id=user_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            payload=payload,
-            surface=AgentConfigMutationSurface.CONSOLE,
-        )
+        return self._push(selection=selection, payload=payload, surface=AgentConfigMutationSurface.CONSOLE)
+
+    def delete_file_for_console(self, *, selection: AgentConfigSelection, name: str) -> None:
+        """Remove the file binding through the same locked edit as a Console push."""
+        self.push_for_console(selection=selection, payload=ConfigPushPayload(files=[ConfigPushFileItem(name=name)]))
+
+    def delete_skill_for_console(self, *, selection: AgentConfigSelection, name: str) -> None:
+        """Remove the skill binding through the same locked edit as a Console push."""
+        self.push_for_console(selection=selection, payload=ConfigPushPayload(skills=[ConfigPushSkillItem(name=name)]))
 
     def push_file_for_console(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         upload_file_id: str,
     ) -> dict[str, object]:
         """Require an editable version before attaching a single workspace upload by its name."""
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.CONSOLE)
             upload_file = self._require_file_source(
@@ -659,11 +383,7 @@ class AgentConfigService:
     def push_files_for_console(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         upload_file_ids: list[str],
     ) -> dict[str, object]:
         """Bind a validated batch atomically, replacing same-name files in input order.
@@ -675,7 +395,6 @@ class AgentConfigService:
         if not upload_file_ids:
             raise ValueError("upload_file_ids must not be empty")
 
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             prepared_files: list[AgentConfigFileRefConfig] = []
             for file_id in upload_file_ids:
@@ -696,27 +415,16 @@ class AgentConfigService:
     def _push(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         payload: ConfigPushPayload,
         surface: AgentConfigMutationSurface,
     ) -> dict[str, object]:
         """Prepare Skill archives outside the edit, then apply files, Skills, env, and note atomically."""
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         prepared_skills: list[tuple[str, AgentConfigSkillRefConfig | None]] = []
         if payload.skills:
-            target = self.resolve_target(
-                tenant_id=tenant_id,
-                agent_id=agent_id,
-                config_version_id=config_version_id,
-                config_version_kind=config_version_kind,
-                user_id=user_id,
-            )
+            target = self.resolve_target(selection=selection)
             self._require_writable(target, surface=surface)
-            prepared_skills = self._prepare_skill_updates(selection=selection, user_id=user_id, updates=payload.skills)
+            prepared_skills = self._prepare_skill_updates(selection=selection, updates=payload.skills)
 
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=surface)
@@ -740,24 +448,14 @@ class AgentConfigService:
     def preview_file(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         name: str,
-        user_id: str | None = None,
     ) -> dict[str, object]:
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         file_ref = self._require_file(target.agent_soul, name=name)
         file_id = self._available_file_id(file_ref)
         payload, filename, _mime_type = self._load_file_ref_bytes(
-            tenant_id=tenant_id,
+            tenant_id=selection.tenant_id,
             file_kind=file_ref.file_kind,
             file_id=file_id,
         )
@@ -768,15 +466,10 @@ class AgentConfigService:
     def update_env(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         env_text: str,
     ) -> dict[str, object]:
         """Apply dotenv changes to the caller's Build draft and return the saved variable names."""
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB)
             agent_soul = target.agent_soul
@@ -786,15 +479,10 @@ class AgentConfigService:
     def update_note(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         note: str,
     ) -> dict[str, object]:
         """Replace the caller's Build draft note and return the committed text."""
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB)
             target.agent_soul.config_note = note
@@ -803,30 +491,16 @@ class AgentConfigService:
     def get_prompt(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
-        user_id: str | None = None,
+        selection: AgentConfigSelection,
     ) -> dict[str, str]:
         """Read the saved system prompt verbatim, including unexpanded mentions."""
-        target = self.resolve_target(
-            tenant_id=tenant_id,
-            agent_id=agent_id,
-            config_version_id=config_version_id,
-            config_version_kind=config_version_kind,
-            user_id=user_id,
-        )
+        target = self.resolve_target(selection=selection)
         return {"prompt": target.agent_soul.prompt.system_prompt}
 
     def update_prompt(
         self,
         *,
-        tenant_id: str,
-        agent_id: str,
-        user_id: str,
-        config_version_id: str,
-        config_version_kind: AgentConfigVersionKind,
+        selection: AgentConfigSelection,
         prompt: str,
     ) -> dict[str, str]:
         """Replace only the caller's build-draft prompt; an empty string clears it.
@@ -834,7 +508,6 @@ class AgentConfigService:
         Already-built run requests retain their prompt. Subsequent requests
         built from this draft use the saved text and resolve its mentions.
         """
-        selection = AgentConfigSelection(tenant_id, agent_id, user_id, config_version_id, config_version_kind)
         with self._edit_config(selection) as edit:
             target = self._lock_writable_target(edit, surface=AgentConfigMutationSurface.AGENT_STUB)
             target.agent_soul.prompt.system_prompt = prompt
@@ -857,9 +530,7 @@ class AgentConfigService:
 
     @staticmethod
     def _require_writable(target: AgentConfigTarget, *, surface: AgentConfigMutationSurface) -> None:
-        if target.writable:
-            return
-        if surface == AgentConfigMutationSurface.CONSOLE and target.kind == AgentConfigVersionKind.DRAFT:
+        if target.kind.is_writable(surface):
             return
         if surface == AgentConfigMutationSurface.CONSOLE:
             raise AgentConfigServiceError(
@@ -928,7 +599,6 @@ class AgentConfigService:
         self,
         *,
         selection: AgentConfigSelection,
-        user_id: str,
         updates: list[ConfigPushSkillItem],
     ) -> list[tuple[str, AgentConfigSkillRefConfig | None]]:
         """Validate all workspace sources before reading or normalizing archives. None represents removal."""
@@ -953,14 +623,14 @@ class AgentConfigService:
             if source is None:
                 prepared.append((name, None))
             else:
-                archive_bytes = storage.load_once(source.storage_key)
+                archive_bytes = self._storage.load_once(source.storage_key)
                 try:
                     skill_ref = self._skill_normalizer.normalize(
                         content=archive_bytes,
                         filename=source.name,
                         requested_name=name,
                         tenant_id=selection.tenant_id,
-                        user_id=user_id,
+                        user_id=selection.require_account(),
                     )
                 except SkillPackageError as exc:
                     raise AgentConfigServiceError(exc.code, exc.message, status_code=exc.status_code) from exc
@@ -1103,12 +773,8 @@ class AgentConfigService:
         return {
             "id": target.version_id,
             "kind": target.kind.value,
-            "writable": AgentConfigService._is_console_writable(target),
+            "writable": target.kind.is_writable(AgentConfigMutationSurface.CONSOLE),
         }
-
-    @staticmethod
-    def _is_console_writable(target: AgentConfigTarget) -> bool:
-        return target.writable or target.kind == AgentConfigVersionKind.DRAFT
 
     @staticmethod
     def _serialize_skill_item(skill: AgentConfigSkillRefConfig) -> dict[str, object]:
@@ -1296,7 +962,7 @@ class AgentConfigService:
         metadata = self._files.get_workspace_content_record(tenant_id=tenant_id, file_id=file_id, kind=FileKind.TOOL)
         if metadata is None:
             raise AgentConfigServiceError("config_skill_not_found", "config skill payload is missing", status_code=404)
-        return storage.load_once(metadata.storage_key), metadata.mime_type
+        return self._storage.load_once(metadata.storage_key), metadata.mime_type
 
     def _load_file_ref_bytes(
         self,
@@ -1310,7 +976,7 @@ class AgentConfigService:
         metadata = self._files.get_workspace_content_record(tenant_id=tenant_id, file_id=file_id, kind=kind)
         if metadata is None:
             raise AgentConfigServiceError("config_file_not_found", "config file payload is missing", status_code=404)
-        return storage.load_once(metadata.storage_key), metadata.name, metadata.mime_type
+        return self._storage.load_once(metadata.storage_key), metadata.name, metadata.mime_type
 
     def _resolve_download_request(
         self,
@@ -1337,8 +1003,8 @@ class AgentConfigService:
             default_mime_type=default_mime_type,
         )
 
-    @staticmethod
     def _sign_download(
+        self,
         *,
         metadata: FileContentRecord,
         kind: FileKind,
@@ -1347,37 +1013,10 @@ class AgentConfigService:
         default_mime_type: str,
     ) -> ConfigDownloadRequest:
         """Sign the exact file selected and authorized by the workspace metadata query."""
-        if kind == FileKind.TOOL:
-            extension = (
-                os.path.splitext(metadata.name)[1].lower()
-                or (mimetypes.guess_extension(metadata.mime_type) if metadata.mime_type else None)
-                or os.path.splitext(metadata.storage_key)[1].lower()
-                or ".bin"
-            )
-            uri = sign_tool_file_uri(tool_file_id=file_id, extension=extension)
-            parsed = urllib.parse.urlsplit(uri)
-            query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-            query.append(("as_attachment", "true"))
-            uri = urllib.parse.urlunsplit(parsed._replace(query=urllib.parse.urlencode(query)))
-        else:
-            runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
-            uri = runtime.resolve_upload_file_uri(upload_file_id=file_id, as_attachment=True)
-
+        uri = self._signer.sign(kind=kind, file_id=file_id, metadata=metadata)
         return ConfigDownloadRequest(
             filename=filename,
             mime_type=metadata.mime_type or default_mime_type,
             size=metadata.size,
             download_uri=uri,
         )
-
-
-__all__ = [
-    "AgentConfigMutationSurface",
-    "AgentConfigService",
-    "AgentConfigServiceError",
-    "ConfigDownload",
-    "ConfigDownloadRequest",
-    "ConfigPushFileItem",
-    "ConfigPushPayload",
-    "ConfigPushSkillItem",
-]

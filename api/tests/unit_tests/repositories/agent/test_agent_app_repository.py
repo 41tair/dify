@@ -23,6 +23,7 @@ from models.model import App, AppMode, AppModelConfig, Tag
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
 from services.agent.agent_app_contracts import AgentAppNotFoundError
+from services.agent.agent_app_service import AgentAppAccessService
 from services.entities.agent_entities import AgentSoulConfig
 from services.entities.app_entities import AppListParams, UpdateAppParams
 from services.evaluation_service import EvaluationService
@@ -272,7 +273,7 @@ def test_resolve_agent_and_app_once_per_operation(
     elif operation == "update":
         assert agent_app_repo.update_agent(context, "agent-1", UpdateAppParams(name="Edited")) == "app-1"
     else:
-        selection = agent_app_repo.resolve_config_selection(
+        selection = AgentAppAccessService(store=agent_app_repo).resolve_config_selection(
             context, "agent-1", version_id=None, build=False, for_write=False
         )
         assert selection.version_id == "snapshot-1"

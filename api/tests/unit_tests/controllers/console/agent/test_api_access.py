@@ -81,10 +81,12 @@ from controllers.console.agent.roster import (
     AgentStatisticsSummaryApi,
 )
 from controllers.console.app.agent_config_inspector import (
+    AgentConfigFileByAgentApi,
     AgentConfigFilesUploadApi,
     AgentConfigFilesUploadByAgentApi,
     AgentConfigManifestApi,
     AgentConfigManifestByAgentApi,
+    AgentConfigSkillByAgentApi,
     AgentConfigSkillFileDownloadByAgentApi,
 )
 from controllers.console.app.app import AppApiStatus, AppNameApi, AppSiteStatus
@@ -133,6 +135,8 @@ from models.agent import (
     WorkflowAgentNodeBinding,
 )
 from models.agent_config_entities import (
+    AgentConfigFileRefConfig,
+    AgentConfigSkillRefConfig,
     AgentSoulConfig,
     AgentSoulModelConfig,
     DeclaredOutputConfig,
@@ -295,6 +299,8 @@ def harness(
         api.add_resource(SnippetAgentComposerSaveToRosterApi, f"{snippet_composer}/save-to-roster")
         api.add_resource(AgentConfigManifestApi, "/apps/<uuid:app_id>/agent/config/manifest")
         api.add_resource(AgentConfigFilesUploadApi, "/apps/<uuid:app_id>/agent/config/files/batch")
+        api.add_resource(AgentConfigFileByAgentApi, "/agent/<uuid:agent_id>/config/files/<string:name>")
+        api.add_resource(AgentConfigSkillByAgentApi, "/agent/<uuid:agent_id>/config/skills/<string:name>")
         api.add_resource(AgentConfigManifestByAgentApi, "/agent/<uuid:agent_id>/config/manifest")
         api.add_resource(AgentConfigFilesUploadByAgentApi, "/agent/<uuid:agent_id>/config/files/batch")
         api.add_resource(
@@ -3010,6 +3016,73 @@ def test_workflow_config_selects_only_draft_agent_when_published_binding_exists(
         assert draft.base_snapshot_id == draft_snapshot_id
         soul = AgentSoulConfig.model_validate(draft.config_snapshot_dict)
         assert [file.file_id for file in soul.config_files] == [upload_file_id]
+
+
+@pytest.mark.parametrize("collection", ["files", "skills"])
+def test_agent_config_deletion_removes_only_the_selected_attachment(harness: Harness, collection: str) -> None:
+    """A file and a Skill can have the same name. Deleting either must preserve the other binding."""
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        draft = AgentConfigDraft(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            draft_type=AgentConfigDraftType.DRAFT,
+            config_snapshot=AgentSoulConfig(
+                config_files=[AgentConfigFileRefConfig(name="guide", file_id=str(uuid4()), file_kind="tool_file")],
+                config_skills=[AgentConfigSkillRefConfig(name="guide", file_id=str(uuid4()))],
+                config_note="Keep the note",
+            ),
+        )
+        session.add(draft)
+        draft_id = draft.id
+
+    response = harness.client.delete(
+        f"/console/api/agent/{agent_id}/config/{collection}/guide", headers=harness.headers
+    )
+    assert response.status_code == HTTPStatus.OK, response.get_json()
+    assert response.get_json() == {"result": "success", "removed_names": ["guide"]}
+    with harness.sessions() as session:
+        soul = session.get_one(AgentConfigDraft, draft_id).config_snapshot
+        assert [item.name for item in soul.config_files] == ([] if collection == "files" else ["guide"])
+        assert [item.name for item in soul.config_skills] == ([] if collection == "skills" else ["guide"])
+        assert soul.config_note == "Keep the note"
+
+
+def test_agent_config_explicit_snapshot_takes_priority_over_build_for_reads_and_writes(harness: Harness) -> None:
+    """An explicit historical version stays read-only, even with a Build selector and no private draft."""
+    agent_id, _ = harness.create_agent()
+    with harness.sessions.begin() as session:
+        previous = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            version=1,
+            config_snapshot=AgentSoulConfig(config_note="Previous"),
+        )
+        current = AgentConfigSnapshot(
+            tenant_id=harness.tenant_id,
+            agent_id=agent_id,
+            version=2,
+            config_snapshot=AgentSoulConfig(config_note="Current"),
+        )
+        upload = make_upload_file(tenant_id=harness.tenant_id, created_by=harness.account_id)
+        session.add_all([previous, current, upload])
+        session.get_one(Agent, agent_id).active_config_snapshot_id = current.id
+        previous_id, upload_id = previous.id, upload.id
+
+    query = {"version_id": previous_id, "draft_type": "debug_build"}
+    path = f"/console/api/agent/{agent_id}/config"
+    manifest = harness.client.get(f"{path}/manifest", headers=harness.headers, query_string=query)
+    assert manifest.status_code == HTTPStatus.OK, manifest.get_json()
+    assert manifest.get_json()["config_version"] == {"id": previous_id, "kind": "snapshot", "writable": False}
+    assert manifest.get_json()["note"] == "Previous"
+    upload_response = harness.client.post(
+        f"{path}/files/batch", headers=harness.headers, query_string=query, json={"upload_file_ids": [upload_id]}
+    )
+    assert upload_response.status_code == HTTPStatus.FORBIDDEN, upload_response.get_json()
+    assert upload_response.get_json()["code"] == "config_not_writable"
+    with harness.sessions() as session:
+        assert session.scalar(select(AgentConfigDraft.id).where(AgentConfigDraft.agent_id == agent_id)) is None
+        assert not session.get_one(AgentConfigSnapshot, previous_id).config_snapshot.config_files
 
 
 @pytest.mark.parametrize("failure", ["missing-build", "other-editor-build", "missing-snapshot", "other-agent-snapshot"])

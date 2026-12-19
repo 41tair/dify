@@ -33,7 +33,6 @@ from controllers.console.wraps import (
 )
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
-from fields.agent_fields import AgentAppComposerResponse
 from fields.base import ResponseModel
 from libs.exception import RelayedHTTPError
 from libs.external_api import document_errors, error_responses
@@ -44,15 +43,10 @@ from services.agent.agent_config_contracts import (
     AgentConfigNodeUnboundError,
     AgentConfigRuntimeMissingError,
     AgentConfigSelection,
+    AgentConfigServiceError,
     AgentConfigVersionKind,
     AgentConfigVersionMissingError,
     AgentConfigWorkflowMissingError,
-)
-from services.agent.config_service import (
-    AgentConfigServiceError,
-    ConfigPushFileItem,
-    ConfigPushPayload,
-    ConfigPushSkillItem,
 )
 from services.agent.errors import AgentNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
@@ -283,20 +277,8 @@ def _with_trial_config[T, Q: TrialAgentConfigQuery, **P](
             return response
 
         try:
-            state = AgentAppComposerResponse.model_validate(
-                application_services().app_previews.get_agent_composer(app=app)
-            )
-            snapshot = state.active_config_snapshot
-            if snapshot is None or (query.version_id is not None and str(query.version_id) != snapshot.id):
-                raise AgentConfigServiceError(
-                    "config_version_not_found", "published template version is unavailable", status_code=404
-                )
-            target = AgentConfigSelection(
-                tenant_id=app.tenant_id,
-                agent_id=state.agent.id,
-                account_id=None,
-                version_id=snapshot.id,
-                version_kind=AgentConfigVersionKind.SNAPSHOT,
+            target = application_services().app_previews.get_agent_config_selection(
+                app=app, version_id=str(query.version_id) if query.version_id is not None else None
             )
             return make_response(view(self, target, query, *args, **kwargs))
         except AppDefinitionUnavailableError:
@@ -391,33 +373,15 @@ def _with_app_route_target[T](
 
 
 def _manifest_response(target: AgentConfigSelection) -> dict[str, object]:
-    return application_services().agent_apps.config_assets.manifest(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        user_id=target.account_id,
-    )
+    return application_services().agent_apps.config_assets.manifest(selection=target)
 
 
 def _skill_list_response(target: AgentConfigSelection) -> dict[str, object]:
-    return application_services().agent_apps.config_assets.list_skills(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        user_id=target.account_id,
-    )
+    return application_services().agent_apps.config_assets.list_skills(selection=target)
 
 
 def _file_list_response(target: AgentConfigSelection) -> dict[str, object]:
-    return application_services().agent_apps.config_assets.list_files(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        user_id=target.account_id,
-    )
+    return application_services().agent_apps.config_assets.list_files(selection=target)
 
 
 def _read_single_upload() -> tuple[bytes, str]:
@@ -430,34 +394,9 @@ def _read_single_upload() -> tuple[bytes, str]:
 
 
 def _skill_upload_response(target: AgentConfigSelection) -> tuple[dict[str, object], int]:
-    assert target.account_id is not None
-    return _upload_skill_for_target(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        user_id=target.account_id,
-        version_id=target.version_id,
-        version_kind=target.version_kind,
-    )
-
-
-def _upload_skill_for_target(
-    *,
-    tenant_id: str,
-    agent_id: str,
-    user_id: str,
-    version_id: str,
-    version_kind: AgentConfigVersionKind,
-    content: bytes | None = None,
-    filename: str = "",
-) -> tuple[dict[str, object], int]:
-    if content is None:
-        content, filename = _read_single_upload()
+    content, filename = _read_single_upload()
     manifest = application_services().agent_apps.config_assets.upload_skill_for_console(
-        tenant_id=tenant_id,
-        agent_id=agent_id,
-        user_id=user_id,
-        config_version_id=version_id,
-        config_version_kind=version_kind,
+        selection=target,
         content=content,
         filename=filename,
     )
@@ -467,14 +406,8 @@ def _upload_skill_for_target(
 def _file_upload_response(
     target: AgentConfigSelection, payload: AgentConfigFileUploadPayload
 ) -> tuple[dict[str, object], int]:
-    assert target.account_id is not None
     manifest = application_services().agent_apps.config_assets.push_file_for_console(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        user_id=target.account_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        upload_file_id=payload.upload_file_id,
+        selection=target, upload_file_id=payload.upload_file_id
     )
     return manifest, 201
 
@@ -482,56 +415,24 @@ def _file_upload_response(
 def _files_upload_response(
     target: AgentConfigSelection, payload: AgentConfigFilesUploadPayload
 ) -> tuple[dict[str, Any], int]:
-    assert target.account_id is not None
     result = application_services().agent_apps.config_assets.push_files_for_console(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        user_id=target.account_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        upload_file_ids=[str(file_id) for file_id in payload.upload_file_ids],
+        selection=target, upload_file_ids=[str(file_id) for file_id in payload.upload_file_ids]
     )
     return dump_response(AgentConfigFilesUploadResponse, result), 201
 
 
 def _skill_inspect_response(target: AgentConfigSelection, name: str) -> Response:
-    return _json_response(
-        application_services().agent_apps.config_assets.inspect_skill(
-            tenant_id=target.tenant_id,
-            agent_id=target.agent_id,
-            config_version_id=target.version_id,
-            config_version_kind=target.version_kind,
-            name=name,
-            user_id=target.account_id,
-        )
-    )
+    return _json_response(application_services().agent_apps.config_assets.inspect_skill(selection=target, name=name))
 
 
 def _skill_download_response(target: AgentConfigSelection, name: str) -> Response:
     return _json_response(
-        {
-            "url": application_services().agent_apps.config_assets.download_skill_url(
-                tenant_id=target.tenant_id,
-                agent_id=target.agent_id,
-                config_version_id=target.version_id,
-                config_version_kind=target.version_kind,
-                name=name,
-                user_id=target.account_id,
-            )
-        }
+        {"url": application_services().agent_apps.config_assets.download_skill_url(selection=target, name=name)}
     )
 
 
 def _skill_file_preview_response(target: AgentConfigSelection, name: str, path: str) -> dict[str, object]:
-    return application_services().agent_apps.config_assets.preview_skill_file(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        name=name,
-        path=path,
-        user_id=target.account_id,
-    )
+    return application_services().agent_apps.config_assets.preview_skill_file(selection=target, name=name, path=path)
 
 
 def _skill_file_download_response(
@@ -544,13 +445,7 @@ def _skill_file_download_response(
     extra_query_params: dict[str, str] | None = None,
 ) -> Response:
     member_path = application_services().agent_apps.config_assets.resolve_skill_file_member_path(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        name=name,
-        path=path,
-        user_id=target.account_id,
+        selection=target, name=name, path=path
     )
     query_args: dict[str, str] = {"path": member_path}
     if extra_query_params:
@@ -564,15 +459,7 @@ def _skill_file_download_response(
 
 
 def _skill_file_raw_download_response(target: AgentConfigSelection, name: str, path: str) -> Response:
-    download = application_services().agent_apps.config_assets.pull_skill_file(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        name=name,
-        path=path,
-        user_id=target.account_id,
-    )
+    download = application_services().agent_apps.config_assets.pull_skill_file(selection=target, name=name, path=path)
     return send_file(
         io.BytesIO(download.payload),
         mimetype=download.mime_type,
@@ -582,54 +469,22 @@ def _skill_file_raw_download_response(target: AgentConfigSelection, name: str, p
 
 
 def _skill_delete_response(target: AgentConfigSelection, name: str) -> dict[str, object]:
-    assert target.account_id is not None
-    application_services().agent_apps.config_assets.push_for_console(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        user_id=target.account_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        payload=ConfigPushPayload(skills=[ConfigPushSkillItem(name=name)]),
-    )
+    application_services().agent_apps.config_assets.delete_skill_for_console(selection=target, name=name)
     return {"result": "success", "removed_names": [name]}
 
 
 def _file_preview_response(target: AgentConfigSelection, name: str) -> dict[str, object]:
-    return application_services().agent_apps.config_assets.preview_file(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        name=name,
-        user_id=target.account_id,
-    )
+    return application_services().agent_apps.config_assets.preview_file(selection=target, name=name)
 
 
 def _file_download_response(target: AgentConfigSelection, name: str) -> Response:
     return _json_response(
-        {
-            "url": application_services().agent_apps.config_assets.download_file_url(
-                tenant_id=target.tenant_id,
-                agent_id=target.agent_id,
-                config_version_id=target.version_id,
-                config_version_kind=target.version_kind,
-                name=name,
-                user_id=target.account_id,
-            )
-        }
+        {"url": application_services().agent_apps.config_assets.download_file_url(selection=target, name=name)}
     )
 
 
 def _file_delete_response(target: AgentConfigSelection, name: str) -> dict[str, object]:
-    assert target.account_id is not None
-    application_services().agent_apps.config_assets.push_for_console(
-        tenant_id=target.tenant_id,
-        agent_id=target.agent_id,
-        user_id=target.account_id,
-        config_version_id=target.version_id,
-        config_version_kind=target.version_kind,
-        payload=ConfigPushPayload(files=[ConfigPushFileItem(name=name)]),
-    )
+    application_services().agent_apps.config_assets.delete_file_for_console(selection=target, name=name)
     return {"result": "success", "removed_names": [name]}
 
 

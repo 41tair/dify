@@ -6,9 +6,12 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
-from typing_extensions import TypedDict
 
+from adapters.files.agent_config import AgentConfigFileSigner
+from adapters.files.tool_file_manager import ToolFileManager
+from configs import dify_config
 from extensions.application_services.agent import build_workspace_skill_reader
+from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from models.agent import (
     Agent,
@@ -27,13 +30,14 @@ from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_config_repository import AgentConfigRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
-from services.agent.agent_config_contracts import AgentConfigVersionKind
-from services.agent.composer_service import AgentComposerService
-from services.agent.config_service import (
-    AgentConfigService,
-    ConfigPushFileItem,
-    ConfigPushPayload,
+from services.agent.agent_config_contracts import (
+    AgentConfigSelection,
+    AgentConfigVersionKind,
 )
+from services.agent.composer_service import AgentComposerService
+from services.agent.config_service import AgentConfigService
+from services.agent.config_skill_normalize_service import ConfigSkillNormalizeService
+from services.agent.skill_package_service import SkillPackageService
 from services.agent.workflow_composer_store import WorkflowComposerTarget, WorkflowComposerTargetKind
 from services.entities.agent_entities import ComposerSavePayload
 from services.evaluation_service import EvaluationService
@@ -51,18 +55,15 @@ class ComposerTarget:
     upload_ids: tuple[str, str]
 
 
-class AssetTargetArgs(TypedDict, closed=True):
-    tenant_id: str
-    agent_id: str
-    user_id: str
-    config_version_id: str
-    config_version_kind: AgentConfigVersionKind
-
-
 @pytest.fixture
 def assets(sqlite_session_factory: sessionmaker[Session]) -> AgentConfigService:
     """Build the real asset service over the same database as Composer."""
     return AgentConfigService(
+        storage=storage,
+        signer=AgentConfigFileSigner(files_url=dify_config.FILES_URL),
+        skill_normalize_service=ConfigSkillNormalizeService(
+            package_service=SkillPackageService(), tool_file_manager=ToolFileManager(sessions=sqlite_session_factory)
+        ),
         workspace_skills=build_workspace_skill_reader(database_client=sqlite_session_factory),
         configs=AgentConfigRepository(session_factory=sqlite_session_factory),
         files=FileGrantRepository(session_factory=sqlite_session_factory),
@@ -179,14 +180,10 @@ def save_composer(factory: sessionmaker[Session], target: ComposerTarget, soul: 
     return AgentSoulConfig.model_validate(state.agent_soul)
 
 
-def asset_target(target: ComposerTarget) -> AssetTargetArgs:
-    return {
-        "tenant_id": target.tenant_id,
-        "agent_id": target.agent_id,
-        "user_id": target.account_id,
-        "config_version_id": target.draft_id,
-        "config_version_kind": AgentConfigVersionKind.DRAFT,
-    }
+def asset_target(target: ComposerTarget) -> AgentConfigSelection:
+    return AgentConfigSelection(
+        target.tenant_id, target.agent_id, target.account_id, target.draft_id, AgentConfigVersionKind.DRAFT
+    )
 
 
 @pytest.mark.parametrize("file_count", [1, 2], ids=["single-bind", "batch-bind"])
@@ -204,9 +201,9 @@ def test_omitted_files_preserve_bindings_created_after_the_composer_was_read(
         if target.binding_id:
             _cached_binding = stale_session.get(WorkflowAgentNodeBinding, target.binding_id)
         if file_count == 1:
-            assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
+            assets.push_file_for_console(selection=asset_target(target), upload_file_id=target.upload_ids[0])
         else:
-            assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
+            assets.push_files_for_console(selection=asset_target(target), upload_file_ids=list(target.upload_ids))
         state = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "An older prompt edit"}})
 
     assert [item.file_id for item in state.config_files] == list(target.upload_ids[:file_count])
@@ -223,12 +220,10 @@ def test_omitted_files_do_not_restore_an_asset_deleted_after_the_composer_was_re
     composer_target: ComposerTarget,
 ) -> None:
     target = composer_target
-    assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
+    assets.push_file_for_console(selection=asset_target(target), upload_file_id=target.upload_ids[0])
     with sqlite_session_factory() as stale_session:
         _cached_draft = stale_session.get(AgentConfigDraft, target.draft_id)
-        assets.push_for_console(
-            **asset_target(target), payload=ConfigPushPayload(files=[ConfigPushFileItem(name="first.md")])
-        )
+        assets.delete_file_for_console(selection=asset_target(target), name="first.md")
         state = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "Keep this edit"}})
     assert state.config_files == []
 
@@ -244,7 +239,7 @@ def test_inline_save_does_not_flush_another_sessions_dirty_draft(
     """Commit the new edit and current assets without writing a separate session's local edit."""
     target = composer_target
     if delete_existing:
-        assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
+        assets.push_file_for_console(selection=asset_target(target), upload_file_id=target.upload_ids[0])
     with sqlite_session_factory() as stale_session:
         cached = stale_session.get(AgentConfigDraft, target.draft_id)
         assert cached is not None
@@ -252,12 +247,9 @@ def test_inline_save_does_not_flush_another_sessions_dirty_draft(
         local_edit.config_note = "Pending local note"
         cached.config_snapshot = local_edit
         if delete_existing:
-            assets.push_for_console(
-                **asset_target(target),
-                payload=ConfigPushPayload(files=[ConfigPushFileItem(name="first.md")]),
-            )
+            assets.delete_file_for_console(selection=asset_target(target), name="first.md")
         else:
-            assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
+            assets.push_files_for_console(selection=asset_target(target), upload_file_ids=list(target.upload_ids))
         result = save_composer(sqlite_session_factory, target, {"prompt": {"system_prompt": "Ordinary edit"}})
     assert [file.file_id for file in result.config_files] == ([] if delete_existing else list(target.upload_ids))
     with sqlite_session_factory() as session:
@@ -273,7 +265,7 @@ def test_explicit_files_keep_complete_replacement_semantics(
     replace_with_file: bool,
 ) -> None:
     target = composer_target
-    assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
+    assets.push_file_for_console(selection=asset_target(target), upload_file_id=target.upload_ids[0])
     files: list[dict[str, str]] = (
         [{"name": "second.md", "file_kind": "upload_file", "file_id": target.upload_ids[1]}]
         if replace_with_file
@@ -330,7 +322,7 @@ def test_locking_the_latest_draft_keeps_pending_agent_profile_edits(
         _cached_draft = session.get(AgentConfigDraft, target.draft_id)
         assert agent is not None
         agent.name = "Renamed in this transaction"
-        assets.push_file_for_console(**asset_target(target), upload_file_id=target.upload_ids[0])
+        assets.push_file_for_console(selection=asset_target(target), upload_file_id=target.upload_ids[0])
         draft = AgentComposerService.get_or_create_normal_agent_draft(
             session=session,
             tenant_id=target.tenant_id,
@@ -365,7 +357,7 @@ def test_inline_composer_shows_file_edits_before_the_next_node_save(
             )
         return [item.file_id for item in AgentSoulConfig.model_validate(state.agent_soul).config_files]
 
-    assets.push_files_for_console(**asset_target(target), upload_file_ids=list(target.upload_ids))
+    assets.push_files_for_console(selection=asset_target(target), upload_file_ids=list(target.upload_ids))
     assert loaded_file_ids() == list(target.upload_ids)
     with sqlite_session_factory() as session:
         agent = session.get(Agent, target.agent_id)
@@ -373,7 +365,5 @@ def test_inline_composer_shows_file_edits_before_the_next_node_save(
         bound_snapshot_id = agent.active_config_snapshot_id
     assert loaded_file_ids(bound_snapshot_id) == []
 
-    assets.push_for_console(
-        **asset_target(target), payload=ConfigPushPayload(files=[ConfigPushFileItem(name="first.md")])
-    )
+    assets.delete_file_for_console(selection=asset_target(target), name="first.md")
     assert loaded_file_ids() == [target.upload_ids[1]]

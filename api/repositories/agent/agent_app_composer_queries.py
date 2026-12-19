@@ -3,6 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from domain.agent.config_versions import is_stale_inline_draft
 from libs.helper import to_timestamp
 from libs.uuid_utils import filter_uuid_strings
 from models.agent import (
@@ -138,10 +139,8 @@ def read_composer_state(session: Session, *, agent: Agent, published_only: bool 
     version = find_agent_snapshot(
         session=session, tenant_id=agent.tenant_id, agent_id=agent.id, version_id=agent.active_config_snapshot_id
     )
-    if draft is None or (
-        agent.scope == AgentScope.WORKFLOW_ONLY
-        and agent.active_config_snapshot_id
-        and draft.base_snapshot_id != agent.active_config_snapshot_id
+    if draft is None or is_stale_inline_draft(
+        scope=agent.scope, active_snapshot_id=agent.active_config_snapshot_id, base_snapshot_id=draft.base_snapshot_id
     ):
         if version is None:
             raise AgentComposerSnapshotMissingError

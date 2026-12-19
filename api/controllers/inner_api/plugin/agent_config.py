@@ -26,9 +26,10 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import RelayedHTTPError
 from libs.helper import dump_response
-from services.agent.agent_config_contracts import AgentConfigVersionKind
-from services.agent.config_service import (
+from services.agent.agent_config_contracts import (
+    AgentConfigSelection,
     AgentConfigServiceError,
+    AgentConfigVersionKind,
     ConfigPushPayload,
 )
 
@@ -45,6 +46,17 @@ class _ConfigMutationRequest(BaseModel):
     user_id: str
     config_version_id: str
     config_version_kind: AgentConfigVersionKind
+
+
+def _selection(agent_id: str, source: _ConfigTargetQuery | _ConfigMutationRequest) -> AgentConfigSelection:
+    """Preserve the exact Agent, version and owner supplied by the authenticated caller."""
+    return AgentConfigSelection(
+        tenant_id=source.tenant_id,
+        agent_id=agent_id,
+        account_id=source.user_id,
+        version_id=source.config_version_id,
+        version_kind=source.config_version_kind,
+    )
 
 
 class _ConfigDownloadSource(BaseModel):
@@ -141,13 +153,7 @@ class AgentConfigManifestApi(Resource):
     def get(self, agent_id: str):
         try:
             query = _target_query_from_request()
-            return application_services().agent_apps.config_assets.manifest(
-                tenant_id=query.tenant_id,
-                agent_id=agent_id,
-                user_id=query.user_id,
-                config_version_id=query.config_version_id,
-                config_version_kind=query.config_version_kind,
-            )
+            return application_services().agent_apps.config_assets.manifest(selection=_selection(agent_id, query))
         except ValidationError as exc:
             return {"code": "invalid_request", "message": str(exc)}, 400
         except AgentConfigServiceError as exc:
@@ -164,13 +170,7 @@ class AgentConfigDownloadRequestApi(Resource):
         try:
             body = _ConfigDownloadRequest.model_validate(request.get_json(silent=True) or {})
             result = application_services().agent_apps.config_assets.request_download(
-                tenant_id=body.tenant_id,
-                agent_id=agent_id,
-                user_id=body.user_id,
-                config_version_id=body.config_version_id,
-                config_version_kind=body.config_version_kind,
-                kind=body.config.kind,
-                name=body.config.name,
+                selection=_selection(agent_id, body), kind=body.config.kind, name=body.config.name
             )
             return {
                 "filename": result.filename,
@@ -193,12 +193,7 @@ class AgentConfigSkillInspectApi(Resource):
         try:
             query = _target_query_from_request()
             return application_services().agent_apps.config_assets.inspect_skill(
-                tenant_id=query.tenant_id,
-                agent_id=agent_id,
-                user_id=query.user_id,
-                config_version_id=query.config_version_id,
-                config_version_kind=query.config_version_kind,
-                name=name,
+                selection=_selection(agent_id, query), name=name
             )
         except ValidationError as exc:
             return {"code": "invalid_request", "message": str(exc)}, 400
@@ -217,12 +212,7 @@ class AgentConfigPushApi(Resource):
         try:
             body = _ConfigPushRequest.model_validate(request.get_json(silent=True) or {})
             return application_services().agent_apps.config_assets.push(
-                tenant_id=body.tenant_id,
-                agent_id=agent_id,
-                user_id=body.user_id,
-                config_version_id=body.config_version_id,
-                config_version_kind=body.config_version_kind,
-                payload=body.to_payload(),
+                selection=_selection(agent_id, body), payload=body.to_payload()
             )
         except ValidationError as exc:
             return {"code": "invalid_request", "message": str(exc)}, 400
@@ -239,12 +229,7 @@ class AgentConfigEnvApi(Resource):
         try:
             body = _ConfigEnvUpdateRequest.model_validate(request.get_json(silent=True) or {})
             return application_services().agent_apps.config_assets.update_env(
-                tenant_id=body.tenant_id,
-                agent_id=agent_id,
-                user_id=body.user_id,
-                config_version_id=body.config_version_id,
-                config_version_kind=body.config_version_kind,
-                env_text=body.env_text,
+                selection=_selection(agent_id, body), env_text=body.env_text
             )
         except ValidationError as exc:
             return {"code": "invalid_request", "message": str(exc)}, 400
@@ -261,12 +246,7 @@ class AgentConfigNoteApi(Resource):
         try:
             body = _ConfigNoteUpdateRequest.model_validate(request.get_json(silent=True) or {})
             return application_services().agent_apps.config_assets.update_note(
-                tenant_id=body.tenant_id,
-                agent_id=agent_id,
-                user_id=body.user_id,
-                config_version_id=body.config_version_id,
-                config_version_kind=body.config_version_kind,
-                note=body.note,
+                selection=_selection(agent_id, body), note=body.note
             )
         except ValidationError as exc:
             return {"code": "invalid_request", "message": str(exc)}, 400
@@ -283,13 +263,7 @@ class AgentConfigPromptApi(Resource):
     def get(self, agent_id: str):
         try:
             query = _target_query_from_request()
-            result = application_services().agent_apps.config_assets.get_prompt(
-                tenant_id=query.tenant_id,
-                agent_id=agent_id,
-                user_id=query.user_id,
-                config_version_id=query.config_version_id,
-                config_version_kind=query.config_version_kind,
-            )
+            result = application_services().agent_apps.config_assets.get_prompt(selection=_selection(agent_id, query))
             return dump_response(AgentConfigPromptResponse, result)
         except ValidationError as exc:
             raise RelayedHTTPError(status=400, error_code="invalid_request", message=str(exc)) from exc
@@ -305,12 +279,7 @@ class AgentConfigPromptApi(Resource):
         try:
             body = AgentConfigPromptUpdatePayload.model_validate(request.get_json(silent=True) or {})
             result = application_services().agent_apps.config_assets.update_prompt(
-                tenant_id=body.tenant_id,
-                agent_id=agent_id,
-                user_id=body.user_id,
-                config_version_id=body.config_version_id,
-                config_version_kind=body.config_version_kind,
-                prompt=body.prompt,
+                selection=_selection(agent_id, body), prompt=body.prompt
             )
             return dump_response(AgentConfigPromptResponse, result)
         except ValidationError as exc:

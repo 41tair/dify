@@ -2380,13 +2380,17 @@ source_modules =
     services.agent.sandbox_service
     services.agent.sandbox_contracts
 forbidden_modules =
+    adapters
+    celery
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 allow_indirect_imports = True
 
@@ -2396,8 +2400,11 @@ type = forbidden
 source_modules =
     services.agent.config_assets_store
 forbidden_modules =
+    adapters
+    celery
     configs
     controllers
+    core
     extensions
     flask
     models.agent
@@ -2405,7 +2412,11 @@ forbidden_modules =
     models.skill
     models.tools
     repositories
+    services.agent.config_service
+    services.agent.config_skill_normalize_service
+    services.agent.skill_package_service
     sqlalchemy
+    tasks
     werkzeug
 allow_indirect_imports = True
 
@@ -2429,19 +2440,29 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:agent-config-assets-persistence-boundary]
-name = Agent config asset orchestration delegates SQL and transactions to its store
+name = Agent config asset services use injected file, Skill and persistence capabilities
 type = forbidden
 source_modules =
     services.agent.config_service
+    services.agent.config_skill_normalize_service
 forbidden_modules =
-    extensions.ext_database
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
     models.agent
     models.model
     models.skill
     models.tools
     repositories
+    services.agent.skill_package_service
     services.skill_management_service
     sqlalchemy
+    tasks
+    werkzeug
 allow_indirect_imports = True
 
 [importlinter:contract:agent-file-request-service-boundary]
@@ -2703,6 +2724,30 @@ forbidden_modules =
     repositories
     services.agent.runtime_usage_service
     sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:agent-config-asset-controllers]
+name = Console and Inner API config handlers consume version and asset contracts
+type = forbidden
+source_modules =
+    controllers.console.app.agent_config_inspector
+    controllers.inner_api.plugin.agent_config
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    services.agent.agent_app_service
+    services.agent.config_assets_store
+    services.agent.config_service
+    services.agent.config_skill_normalize_service
+    services.agent.skill_package_service
+    sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:inner-agent-config-controllers]

@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
+from domain.agent.skill_package import SkillPackageError
 from services.agent.dsl_entities import AgentAppDsl
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
 from services.agent.roster_package_entities import (
@@ -30,7 +31,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageMember,
     RosterAgentPackageSkill,
 )
-from services.agent.skill_package_service import SkillPackageError, SkillPackageService
+from services.agent.skill_package_service import SkillPackageService
 from services.dsl_version import check_version_compatibility
 from services.entities.dsl_entities import ImportStatus
 

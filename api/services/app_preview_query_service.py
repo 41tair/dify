@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
+from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigServiceError, AgentConfigVersionKind
 from services.app.definition_contracts import AppDefinitionUnavailableError, AppSiteConfiguration
 
 if TYPE_CHECKING:
@@ -83,6 +84,22 @@ class AppPreviewQueryService:
             return self._redact_agent_composer(state)
         except ValueError as exc:
             raise AppDefinitionUnavailableError("Agent preview is unavailable") from exc
+
+    def get_agent_config_selection(self, *, app: AppPreviewRef, version_id: str | None) -> AgentConfigSelection:
+        """Pin trial assets to the admitted App's current published snapshot without using the viewer's account."""
+        state = self.get_agent_composer(app=app)
+        snapshot = state.active_config_snapshot
+        if snapshot is None or (version_id is not None and version_id != snapshot.id):
+            raise AgentConfigServiceError(
+                "config_version_not_found", "published template version is unavailable", status_code=404
+            )
+        return AgentConfigSelection(
+            tenant_id=app.tenant_id,
+            agent_id=state.agent.id,
+            account_id=None,
+            version_id=snapshot.id,
+            version_kind=AgentConfigVersionKind.SNAPSHOT,
+        )
 
     def get_access(self, *, app_id: str) -> AppPreviewRef:
         # Catalog membership can involve remote I/O. Resolve it before opening

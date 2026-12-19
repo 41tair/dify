@@ -335,7 +335,7 @@ class TestTrialAgentConfigCases:
             reads.append(key)
             return payloads[key]
 
-        monkeypatch.setattr("services.agent.config_service.storage", SimpleNamespace(load_once=load_once))
+        monkeypatch.setattr("extensions.ext_storage.storage.load_once", load_once)
         app = Flask(__name__)
         api = ExternalApi(app)
         api.add_resource(trial.TrialAgentComposerApi, "/console/api/trial-apps/<uuid:app_id>/agent-composer")

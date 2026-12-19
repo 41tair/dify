@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from configs import dify_config
 from constants import IMAGE_EXTENSIONS
+from domain.agent.skill_package import SkillPackageError
 from libs.datetime_utils import naive_utc_now
 from models.agent_config_entities import AgentSoulConfig
 from services.agent.composer_validator import ComposerConfigValidator
@@ -48,7 +49,7 @@ from services.agent.roster_package_entities import (
     RosterAgentPackageSkill,
 )
 from services.agent.roster_package_reader import RosterAgentPackageReader
-from services.agent.skill_package_service import SkillPackageError, SkillPackageService
+from services.agent.skill_package_service import SkillPackageService
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.entities.dsl_entities import DslImportWarning
 from services.file_upload_policy import file_size_limit

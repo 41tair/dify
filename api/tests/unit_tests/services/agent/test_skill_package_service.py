@@ -9,7 +9,8 @@ import zlib
 
 import pytest
 
-from services.agent.skill_package_service import NormalizedSkillPackage, SkillPackageError, SkillPackageService
+from domain.agent.skill_package import NormalizedSkillPackage, SkillPackageError
+from services.agent.skill_package_service import SkillPackageService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 _SKILL_MD = """---

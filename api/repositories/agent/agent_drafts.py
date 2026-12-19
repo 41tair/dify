@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from domain.agent.config_versions import is_stale_inline_draft
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -12,7 +13,6 @@ from models.agent import (
     AgentConfigRevision,
     AgentConfigRevisionOperation,
     AgentConfigSnapshot,
-    AgentScope,
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_roster_queries import find_agent_draft
@@ -48,11 +48,13 @@ def rebase_workflow_only_normal_draft(
     """Sync a stale normal Draft's base_snapshot_id, home_snapshot_id, config_snapshot, and updated_by."""
 
     if (
-        agent.scope != AgentScope.WORKFLOW_ONLY
-        or draft.draft_type != AgentConfigDraftType.DRAFT
+        draft.draft_type != AgentConfigDraftType.DRAFT
         or draft.account_id is not None
-        or not agent.active_config_snapshot_id
-        or draft.base_snapshot_id == agent.active_config_snapshot_id
+        or not is_stale_inline_draft(
+            scope=agent.scope,
+            active_snapshot_id=agent.active_config_snapshot_id,
+            base_snapshot_id=draft.base_snapshot_id,
+        )
         or snapshot.id != agent.active_config_snapshot_id
     ):
         return False
@@ -104,11 +106,13 @@ def get_or_create_agent_draft(
     )
     if draft is not None:
         if (
-            agent.scope == AgentScope.WORKFLOW_ONLY
-            and draft_type == AgentConfigDraftType.DRAFT
+            draft_type == AgentConfigDraftType.DRAFT
             and draft.account_id is None
-            and agent.active_config_snapshot_id
-            and draft.base_snapshot_id != agent.active_config_snapshot_id
+            and is_stale_inline_draft(
+                scope=agent.scope,
+                active_snapshot_id=agent.active_config_snapshot_id,
+                base_snapshot_id=draft.base_snapshot_id,
+            )
         ):
             active_snapshot = find_agent_snapshot(
                 session=session,

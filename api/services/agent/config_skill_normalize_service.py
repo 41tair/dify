@@ -7,10 +7,33 @@ returns the persisted Soul reference metadata used by ``AgentConfigService``.
 
 from __future__ import annotations
 
-from adapters.files.tool_file_manager import ToolFileManager
+from typing import Protocol
+
 from domain.agent.config_names import validate_config_skill_name
+from domain.agent.skill_package import NormalizedSkillPackage, SkillPackageError
 from models.agent_config_entities import AgentConfigSkillRefConfig
-from services.agent.skill_package_service import SkillPackageError, SkillPackageService
+from services.entities.file_access import StoredToolFile
+
+
+class ConfigSkillPackages(Protocol):
+    def validate_and_normalize(self, *, content: bytes, filename: str) -> NormalizedSkillPackage:
+        """Validate an uploaded archive or raise SkillPackageError."""
+        ...
+
+
+class ConfigSkillFiles(Protocol):
+    def create_file_by_raw(
+        self,
+        *,
+        user_id: str,
+        tenant_id: str,
+        conversation_id: str | None,
+        file_binary: bytes,
+        mimetype: str,
+        filename: str,
+    ) -> StoredToolFile:
+        """Store a normalized Skill archive and return its committed metadata."""
+        ...
 
 
 class ConfigSkillNormalizeService:
@@ -19,11 +42,12 @@ class ConfigSkillNormalizeService:
     def __init__(
         self,
         *,
-        package_service: SkillPackageService | None = None,
-        tool_file_manager: ToolFileManager | None = None,
+        package_service: ConfigSkillPackages,
+        tool_file_manager: ConfigSkillFiles,
     ) -> None:
-        self._package = package_service or SkillPackageService()
-        self._tool_files = tool_file_manager or ToolFileManager()
+        """Bind archive validation and storage without acquiring a database session."""
+        self._package = package_service
+        self._tool_files = tool_file_manager
 
     def normalize(
         self,
@@ -34,6 +58,7 @@ class ConfigSkillNormalizeService:
         tenant_id: str,
         user_id: str,
     ) -> AgentConfigSkillRefConfig:
+        """Return a new file reference only when the archive matches the requested Skill."""
         package = self._package.validate_and_normalize(content=content, filename=filename)
         normalized_name = validate_config_skill_name(requested_name or package.manifest.name)
         if package.manifest.name != normalized_name:
