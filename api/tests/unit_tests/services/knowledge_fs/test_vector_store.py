@@ -325,7 +325,9 @@ class TestKnowledgeFsVectorBackendsCases:
     def es() -> EsHarness:
         scope = VectorScope.model_validate(_KNOWLEDGE_FS_VECTOR_BACKENDS_SCOPE)
         client = FakeElasticsearch()
-        client.indices.mappings = {name: es_mapping() for name in (scope.collection_name, scope.untyped_collection_name)}
+        client.indices.mappings = {
+            name: es_mapping() for name in (scope.collection_name, scope.untyped_collection_name)
+        }
         return ElasticsearchVectorStore(cast("Elasticsearch", client)), client
 
     @staticmethod
@@ -371,7 +373,8 @@ class TestKnowledgeFsVectorBackendsCases:
         available = {
             name: mapping
             for name, mapping in client.indices.mappings.items()
-            if names == "both" or name == (scope.untyped_collection_name if names == "legacy" else scope.collection_name)
+            if names == "both"
+            or name == (scope.untyped_collection_name if names == "legacy" else scope.collection_name)
         }
         client.indices.mappings = available
         client.mget_result = {
@@ -626,7 +629,8 @@ class TestKnowledgeFsVectorBackendsCases:
         available = {
             name[0].upper() + name[1:]
             for name in (scope.collection_name, scope.untyped_collection_name)
-            if names == "both" or name == (scope.untyped_collection_name if names == "legacy" else scope.collection_name)
+            if names == "both"
+            or name == (scope.untyped_collection_name if names == "legacy" else scope.collection_name)
         }
         client.collections.existing = available
         obj = WeaviateObject(
