@@ -7,23 +7,23 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import TypeAdapter
-from sqlalchemy import Select, String, cast, func, or_, select, update
+from sqlalchemy import Select, String, cast, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
+from libs.pagination import paginate_query
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.dataset import Dataset
 from models.model import App
 from models.personal_access_token import PersonalAccessToken, PersonalAccessTokenResource, PersonalAccessTokenWorkspace
-from services.auth.personal_access_token_contracts import PersonalAccessTokenNotFoundError
-from services.entities.app_entities import SUPPORTED_APP_TYPES
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenAccessDeniedError,
     PersonalAccessTokenCreateConflictError,
     PersonalAccessTokenDetails,
     PersonalAccessTokenExpiredError,
+    PersonalAccessTokenNotFoundError,
     PersonalAccessTokenRecord,
     PersonalAccessTokenResourceRef,
     PersonalAccessTokenResourceView,
@@ -32,6 +32,8 @@ from services.personal_access_token_service import (
     PersonalAccessTokenUpdateConflictError,
     PersonalAccessTokenWorkspaceView,
 )
+from services.auth.token_page import TokenPage
+from services.entities.app_entities import SUPPORTED_APP_TYPES
 
 _RESOURCE_TYPE = TypeAdapter(Literal["app", "dataset", "app_deployment"])
 _SCOPE_MODE = TypeAdapter(Literal["all", "selected", "none"])
@@ -112,27 +114,17 @@ class PersonalAccessTokenRepository:
             raise PersonalAccessTokenCreateConflictError()
         return self._details(session, existing).token
 
-    def list_details(self, account_id: str, *, page: int, limit: int) -> tuple[PersonalAccessTokenDetails, ...]:
+    def list_details(self, account_id: str, *, page: int, limit: int) -> TokenPage[PersonalAccessTokenDetails]:
+        """Count and hydrate the holder's unrevoked tokens, retaining expired entries and empty-page totals."""
+        query = (
+            select(PersonalAccessToken)
+            .where(PersonalAccessToken.account_id == account_id, PersonalAccessToken.revoked_at.is_(None))
+            .order_by(PersonalAccessToken.created_at.desc(), PersonalAccessToken.id.desc())
+        )
         with self._session_factory() as session:
-            rows = session.scalars(
-                select(PersonalAccessToken)
-                .where(PersonalAccessToken.account_id == account_id, PersonalAccessToken.revoked_at.is_(None))
-                .order_by(PersonalAccessToken.created_at.desc(), PersonalAccessToken.id.desc())
-                .offset((page - 1) * limit)
-                .limit(limit)
-            )
-            return self._details_many(session, tuple(rows))
-
-    def count_tokens(self, account_id: str) -> int:
-        with self._session_factory() as session:
-            return (
-                session.scalar(
-                    select(func.count())
-                    .select_from(PersonalAccessToken)
-                    .where(PersonalAccessToken.account_id == account_id, PersonalAccessToken.revoked_at.is_(None))
-                )
-                or 0
-            )
+            tokens = paginate_query(query, session=session, page=page, per_page=limit)
+            details = self._details_many(session, tuple(tokens.items))
+            return TokenPage(details, tokens.page, tokens.per_page, tokens.total)
 
     def get(self, account_id: str, token_id: str) -> PersonalAccessTokenRecord:
         with self._session_factory() as session:

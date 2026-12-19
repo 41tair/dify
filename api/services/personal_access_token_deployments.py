@@ -13,13 +13,13 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from services.enterprise.base import EnterpriseRequest
-from services.errors.enterprise import EnterpriseAPIForbiddenError, EnterpriseAPINotFoundError, EnterpriseServiceError
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenCatalogUnavailableError,
     PersonalAccessTokenDeploymentSnapshot,
     PersonalAccessTokenResourceView,
 )
+from services.enterprise.base import EnterpriseRequest
+from services.errors.enterprise import EnterpriseAPIForbiddenError, EnterpriseAPINotFoundError, EnterpriseServiceError
 
 
 class DeploymentContext(Protocol):

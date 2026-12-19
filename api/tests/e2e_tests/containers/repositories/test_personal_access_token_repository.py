@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from libs.datetime_utils import naive_utc_now
 from models.account import TenantAccountJoin, TenantAccountRole
 from repositories.personal_access_token_repository import PersonalAccessTokenRepository
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenRecord,
     PersonalAccessTokenResourceRef,
     PersonalAccessTokenResourceView,

@@ -1,32 +1,21 @@
 """Manage App API access, including Agent routes backed by an App."""
 
-from dataclasses import dataclass
 from typing import Protocol
 
 from machinery.context import RequestContext
 from services.auth.api_key_contracts import ApiKeyCache, ApiKeyRecord
 
 
-@dataclass(frozen=True, slots=True)
-class AppApiKeyAccessState:
-    is_agent_app: bool
-    has_published_snapshot: bool
-
-
 class AppApiKeyStore(Protocol):
     def resolve_agent_app_id(self, workspace_id: str, agent_id: str) -> str: ...
 
-    def get_access_state(self, workspace_id: str, app_id: str) -> AppApiKeyAccessState: ...
-
     def list_keys(self, workspace_id: str, app_id: str) -> tuple[ApiKeyRecord, ...]: ...
 
-    def create_key(self, workspace_id: str, app_id: str, *, max_keys: int, prefix: str) -> ApiKeyRecord: ...
+    def create_key(self, workspace_id: str, app_id: str, *, max_keys: int, prefix: str) -> ApiKeyRecord:
+        """Check App ownership, Agent publication and key capacity under the App lock before issuing a key."""
+        ...
 
     def delete_key(self, workspace_id: str, app_id: str, key_id: str) -> ApiKeyRecord: ...
-
-
-class AppApiKeyNotReadyError(Exception):
-    pass
 
 
 class AppApiKeyService:
@@ -38,9 +27,7 @@ class AppApiKeyService:
         return self._keys.list_keys(context.active_workspace_id, app_id)
 
     def create_key(self, context: RequestContext, app_id: str) -> ApiKeyRecord:
-        access = self._keys.get_access_state(context.active_workspace_id, app_id)
-        if access.is_agent_app and not access.has_published_snapshot:
-            raise AppApiKeyNotReadyError
+        """Issue a key in the admitted workspace only if the App is ready and below its key limit."""
         return self._keys.create_key(context.active_workspace_id, app_id, max_keys=10, prefix="app-")
 
     def delete_key(self, context: RequestContext, app_id: str, key_id: str) -> None:

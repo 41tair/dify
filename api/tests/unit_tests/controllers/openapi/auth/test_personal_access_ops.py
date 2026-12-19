@@ -28,7 +28,7 @@ from controllers.openapi.auth.subjects import AccountSubject
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AccountRequestContext
 from models.account import TenantAccountRole
-from services.personal_access_token_service import PersonalAccessTokenResourceRef, PersonalAccessTokenScopes
+from services.auth.personal_access_token_contracts import PersonalAccessTokenResourceRef, PersonalAccessTokenScopes
 from tests.helpers.unit.controllers.openapi.auth._world import (
     APP_ID,
     TENANT_ID,

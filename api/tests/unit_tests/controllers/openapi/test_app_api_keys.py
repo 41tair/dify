@@ -19,12 +19,12 @@ from controllers.openapi._models import AppApiKeyListResponse, AppApiKeyRow
 from controllers.openapi.app_api_keys import AppApiKeyApi, AppApiKeysApi
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
-from services.app.api_key_service import AppApiKeyNotReadyError
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
     ApiKeyNotFoundError,
     ApiKeyRecord,
     ApiKeyResourceNotFoundError,
+    AppApiKeyNotReadyError,
 )
 from services.errors.base import NoPermissionError
 

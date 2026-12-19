@@ -25,7 +25,7 @@ from controllers.openapi.auth.requirements import CheckScope, CheckSubject, Chec
 from controllers.openapi.auth.spec import spec_of
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from models.account import TenantAccountRole
-from services.personal_access_token_service import PersonalAccessTokenGrant
+from services.auth.personal_access_token_contracts import PersonalAccessTokenGrant
 from tests.helpers.unit.controllers.openapi.auth._world import (
     ACCOUNT_ID,
     APP_ID,

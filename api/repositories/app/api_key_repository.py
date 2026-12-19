@@ -1,21 +1,18 @@
 """App API keys with tenant scoping and repository-owned transactions."""
 
-from typing import override
-
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.agent import Agent, AgentScope
+from models.agent import AgentScope
 from models.enums import ApiTokenType
-from models.model import ApiToken, App, AppMode
-from repositories.agent.agent_app_queries import active_app_backed_agent_filter, find_roster_agent_app_id
-from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
-from services.app.api_key_service import AppApiKeyAccessState, AppApiKeyStore
+from models.model import ApiToken, App
+from repositories.agent.agent_app_queries import find_roster_agent_app_id, is_agent_app_access_ready
 from services.auth.api_key_contracts import (
     ApiKeyLimitExceededError,
     ApiKeyNotFoundError,
     ApiKeyRecord,
     ApiKeyResourceNotFoundError,
+    AppApiKeyNotReadyError,
 )
 
 
@@ -28,11 +25,10 @@ def app_key_query(workspace_id: str, app_id: str) -> Select[tuple[ApiToken]]:
     )
 
 
-class AppApiKeyRepository(AppApiKeyStore):
+class AppApiKeyRepository:
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
-    @override
     def resolve_agent_app_id(self, workspace_id: str, agent_id: str) -> str:
         with self._session_factory() as session:
             app_id = find_roster_agent_app_id(session, tenant_id=workspace_id, agent_id=agent_id)
@@ -40,34 +36,20 @@ class AppApiKeyRepository(AppApiKeyStore):
                 raise ApiKeyResourceNotFoundError("Agent not found.")
             return app_id
 
-    @override
-    def get_access_state(self, workspace_id: str, app_id: str) -> AppApiKeyAccessState:
-        with self._session_factory() as session:
-            app = self._get_app(session, workspace_id, app_id)
-            if app.mode != AppMode.AGENT:
-                return AppApiKeyAccessState(is_agent_app=False, has_published_snapshot=False)
-            published = session.scalar(
-                select(Agent.id)
-                .where(
-                    active_app_backed_agent_filter(workspace_id),
-                    Agent.app_id == app_id,
-                    workflow_callable_active_snapshot_filter(),
-                )
-                .limit(1)
-            )
-            return AppApiKeyAccessState(is_agent_app=True, has_published_snapshot=published is not None)
-
-    @override
     def list_keys(self, workspace_id: str, app_id: str) -> tuple[ApiKeyRecord, ...]:
         with self._session_factory() as session:
             self._get_app(session, workspace_id, app_id)
             return tuple(self._record(key) for key in session.scalars(app_key_query(workspace_id, app_id)))
 
-    @override
     def create_key(self, workspace_id: str, app_id: str, *, max_keys: int, prefix: str) -> ApiKeyRecord:
+        """Lock the scoped App before checking readiness and counting historical and current keys.
+
+        An inaccessible App, unpublished Agent or exhausted limit leaves the key set unchanged.
+        """
         with self._session_factory.begin() as session:
-            # Serialize count-and-insert for the App, including historical keys.
-            self._get_app(session, workspace_id, app_id, for_update=True)
+            app = self._get_app(session, workspace_id, app_id, for_update=True)
+            if not is_agent_app_access_ready(session, app):
+                raise AppApiKeyNotReadyError
             count = session.scalar(select(func.count()).select_from(app_key_query(workspace_id, app_id).subquery()))
             if count is not None and count >= max_keys:
                 raise ApiKeyLimitExceededError(max_keys)
@@ -81,7 +63,6 @@ class AppApiKeyRepository(AppApiKeyStore):
             session.flush()
             return self._record(key)
 
-    @override
     def delete_key(self, workspace_id: str, app_id: str, key_id: str) -> ApiKeyRecord:
         with self._session_factory.begin() as session:
             self._get_app(session, workspace_id, app_id)

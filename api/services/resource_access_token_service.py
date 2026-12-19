@@ -15,6 +15,7 @@ from services.auth.resource_access_token_contracts import (
     ResourceAccessTokenResource,
     ResourceAccessTokenRow,
 )
+from services.auth.token_page import TokenPage
 
 
 class ResourceAccessTokenStore(Protocol):
@@ -24,9 +25,9 @@ class ResourceAccessTokenStore(Protocol):
 
     def list_rows(
         self, tenant_id: str, page: int, limit: int, keyword: str | None = None
-    ) -> tuple[ResourceAccessTokenRow, ...]: ...
-
-    def count_tokens(self, tenant_id: str, keyword: str | None = None) -> int: ...
+    ) -> TokenPage[ResourceAccessTokenRow]:
+        """Count matching tokens and return all masked bindings for the requested tenant page."""
+        ...
 
     def update(
         self, tenant_id: str, token_id: str, name: str, resources: tuple[ResourceAccessTokenResource, ...] | None
@@ -56,11 +57,9 @@ class ResourceAccessTokenService:
 
     def list_rows(
         self, context: RequestContext, *, page: int, limit: int, keyword: str | None = None
-    ) -> tuple[ResourceAccessTokenRow, ...]:
+    ) -> TokenPage[ResourceAccessTokenRow]:
+        """List a validated page for the admitted owner's workspace. No keyword means all tokens."""
         return self._tokens.list_rows(context.active_workspace_id, page, limit, keyword)
-
-    def count_rows(self, context: RequestContext, *, keyword: str | None = None) -> int:
-        return self._tokens.count_tokens(context.active_workspace_id, keyword)
 
     def update(
         self,

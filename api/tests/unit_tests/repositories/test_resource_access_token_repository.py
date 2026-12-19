@@ -133,18 +133,22 @@ def test_list_paginates_and_counts_tokens_not_relations(
 
     rows = service.list_rows(RequestContext("test", None, owner.id, tenant.id), page=1, limit=1)
 
-    assert service.count_rows(RequestContext("test", None, owner.id, tenant.id)) == 2
-    assert {row.token_id for row in rows} == {newest.token_id}
-    assert len(rows) == 2
+    assert rows.total == 2
+    assert rows.has_more
+    assert {row.token_id for row in rows.data} == {newest.token_id}
+    assert len(rows.data) == 2
 
     keyword = "Newest integration"
     searched = service.list_rows(RequestContext("test", None, owner.id, tenant.id), page=1, limit=1, keyword=keyword)
-    assert {row.token_id for row in searched} == {newest.token_id}
-    assert service.count_rows(RequestContext("test", None, owner.id, tenant.id), keyword=keyword) == 1
+    assert {row.token_id for row in searched.data} == {newest.token_id}
+    assert searched.total == 1
+    assert not searched.has_more
     resource_search = service.list_rows(
         RequestContext("test", None, owner.id, tenant.id), page=1, limit=20, keyword="Customer Support"
     )
-    assert {row.token_id for row in resource_search} == {newest.token_id}
+    assert resource_search.total == 1
+    assert len(resource_search.data) == 2
+    assert {row.token_id for row in resource_search.data} == {newest.token_id}
 
 
 @pytest.mark.parametrize(
@@ -286,8 +290,9 @@ def test_management_is_scoped_to_the_context_workspace(
     )
     foreign = RequestContext("test", None, owner.id, "foreign")
     if operation == "list":
-        assert service.list_rows(foreign, page=1, limit=20) == ()
-        assert service.count_rows(foreign) == 0
+        result = service.list_rows(foreign, page=1, limit=20)
+        assert result.data == ()
+        assert result.total == 0
     else:
         invoke = (
             partial(service.update, foreign, token_id=created.token_id, name="Foreign", resources=None)
@@ -311,7 +316,7 @@ def test_reads_return_detached_values_and_do_not_expose_secrets(
         context, name="CLI", resources=(ResourceAccessTokenResource(ResourceAccessTokenResourceType.APP, app.id),)
     )
     assert created.rows[0].token == created.token
-    rows = service.list_rows(context, page=1, limit=20)
+    rows = service.list_rows(context, page=1, limit=20).data
     assert rows[0].token is None
     assert rows[0].masked_token != created.token
     assert rows[0].resource_name == app.name
@@ -380,7 +385,7 @@ def test_foreign_binding_cannot_expose_resource_name_or_authorize_app(
     assert relation is not None
     relation.app_id = foreign_app.id
     sqlite_session.commit()
-    assert service.list_rows(context, page=1, limit=20)[0].resource_name == ""
+    assert service.list_rows(context, page=1, limit=20).data[0].resource_name == ""
     with pytest.raises(ResourceAccessTokenForbiddenError):
         service.authorize_openapi(token_id=created.token_id, workspace_id=tenant.id, app_id=foreign_app.id)
 

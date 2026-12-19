@@ -225,20 +225,11 @@ class PersonalAccessTokenListApi(Resource):
     @console_personal_account_admission
     @model_validate(PersonalAccessTokenListQuery)
     def get(self, query: PersonalAccessTokenListQuery, context: AccountRequestContext) -> dict[str, object]:
-        tokens = application_services().personal_access_tokens
         with _token_errors():
-            rows = tokens.list_tokens(context, page=query.page, limit=query.limit)
-            total = tokens.count_tokens(context)
-        return dump_response(
-            PersonalAccessTokenListResponse,
-            {
-                "data": rows,
-                "page": query.page,
-                "limit": query.limit,
-                "total": total,
-                "has_more": query.page * query.limit < total,
-            },
-        )
+            page = application_services().personal_access_tokens.list_tokens(
+                context, page=query.page, limit=query.limit
+            )
+        return dump_response(PersonalAccessTokenListResponse, page)
 
     @console_ns.doc("create_personal_access_token")
     @console_ns.doc(

@@ -1,87 +1,111 @@
 from __future__ import annotations
 
-import inspect
-from collections.abc import Callable
-from types import CodeType, SimpleNamespace
-from typing import Protocol, cast
-from unittest.mock import MagicMock
+from dataclasses import dataclass
 from uuid import uuid4
 
 import pytest
 from flask import Flask
-from werkzeug.exceptions import Forbidden
+from flask.testing import FlaskClient
+from flask_restx import Api
+from sqlalchemy.orm import Session, sessionmaker
 
-from controllers.console import flask_admission
+from controllers.console import flask_admission, wraps
 from controllers.console import resource_access_token as controller
+from enums import DeploymentEdition
+from extensions.application_services.resource_access_token import build_resource_access_token_service
 from libs.login import AccountWithTenant
 from models.account import TenantAccountRole
+from services.resource_access_token_service import ResourceAccessTokenService
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.model_factories import make_account
-
-_ENDPOINTS = [
-    controller.ResourceAccessTokenListApi.get,
-    controller.ResourceAccessTokenListApi.post,
-    controller.ResourceAccessTokenApi.patch,
-    controller.ResourceAccessTokenRelationApi.delete,
-]
+from tests.helpers.unit.model_factories import make_account, make_app
 
 
-class _WrappedEndpoint(Protocol):
-    __code__: CodeType
-    __wrapped__: _WrappedEndpoint
-
-
-def _admission_injector(method: Callable[..., object]) -> Callable[..., object]:
-    current = cast(_WrappedEndpoint, method)
-    while "inject_request_context" not in current.__code__.co_qualname:
-        current = current.__wrapped__
-    return cast(Callable[..., object], current)
+@dataclass(frozen=True)
+class _Services:
+    resource_access_tokens: ResourceAccessTokenService
 
 
 def _admit_as(monkeypatch: pytest.MonkeyPatch, role: TenantAccountRole) -> None:
     account = make_account(name="Test User", email="user@example.com", role=role)
     account.id = "account-1"
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
-    monkeypatch.setattr(
-        controller, "current_account_with_tenant", lambda: AccountWithTenant(account=account, tenant_id="tenant-1")
-    )
     monkeypatch.setattr(
         flask_admission,
         "current_account_with_tenant",
         lambda: AccountWithTenant(account=account, tenant_id="tenant-1"),
     )
+    monkeypatch.setattr(wraps, "current_account_with_tenant", flask_admission.current_account_with_tenant)
 
 
-@pytest.mark.parametrize("method", _ENDPOINTS)
-def test_endpoints_declare_owner_only_admission(method: Callable[..., object]) -> None:
-    allowed_roles = inspect.getclosurevars(_admission_injector(method)).nonlocals["allowed_roles"]
-    assert allowed_roles == frozenset({TenantAccountRole.OWNER})
+@pytest.fixture
+def token_client(monkeypatch: pytest.MonkeyPatch) -> FlaskClient:
+    """Exercise the actual Console decorators with the signed-in identity supplied by each test."""
+    apply_config_overrides(monkeypatch, LOGIN_DISABLED=True, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+    app = Flask(__name__)
+    api = Api(app)
+    api.add_resource(controller.ResourceAccessTokenListApi, "/tokens")
+    api.add_resource(controller.ResourceAccessTokenApi, "/tokens/<uuid:token_id>")
+    api.add_resource(controller.ResourceAccessTokenRelationApi, "/tokens/<uuid:token_id>/relations/<uuid:relation_id>")
+    return app.test_client()
 
 
-@pytest.mark.parametrize("method", _ENDPOINTS)
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("method", ["GET", "POST", "PATCH", "DELETE"])
 @pytest.mark.parametrize("role", [TenantAccountRole.ADMIN, TenantAccountRole.EDITOR, TenantAccountRole.NORMAL])
-def test_endpoints_reject_non_owner(
-    monkeypatch: pytest.MonkeyPatch, method: Callable[..., object], role: TenantAccountRole
+def test_machine_credentials_are_never_delegated(
+    token_client: FlaskClient, monkeypatch: pytest.MonkeyPatch, enabled: bool, method: str, role: TenantAccountRole
 ) -> None:
     _admit_as(monkeypatch, role)
-    with Flask(__name__).test_request_context(), pytest.raises(Forbidden):
-        _admission_injector(method)(None)
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=enabled)
+    url = "/tokens"
+    if method in ("PATCH", "DELETE"):
+        url += f"/{uuid4()}"
+    if method == "DELETE":
+        url += f"/relations/{uuid4()}"
+    response = token_client.open(url, method=method, json={"name": "CI", "resources": [{"type": "app", "id": "one"}]})
+    assert response.status_code == 403
+    if enabled:
+        assert response.get_json()["message"] == "Only workspace owners may manage resource access tokens."
 
 
-def test_owner_is_admitted_with_request_context(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("enabled", "expected"), [(False, 403), (True, 422)])
+def test_non_owner_validation_order(
+    token_client: FlaskClient, monkeypatch: pytest.MonkeyPatch, enabled: bool, expected: int
+) -> None:
+    _admit_as(monkeypatch, TenantAccountRole.ADMIN)
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=enabled)
+    assert token_client.post("/tokens", json={}).status_code == expected
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_owner_manages_workspace_token_and_only_creation_exposes_secret(
+    token_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: bool,
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    """Use the admitted workspace and verify the wire format through actual persistence."""
     _admit_as(monkeypatch, TenantAccountRole.OWNER)
-    tokens = MagicMock()
-    monkeypatch.setattr(controller, "application_services", lambda: SimpleNamespace(resource_access_tokens=tokens))
-    injector = _admission_injector(controller.ResourceAccessTokenRelationApi.delete)
-    token_id, relation_id = uuid4(), uuid4()
-
-    with Flask(__name__).test_request_context():
-        result = injector(controller.ResourceAccessTokenRelationApi(), token_id=token_id, relation_id=relation_id)
-
-    assert result == ("", 204)
-    context = tokens.delete_relation.call_args.args[0]
-    assert (context.account_id, context.active_workspace_id) == ("account-1", "tenant-1")
-    tokens.delete_relation.assert_called_once_with(context, token_id=str(token_id), relation_id=str(relation_id))
+    apply_config_overrides(monkeypatch, RBAC_ENABLED=enabled)
+    with sqlite_session_factory.begin() as session:
+        session.add(make_app(app_id="one", tenant_id="tenant-1"))
+    services = _Services(build_resource_access_token_service(database_client=sqlite_session_factory))
+    monkeypatch.setattr(controller, "application_services", lambda: services)
+    payload = {"name": "CI", "resources": [{"type": "app", "id": "one"}]}
+    response = token_client.post("/tokens", json=payload)
+    assert response.status_code == 201, response.get_json()
+    created = response.get_json()
+    row = created["data"][0]
+    assert row["token"] == created["token"]
+    listing = token_client.get("/tokens?limit=1&keyword=CI").get_json()
+    assert listing == {"page": 1, "limit": 1, "total": 1, "has_more": False, "data": [{**row, "token": None}]}
+    url = f"/tokens/{row['token_id']}"
+    updated = token_client.patch(url, json={**payload, "name": "Renamed"}).get_json()
+    assert updated["data"][0]["name"] == "Renamed"
+    assert updated["data"][0]["token"] is None
+    revoked = token_client.delete(f"{url}/relations/{row['relation_id']}")
+    assert revoked.status_code == 204
+    assert revoked.data == b""
+    assert token_client.get("/tokens").get_json()["total"] == 0
 
 
 @pytest.mark.parametrize(
@@ -115,15 +139,3 @@ def test_service_failures_keep_the_http_error_contract(error: str, status: int) 
             raise errors[error]("original message")
     assert raised.value.code == status
     assert raised.value.description == "original message"
-
-
-@pytest.mark.parametrize("role", [TenantAccountRole.ADMIN, TenantAccountRole.EDITOR, TenantAccountRole.NORMAL])
-def test_rbac_does_not_delegate_machine_credential_management(
-    monkeypatch: pytest.MonkeyPatch, role: TenantAccountRole
-) -> None:
-    from services.auth.resource_access_token_contracts import ResourceAccessTokenForbiddenError
-
-    _admit_as(monkeypatch, role)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    with pytest.raises(ResourceAccessTokenForbiddenError):
-        controller._require_token_management()

@@ -12,7 +12,7 @@ from services.agent.difyctl_pat_store import (
     AgentDifyctlPatStatus,
     AgentDifyctlPatStore,
 )
-from services.personal_access_token_service import (
+from services.auth.personal_access_token_contracts import (
     PersonalAccessTokenCreateResult,
     PersonalAccessTokenScopes,
 )
