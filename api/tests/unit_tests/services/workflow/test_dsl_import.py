@@ -180,3 +180,12 @@ def test_prepare_hands_an_oversized_dsl_to_the_import_unchanged() -> None:
     source = _padded(_dsl("workflow", _START, _END))
 
     assert _prepare(_Store(), source=source, app_id=None) == source
+
+
+@pytest.mark.parametrize("malformed", [7, [{**_secret("s-1"), "id": ["s-1"]}]])
+def test_overwrite_never_restores_a_malformed_secret_reference(malformed: object) -> None:
+    """Invalid environment data reaches normal import validation without inheriting the stored secret."""
+    data = yaml.safe_load(_dsl("workflow", _START, _END))
+    data["workflow"]["environment_variables"] = malformed
+    prepared = yaml.safe_load(_prepare(_Store(_TARGET), source=yaml.safe_dump(data)))
+    assert prepared["workflow"]["environment_variables"] == malformed
