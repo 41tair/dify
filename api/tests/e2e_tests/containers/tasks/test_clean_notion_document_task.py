@@ -14,10 +14,10 @@ from faker import Faker
 from sqlalchemy import ColumnElement, event, func, select
 from sqlalchemy.orm import ORMExecuteState, Session
 
-from core.db.session_factory import get_session_maker
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from enums import DeploymentEdition
+from libs.session_factory import get_session_maker
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from tasks.clean_notion_document_task import clean_notion_document_task

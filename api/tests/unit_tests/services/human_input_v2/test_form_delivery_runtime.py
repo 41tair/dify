@@ -268,12 +268,12 @@ def test_factory_runs_v2_and_reuses_persisted_approval(
     context: Context, monkeypatch: pytest.MonkeyPatch, selected: bool | None
 ) -> None:
     from core.app.entities.app_invoke_entities import build_dify_run_context
-    from core.db.session_factory import session_factory
     from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine_events import NodeRunPauseRequestedEvent
     from graphon.runtime import InitParams, RuntimeState
+    from libs import session_factory
     from runtime_contracts.generation import InvokeFrom, UserFrom
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
@@ -328,7 +328,7 @@ def timeout_publications(context: Context, monkeypatch: pytest.MonkeyPatch) -> l
     with context.sessions() as session:
         engine = session.get_bind()
     monkeypatch.setattr(type(human_input_timeout_tasks.db), "engine", property(lambda _: engine))
-    monkeypatch.setattr("core.db.session_factory.session_factory.create_session", context.sessions)
+    monkeypatch.setattr("libs.session_factory.create_session", context.sessions)
     publications: list[dict[str, str]] = []
 
     def publish(*, kwargs: dict[str, str]) -> None:
@@ -1286,7 +1286,7 @@ def test_timeout_task_does_not_handle_a_run_outside_its_owner_scope(
 def test_scheduled_timeouts_commit_all_due_forms_before_one_resume(
     context: Context, monkeypatch: pytest.MonkeyPatch, limit: int, dispatch_timeouts: Callable[..., None]
 ) -> None:
-    from core.db.session_factory import session_factory
+    from libs import session_factory
     from services.human_input_v2 import form_service
 
     forms = [
@@ -1325,7 +1325,7 @@ def test_scheduled_timeouts_commit_all_due_forms_before_one_resume(
 def test_scheduled_global_expiration_wins_over_an_earlier_node_timeout(
     context: Context, monkeypatch: pytest.MonkeyPatch, limit: int, dispatch_timeouts: Callable[..., None]
 ) -> None:
-    from core.db.session_factory import session_factory
+    from libs import session_factory
     from services.human_input_v2 import form_service
 
     node_form = context.prepare(_node(OnetimeEmail(email="person@example.com"))).form
@@ -1521,7 +1521,7 @@ def test_scheduled_expiration_uses_v2_deadlines(
     globally_expired: bool,
     dispatch_timeouts: Callable[..., None],
 ) -> None:
-    from core.db.session_factory import session_factory
+    from libs import session_factory
     from services.human_input_v2 import form_service
 
     created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
@@ -1553,7 +1553,7 @@ def test_scheduled_timeout_does_not_rescan_terminal_forms(
 ) -> None:
     from kombu.exceptions import OperationalError
 
-    from core.db.session_factory import session_factory
+    from libs import session_factory
     from services.human_input_v2 import form_service
 
     created = context.prepare(_node(OnetimeEmail(email="person@example.com")))
@@ -1683,12 +1683,12 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
 ) -> None:
     from adapters import workflow_replay
     from core.app.entities.queue_entities import QueueWorkflowPausedEvent
-    from core.db.session_factory import session_factory
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from domain.human_input.node import FormDefinition
     from domain.human_input.recipients import HumanInputSurface
     from graphon.entities import WorkflowStartReason
     from graphon.runtime import RuntimeState
+    from libs import session_factory
     from models.human_input import HumanInputForm as FormV1
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
     from runtime_contracts.generation_events import (
@@ -3102,12 +3102,12 @@ def test_console_approval_uses_frozen_select_options(
 def test_console_approval_validates_files_and_persists_typed_segments(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch, scenario: str
 ) -> None:
-    from core.db.session_factory import session_factory
     from domain.human_input_v2.resolved_form import FileInput, FileListInput
     from extensions.application_services.human_input_forms import build_submission_service
     from extensions.storage.storage_type import StorageType
     from graphon.file.enums import FileTransferMethod, FileType
     from graphon.variables.segments import ArrayFileSegment, FileSegment
+    from libs import session_factory
     from models.model import UploadFile
     from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
     from tasks.app_generate.workflow_execute_task import resume_app_execution
@@ -3204,7 +3204,6 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     expect_failure: bool,
 ) -> None:
     from core.app.entities.app_invoke_entities import build_dify_run_context
-    from core.db.session_factory import session_factory
     from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from domain.human_input_v2.delivery import DeliveryStatus
@@ -3223,6 +3222,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from graphon.nodes.start import StartNode
     from graphon.nodes.start.entities import StartNodeData
     from graphon.runtime import InitParams, RuntimeState
+    from libs import session_factory
     from runtime_contracts.generation import InvokeFrom, UserFrom
     from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
 
@@ -3488,10 +3488,10 @@ def web_app_approval(
 
     from configs import dify_config
     from controllers.web import web_ns
-    from core.db.session_factory import session_factory
     from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
     from extensions.ext_application_services import build_application_services
     from extensions.ext_redis import redis_client
+    from libs import session_factory
     from libs.external_api import ExternalApi
     from libs.passport import PassportService
     from models.model import App, AppMode, CustomizeTokenStrategy, Site

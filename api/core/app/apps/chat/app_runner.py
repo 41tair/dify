@@ -15,12 +15,12 @@ from core.app.entities.app_invoke_entities import (
 )
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
-from core.db.session_factory import create_session
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.moderation.base import ModerationError
 from graphon.file import File
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
+from libs.session_factory import create_session
 from models.model import App, Conversation, Message
 from runtime_contracts.generation import InvokeFrom
 from services.knowledge.retrieval.app_retrieval import retrieve_app_context

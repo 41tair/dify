@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from typing import Any, override
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from domain.rbac.permissions import RBACPermission
+from libs import session_factory
 from services.enterprise.base import EnterpriseRequest
 from services.rbac.contracts import (
     AccessMatrixItem,

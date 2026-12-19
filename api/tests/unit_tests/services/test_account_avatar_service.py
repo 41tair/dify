@@ -7,8 +7,8 @@ from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
 from context.file_access import FileAccessScope, bind_file_access_scope
-from core.db.session_factory import session_factory
 from graphon.file import helpers as file_helpers
+from libs import session_factory
 from machinery.context import RequestContext
 from repositories.account.repository import SQLAlchemyAccountRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom

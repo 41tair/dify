@@ -12,11 +12,11 @@ from adapters.files.access import (
 )
 from adapters.files.signature import bind_file_uri, sign_preview_query, sign_tool_file_uri, verify_preview_signature
 from configs import dify_config
-from core.db.session_factory import session_factory
 from extensions.ext_storage import storage
 from graphon.file import FileTransferMethod
 from graphon.file.protocols import WorkflowFileRuntimeProtocol
 from graphon.http.protocols import HttpResponseProtocol
+from libs import session_factory
 from runtime_contracts.file_reference import parse_file_reference
 
 if TYPE_CHECKING:

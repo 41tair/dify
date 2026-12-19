@@ -313,7 +313,7 @@ def read_api_tool_provider(
     provider: str, tenant_id: str, mask: bool = True, *, session: Session
 ) -> ApiToolProviderDetail:
     """Use the caller's migration snapshot without taking ownership of its transaction."""
-    from core.db.session_factory import sessionmaker_for
+    from libs.session_factory import sessionmaker_for
     from repositories.tools.api_tool_providers import read_provider
 
     record = read_provider(session, tenant_id, provider)

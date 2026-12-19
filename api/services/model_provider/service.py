@@ -3,10 +3,10 @@ import logging
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs import session_factory
 from models.provider import TenantDefaultModel
 from repositories.model_provider.defaults import default_model_query, saved_default_model
 

@@ -19,7 +19,7 @@ def is_credential_exists(
     from repositories.credentials.query_repository import plugin_credential_exists
 
     if sessions is None:
-        from core.db import session_factory
+        from libs import session_factory
 
         sessions = session_factory.create_session
     with sessions() as session:

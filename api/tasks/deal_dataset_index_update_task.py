@@ -5,11 +5,11 @@ import click
 from celery import shared_task  # type: ignore
 from sqlalchemy import select, update
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.models.document import AttachmentDocument, ChildDocument, Document
+from libs import session_factory
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from repositories.knowledge.dataset_read_repository import get_dataset_doc_form

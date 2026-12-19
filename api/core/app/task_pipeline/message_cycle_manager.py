@@ -16,8 +16,8 @@ from core.app.entities.queue_entities import (
     QueueMessageFileEvent,
     QueueRetrieverResourcesEvent,
 )
-from core.db.session_factory import session_factory
 from extensions.ext_database import db
+from libs import session_factory
 from models.enums import MessageFileBelongsTo
 from models.model import MessageAnnotation, MessageFile
 from runtime_contracts.generation_events import (

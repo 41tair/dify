@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from core.app.entities.app_invoke_entities import DifyRunContext
-from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime, PreparedForm
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from domain.human_input_v2.delivery import HumanInputDeliveryError
@@ -19,6 +18,7 @@ from domain.human_input_v2.node import HumanInputNodeData
 from domain.human_input_v2.values import AccountId, TenantId
 from extensions.application_services.human_input_delivery import compose_delivery_service
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
+from libs import session_factory
 from libs.datetime_utils import ensure_naive_utc
 from models.workflow import WorkflowRun
 from runtime_contracts.generation import InvokeFrom, UserFrom

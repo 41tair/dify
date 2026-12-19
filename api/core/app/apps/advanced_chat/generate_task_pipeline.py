@@ -53,7 +53,6 @@ from core.app.entities.queue_entities import (
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.base.tts import AppGeneratorTTSPublisher
-from core.db.session_factory import session_factory
 from core.workflow.system_variables import build_system_variables
 from domain.app.errors import AppGenerateError
 from domain.human_input.pause_reason import HumanInputRequired
@@ -64,6 +63,7 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from graphon.nodes import BuiltinNodeTypes
 from graphon.runtime import RuntimeState
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models import Account, Conversation, EndUser, Message, MessageFile
 from models.enums import MessageFileBelongsTo, MessageStatus

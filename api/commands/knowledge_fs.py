@@ -11,7 +11,7 @@ from pathlib import Path
 import click
 from pydantic import BaseModel, ValidationError
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from services.knowledge_fs.cleanup import (
     CleanupApprovalInput,
     CleanupCompletionEvidenceInput,

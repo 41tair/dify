@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.entities.app_invoke_entities import build_dify_run_context
-from core.db.session_factory import session_factory
 from core.helper import encrypter
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
@@ -26,6 +25,7 @@ from graphon.engine_events import GraphRunPausedEvent, GraphRunSucceededEvent, N
 from graphon.enums import WorkflowExecutionStatus
 from graphon.graph import Graph
 from graphon.runtime import InitParams, RuntimeState, VariablePool
+from libs import session_factory
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputForm

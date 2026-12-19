@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from clients.agent_backend.factory import allocate_execution_binding
 from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
-from core.db.session_factory import session_factory
 from domain.workflow.agent_execution import (
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
@@ -23,6 +22,7 @@ from domain.workflow.agent_execution import (
     read_workflow_agent_session_policy,
 )
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
+from libs import session_factory
 from models.agent import (
     AgentConfigVersionKind,
     AgentWorkspaceBinding,

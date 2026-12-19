@@ -8,8 +8,8 @@ from celery import Task, shared_task
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from extensions.ext_storage import storage
+from libs import session_factory
 from models.dataset import (
     ChildChunk,
     Dataset,

@@ -12,9 +12,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.files.scanning import runtime as scanner_runtime
 from adapters.files.scanning.base import FileScanner, ScannerConfigError
 from configs import dify_config
-from core.db.session_factory import session_factory
 from domain.files.scanning import ScanProblem, ScanStatus, ScanTarget, ScanVerdict
 from extensions.ext_storage import storage
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.file_scan import (
     FileScanFallbackAction,

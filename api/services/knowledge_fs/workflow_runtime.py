@@ -1,7 +1,7 @@
 """Compose lazy KnowledgeFS ports so unused graph branches need no integration config."""
 
 from core.app.entities.app_invoke_entities import DifyRunContext
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
 from services.knowledge_fs.product_dto import KnowledgeFSAppBindingResponse
 from services.knowledge_fs.query_images import issue_workflow_query_image_reference

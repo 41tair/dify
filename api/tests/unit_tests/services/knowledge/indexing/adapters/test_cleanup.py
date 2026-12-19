@@ -95,7 +95,7 @@ def vector(monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker
     backend = MagicMock()
     backend.delete_by_ids.side_effect = assert_closed
     monkeypatch.setattr(cleanup, "Vector", MagicMock(return_value=backend))
-    monkeypatch.setattr("core.db.session_factory.session_factory.create_session", new_session)
+    monkeypatch.setattr("libs.session_factory.create_session", new_session)
     return backend
 
 

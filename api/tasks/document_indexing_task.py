@@ -9,11 +9,11 @@ from redis.exceptions import RedisError
 from sqlalchemy import select
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.entities.document_task import DocumentTask
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
 from enums import CloudPlan, DeploymentEdition
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document
 from models.enums import IndexingStatus

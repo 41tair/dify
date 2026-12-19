@@ -1,7 +1,7 @@
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.dataset import Dataset
 from models.file_scan import FileScanFallbackAction, FileScanPolicy, FileScanProvider
 from services.file_scan.entities import SCOPE_DATASET, ScanPolicy, ScanScope

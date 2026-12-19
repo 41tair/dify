@@ -8,10 +8,10 @@ from celery import shared_task
 from sqlalchemy import select
 
 from core.credit_usage import CreditUsageCreatedBy
-from core.db.session_factory import session_factory
 from core.model_context import with_credit_usage_created_by
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
+from libs import session_factory
 from models.dataset import Dataset, Document
 from models.model import UploadFile
 from services.knowledge.entities.resource_scope import DatasetRef

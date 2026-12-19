@@ -13,7 +13,6 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
-from core.db.session_factory import create_session, get_session_maker, session_factory
 from core.helper.code_executor.code_executor import (
     CodeExecutionError,
     CodeExecutor,
@@ -77,6 +76,8 @@ from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeDat
 from graphon.nodes.question_classifier.entities import QuestionClassifierNodeData
 from graphon.nodes.tool.entities import ToolProviderType
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
+from libs import session_factory
+from libs.session_factory import create_session, get_session_maker
 from models.model import Conversation
 from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from runtime_contracts.generation import UserFrom

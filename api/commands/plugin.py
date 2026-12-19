@@ -11,13 +11,13 @@ from sqlalchemy.orm import Session
 
 from configs import dify_config
 from constants.end_user_connections import OAuthClientSource
-from core.db.session_factory import session_factory
 from core.helper import encrypter
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from core.tools.utils.system_encryption import decrypt_system_params, encrypt_system_params
 from extensions.ext_database import db
+from libs import session_factory
 from models import Tenant
 from models.account import TenantPluginAutoUpgradeCategory, TenantPluginAutoUpgradeStrategy
 from models.oauth import DatasourceOauthParamConfig, DatasourceProvider

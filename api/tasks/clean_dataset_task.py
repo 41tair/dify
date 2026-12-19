@@ -9,10 +9,10 @@ from celery import shared_task
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.application_services.data_sources import build_website_crawl_retention_for_worker
 from extensions.ext_storage import storage
+from libs import session_factory
 from models import WorkflowType
 from models.dataset import (
     AppDatasetJoin,

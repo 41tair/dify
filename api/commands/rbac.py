@@ -11,8 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from domain.rbac.permissions import RBACResourceWhitelistScope
+from libs import session_factory
 from models import (
     Agent,
     AgentStatus,

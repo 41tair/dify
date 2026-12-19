@@ -12,7 +12,7 @@ agent.py, and delete this module.
 
 from collections.abc import Iterable
 
-from core.db.session_factory import get_session_maker
+from libs.session_factory import get_session_maker
 from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from services.agent.resource_collection_store import WorkflowAgentRetirementStore
 from services.agent.retirement_service import WorkflowAgentRetirementService

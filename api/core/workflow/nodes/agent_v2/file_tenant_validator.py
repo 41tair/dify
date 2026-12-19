@@ -15,8 +15,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.exc import DataError, SQLAlchemyError
 
-from core.db.session_factory import session_factory
 from graphon.file import FileTransferMethod
+from libs import session_factory
 from models import ToolFile
 from models.model import UploadFile
 

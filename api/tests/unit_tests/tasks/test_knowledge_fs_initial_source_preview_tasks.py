@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Never
 from unittest.mock import patch
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
 from services.knowledge_fs.initial_source_preview import KnowledgeFSInitialSourcePreviewCanceledError
 from services.knowledge_fs.product_dto import (

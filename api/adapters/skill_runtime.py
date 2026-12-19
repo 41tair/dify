@@ -7,8 +7,8 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from adapters.skills import skill_archive_codec
-from core.db.session_factory import session_factory
 from extensions.ext_storage import storage
+from libs import session_factory
 from repositories.agent.agent_skill_bindings import read_workspace_skill_sources
 from services.agent.config_assets_store import WorkspaceSkillSelection
 from services.agent.workspace_skills import resolve_workspace_skills

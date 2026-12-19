@@ -24,7 +24,6 @@ from core.app.entities.queue_entities import (
     QueueMessageFileEvent,
 )
 from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
-from core.db.session_factory import session_factory
 from core.external_data_tool.external_data_fetch import ExternalDataFetch
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
@@ -44,6 +43,7 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
+from libs import session_factory
 from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Message, MessageAnnotation, MessageFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner

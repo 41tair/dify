@@ -9,10 +9,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from core.db.session_factory import session_factory
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.node import FormDefinition
 from domain.human_input.recipients import RecipientType
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputForm, HumanInputFormRecipient
 from services.errors.human_input import FormAlreadyHandledError

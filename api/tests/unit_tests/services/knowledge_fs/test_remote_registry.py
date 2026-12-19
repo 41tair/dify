@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from repositories import sqlalchemy_knowledge_fs_capability_issuance_auditor
 from services import knowledge_fs_capability
 from services.knowledge_fs import lifecycle_remote_http, remote_registry

@@ -6,10 +6,10 @@ from celery import Task, shared_task
 from redis.exceptions import RedisError
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import IndexingStatus

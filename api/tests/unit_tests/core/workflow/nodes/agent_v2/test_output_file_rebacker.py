@@ -7,9 +7,9 @@ from collections.abc import Generator
 import pytest
 from sqlalchemy import delete
 
-from core.db.session_factory import session_factory
 from core.workflow.nodes.agent_v2.output_file_rebacker import reback_tool_file_output
 from graphon.file import FileTransferMethod, FileType
+from libs import session_factory
 from models.base import TypeBase
 from models.tools import ToolFile
 from runtime_contracts.file_reference import resolve_file_record_id

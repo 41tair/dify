@@ -12,10 +12,10 @@ import pytest
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.db.session_factory as session_factory_module
 from core.helper.encrypter import encrypt_token
 from core.plugin.entities.plugin_daemon import CredentialType
 from extensions.ext_redis import RedisClientWrapper, redis_client
+from libs import session_factory as session_factory_module
 from models.credential_permission import CredentialPermission
 from models.credential_permission import CredentialType as PermissionCredentialType
 from models.enums import PermissionEnum

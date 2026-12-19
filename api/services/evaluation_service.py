@@ -25,7 +25,6 @@ from adapters.evaluation.agent.customized_workflow_adapter import (
 from adapters.evaluation.base_evaluation_instance import BaseEvaluationInstance
 from adapters.evaluation.evaluation_manager import EvaluationManager
 from configs import dify_config
-from core.db.session_factory import session_factory
 from domain.evaluation.config_entity import EvaluationFrameworkEnum
 from domain.evaluation.evaluation_entity import (
     METRIC_NODE_TYPE_MAPPING,
@@ -57,6 +56,7 @@ from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.node_events.base import NodeRunResult
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.account import Tenant
 from models.agent import Agent

@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from adapters.files.access import DatabaseFileAccessController
 from core.credit_usage import CreditUsageCreatedBy
-from core.db.session_factory import session_factory
 from core.entities.knowledge_entities import PreviewDetail
 from core.llm_generator.prompts import DEFAULT_GENERATOR_SUMMARY_PROMPT
 from core.model_context import with_credit_usage_created_by
@@ -42,7 +41,7 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from graphon.nodes.llm.reasoning import split_reasoning
-from libs import helper
+from libs import helper, session_factory
 from models import UploadFile
 from models.account import Account
 from models.dataset import Dataset, DatasetProcessRule, DocumentSegment, SegmentAttachmentBinding

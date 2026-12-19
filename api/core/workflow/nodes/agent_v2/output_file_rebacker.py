@@ -16,8 +16,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import DataError, SQLAlchemyError
 
 from adapters.files.tool_file_manager import resolve_extension
-from core.db.session_factory import session_factory
 from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
+from libs import session_factory
 from models.tools import ToolFile
 from runtime_contracts.file_reference import build_file_reference
 

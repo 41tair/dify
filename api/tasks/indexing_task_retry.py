@@ -35,7 +35,7 @@ from celery.exceptions import Ignore, Reject, Retry
 from celery.utils.time import get_exponential_backoff_interval
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Document
 from models.enums import IndexingStatus

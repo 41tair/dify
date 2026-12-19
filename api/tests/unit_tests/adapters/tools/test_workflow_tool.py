@@ -100,7 +100,7 @@ def _record_calls(
 def sqlite_tool_db(sqlite_session: Session) -> SqliteToolDb:
     """Persist real rows through the shared full-schema SQLite session.
 
-    ``tests/unit_tests/conftest.py`` binds ``core.db.session_factory`` to this same
+    ``tests/unit_tests/conftest.py`` binds ``libs.session_factory`` to this same
     SQLite database, so rows added here are visible to the service-owned sessions the
     tool opens on its own.
     """

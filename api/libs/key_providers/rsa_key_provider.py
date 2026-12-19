@@ -50,7 +50,7 @@ class RSAKeyProvider(BaseKeyProvider):
     @override
     def get_encrypt_encoding(self, tenant_id: str) -> _TenantPublicKey:
         """Read the tenant's public key on a session of its own, closed before this returns."""
-        from core.db.session_factory import session_factory
+        from libs import session_factory
         from models.account import Tenant
 
         with session_factory.create_session() as session:

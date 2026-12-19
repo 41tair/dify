@@ -22,9 +22,9 @@ from commands.rbac import (
     migrate_only_me_resource_whitelist_scopes_to_automatic_include,
     migrate_resource_whitelist_scopes_to_automatic_include,  # noqa: F401
 )
-from core.db.session_factory import session_factory
 from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs import session_factory
 from models import Tenant
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider

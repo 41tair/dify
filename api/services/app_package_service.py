@@ -17,11 +17,11 @@ from sqlalchemy import select
 
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
-from core.db.session_factory import session_factory
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from enums.tool import ToolProviderType
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
+from libs import session_factory
 from models.agent import WorkflowAgentBindingType
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.model import App, AppMode

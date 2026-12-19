@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any, override
 from sqlalchemy.orm import Session
 
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-from core.db.session_factory import session_factory
 from core.model_context import use_credit_usage_metadata
 from core.rag.index_processor.index_processor import IndexProcessor
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
@@ -15,6 +14,7 @@ from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.template import Template
+from libs import session_factory
 from services.file_service import UploadFileCreator
 
 from .entities import KnowledgeIndexNodeData

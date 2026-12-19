@@ -40,10 +40,10 @@ from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, DifyRunContext
 from core.credit_usage import CreditUsageAppType
-from core.db.session_factory import session_factory
 from extensions.ext_database import db
 from extensions.tracing import application_tracing_hooks, create_trace_scope
 from factories import file_factory
+from libs import session_factory
 from models import Account, App, AppModelConfig, Conversation, EndUser, Message, MessageAnnotation
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,

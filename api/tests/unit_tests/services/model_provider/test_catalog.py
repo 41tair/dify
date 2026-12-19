@@ -13,7 +13,6 @@ from adapters.model_catalog import runtime as service_module
 from adapters.model_catalog.bindings import BindingClient
 from adapters.model_catalog.models import ProviderConfigurations
 from adapters.model_catalog.runtime import PluginCatalog
-from core.db.session_factory import session_factory
 from core.hosting_configuration import FreeHostingQuota, HostingConfiguration, HostingProvider, TrialHostingQuota
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.model_catalog import build_catalog_providers, build_model_catalog
@@ -30,6 +29,7 @@ from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
     ProviderEntity,
 )
+from libs import session_factory
 from models.enums import ProviderQuotaType
 from models.provider import (
     Provider,

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.account import Account
 from models.knowledge_fs import KnowledgeFSControlSpace, KnowledgeFSControlSpaceState
 from models.oauth import DatasourceProvider

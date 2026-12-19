@@ -6,8 +6,8 @@ from contextlib import contextmanager
 from configs import dify_config
 from context.file_access import get_current_file_access_scope
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
-from core.db.session_factory import session_factory
 from graphon.enums import WorkflowExecutionStatus
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.account import Account
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom

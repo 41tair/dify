@@ -16,7 +16,6 @@ from core.app.entities.app_invoke_entities import build_dify_run_context
 from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
-from core.db.session_factory import create_session
 from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, is_start_node_type
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
@@ -53,6 +52,7 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.container_effects import ContainerAwaitRequest
 from graphon.runtime import ReadOnlyRuntimeStateWrapper, RuntimeState, VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_into_variable_pool
+from libs.session_factory import create_session
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow

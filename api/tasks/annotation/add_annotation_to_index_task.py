@@ -4,10 +4,10 @@ import time
 import click
 from celery import shared_task
 
-from core.db.session_factory import session_factory
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.models.document import Document
+from libs import session_factory
 from models.dataset import Dataset
 from repositories.knowledge.dataset_read_repository import get_dataset_collection_binding
 

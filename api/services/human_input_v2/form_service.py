@@ -19,7 +19,6 @@ from pydantic import EmailStr, NaiveDatetime, SecretStr, TypeAdapter, Validation
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.db.session_factory import session_factory as default_session_factory
 from core.helper import encrypter
 from core.workflow.nodes.human_input_v2.form_compiler import MissingResolvedInputError, compile_resolved_form
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
@@ -57,6 +56,7 @@ from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variable_loader import VariableLoader, load_into_variable_pool
 from graphon.variables.segments import SecretSegment, StringSegment
 from graphon.variables.template_resolution import convert_template
+from libs import session_factory as default_session_factory
 from libs.datetime_utils import naive_utc_now
 from models.workflow import WorkflowRun
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository

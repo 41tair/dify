@@ -8,7 +8,7 @@ from celery import shared_task
 from sqlalchemy import select
 
 from configs import dify_config
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models import Agent, App, Dataset, TenantAccountJoin, TenantAccountRole
 from services.enterprise import rbac_service as enterprise_rbac_service
 from services.rbac import contracts as rbac_contracts

@@ -57,7 +57,7 @@ def test_scoped_native_url_without_composition_defers_to_authoritative_public_re
     The normal HTTP path owns scope verification; real HTTPS fallback is covered
     by dev acceptance, not fabricated inside this local-resolution unit test.
     """
-    monkeypatch.setattr("core.db.session_factory._session_maker", urls.sessions)
+    monkeypatch.setattr("libs.session_factory._session_maker", urls.sessions)
     monkeypatch.setattr(remote_fetcher, "storage", urls.storage)
     link = input_link(urls, urls.input())
     calls = observe_native_reads(urls, monkeypatch)
@@ -71,7 +71,7 @@ def test_ordinary_native_url_keeps_real_byte_delivery_without_flask_context(
     urls: FileURLs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Ordinary uploads preserve their existing signed capability, without Test leases."""
-    monkeypatch.setattr("core.db.session_factory._session_maker", urls.sessions)
+    monkeypatch.setattr("libs.session_factory._session_maker", urls.sessions)
     monkeypatch.setattr(remote_fetcher, "storage", urls.storage)
     uploaded = urls.files.upload_file(
         actor=FileUploadActor(id=urls.context.account_id, creator_role=CreatorUserRole.ACCOUNT),
@@ -126,7 +126,7 @@ def test_scoped_mac_defers_native_reads_and_public_reader_rechecks_lifecycle(
     file permission cannot replace the more restrictive Test page/generation
     capability. No business receipt or successful Invocation is synthesized.
     """
-    monkeypatch.setattr("core.db.session_factory._session_maker", urls.sessions)
+    monkeypatch.setattr("libs.session_factory._session_maker", urls.sessions)
     monkeypatch.setattr(remote_fetcher, "storage", urls.storage)
     lease = urls.input()
     link = input_link(urls, lease)

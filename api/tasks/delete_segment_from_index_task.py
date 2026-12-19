@@ -7,9 +7,9 @@ from celery import Task, shared_task
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from models.dataset import Dataset, Document, SegmentAttachmentBinding
 from repositories.file.upload_file_repository import UploadFileRepository
 from services.file_adapters import build_upload_file_reclaimer, delete_upload_blob

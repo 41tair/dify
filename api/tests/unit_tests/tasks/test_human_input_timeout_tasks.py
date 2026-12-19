@@ -10,7 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.db.session_factory as session_factory_module
+import libs.session_factory as session_factory_module
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.node import FormDefinition
 from enums.creator import CreatorUserRole

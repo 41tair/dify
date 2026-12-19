@@ -13,11 +13,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from core.db.session_factory import session_factory
 from enums import DeploymentEdition
 from extensions.application_services.end_user_connections import build_end_user_connection_cleanup
 from extensions.application_services.resource_access_token import build_resource_access_token_cleanup_service
 from extensions.ext_database import db
+from libs import session_factory
 from libs.archive_storage import ArchiveStorageNotConfiguredError, get_archive_storage
 from models import (
     ApiToken,

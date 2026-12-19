@@ -49,7 +49,7 @@ def context(sqlite_engine: sa.Engine, monkeypatch: pytest.MonkeyPatch) -> FormRu
         connection.exec_driver_sql("BEGIN IMMEDIATE")
 
     sessions = sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr("core.db.session_factory.session_factory.get_session_maker", lambda: sessions)
+    monkeypatch.setattr("libs.session_factory.get_session_maker", lambda: sessions)
     with sessions.begin() as session:
         account = Account(name="Initiator", email="member@example.com", status=AccountStatus.ACTIVE)
         account.id = ACCOUNT_ID

@@ -21,13 +21,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.tools import agent_runtime
 from adapters.tools.mcp_provider import MCPProviderRuntime
 from adapters.tools.workflow_runtime import load_workflow_tool
-from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from enums.tool import ToolProviderType
+from libs import session_factory
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from runtime_contracts.agent_tool import AgentToolEntity

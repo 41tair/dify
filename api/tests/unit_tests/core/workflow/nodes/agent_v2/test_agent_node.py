@@ -55,7 +55,6 @@ from configs import dify_config
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import ModelRuntimeProfile
-from core.db.session_factory import create_session
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
@@ -93,6 +92,7 @@ from graphon.runtime.container_state import (
 from graphon.runtime.execution import GraphExecution, NodeExecution
 from graphon.runtime.variable_pool import VariablePool
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
+from libs.session_factory import create_session
 from models.agent import (
     Agent,
     AgentConfigSnapshot,

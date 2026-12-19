@@ -8,12 +8,12 @@ import httpx
 from sqlalchemy.orm import Session
 
 from adapters.files import remote_fetcher
-from core.db.session_factory import session_factory
 from extensions.ext_storage import storage
 from graphon.file import File, FileTransferMethod, get_file_type_by_mime_type
 
 # init tool_file_parser
 from graphon.file.tool_file_parser import set_tool_file_manager_factory
+from libs import session_factory
 from repositories.file.tool_file_repository import create_tool_file, read_runtime_tool_file
 from runtime_contracts.file_reference import build_file_reference
 from services.entities.file_access import StoredToolFile

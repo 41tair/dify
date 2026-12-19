@@ -42,7 +42,6 @@ from clients.agent_backend import (
 from clients.agent_backend.factory import allocate_execution_binding
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType
-from core.db.session_factory import session_factory
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import use_credit_usage_metadata
 from domain.evaluation.config_entity import EvaluationFrameworkEnum
@@ -73,6 +72,7 @@ from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from graphon.node_events import NodeRunResult
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.enums import CreatorUserRole
 from models.evaluation import (

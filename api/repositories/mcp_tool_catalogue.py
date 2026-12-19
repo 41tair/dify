@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from adapters.tools.mcp_provider import MCPToolProviderController
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.tools import MCPToolProvider
 
 if TYPE_CHECKING:

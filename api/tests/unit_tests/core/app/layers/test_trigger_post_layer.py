@@ -47,7 +47,7 @@ def trigger_database(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> 
     assert isinstance(trigger_log_table, Table)
     WorkflowTriggerLog.metadata.create_all(sqlite_engine, tables=[trigger_log_table])
     sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-    monkeypatch.setattr("core.db.session_factory._session_maker", sqlite_session_maker)
+    monkeypatch.setattr("libs.session_factory._session_maker", sqlite_session_maker)
     statements: list[str] = []
 
     def record_statement(_connection, _cursor, statement: str, _parameters, _context, _executemany) -> None:

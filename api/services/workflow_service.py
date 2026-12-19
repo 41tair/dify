@@ -958,7 +958,7 @@ class WorkflowService:
                 return False
 
             # Get provider model setting
-            from core.db.session_factory import get_session_maker
+            from libs.session_factory import get_session_maker
             from repositories.model_provider.configuration import ProviderSettingsRepository
 
             provider_model_setting = ProviderSettingsRepository(

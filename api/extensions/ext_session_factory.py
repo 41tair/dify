@@ -1,7 +1,7 @@
 from flask import Flask
 
-from core.db.session_factory import configure_session_factory
 from extensions.ext_database import db
+from libs.session_factory import configure_session_factory
 
 
 def init_app(app: Flask):

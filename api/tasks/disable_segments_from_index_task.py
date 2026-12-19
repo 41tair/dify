@@ -6,9 +6,9 @@ from celery import Task, shared_task
 from redis.exceptions import RedisError
 from sqlalchemy import select, update
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from models.enums import SegmentStatus

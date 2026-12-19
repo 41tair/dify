@@ -7,7 +7,7 @@ improving performance by offloading storage operations to background workers.
 
 from celery import shared_task  # type: ignore[import-untyped]
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from services.workflow_draft_variable_service import DraftVarFileDeletion, WorkflowDraftVariableService
 
 

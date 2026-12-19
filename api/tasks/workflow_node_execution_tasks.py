@@ -12,7 +12,6 @@ from typing import Any
 from celery import shared_task
 from sqlalchemy import and_, or_, select
 
-from core.db.session_factory import session_factory
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
 from domain.workflow.agent_execution import keep_agent_and_tool_ids
 from enums.creator import CreatorUserRole
@@ -21,6 +20,7 @@ from graphon.entities.workflow_node_execution import (
 )
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from libs import session_factory
 from models import WorkflowNodeExecutionModel
 from models.workflow import WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references

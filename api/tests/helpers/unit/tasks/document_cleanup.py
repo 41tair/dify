@@ -6,10 +6,10 @@ from pathlib import Path
 
 from dify_vdb_qdrant.qdrant_vector import QdrantConfig, QdrantVector
 
-from core.db.session_factory import create_session
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.datasource.vdb.vector_type import VectorType
 from core.rag.models.document import Document
+from libs.session_factory import create_session
 from models.dataset import Dataset
 
 

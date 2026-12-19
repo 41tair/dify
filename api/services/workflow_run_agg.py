@@ -23,7 +23,6 @@ from core.app.layers.pause_state_persist_layer import (
     _WorkflowGenerateEntityWrapper,
 )
 from core.app.layers.trigger_post_layer import TriggerPostLayer
-from core.db.session_factory import session_factory
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyHumanInputNodeRuntime, resolve_dify_run_context
 from core.workflow.nodes.agent_v2.workspace_retirement_layer import build_workflow_agent_workspace_retirement_layer
@@ -55,6 +54,7 @@ from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprec
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.runtime import use_workflow_file_runtime
 from graphon.runtime.container_state import CustomContainerRunState
+from libs import session_factory
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowPauseStoppedError
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository

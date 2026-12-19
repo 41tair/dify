@@ -10,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from adapters.files.access import DatabaseFileAccessController
-from core.db.session_factory import session_factory
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage
@@ -20,6 +19,7 @@ from factories.file_factory import build_from_mapping
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod
 from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
+from libs import session_factory
 from libs.trace_context import (
     ParentTraceContext,
     extract_parent_trace_context_from_args,

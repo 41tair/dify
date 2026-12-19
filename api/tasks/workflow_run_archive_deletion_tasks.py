@@ -4,10 +4,10 @@ import logging
 
 from celery import shared_task
 
-from core.db.session_factory import get_session_maker
 from extensions.application_services.external_agent_lifecycle import fence_external_archived_runs
 from extensions.ext_redis import redis_client
 from libs.archive_storage import ArchiveStorageError, get_archive_storage, get_export_storage
+from libs.session_factory import get_session_maker
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from services.retention.workflow_run.archive_deletion import WorkflowRunArchiveDeleter
 from services.retention.workflow_run.archive_deletion_task import WorkflowRunArchiveDeletionStatus

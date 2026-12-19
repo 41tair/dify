@@ -9,7 +9,7 @@ from sqlalchemy.exc import UnboundExecutionError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-import core.db.session_factory as session_factory_module
+from libs import session_factory as session_factory_module
 from models.account import Account
 from models.base import TypeBase
 from models.model import ExporleBanner
@@ -52,15 +52,15 @@ def test_sqlite_engine_is_a_pristine_file_copy(
         template_engine.dispose()
 
 
-def test_core_session_factory_uses_the_shared_sqlite_session_factory(
+def test_global_session_factory_uses_the_shared_sqlite_session_factory(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    assert session_factory_module.session_factory.get_session_maker() is sqlite_session_factory
+    assert session_factory_module.get_session_maker() is sqlite_session_factory
 
     with sqlite_session_factory.begin() as session:
         session.add(Account(name="Global factory probe", email="global-probe@example.com"))
 
-    with session_factory_module.session_factory.create_session() as session:
+    with session_factory_module.create_session() as session:
         assert session.scalar(select(Account.name).where(Account.email == "global-probe@example.com")) == (
             "Global factory probe"
         )
@@ -69,13 +69,13 @@ def test_core_session_factory_uses_the_shared_sqlite_session_factory(
 def test_unbound_session_factory_disables_explicit_and_global_database_access(
     unbound_session_factory: sessionmaker[Session],
 ) -> None:
-    assert session_factory_module.session_factory.get_session_maker() is unbound_session_factory
+    assert session_factory_module.get_session_maker() is unbound_session_factory
 
     with unbound_session_factory() as session:
         with pytest.raises(UnboundExecutionError):
             session.get_bind()
 
-    with session_factory_module.session_factory.create_session() as session:
+    with session_factory_module.create_session() as session:
         with pytest.raises(UnboundExecutionError):
             session.execute(text("SELECT 1"))
 

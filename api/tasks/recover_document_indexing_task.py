@@ -6,7 +6,7 @@ from celery import shared_task
 from redis.exceptions import RedisError
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.dataset import Document
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.knowledge.indexing.adapters.execution import build_document_indexing_service

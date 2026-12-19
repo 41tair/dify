@@ -9,9 +9,9 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from adapters.tools.api_runtime import ApiToolRuntime
-from core.db.session_factory import sessionmaker_for
 from enums.tool import ApiProviderSchemaType
 from extensions.application_services.tools import build_api_tools
+from libs.session_factory import sessionmaker_for
 from models import Account, AccountStatus, Tenant, TenantStatus
 from models.tools import ApiToolProvider
 from services.tools.api_contracts import ApiToolProviderNotFoundError

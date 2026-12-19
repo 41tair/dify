@@ -12,10 +12,10 @@ import httpx
 
 from adapters.files import remote_fetcher
 from configs import dify_config
-from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
+from libs import session_factory
 from models.model import MessageFile, UploadFile
 from models.tools import ToolFile
 

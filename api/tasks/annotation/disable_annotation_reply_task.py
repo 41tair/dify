@@ -6,10 +6,10 @@ import click
 from celery import shared_task
 from sqlalchemy import exists, select
 
-from core.db.session_factory import session_factory
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from models.dataset import Dataset
 from models.model import App, AppAnnotationSetting, MessageAnnotation
 from repositories.annotation_reply_job_repository import (

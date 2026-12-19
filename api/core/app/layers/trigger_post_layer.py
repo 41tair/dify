@@ -5,7 +5,6 @@ from typing import Any, ClassVar, override
 
 from pydantic import TypeAdapter
 
-from core.db.session_factory import session_factory
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.engine.layer import Layer
 from graphon.engine_events import (
@@ -16,6 +15,7 @@ from graphon.engine_events import (
     GraphRunPausedEvent,
     GraphRunSucceededEvent,
 )
+from libs import session_factory
 from models.enums import WorkflowTriggerStatus
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 

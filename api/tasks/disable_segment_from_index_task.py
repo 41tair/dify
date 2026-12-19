@@ -5,9 +5,9 @@ import click
 from celery import shared_task
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from models.dataset import DocumentSegment
 from models.enums import SegmentStatus
 from repositories.knowledge.segment_query_repository import get_segment_dataset, get_segment_document

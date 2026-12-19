@@ -23,9 +23,9 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.db.session_factory as session_factory_module
 from extensions import ext_redis
 from extensions.ext_storage import storage
+from libs import session_factory as session_factory_module
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.engine import db
 from tests.helpers.unit.config_override import apply_config_overrides

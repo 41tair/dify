@@ -10,8 +10,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy import Engine, delete, func, select
 
-from core.db.session_factory import session_factory
 from enums import DeploymentEdition
+from libs import session_factory
 from models import Tenant
 from models.enums import FeedbackFromSource, FeedbackRating
 from models.model import (

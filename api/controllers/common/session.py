@@ -14,7 +14,7 @@ from typing import Concatenate, overload
 
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 
 
 @overload

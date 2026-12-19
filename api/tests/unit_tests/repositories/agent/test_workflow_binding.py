@@ -10,7 +10,6 @@ from sqlalchemy.sql import ClauseElement
 from typing_extensions import TypedDict
 
 from clients.agent_backend import factory as agent_backend_factory
-from core.db.session_factory import create_session
 from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentSessionScope,
     WorkflowAgentWorkspaceStore,
@@ -18,6 +17,7 @@ from core.workflow.nodes.agent_v2.session_store import (
 )
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowNodeExecutionStatus
+from libs.session_factory import create_session
 from models.agent import (
     Agent,
     AgentConfigRevision,

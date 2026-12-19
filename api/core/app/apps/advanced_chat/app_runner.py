@@ -26,7 +26,6 @@ from core.app.entities.queue_entities import (
     QueueTextChunkEvent,
 )
 from core.app.features.annotation_reply.annotation_reply import AnnotationReplyFeature
-from core.db.session_factory import create_session
 from core.moderation.base import ModerationError
 from core.moderation.input_moderation import InputModeration
 from core.workflow.node_factory import get_default_root_node_id
@@ -45,6 +44,7 @@ from graphon.enums import WorkflowType
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import Variable
+from libs.session_factory import create_session
 from models import Workflow
 from models.model import App, Conversation, Message, MessageAnnotation
 from models.workflow import ConversationVariable

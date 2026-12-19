@@ -20,7 +20,7 @@ def _bind_session_factory(session: Session) -> Generator[None]:
         bind=session.get_bind(),
         expire_on_commit=False,
     )
-    with patch("core.db.session_factory._session_maker", database_session_factory):
+    with patch("libs.session_factory._session_maker", database_session_factory):
         yield
 
 

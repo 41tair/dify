@@ -15,7 +15,6 @@ from kombu.simple import SimpleQueue
 from adapters.external_agents.secret_codec import WorkspaceExternalSecretCodec
 from configs import dify_config
 from context import execution_context
-from core.db import session_factory
 from dify_app import DifyApp
 from extensions import (
     ext_celery,
@@ -37,7 +36,7 @@ from external_agent_worker_app import (
     external_agent_task_services,
     initialize_external_agent_task_runtime,
 )
-from libs import rsa
+from libs import rsa, session_factory
 from machinery.context import RequestContext
 from models.account import Tenant
 from models.base import TypeBase
@@ -298,7 +297,7 @@ from models.external_agent import (
     ExternalAgentContextSlot, ExternalAgentFileLease, ExternalWorkflowBudget,
 )
 from models.external_agent_trace import ExternalAgentDataTombstone
-from core.db.session_factory import get_session_maker
+from libs.session_factory import get_session_maker
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.runtime_contracts import RuntimeScope, InvocationDraft, ExecutionIdentity, WaitPolicy
 from external_agent_worker_app import external_agent_task_services

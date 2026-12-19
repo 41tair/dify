@@ -42,7 +42,7 @@ def file_database(monkeypatch: pytest.MonkeyPatch, sqlite_engine: Engine) -> Ite
         sqlite_engine, tables=[model.metadata.tables[model.__tablename__] for model in (UploadFile, ToolFile)]
     )
     sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-    monkeypatch.setattr("core.db.session_factory._session_maker", sqlite_session_maker)
+    monkeypatch.setattr("libs.session_factory._session_maker", sqlite_session_maker)
 
     upload_file = UploadFile(
         tenant_id=TENANT_ID,

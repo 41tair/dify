@@ -9,8 +9,8 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
 from domain.dify_builder.contract import KnowledgeChoiceDisabledReason
+from libs import session_factory
 from models.knowledge_fs import KnowledgeFSExternalAccessPolicy
 from services.dify_builder.errors import PreflightError
 from services.knowledge_fs.feature_service import get_knowledge_fs_features

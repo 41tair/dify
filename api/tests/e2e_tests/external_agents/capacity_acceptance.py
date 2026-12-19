@@ -234,8 +234,8 @@ def exercise(path: Path, state: dict) -> dict:
     from sqlalchemy.engine import CursorResult
 
     from app_factory import create_app
-    from core.db.session_factory import session_factory
     from extensions.ext_application_services import application_services
+    from libs import session_factory
     from models.external_agent import ExternalAgentCommand, ExternalAgentConnectionRevision
     from services.external_agents.runtime_contracts import RuntimeScope
 

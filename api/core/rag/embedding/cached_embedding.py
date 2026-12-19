@@ -8,14 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.entities.embedding_type import EmbeddingInputType
 from core.model_manager import ModelInstance
 from core.rag.embedding.embedding_base import Embeddings
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
-from libs import helper
+from libs import helper, session_factory
 from models.dataset import Embedding
 
 logger = logging.getLogger(__name__)

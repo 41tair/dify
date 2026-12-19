@@ -3,8 +3,8 @@
 from celery import shared_task
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from extensions.application_services.end_user_connections import build_guest_connection_expiry
+from libs import session_factory
 
 
 @shared_task(queue="retention")

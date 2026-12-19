@@ -9,8 +9,8 @@ from typing import TypedDict
 from celery import shared_task
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from services.knowledge_fs.lifecycle_readiness import get_configured_knowledge_fs_lifecycle_worker_readiness
 from services.knowledge_fs.lifecycle_saga import KnowledgeFSLifecycleSagaRunner

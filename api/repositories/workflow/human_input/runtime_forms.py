@@ -8,7 +8,6 @@ from typing import Any, Protocol, override
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from domain.human_input.delivery import (
     BoundRecipient,
     DeliveryChannelConfig,
@@ -24,6 +23,7 @@ from domain.human_input.delivery import (
 )
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.node import FormDefinition, HumanInputNodeData
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from models.account import Account, TenantAccountJoin

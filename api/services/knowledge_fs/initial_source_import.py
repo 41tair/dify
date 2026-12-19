@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from typing import Literal
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.account import Account
 from models.knowledge_fs import KnowledgeFSControlSpaceState
 from repositories.data_source.credential_repository import SQLAlchemyDatasourceCredentialRepository

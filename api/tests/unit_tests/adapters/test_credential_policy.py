@@ -5,9 +5,9 @@ from pytest_mock import MockerFixture
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.db.session_factory as session_factory_module
 from adapters.credential_policy import check_credential_policy_compliance, is_credential_exists
 from enums.credentials import PluginCredentialType
+from libs import session_factory as session_factory_module
 from models.provider import ProviderCredential, ProviderModelCredential
 from models.tools import BuiltinToolProvider
 

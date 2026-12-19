@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
 from context.file_access import get_current_file_access_scope
-from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
+from libs import session_factory
 from models import ToolFile, UploadFile
 from services.entities.file_access import FileAccessScopeView
 

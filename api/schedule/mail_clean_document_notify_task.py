@@ -7,9 +7,9 @@ from celery import shared_task
 from sqlalchemy import select
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from enums import CloudPlan
 from extensions.ext_mail import mail
+from libs import session_factory
 from libs.email_i18n import EmailType, get_email_i18n_service
 from models import Account, Tenant, TenantAccountJoin
 from models.dataset import Dataset, DatasetAutoDisableLog

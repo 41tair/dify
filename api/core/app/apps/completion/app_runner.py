@@ -13,12 +13,12 @@ from core.app.entities.app_invoke_entities import (
     get_credit_usage_created_by,
 )
 from core.callback_handler.index_tool_callback_handler import DatasetIndexToolCallbackHandler
-from core.db.session_factory import create_session
 from core.model_manager import ModelManager
 from core.moderation.base import ModerationError
 from graphon.file import File
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from graphon.model_runtime.entities.model_entities import ModelType
+from libs.session_factory import create_session
 from models.model import App, Message
 from services.knowledge.retrieval.app_retrieval import retrieve_app_context
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever

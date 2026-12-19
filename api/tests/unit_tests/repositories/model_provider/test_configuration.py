@@ -13,7 +13,6 @@ from sqlalchemy import Engine, event, select, text
 from sqlalchemy.orm import Session
 
 from constants import HIDDEN_VALUE
-from core.db.session_factory import get_session_maker
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -25,6 +24,7 @@ from graphon.model_runtime.entities.provider_entities import (
     ModelCredentialSchema,
     ProviderCredentialSchema,
 )
+from libs.session_factory import get_session_maker
 from models.enums import CredentialSourceType
 from models.provider import (
     LoadBalancingModelConfig,

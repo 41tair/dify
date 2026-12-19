@@ -10,7 +10,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.entities.knowledge_entities import PreviewDetail
 from core.model_manager import ModelInstance
 from core.rag.cleaner.clean_processor import CleanProcessor
@@ -25,7 +24,7 @@ from core.rag.models.document import AttachmentDocument, ChildDocument, Document
 from domain.app.errors import ModerationInvocationError
 from domain.rag_pipeline.processing import Rule
 from extensions.ext_login import load_account
-from libs import helper
+from libs import helper, session_factory
 from models import Account
 from models.dataset import ChildChunk, Dataset, DatasetProcessRule, DocumentSegment
 from models.dataset import Document as DatasetDocument

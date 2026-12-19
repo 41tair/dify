@@ -32,7 +32,6 @@ from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers import execution_context_layer as module
 from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
-from core.db.session_factory import create_session
 from core.helper.code_executor.code_executor import CodeExecutionError
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
@@ -129,6 +128,7 @@ from graphon.runtime.container_state import create_container_run_state
 from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.variables.types import SegmentType
+from libs.session_factory import create_session
 from models import Account, ToolFile, UploadFile, WorkflowRun
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode

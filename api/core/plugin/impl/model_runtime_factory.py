@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from core.db.session_factory import session_factory
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.plugin_service import PluginService
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -16,6 +15,7 @@ from graphon.model_runtime.model_providers.base.text_embedding_model import Text
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
 from graphon.model_runtime.protocols.runtime import ModelRuntime
+from libs import session_factory
 
 if TYPE_CHECKING:
     from core.entities.provider_configuration import ProviderModelBundle

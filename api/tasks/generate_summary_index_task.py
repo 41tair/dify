@@ -7,8 +7,8 @@ import click
 from celery import shared_task
 from sqlalchemy import select, update
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from libs import session_factory
 from models.dataset import Dataset, DocumentSegment
 from models.dataset import Document as DatasetDocument
 from services.knowledge.summaries.adapters import SummaryIndexAdapter

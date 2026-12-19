@@ -14,8 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import tasks.document_indexing_sync_task as task_module
-from core.db import session_factory as session_factory_module
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from libs import session_factory as session_factory_module
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from repositories.knowledge.document_repository import SQLAlchemyDocumentRepository

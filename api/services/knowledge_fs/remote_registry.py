@@ -26,7 +26,7 @@ def create_configured_knowledge_fs_lifecycle_remote() -> KnowledgeFSLifecycleRem
     """Assemble the production adapter lazily in API, worker, and operator processes."""
 
     from configs import dify_config
-    from core.db.session_factory import session_factory
+    from libs import session_factory
     from repositories.sqlalchemy_knowledge_fs_capability_issuance_auditor import (
         SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor,
     )

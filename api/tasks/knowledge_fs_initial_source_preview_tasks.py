@@ -7,7 +7,7 @@ import logging
 from celery import shared_task
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.account import Account, AccountStatus, TenantAccountJoin
 from services.knowledge_fs.initial_source_preview import (
     KnowledgeFSInitialSourcePreviewCanceledError,

@@ -5,9 +5,9 @@ from typing import cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from domain.workflow.agent_node import is_dify_agent_node_data
 from events.app_event import app_published_workflow_was_updated
+from libs import session_factory
 from models.knowledge_fs import AppKnowledgeFSSpaceJoin, KnowledgeFSAppSpaceJoinType
 from models.model import App
 from models.workflow import Workflow

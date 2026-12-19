@@ -67,7 +67,6 @@ def initialize_external_agent_task_runtime(app: DifyApp) -> None:
         return
 
     from context.flask_app_context import init_flask_context
-    from core.db.session_factory import get_session_maker
     from extensions import (
         ext_database,
         ext_key_provider,
@@ -79,6 +78,7 @@ def initialize_external_agent_task_runtime(app: DifyApp) -> None:
         ext_storage,
     )
     from extensions.application_services.external_agents import build_external_agent_task_services
+    from libs.session_factory import get_session_maker
     from services.file_adapters import build_file_service
 
     init_flask_context()

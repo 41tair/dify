@@ -4,9 +4,9 @@ import logging
 
 from celery import Task, shared_task
 
-from core.db.session_factory import get_session_maker
 from extensions.ext_redis import redis_client
 from libs.archive_storage import get_archive_storage, get_export_storage
+from libs.session_factory import get_session_maker
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from services.retention.workflow_run.archive_download_preparation import WorkflowRunArchiveDownloadPreparer
 from services.retention.workflow_run.archive_download_task_cache import WorkflowRunArchiveDownloadTaskCache

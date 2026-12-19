@@ -10,11 +10,11 @@ from redis.exceptions import RedisError
 from sqlalchemy import delete, select
 
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from enums import DeploymentEdition
 from extensions.application_services.data_sources import build_website_stored_sources_for_worker
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, DocumentSegment
 from models.enums import DataSourceType, IndexingStatus

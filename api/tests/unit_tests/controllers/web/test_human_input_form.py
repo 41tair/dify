@@ -54,7 +54,7 @@ def app(application_service_graph: ApplicationServices) -> Flask:
 
 @pytest.fixture
 def database_session(sqlite_session: Session) -> Session:
-    """Return the shared SQLite session bound to core.db.session_factory."""
+    """Return the shared SQLite session bound to libs.session_factory."""
 
     return sqlite_session
 

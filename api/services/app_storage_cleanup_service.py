@@ -11,9 +11,9 @@ from sqlalchemy import and_, delete, exists, or_, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.selectable import Exists
 
-from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
+from libs import session_factory
 from models import Conversation, EndUser, Message, MessageFile, UploadFile
 from models.tools import ToolFile
 from models.workflow import (

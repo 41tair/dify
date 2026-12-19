@@ -27,7 +27,6 @@ import httpx
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.signature import encode_signature
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.helper import ssrf_proxy
 from core.helper.ssrf_proxy import (
     SSRF_DEFAULT_MAX_RETRIES,
@@ -36,6 +35,7 @@ from core.helper.ssrf_proxy import (
     request_error,
 )
 from extensions.ext_storage import storage
+from libs import session_factory
 from services.entities.file_grant_entities import FileContentRecord
 
 _UPLOAD_FILE_PATH_PATTERN = re.compile(

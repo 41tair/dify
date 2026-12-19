@@ -6,11 +6,11 @@ import click
 from celery import shared_task
 from sqlalchemy import select, update
 
-from core.db.session_factory import session_factory
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor
 from core.rag.models.document import Document
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import DocumentSegment
 from models.enums import IndexingStatus, SegmentStatus

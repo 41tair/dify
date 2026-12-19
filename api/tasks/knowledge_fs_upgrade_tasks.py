@@ -6,8 +6,8 @@ import logging
 
 from celery import shared_task
 
-from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
+from libs import session_factory
 from services.dataset_knowledge_fs_upgrade_file_lease import cleanup_deferred_upgrade_files
 from services.dataset_knowledge_fs_upgrade_service import (
     UPGRADE_CHECKPOINT_TIME_LIMIT_SECONDS,

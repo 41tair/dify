@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import delete, event
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.db.session_factory as session_factory_module
+import libs.session_factory as session_factory_module
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.node import FormDefinition, UserActionConfig
 from models.human_input import HumanInputForm

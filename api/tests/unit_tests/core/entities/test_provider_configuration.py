@@ -5,7 +5,6 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 from sqlalchemy.orm import Session
 
-from core.db.session_factory import get_session_maker
 from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_configuration import (
     SystemConfigurationStatus as _provider_configuration_SystemConfigurationStatus,
@@ -21,6 +20,7 @@ from graphon.model_runtime.entities.provider_entities import (
     ProviderEntity,
 )
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from libs.session_factory import get_session_maker
 from models.provider import (
     Provider,
     ProviderCredential,

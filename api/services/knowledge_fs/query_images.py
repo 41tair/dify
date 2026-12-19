@@ -11,8 +11,8 @@ from typing import Literal
 
 from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from core.db.session_factory import session_factory
 from graphon.file import File, FileTransferMethod, FileType
+from libs import session_factory
 from runtime_contracts.file_reference import parse_file_reference
 from services.knowledge_fs.errors import (
     QUERY_IMAGE_MAX_COUNT,

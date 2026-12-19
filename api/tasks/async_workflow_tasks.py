@@ -16,8 +16,8 @@ from typing_extensions import TypedDict
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.app.layers.trigger_post_layer import TriggerPostLayer
-from core.db.session_factory import session_factory
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from models.enums import WorkflowTriggerStatus
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,

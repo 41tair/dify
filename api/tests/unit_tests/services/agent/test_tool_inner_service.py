@@ -10,13 +10,13 @@ import pytest
 from sqlalchemy import Connection, Engine, create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-import core.db.session_factory as session_factory_module
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from enums.tool import ToolProviderType
 from extensions.application_services.agent import build_agent_tool_inner_service
 from graphon.file import File, FileTransferMethod, FileType
+from libs import session_factory as session_factory_module
 from models import ToolFile
 from models.model import App, AppMode
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository

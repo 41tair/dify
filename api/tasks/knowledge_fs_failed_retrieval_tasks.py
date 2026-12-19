@@ -9,7 +9,7 @@ from typing import Literal
 from celery import shared_task
 from pydantic import ValidationError
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from services.knowledge_fs.app_admission_service import KnowledgeFSAppAdmissionError
 from services.knowledge_fs.app_execution_capability import KnowledgeResourceRef
 from services.knowledge_fs.product_dto import KnowledgeFSWorkflowFailedRetrievalCapturePayload

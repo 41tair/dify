@@ -176,6 +176,27 @@ forbidden_modules =
     repositories.api_based_extension_repository
 allow_indirect_imports = True
 
+[importlinter:contract:shared-session-factory]
+name = SQLAlchemy session creation stays independent of Flask and application wiring
+type = forbidden
+source_modules =
+    libs.session_factory
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    domain
+    extensions
+    flask
+    flask_sqlalchemy
+    models
+    repositories
+    services
+    tasks
+    werkzeug
+
 [importlinter:contract:backend-layers]
 name = Backend transport and application modules depend only toward shared libraries
 type = layers
@@ -2969,7 +2990,7 @@ source_modules =
 forbidden_modules =
     controllers.common.session
     controllers.console.app.wraps
-    core.db
+    libs.session_factory
     extensions.ext_database
     libs.login
     models
@@ -3022,7 +3043,7 @@ forbidden_modules =
     celery
     configs
     controllers
-    core.db
+    libs.session_factory
     core.plugin
     core.tools
     extensions
@@ -3050,7 +3071,7 @@ source_modules =
     adapters.files.signature
 forbidden_modules =
     controllers
-    core.db
+    libs.session_factory
     extensions.application_services
     extensions.ext_application_services
     extensions.ext_database
@@ -3089,7 +3110,7 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
-    core.db
+    libs.session_factory
     core.plugin
     factories
     services.agent.llm_runtime_gateway
@@ -3124,7 +3145,7 @@ forbidden_modules =
     repositories
     sqlalchemy
     werkzeug
-    core.db
+    libs.session_factory
     core.tools.tool_engine
     core.tools.tool_manager
     core.tools.utils.message_transformer
@@ -3173,7 +3194,7 @@ source_modules =
 forbidden_modules =
     configs
     controllers.common.session
-    core.db
+    libs.session_factory
     domain
     extensions.ext_database
     models
@@ -3261,7 +3282,7 @@ source_modules =
 forbidden_modules =
     configs
     controllers.common.session
-    core.db
+    libs.session_factory
     extensions.ext_database
     extensions.ext_storage
     models
@@ -3952,7 +3973,7 @@ forbidden_modules =
     celery
     configs
     controllers
-    core.db
+    libs.session_factory
     core.helper
     core.plugin.impl
     core.tools.utils
@@ -3983,7 +4004,7 @@ forbidden_modules =
     adapters
     celery
     configs
-    core.db
+    libs.session_factory
     core.helper
     core.plugin.impl
     extensions.ext_database
@@ -4082,7 +4103,7 @@ source_modules =
 forbidden_modules =
     configs
     controllers.common.session
-    core.db
+    libs.session_factory
     extensions.ext_database
     models
     repositories
@@ -4138,7 +4159,7 @@ source_modules =
     services.workflow.agent_package_import
 forbidden_modules =
     controllers
-    core.db.session_factory
+    libs.session_factory
     services.agent.workflow_node_validation
     extensions.ext_storage
     flask
@@ -4269,7 +4290,7 @@ forbidden_modules =
     configs
     tasks
     controllers
-    core.db.session_factory
+    libs.session_factory
     extensions
     flask
     models.agent
@@ -4484,7 +4505,7 @@ source_modules =
 forbidden_modules =
     celery
     controllers
-    core.db
+    libs.session_factory
     extensions
     flask
     models
@@ -4532,7 +4553,7 @@ forbidden_modules =
     clients
     configs
     controllers
-    core.db
+    libs.session_factory
     extensions
     flask
     models.enums
@@ -4807,7 +4828,7 @@ forbidden_modules =
     adapters
     core.app.apps
     core.app.features
-    core.db
+    libs.session_factory
     core.workflow
     models
     adapters.app.generation
@@ -4877,7 +4898,7 @@ source_modules =
 forbidden_modules =
     configs
     controllers
-    core.db
+    libs.session_factory
     extensions
     flask
     libs.helper
@@ -4930,7 +4951,7 @@ source_modules =
     controllers.mcp.oauth
     controllers.well_known
 forbidden_modules =
-    core.db
+    libs.session_factory
     extensions.ext_database
     models
     repositories
@@ -5041,7 +5062,7 @@ source_modules =
     controllers.openapi.workspaces
 forbidden_modules =
     controllers.common.session
-    core.db
+    libs.session_factory
     extensions.ext_database
     models
     repositories
@@ -5689,7 +5710,7 @@ source_modules =
 forbidden_modules =
     controllers.common.session
     controllers.console.app.wraps
-    core.db
+    libs.session_factory
     extensions.ext_database
     libs.login
     models
@@ -6585,7 +6606,7 @@ forbidden_modules =
     adapters
     configs
     controllers
-    core.db
+    libs.session_factory
     core.helper
     core.plugin.impl
     core.tools.tool_manager
@@ -6607,7 +6628,7 @@ source_modules =
 forbidden_modules =
     adapters
     controllers.openapi.auth.context
-    core.db
+    libs.session_factory
     core.tools.tool_manager
     extensions.ext_database
     models
@@ -6628,7 +6649,7 @@ forbidden_modules =
     adapters
     configs
     controllers
-    core.db
+    libs.session_factory
     core.helper
     core.plugin.impl
     core.tools.tool_manager
@@ -6648,7 +6669,7 @@ source_modules =
     controllers.openapi.api_tool_providers
 forbidden_modules =
     adapters
-    core.db
+    libs.session_factory
     extensions.ext_database
     models
     repositories
@@ -6919,7 +6940,7 @@ forbidden_modules =
     clients
     controllers.common.session
     controllers.openapi.auth.context
-    core.db.session_factory
+    libs.session_factory
     extensions.ext_database
     models.tools
     repositories
@@ -7073,7 +7094,7 @@ forbidden_modules =
     configs
     controllers.common.session
     controllers.console.app.wraps
-    core.db
+    libs.session_factory
     core.workflow.workflow_entry
     extensions.ext_database
     extensions.ext_redis
@@ -7096,7 +7117,7 @@ source_modules =
     adapters.app.generation
     adapters.app.instructions
 forbidden_modules =
-    core.db
+    libs.session_factory
     extensions.ext_database
     services.workflow_service
 allow_indirect_imports = True

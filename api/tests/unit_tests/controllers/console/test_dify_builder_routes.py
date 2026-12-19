@@ -24,7 +24,6 @@ from sqlalchemy.orm import scoped_session, sessionmaker
 from werkzeug.exceptions import Forbidden, HTTPException
 
 import controllers.console.dify_builder as mod
-import core.db.session_factory as session_factory_module
 from adapters import dify_builder as request_guard
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.rbac import RBACPermission
@@ -49,6 +48,7 @@ from extensions.application_services import dify_builder as wiring
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_application_services import init_app as init_application_services
 from extensions.ext_login import login_manager
+from libs import session_factory as session_factory_module
 from libs.passport import PassportService
 from libs.token import _real_cookie_name, generate_csrf_token
 from machinery.context import RequestContext

@@ -5,9 +5,9 @@ import logging
 from celery import shared_task
 from sqlalchemy.exc import SQLAlchemyError
 
-from core.db.session_factory import session_factory
 from domain.human_input_v2.values import TenantId
 from extensions.application_services.human_input_delivery import build_card_service
+from libs import session_factory
 from services.human_input_v2.im_card_service import IMCardUpdateRetryableError
 from services.human_input_v2.im_credential_codec import IMCredentialError
 

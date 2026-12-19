@@ -12,10 +12,10 @@ from typing import Any
 from celery import shared_task
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from libs import session_factory
 from models import WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.entities.workflow_execution import WorkflowExecution, serialize_connection_context

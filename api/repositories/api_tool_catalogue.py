@@ -13,7 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.tools import ApiToolProvider
 from services.tools.api_bundle import ApiToolBundle
 

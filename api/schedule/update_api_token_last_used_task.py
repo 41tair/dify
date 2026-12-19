@@ -18,8 +18,8 @@ from sqlalchemy import update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db.session_factory import session_factory
 from extensions.ext_redis import RedisClientWrapper, redis_client
+from libs import session_factory
 from models.model import ApiToken
 from services.api_token_service import ACTIVE_TOKEN_KEY_PREFIX
 

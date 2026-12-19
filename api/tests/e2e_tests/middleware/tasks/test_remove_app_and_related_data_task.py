@@ -4,10 +4,10 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy import delete, func, select
 
-from core.db.session_factory import session_factory
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from graphon.variables.segments import StringSegment
+from libs import session_factory
 from models import Tenant
 from models.model import App, UploadFile
 from models.workflow import WorkflowDraftVariable, WorkflowDraftVariableFile

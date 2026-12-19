@@ -9,9 +9,9 @@ from celery import shared_task
 from sqlalchemy import or_, select
 
 from core.credit_usage import CreditUsageCreatedBy
-from core.db.session_factory import session_factory
 from core.model_context import with_credit_usage_created_by
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from libs import session_factory
 from models.dataset import Dataset, DocumentSegment, DocumentSegmentSummary
 from models.dataset import Document as DatasetDocument
 from models.enums import SummaryStatus

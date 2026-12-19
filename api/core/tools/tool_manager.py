@@ -19,7 +19,6 @@ from adapters.tools.runtime_parameters import convert_tool_parameters
 from adapters.tools.workflow_runtime import load_workflow_tool, workflow_tool_icon
 from adapters.tools.workflow_tool import WorkflowTool
 from configs import dify_config
-from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin_daemon import CredentialType
@@ -37,6 +36,7 @@ from core.tools.utils.uuid_utils import is_valid_uuid
 from enums.tool import ApiProviderAuthType, ToolProviderType
 from extensions.ext_database import db
 from graphon.runtime import VariablePool
+from libs import session_factory
 from libs.plugin_errors import PluginDaemonNotFoundError, PluginNotFoundError
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider

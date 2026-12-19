@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.oauth import OAuthHandler
 from configs import dify_config
-from core.db.session_factory import get_session_maker
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from extensions.ext_redis import RedisClientWrapper, redis_client
+from libs.session_factory import get_session_maker
 from repositories.credentials.builtin_tools import BuiltinCredentialRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.credentials.tool_oauth import ToolOAuthClientRepository

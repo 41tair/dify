@@ -7,8 +7,8 @@ from pydantic import ValidationError
 
 from clients.plugin.auth import PluginCredentialAuthClient
 from context.connection_execution import ConnectionExecutionContext, WorkspaceConnectionScope
-from core.db.session_factory import get_session_maker
 from extensions.application_services.connection_store import build_connection_store
+from libs.session_factory import get_session_maker
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from repositories.end_user_connection_repository import EndUserConnectionRepository

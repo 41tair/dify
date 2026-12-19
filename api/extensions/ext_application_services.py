@@ -19,7 +19,6 @@ from adapters.trigger.client import PluginTriggerClient
 from adapters.webapp.parameters import app_parameter_limits
 from clients.mcp.provider import MCPProviderEntity
 from configs import dify_config
-from core.db.session_factory import get_session_maker
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition
@@ -166,6 +165,7 @@ from extensions.ext_storage import storage
 from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
+from libs.session_factory import get_session_maker
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
 from repositories.account_integration_repository import SQLAlchemyAccountIntegrationRepository

@@ -5,8 +5,8 @@ import click
 from sqlalchemy import CursorResult, Row, func, select, update
 
 from constants.languages import languages
-from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
+from libs import session_factory
 from libs.helper import email as email_validate
 from libs.password import password_pattern, valid_password
 from models.account import Account

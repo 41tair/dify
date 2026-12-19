@@ -16,9 +16,9 @@ from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
 )
-from core.db.session_factory import session_factory
 from enums.app import AppMode
 from extensions.ext_redis import redis_client
+from libs import session_factory
 from repositories.conversation.naming import can_name_conversation, save_initial_name
 from repositories.conversation_access import ConversationAccessDeniedError
 from runtime_contracts.generation import InvokeFrom

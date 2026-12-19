@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from clients.agent_backend.factory import allocate_execution_binding
 from core.agent.workspace import AgentWorkspaceNotFoundError, WorkspaceOwnerScope
-from core.db.session_factory import session_factory
+from libs import session_factory
 from models.agent import (
     AgentConfigDraft,
     AgentConfigDraftType,

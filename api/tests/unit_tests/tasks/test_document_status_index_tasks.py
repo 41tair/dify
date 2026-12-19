@@ -14,8 +14,8 @@ from celery.exceptions import Retry
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.db import session_factory as session_factory_module
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from libs import session_factory as session_factory_module
 from models.dataset import Dataset, Document, DocumentSegment
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus
 from services.knowledge.indexing.locks import (

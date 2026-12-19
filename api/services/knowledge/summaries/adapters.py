@@ -12,7 +12,6 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from configs import dify_config
 from core.credit_usage import CreditUsageCreatedBy
-from core.db.session_factory import session_factory
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelManager
 from core.rag.datasource.vdb.vector_factory import Vector
@@ -23,7 +22,7 @@ from core.rag.models.document import Document
 from domain.app.errors import ModerationInvocationError
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.model_entities import ModelType
-from libs import helper
+from libs import helper, session_factory
 from libs.datetime_utils import naive_utc_now
 from models.dataset import Dataset, DocumentSegment, DocumentSegmentSummary
 from models.dataset import Document as DatasetDocument

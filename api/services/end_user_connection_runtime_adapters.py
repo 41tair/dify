@@ -8,7 +8,6 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.oauth import OAuthHandler
 from constants.end_user_connections import ConnectionCredentialType
 from core.app.entities.app_invoke_entities import DifyRunContext
-from core.db import session_factory
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom
@@ -17,6 +16,7 @@ from enums.credentials import CredentialType
 from extensions.application_services.connection_store import build_connection_store
 from graphon.nodes.tool.exc import ToolNodeError, ToolRuntimeResolutionError
 from graphon.runtime import VariablePool
+from libs import session_factory
 from models.provider_ids import ToolProviderID
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway, validate_provider_authentication

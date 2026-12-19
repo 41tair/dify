@@ -16,7 +16,6 @@ from core.app.entities.app_invoke_entities import (
     build_dify_run_context,
 )
 from core.credit_usage import CreditUsageAppType
-from core.db.session_factory import create_session
 from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, get_default_root_node_id
 from core.workflow.nodes.knowledge_index.protocols import SUMMARY_INDEX_SERVICE_CONTEXT_KEY, SummaryIndexServiceProtocol
 from core.workflow.system_variables import build_bootstrap_variables, build_system_variables
@@ -28,6 +27,7 @@ from graphon.graph import Graph
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variable_loader import VariableLoader
 from graphon.variables.variables import RAGPipelineVariable, RAGPipelineVariableInput
+from libs.session_factory import create_session
 from models.dataset import Dataset, Pipeline
 from models.model import EndUser
 from models.workflow import Workflow

@@ -2390,7 +2390,7 @@ class TestEasyUiMessageEndFilesCases:
             """Bind sessions opened by the pipeline to the per-test SQLite engine."""
 
             sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-            monkeypatch.setattr("core.db.session_factory._session_maker", sqlite_session_maker)
+            monkeypatch.setattr("libs.session_factory._session_maker", sqlite_session_maker)
 
         @pytest.fixture
         def pipeline(

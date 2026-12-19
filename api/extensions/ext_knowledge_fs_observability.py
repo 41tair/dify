@@ -6,7 +6,7 @@ import logging
 
 from flask import Flask
 
-from core.db.session_factory import session_factory
+from libs import session_factory
 from repositories.sqlalchemy_knowledge_fs_control_space_state_metrics import (
     SQLAlchemyKnowledgeFSControlSpaceStateCountReader,
 )
