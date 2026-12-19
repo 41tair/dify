@@ -5,7 +5,7 @@ from flask_restx import Resource
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.plugin.response import PluginResponse, plugin_stream
-from controllers.inner_api.plugin.wraps import get_user_tenant, plugin_data
+from controllers.inner_api.plugin.wraps import plugin_callback, plugin_data
 from controllers.inner_api.wraps import plugin_inner_api_only
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import (
@@ -80,10 +80,7 @@ def _model_invocation_error_response(error: Exception) -> dict[str, object]:
 
 @inner_api_ns.route("/invoke/llm")
 class PluginInvokeLLMApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeLLM)
+    @plugin_callback(RequestInvokeLLM)
     @inner_api_ns.doc("plugin_invoke_llm")
     @inner_api_ns.doc(description="Invoke LLM models through plugin interface")
     @inner_api_ns.doc(
@@ -99,10 +96,7 @@ class PluginInvokeLLMApi(Resource):
 
 @inner_api_ns.route("/invoke/llm/structured-output")
 class PluginInvokeLLMWithStructuredOutputApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeLLMWithStructuredOutput)
+    @plugin_callback(RequestInvokeLLMWithStructuredOutput)
     @inner_api_ns.doc("plugin_invoke_llm_structured")
     @inner_api_ns.doc(description="Invoke LLM models with structured output through plugin interface")
     @inner_api_ns.doc(
@@ -120,10 +114,7 @@ class PluginInvokeLLMWithStructuredOutputApi(Resource):
 
 @inner_api_ns.route("/invoke/text-embedding")
 class PluginInvokeTextEmbeddingApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeTextEmbedding)
+    @plugin_callback(RequestInvokeTextEmbedding)
     @inner_api_ns.doc("plugin_invoke_text_embedding")
     @inner_api_ns.doc(description="Invoke text embedding models through plugin interface")
     @inner_api_ns.doc(
@@ -150,10 +141,7 @@ class PluginInvokeTextEmbeddingApi(Resource):
 
 @inner_api_ns.route("/invoke/multimodal-embedding")
 class PluginInvokeMultimodalEmbeddingApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeMultimodalEmbedding)
+    @plugin_callback(RequestInvokeMultimodalEmbedding)
     @inner_api_ns.doc("plugin_invoke_multimodal_embedding")
     @inner_api_ns.doc(description="Invoke multimodal embedding models through Dify model management")
     @inner_api_ns.doc(
@@ -180,10 +168,7 @@ class PluginInvokeMultimodalEmbeddingApi(Resource):
 
 @inner_api_ns.route("/invoke/rerank")
 class PluginInvokeRerankApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeRerank)
+    @plugin_callback(RequestInvokeRerank)
     @inner_api_ns.doc("plugin_invoke_rerank")
     @inner_api_ns.doc(description="Invoke rerank models through plugin interface")
     @inner_api_ns.doc(
@@ -206,10 +191,7 @@ class PluginInvokeRerankApi(Resource):
 
 @inner_api_ns.route("/invoke/model-catalog")
 class PluginModelCatalogApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestListModels)
+    @plugin_callback(RequestListModels)
     @inner_api_ns.doc("plugin_model_catalog")
     @inner_api_ns.doc(description="List tenant-active models managed by Dify")
     @inner_api_ns.doc(
@@ -238,10 +220,7 @@ class PluginModelCatalogApi(Resource):
 class PluginInvokeDatasourceApi(Resource):
     """Invoke an installed datasource with credentials resolved inside Dify."""
 
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeDatasource)
+    @plugin_callback(RequestInvokeDatasource)
     @inner_api_ns.doc("plugin_invoke_datasource")
     @inner_api_ns.doc(description="Invoke datasource plugins through Dify credential management")
     @inner_api_ns.doc(
@@ -267,10 +246,7 @@ class PluginInvokeDatasourceApi(Resource):
 
 @inner_api_ns.route("/invoke/tts")
 class PluginInvokeTTSApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeTTS)
+    @plugin_callback(RequestInvokeTTS)
     @inner_api_ns.doc("plugin_invoke_tts")
     @inner_api_ns.doc(description="Invoke text-to-speech models through plugin interface")
     @inner_api_ns.doc(
@@ -286,10 +262,7 @@ class PluginInvokeTTSApi(Resource):
 
 @inner_api_ns.route("/invoke/speech2text")
 class PluginInvokeSpeech2TextApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeSpeech2Text)
+    @plugin_callback(RequestInvokeSpeech2Text)
     @inner_api_ns.doc("plugin_invoke_speech2text")
     @inner_api_ns.doc(description="Invoke speech-to-text models through plugin interface")
     @inner_api_ns.doc(
@@ -312,10 +285,7 @@ class PluginInvokeSpeech2TextApi(Resource):
 
 @inner_api_ns.route("/invoke/moderation")
 class PluginInvokeModerationApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeModeration)
+    @plugin_callback(RequestInvokeModeration)
     @inner_api_ns.doc("plugin_invoke_moderation")
     @inner_api_ns.doc(description="Invoke moderation models through plugin interface")
     @inner_api_ns.doc(
@@ -338,10 +308,7 @@ class PluginInvokeModerationApi(Resource):
 
 @inner_api_ns.route("/invoke/tool")
 class PluginInvokeToolApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeTool)
+    @plugin_callback(RequestInvokeTool)
     @inner_api_ns.doc("plugin_invoke_tool")
     @inner_api_ns.doc(description="Invoke tools through plugin interface")
     @inner_api_ns.doc(
@@ -367,10 +334,7 @@ class PluginInvokeToolApi(Resource):
 
 @inner_api_ns.route("/invoke/parameter-extractor")
 class PluginInvokeParameterExtractorNodeApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeParameterExtractorNode)
+    @plugin_callback(RequestInvokeParameterExtractorNode)
     @inner_api_ns.doc("plugin_invoke_parameter_extractor")
     @inner_api_ns.doc(description="Invoke parameter extractor node through plugin interface")
     @inner_api_ns.doc(
@@ -400,10 +364,7 @@ class PluginInvokeParameterExtractorNodeApi(Resource):
 
 @inner_api_ns.route("/invoke/question-classifier")
 class PluginInvokeQuestionClassifierNodeApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeQuestionClassifierNode)
+    @plugin_callback(RequestInvokeQuestionClassifierNode)
     @inner_api_ns.doc("plugin_invoke_question_classifier")
     @inner_api_ns.doc(description="Invoke question classifier node through plugin interface")
     @inner_api_ns.doc(
@@ -433,10 +394,7 @@ class PluginInvokeQuestionClassifierNodeApi(Resource):
 
 @inner_api_ns.route("/invoke/app")
 class PluginInvokeAppApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeApp)
+    @plugin_callback(RequestInvokeApp)
     @inner_api_ns.doc("plugin_invoke_app")
     @inner_api_ns.doc(description="Invoke application through plugin interface")
     @inner_api_ns.doc(
@@ -463,10 +421,7 @@ class PluginInvokeAppApi(Resource):
 
 @inner_api_ns.route("/invoke/encrypt")
 class PluginInvokeEncryptApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeEncrypt)
+    @plugin_callback(RequestInvokeEncrypt)
     @inner_api_ns.doc("plugin_invoke_encrypt")
     @inner_api_ns.doc(description="Encrypt or decrypt data through plugin interface")
     @inner_api_ns.doc(
@@ -488,10 +443,7 @@ class PluginInvokeEncryptApi(Resource):
 
 @inner_api_ns.route("/invoke/summary")
 class PluginInvokeSummaryApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestInvokeSummary)
+    @plugin_callback(RequestInvokeSummary)
     @inner_api_ns.doc("plugin_invoke_summary")
     @inner_api_ns.doc(description="Invoke summary functionality through plugin interface")
     @inner_api_ns.doc(
@@ -518,10 +470,7 @@ class PluginInvokeSummaryApi(Resource):
 
 @inner_api_ns.route("/upload/file/request")
 class PluginUploadFileRequestApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestRequestUploadFile)
+    @plugin_callback(RequestRequestUploadFile)
     @inner_api_ns.doc("plugin_upload_file_request")
     @inner_api_ns.doc(description="Request signed URL for file upload through plugin interface")
     @inner_api_ns.doc(
@@ -538,8 +487,8 @@ class PluginUploadFileRequestApi(Resource):
 
 @inner_api_ns.route("/download/file/request")
 class PluginDownloadFileRequestApi(Resource):
-    @setup_required
     @plugin_inner_api_only
+    @setup_required
     @plugin_data(payload_type=RequestRequestDownloadFile)
     @inner_api_ns.doc("plugin_download_file_request")
     @inner_api_ns.doc(description="Request signed URL for file download through plugin interface")
@@ -571,10 +520,7 @@ class PluginDownloadFileRequestApi(Resource):
 
 @inner_api_ns.route("/fetch/app/info")
 class PluginFetchAppInfoApi(Resource):
-    @get_user_tenant
-    @setup_required
-    @plugin_inner_api_only
-    @plugin_data(payload_type=RequestFetchAppInfo)
+    @plugin_callback(RequestFetchAppInfo)
     @inner_api_ns.doc("plugin_fetch_app_info")
     @inner_api_ns.doc(description="Fetch application information through plugin interface")
     @inner_api_ns.doc(

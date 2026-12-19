@@ -34,8 +34,6 @@ def test_uuid_prefers_primary_key_and_falls_back_in_current_tenant(
     assert created.tenant_id == "tenant-3"
     assert created.session_id == key
     assert users.resolve_id("tenant-3", key) == created.id
-    assert users.find_signed_user(key) == users.resolve("tenant-1", key)
-    assert users.find_signed_user("session-1") is None
 
 
 def test_anonymous_session_is_shared(users: PluginEndUserRepository) -> None:

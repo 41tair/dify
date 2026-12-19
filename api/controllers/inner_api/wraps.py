@@ -1,14 +1,10 @@
-from base64 import b64encode
 from collections.abc import Callable
 from functools import wraps
-from hashlib import sha1
-from hmac import new as hmac_new
 from typing import Concatenate
 
 from flask import abort, request
 
 from configs import dify_config
-from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
 from machinery.logging_context import get_request_id, get_trace_id
@@ -40,42 +36,6 @@ def inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
 
 def enterprise_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     return inner_api_only(view)
-
-
-def enterprise_inner_api_user_auth[**P, R](view: Callable[P, R]) -> Callable[P, R]:
-    """Inject a snapshot or None for verified HMACs. Leave kwargs untouched for all other callers."""
-
-    @wraps(view)
-    def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-        if not dify_config.INNER_API:
-            return view(*args, **kwargs)
-
-        authorization = request.headers.get("Authorization")
-        if not authorization:
-            return view(*args, **kwargs)
-
-        parts = authorization.split(":")
-        if len(parts) != 2:
-            return view(*args, **kwargs)
-
-        user_id, token = parts
-        if " " in user_id:
-            user_id = user_id.split(" ")[1]
-
-        inner_api_key = request.headers.get("X-Inner-Api-Key", "")
-
-        data_to_sign = f"DIFY {user_id}"
-
-        signature = hmac_new(inner_api_key.encode("utf-8"), data_to_sign.encode("utf-8"), sha1)
-        signature_base64 = b64encode(signature.digest()).decode("utf-8")
-
-        if signature_base64 != token:
-            return view(*args, **kwargs)
-
-        kwargs["user"] = application_services().inner_admission.signed_user(user_id)
-        return view(*args, **kwargs)
-
-    return decorated
 
 
 def plugin_inner_api_only[**P, R](view: Callable[P, R]) -> Callable[P, R]:

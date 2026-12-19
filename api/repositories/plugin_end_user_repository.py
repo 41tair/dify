@@ -76,12 +76,6 @@ class PluginEndUserRepository:
             updated_at=user.updated_at,
         )
 
-    def find_signed_user(self, user_id: str) -> InnerEndUser | None:
-        """The signed global primary key is the only scope supplied by enterprise HMAC."""
-        with self._sessions() as session:
-            user = session.get(EndUser, user_id)
-            return self._identity(user) if user is not None else None
-
     def resolve(self, tenant_id: str, user_id: str | None) -> InnerEndUser:
         """Return the tenant-bound identity after commit, translating failures only after rollback."""
         try:

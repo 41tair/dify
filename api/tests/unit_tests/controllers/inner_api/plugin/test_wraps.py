@@ -117,38 +117,73 @@ class TestGetUserTenant:
                 view()
         assert sqlite_session.scalar(select(EndUser)) is None
 
-    def test_real_callback_resolves_before_key_and_command_validation(
+    def test_real_callback_rejects_before_provisioning(
         self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
     ) -> None:
+        """A missing key, malformed body or invalid command cannot write an identity or emit login."""
         config_overrides(
             DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="secret"
         )
         sqlite_session.add(make_tenant())
         sqlite_session.commit()
         payload = {"tenant_id": "tenant-1", "user_id": "external"}
-        with app.test_request_context(method="POST", json=payload), pytest.raises(NotFound):
-            PluginFetchAppInfoApi(api).dispatch_request()
-        assert sqlite_session.scalar(select(EndUser.session_id)) == "external"
-        with (
-            app.test_request_context(method="POST", json=payload, headers={"X-Inner-Api-Key": "secret"}),
-            pytest.raises(ValueError, match="invalid payload"),
-        ):
-            PluginFetchAppInfoApi(api).dispatch_request()
+
+        def fail_login(_sender: object, user: object) -> None:
+            pytest.fail("rejected command logged in a user")
+
+        with user_logged_in.connected_to(fail_login, sender=app):
+            with app.test_request_context(method="POST", json={**payload, "app_id": "app"}), pytest.raises(NotFound):
+                PluginFetchAppInfoApi(api).dispatch_request()
+            with (
+                app.test_request_context(method="POST", data="invalid", content_type="application/json"),
+                pytest.raises(NotFound),
+            ):
+                PluginFetchAppInfoApi(api).dispatch_request()
+            with (
+                app.test_request_context(method="POST", json=payload, headers={"X-Inner-Api-Key": "secret"}),
+                pytest.raises(ValueError, match="invalid payload"),
+            ):
+                PluginFetchAppInfoApi(api).dispatch_request()
+        assert sqlite_session.scalar(select(EndUser)) is None
 
     def test_setup_order_for_callback_and_download(
         self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
     ) -> None:
-        """Callback identity precedes setup, while file downloads start with setup and never provision a user."""
-        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="")
+        """Neither endpoint reveals setup to unauthenticated callers or provisions before setup."""
+        config_overrides(
+            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+            INIT_PASSWORD="",
+            PLUGIN_DAEMON_KEY="enabled",
+            INNER_API_KEY_FOR_PLUGIN="secret",
+        )
         sqlite_session.add(make_tenant())
         sqlite_session.commit()
         _is_setup_completed.reset_success()
-        payload = {"tenant_id": "tenant-1", "user_id": "identity-before-setup"}
-        with app.test_request_context(method="POST", json=payload), pytest.raises(NotSetupError):
-            PluginFetchAppInfoApi(api).dispatch_request()
-        with app.test_request_context(method="POST", json={}), pytest.raises(NotSetupError):
-            PluginDownloadFileRequestApi(api).dispatch_request()
-        assert sqlite_session.scalars(select(EndUser.session_id)).all() == ["identity-before-setup"]
+        payload = {"tenant_id": "tenant-1", "user_id": "external", "app_id": "app"}
+        for resource in (PluginFetchAppInfoApi, PluginDownloadFileRequestApi):
+            with app.test_request_context(method="POST", json=payload), pytest.raises(NotFound):
+                resource(api).dispatch_request()
+            with (
+                app.test_request_context(method="POST", json=payload, headers={"X-Inner-Api-Key": "secret"}),
+                pytest.raises(NotSetupError),
+            ):
+                resource(api).dispatch_request()
+        assert sqlite_session.scalar(select(EndUser)) is None
+
+    def test_valid_command_logs_in_before_handler(
+        self, app: Flask, sqlite_session: Session, config_overrides: Callable[..., None]
+    ) -> None:
+        """Authenticated commands still reach the handler with a committed identity."""
+        config_overrides(
+            DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="secret"
+        )
+        sqlite_session.add(make_tenant())
+        sqlite_session.commit()
+        payload = {"tenant_id": "tenant-1", "user_id": "external", "app_id": "missing"}
+        with app.test_request_context(method="POST", json=payload, headers={"X-Inner-Api-Key": "secret"}):
+            with pytest.raises(ValueError, match="app not found"):
+                PluginFetchAppInfoApi(api).dispatch_request()
+            assert current_user.id == sqlite_session.scalar(select(EndUser.id).where(EndUser.session_id == "external"))
 
 
 class PluginTestPayload(BaseModel):
