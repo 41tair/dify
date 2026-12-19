@@ -329,6 +329,7 @@ def test_import_refuses_a_graph_with_errors_and_hints_the_check(
     [
         pytest.param(_dsl("chat"), id="not-a-graph-mode"),
         pytest.param("app: [", id="unparseable"),
+        pytest.param("app: {mode: []}", id="non-scalar-mode"),
         pytest.param(_dsl("future-mode", _ANSWER), id="unknown-mode"),
     ],
 )
@@ -393,7 +394,7 @@ def test_check_answers_404_for_an_app_outside_the_workspace(app: Flask, sqlite_s
         _check(app, DslCheckPayload(yaml_content=_dsl("workflow", _START), app_id="app-1"))
 
 
-@pytest.mark.parametrize("yaml_content", [_dsl("chat"), _dsl("future-mode"), "app: [", "- a list"])
+@pytest.mark.parametrize("yaml_content", [_dsl("chat"), _dsl("future-mode"), "app: [", "- a list", "app: {mode: []}"])
 @pytest.mark.usefixtures("app_query_services", "credentials")
 def test_check_refuses_dsls_it_cannot_read(app: Flask, yaml_content: str) -> None:
     with pytest.raises(BadRequest):
@@ -526,7 +527,9 @@ def test_import_refuses_malformed_graphs(
     assert {d.type for d in exc_info.value.details or []} == {IssueCode.GRAPH_INVALID}
 
 
-@pytest.mark.parametrize("environment_variables", [5, "KEY", [5], [None]])
+@pytest.mark.parametrize(
+    "environment_variables", [5, "KEY", [5], [None], {}, 0, [{"name": "API_KEY", "value_type": "secret", "value": []}]]
+)
 @pytest.mark.usefixtures("app_query_services", "credentials")
 def test_check_refuses_malformed_environment_variables(app: Flask, environment_variables: object) -> None:
     yaml_content = yaml.safe_dump(

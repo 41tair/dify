@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import yaml
+from pydantic import ValidationError
 
 from constants import HIDDEN_VALUE
 from enums.app import GRAPH_MODES, AppMode
@@ -94,29 +95,38 @@ def _graph(workflow: Mapping[str, Any]) -> Mapping[str, Any]:
 def _graph_mode(data: Mapping[str, Any], target: DslImportTarget | None) -> AppMode:
     """The mode the graph must fit: the overwritten app's, else the DSL's own."""
     mode = target.mode if target is not None else _section(data, "app").get("mode")
-    if mode not in GRAPH_MODES:
+    if not isinstance(mode, str) or mode not in GRAPH_MODES:
         raise DslNotCheckableError("Only workflow or advanced-chat DSLs can be checked")
     return AppMode(mode)
 
 
 def _environment(workflow: Mapping[str, Any]) -> dict[str, VariableBase]:
-    items = workflow.get("environment_variables") or []
+    items = workflow.get("environment_variables")
+    if items is None:
+        return {}
     if not isinstance(items, list) or not all(isinstance(item, Mapping) for item in items):
         raise DslNotCheckableError("workflow.environment_variables must be a list of mappings")
     try:
         variables = [variable_factory.build_environment_variable_from_mapping(item) for item in items]
+    except ValidationError as error:
+        raise DslNotCheckableError("Invalid workflow.environment_variables entry") from error
     except VariableError as error:
         raise DslNotCheckableError(str(error)) from error
     return {variable.name: variable for variable in variables}
 
 
 def _keep_stored_secrets(workflow: Mapping[str, Any], stored: frozenset[str]) -> None:
-    for variable in workflow.get("environment_variables") or []:
+    """Restore only well-formed secret references. Leave malformed input for the importer to reject."""
+    items = workflow.get("environment_variables")
+    if not isinstance(items, list):
+        return
+    for variable in items:
         if (
             isinstance(variable, dict)
             and variable.get("value_type") == SegmentType.SECRET
             and variable.get("value") == ""
-            and variable.get("id") in stored
+            and isinstance(variable.get("id"), str)
+            and variable["id"] in stored
         ):
             variable["value"] = HIDDEN_VALUE
 
