@@ -1,15 +1,21 @@
 """Detached webhook admission, delivery and receipt contracts."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from domain.workflow.webhook_inputs import RawWebhookDataDict
 from graphon.entities.graph_config import NodeConfigDict
-from graphon.file import File
 
-type StoreWebhookFile = Callable[[bytes, str], File]
-type ReadWebhook = Callable[[StoreWebhookFile, int], RawWebhookDataDict]
+type ReadWebhook = Callable[[int], RawWebhookDataDict]
+
+
+@dataclass(frozen=True, slots=True)
+class WebhookUpload:
+    """An unpersisted file part from a size-limited request."""
+
+    content: bytes = field(repr=False)
+    mimetype: str
 
 
 class WebhookNotFoundError(Exception):
