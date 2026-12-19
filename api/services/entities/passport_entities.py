@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -30,6 +31,22 @@ class WebPassportApp:
     workflow_id: str | None
     max_active_requests: int | None
     tracing: str | None = field(repr=False)
+    enable_site: bool = True
+    enable_api: bool = False
+
+
+class EndUserIdentity(Protocol):
+    id: str
+    external_user_id: str | None
+    app_id: str | None
+    tenant_id: str
+    session_id: str
+    account_id: str | None
+    name: str | None
+    _is_anonymous: bool
+
+    @property
+    def type(self) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +62,23 @@ class WebPassportEndUser:
     external_user_id: str | None = field(repr=False)
     name: str | None = field(repr=False)
     anonymous: bool
+
+    @classmethod
+    def from_identity(cls, user: EndUserIdentity) -> "WebPassportEndUser":
+        """Snapshot a scoped login after admission. Unbound users cannot start a generation."""
+        if user.app_id is None:
+            raise ValueError("Generation requires an app-scoped end user.")
+        return cls(
+            id=user.id,
+            app_id=user.app_id,
+            tenant_id=user.tenant_id,
+            type=user.type,
+            account_id=user.account_id,
+            session_id=user.session_id,
+            external_user_id=user.external_user_id,
+            name=user.name,
+            anonymous=user._is_anonymous,
+        )
 
 
 @dataclass(frozen=True, slots=True)

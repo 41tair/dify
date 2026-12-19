@@ -1,8 +1,6 @@
 """Shared response and mode errors for installed and trial execution."""
 
-from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,17 +56,6 @@ class TrialAppUsageLimitExceededError(Exception):
 
 
 type ExploreApp = InstalledAppRef | TrialAppRef
-
-
-class GenerationStream(Protocol):
-    def __iter__(self) -> Iterator[str]: ...
-
-    def __next__(self) -> str: ...
-
-    def close(self) -> None: ...
-
-
-type GenerationResponse = Mapping[str, object] | GenerationStream
 
 
 class ExploreNotCompletionError(ValueError):

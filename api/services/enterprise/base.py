@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 import httpx
 
 from configs import dify_config
-from core.helper.trace_id_helper import generate_traceparent_header
+from libs.trace_context import generate_traceparent_header
 from services.errors.enterprise import (
     EnterpriseAPIBadRequestError,
     EnterpriseAPIError,

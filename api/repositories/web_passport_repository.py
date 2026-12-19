@@ -46,33 +46,30 @@ def find_web_audio_app(session: Session, ref: WebAudioAppRef) -> App:
     return app
 
 
+def generation_app_snapshot(app: App) -> WebPassportApp:
+    """Capture the admitted Web or API publication without loading a new version during dispatch."""
+    return WebPassportApp(
+        id=app.id,
+        tenant_id=app.tenant_id,
+        mode=app.mode,
+        name=app.name,
+        app_model_config_id=app.app_model_config_id,
+        workflow_id=app.workflow_id,
+        max_active_requests=app.max_active_requests,
+        tracing=app.tracing,
+        enable_site=app.enable_site,
+        enable_api=app.enable_api,
+    )
+
+
 def web_passport_identity(app: App, user: EndUser, *, app_code: str) -> WebPassportIdentity:
     """Snapshot a live site and its joined user without reading other tables or retaining either model."""
     if user.app_id != app.id or user.tenant_id != app.tenant_id:
         raise WebPassportUserNotFoundError()
     return WebPassportIdentity(
         app_code=app_code,
-        app=WebPassportApp(
-            id=app.id,
-            tenant_id=app.tenant_id,
-            mode=app.mode,
-            name=app.name,
-            app_model_config_id=app.app_model_config_id,
-            workflow_id=app.workflow_id,
-            max_active_requests=app.max_active_requests,
-            tracing=app.tracing,
-        ),
-        end_user=WebPassportEndUser(
-            id=user.id,
-            app_id=app.id,
-            tenant_id=app.tenant_id,
-            type=user.type,
-            account_id=user.account_id,
-            session_id=user.session_id,
-            external_user_id=user.external_user_id,
-            name=user.name,
-            anonymous=user._is_anonymous,
-        ),
+        app=generation_app_snapshot(app),
+        end_user=WebPassportEndUser.from_identity(user),
     )
 
 

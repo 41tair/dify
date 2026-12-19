@@ -17,7 +17,6 @@ from context.file_access import grant_upload_file_access, is_retriever_segment_a
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import ParentTraceContext
 from core.llm_generator.output_parser.errors import OutputParserError
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
 from core.model_context import use_credit_usage_metadata
@@ -73,6 +72,7 @@ from graphon.nodes.tool_runtime_entities import (
     ToolRuntimeParameter,
 )
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
+from libs.trace_context import ParentTraceContext
 from models.dataset import SegmentAttachmentBinding
 from models.model import UploadFile
 from runtime_contracts.file_reference import build_file_reference

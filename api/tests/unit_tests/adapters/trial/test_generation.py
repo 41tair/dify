@@ -14,11 +14,11 @@ from models import Account, App, AppMode, Conversation
 from models.enums import ConversationFromSource
 from models.model import AccountTrialAppRecord, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
-from services.entities.explore import GenerationResponse, TrialAppRef
+from services.entities.explore import TrialAppRef
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.trial_app_generation_service import TrialAppGenerationService

@@ -16,6 +16,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
+from adapters.app_rate_limit import RateLimit
 from adapters.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
@@ -24,7 +25,6 @@ from adapters.evaluation.agent.customized_workflow_adapter import (
 from adapters.evaluation.base_evaluation_instance import BaseEvaluationInstance
 from adapters.evaluation.evaluation_manager import EvaluationManager
 from configs import dify_config
-from core.app.features.rate_limiting.rate_limit import RateLimit
 from core.db.session_factory import session_factory
 from domain.evaluation.config_entity import EvaluationFrameworkEnum
 from domain.evaluation.evaluation_entity import (

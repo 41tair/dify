@@ -4,6 +4,7 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from io import BytesIO
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -33,7 +34,9 @@ from models.resource_access_token import (
     ResourceAccessTokenResourceType,
 )
 from models.workflow import Workflow, WorkflowRun, WorkflowType
+from runtime_contracts.generation import InvokeFrom
 from services.app.audio import upload as audio_upload
+from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations, change_during_audio_parse
 
 
@@ -648,4 +651,48 @@ def test_app_info_logs_in_owner_once_for_both_credentials(admission_app: Admissi
     )
     assert response.status_code == 200, response.data
     assert response.get_json()["name"] == "API app"
+    assert admission_app.logins == [admission_app.account_id]
+
+
+@pytest.mark.parametrize(
+    "admission_app", [(AppMode.CHAT, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
+)
+def test_chat_dispatch_uses_token_publication_and_one_end_user_login(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        session.get_one(App, admission_app.app_id).enable_site = False
+    admission_app.flask.register_blueprint(service_api_blueprint)
+    with patch.object(AppGenerateService, "generate", return_value={"answer": "ok"}) as dispatch:
+        response = admission_app.flask.test_client().post(
+            "/v1/chat-messages",
+            headers={"Authorization": f"Bearer {admission_app.token}", "X-Trace-Session-Id": "header-session"},
+            json={"inputs": {}, "user": "api-user", "query": "Hello", "trace_session_id": "body-session"},
+        )
+    assert response.status_code == 200, response.data
+    assert response.json == {"answer": "ok"}
+    dispatch.assert_called_once()
+    call = dispatch.call_args.kwargs
+    assert call["invoke_from"] == InvokeFrom.SERVICE_API
+    assert call["streaming"] is False
+    assert call["args"]["trace_session_id"] == "header-session"
+    model = call["app_model"]
+    actor = call["user"]
+    assert model.id == admission_app.app_id == actor.app_id
+    assert model.tenant_id == admission_app.tenant_id == actor.tenant_id
+    assert model.enable_api
+    assert not model.enable_site
+    assert admission_app.logins == [actor.id]
+
+
+@pytest.mark.parametrize(
+    "admission_app", [(AppMode.WORKFLOW, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
+)
+def test_workflow_detail_only_logs_in_owner_before_scoped_read(admission_app: AdmissionApp) -> None:
+    admission_app.flask.register_blueprint(service_api_blueprint)
+    response = admission_app.flask.test_client().get(
+        f"/v1/workflows/run/{uuid4()}", headers={"Authorization": f"Bearer {admission_app.token}"}
+    )
+    assert response.status_code == 404, response.data
+    assert response.get_json()["message"] == "Workflow run not found."
     assert admission_app.logins == [admission_app.account_id]

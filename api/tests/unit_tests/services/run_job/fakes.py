@@ -7,10 +7,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final, Self, override
 
+from adapters.app_rate_limit import RateLimit
 from adapters.workflow_topics import stream_topic_events
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowFinishStreamResponse
-from core.app.features.rate_limiting.rate_limit import RateLimit
 from enums.app import AppMode, WorkflowStopOutcome
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
@@ -204,7 +204,7 @@ class InMemorySubscription(Subscription):
 
 
 class AppSlot(RateLimit):
-    """Core's app concurrency limit without Redis: counts the requests it holds."""
+    """App concurrency limit without Redis: counts the requests it holds."""
 
     def __new__(cls) -> Self:
         return object.__new__(cls)

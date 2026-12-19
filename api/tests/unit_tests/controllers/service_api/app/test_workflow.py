@@ -17,7 +17,7 @@ import json
 import sys
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -28,7 +28,6 @@ import httpx
 import pytest
 from flask import Flask
 from pytest_mock import MockerFixture
-from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, NotFound
 
@@ -43,7 +42,6 @@ from controllers.service_api.app.workflow import (
     WorkflowLogQuery,
     WorkflowRunApi,
     WorkflowRunByIdApi,
-    WorkflowRunDetailApi,
     WorkflowRunPayload,
     WorkflowRunResponse,
     WorkflowTaskStopApi,
@@ -54,15 +52,19 @@ from enums import (
     DeploymentEdition,
 )
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError as ProviderInvokeRateLimitError
 from models import Account
 from models.enums import WorkflowRunTriggeredFrom
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
+from services.app_generate_service import AppGenerateService
+from services.app_task_service import AppTaskControlService
 from services.billing_client import transport
 from services.billing_service import BillingService
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowNotFoundError,
@@ -74,28 +76,18 @@ from services.errors.billing import BillingUpstreamInvalidResponseError
 from services.errors.llm import InvokeRateLimitError
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tests.helpers import billing_builders as builders
-
-
-class _AppGenerationBoundary:
-    def generate(self, **_kwargs: object) -> object:
-        raise AssertionError("the test must install its generation behavior")
-
-
-@dataclass(frozen=True)
-class _AppGenerationServices:
-    app_generation: _AppGenerationBoundary
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
 @pytest.fixture(autouse=True)
-def app_generation(monkeypatch: pytest.MonkeyPatch) -> _AppGenerationBoundary:
-    generator = _AppGenerationBoundary()
-    application_services = _AppGenerationServices(app_generation=generator)
+def app_generation(
+    monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> AppGenerateService:
+    """Keep the real application policies and session ownership, substituting only dispatch in route tests."""
     monkeypatch.setattr(
-        sys.modules["controllers.service_api.app.workflow"],
-        "application_services",
-        lambda: application_services,
+        sys.modules["controllers.service_api.app.workflow"], "application_services", lambda: application_service_graph
     )
-    return generator
+    return application_service_graph.app_generation
 
 
 def _default_workflow_inputs() -> dict[str, object]:
@@ -163,28 +155,12 @@ def _make_app_model(
     app_id: str = "app-1",
     tenant_id: str = "tenant-1",
     mode: AppMode = AppMode.WORKFLOW,
-) -> App:
-    app = App()
-    app.id = app_id
-    app.tenant_id = tenant_id
-    app.mode = mode
-    return app
+) -> WebPassportApp:
+    return replace(passport_app(mode), id=app_id, tenant_id=tenant_id)
 
 
-def _make_end_user(user_id: str = "end-user-1") -> EndUser:
-    end_user = EndUser()
-    end_user.id = user_id
-    return end_user
-
-
-def _bind_sqlite_database(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_engine: Engine,
-    sqlite_session: Session,
-) -> None:
-    """Bind controller- and model-owned database access to the test engine."""
-    database = SimpleNamespace(engine=sqlite_engine, session=sqlite_session)
-    monkeypatch.setattr(sys.modules["controllers.service_api.app.workflow"], "db", database)
+def _make_end_user(user_id: str = "end-user-1") -> WebPassportEndUser:
+    return replace(passport_user(), id=user_id, type="service-api")
 
 
 def _persist_workflow_log(
@@ -415,63 +391,8 @@ class TestWorkflowRunResponse:
         }
 
 
-class TestWorkflowRunRepository:
-    """Test workflow run repository interface."""
-
-    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
-    def test_workflow_run_repository_get_by_id(self, sqlite_engine: Engine, sqlite_session: Session) -> None:
-        """Test repository lookup against committed tenant-scoped state."""
-        run = _make_workflow_run(run_id=str(uuid.uuid4()))
-        sqlite_session.add(run)
-        sqlite_session.commit()
-        from repositories.workflow.factory import WorkflowRepositoryFactory
-
-        repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(
-            sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-        )
-
-        result = repo.get_workflow_run_by_id(tenant_id="tenant-1", app_id="app-1", run_id=run.id)
-
-        assert result is not None
-        assert result.id == run.id
-        assert repo.get_workflow_run_by_id(tenant_id="other-tenant", app_id="app-1", run_id=run.id) is None
-
-
-class TestWorkflowRunDetailApi:
-    def test_not_workflow_app(self, app: Flask) -> None:
-        api = WorkflowRunDetailApi()
-        handler = unwrap(api.get)
-        app_model = _make_app_model(mode=AppMode.CHAT)
-
-        with app.test_request_context("/workflows/run/1", method="GET"):
-            with pytest.raises(NotWorkflowAppError):
-                handler(api, app_model=app_model, workflow_run_id="run")
-
-    @pytest.mark.parametrize("sqlite_session", [(WorkflowRun,)], indirect=True)
-    def test_success(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
-        sqlite_session: Session,
-    ) -> None:
-        run = _make_workflow_run(run_id="run", tenant_id="t1", app_id="a1")
-        sqlite_session.add(run)
-        sqlite_session.commit()
-        _bind_sqlite_database(monkeypatch, sqlite_engine, sqlite_session)
-
-        api = WorkflowRunDetailApi()
-        handler = unwrap(api.get)
-        app_model = _make_app_model(app_id="a1", tenant_id="t1")
-
-        result = handler(api, app_model=app_model, workflow_run_id="run")
-        assert result["id"] == "run"
-        assert result["workflow_id"] == "wf-1"
-        assert result["status"] == "succeeded"
-
-
 class TestWorkflowRunApi:
-    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
-    def test_not_workflow_app(self, app: Flask, sqlite_session: Session) -> None:
+    def test_not_workflow_app(self, app: Flask) -> None:
         api = WorkflowRunApi()
         handler = unwrap(api.post)
         app_model = _make_app_model(mode=AppMode.CHAT)
@@ -479,9 +400,8 @@ class TestWorkflowRunApi:
 
         with app.test_request_context("/workflows/run", method="POST", json={"inputs": {}}):
             with pytest.raises(NotWorkflowAppError):
-                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user)
+                handler(api, app_model=app_model, end_user=end_user)
 
-    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
     @pytest.mark.parametrize("api_class", [WorkflowRunApi, WorkflowRunByIdApi])
     @pytest.mark.parametrize(
         ("source_error", "http_error", "status_code", "error_code"),
@@ -497,14 +417,13 @@ class TestWorkflowRunApi:
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         mocker: MockerFixture,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
         api_class: type[WorkflowRunApi | WorkflowRunByIdApi],
         source_error: type[InvokeRateLimitError | ProviderInvokeRateLimitError],
         http_error: type[InvokeRateLimitHttpError | CompletionRequestError],
         status_code: int,
         error_code: str,
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         """Map generated provider/cloud throttles while preserving their distinct HTTP contracts."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -522,7 +441,7 @@ class TestWorkflowRunApi:
             "/workflows/run", method="POST", json={"inputs": {}, "response_mode": "blocking"}
         ):
             with pytest.raises(http_error) as exc_info:
-                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, **kwargs)
+                handler(api, app_model=app_model, end_user=end_user, **kwargs)
 
         generate.assert_called_once()
         assert exc_info.value.code == status_code
@@ -533,8 +452,7 @@ class TestWorkflowRunApi:
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         monkeypatch.setattr(
             app_generation,
@@ -548,7 +466,6 @@ class TestWorkflowRunApi:
             with pytest.raises(TriggerWorkflowServiceModeUnavailableError) as exc_info:
                 handler(
                     api,
-                    session=sqlite_session,
                     app_model=_make_app_model(),
                     end_user=_make_end_user(),
                 )
@@ -561,9 +478,8 @@ class TestWorkflowRunApi:
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         mocker: MockerFixture,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         """Allow a default sandbox workflow run without billing I/O and invoke generation once."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -581,7 +497,6 @@ class TestWorkflowRunApi:
         with app.test_request_context("/workflows/run", method="POST", json={"inputs": {}}):
             response = handler(
                 api,
-                session=sqlite_session,
                 app_model=_make_app_model(),
                 end_user=_make_end_user(),
             )
@@ -597,9 +512,8 @@ class TestWorkflowRunByIdApi:
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         """Reject malformed Cloud billing data before the injected generation boundary is invoked."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, BILLING_API_URL="http://billing/v1")
@@ -620,7 +534,6 @@ class TestWorkflowRunByIdApi:
             ):
                 unwrap(api.post)(
                     api,
-                    session=sqlite_session,
                     app_model=_make_app_model(),
                     end_user=_make_end_user(),
                     workflow_id="w1",
@@ -630,8 +543,7 @@ class TestWorkflowRunByIdApi:
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         monkeypatch.setattr(
             app_generation,
@@ -645,7 +557,6 @@ class TestWorkflowRunByIdApi:
             with pytest.raises(TriggerWorkflowServiceModeUnavailableError) as exc_info:
                 handler(
                     api,
-                    session=sqlite_session,
                     app_model=_make_app_model(),
                     end_user=_make_end_user(),
                     workflow_id=str(uuid.uuid4()),
@@ -659,9 +570,8 @@ class TestWorkflowRunByIdApi:
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
         mocker: MockerFixture,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         """Reject a versioned sandbox run before the injected generation boundary is invoked."""
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
@@ -681,7 +591,6 @@ class TestWorkflowRunByIdApi:
             with pytest.raises(WorkflowVersionExecutionNotAllowedError) as exc_info:
                 handler(
                     api,
-                    session=sqlite_session,
                     app_model=app_model,
                     end_user=_make_end_user(),
                     workflow_id="w1",
@@ -715,9 +624,8 @@ class TestWorkflowRunByIdApi:
         mocker: MockerFixture,
         deployment_edition: DeploymentEdition,
         plan: CloudPlan,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         """Execute once when deployment or typed billing data permits versioned workflows."""
         config_overrides(DEPLOYMENT_EDITION=deployment_edition)
@@ -735,7 +643,6 @@ class TestWorkflowRunByIdApi:
         with app.test_request_context("/workflows/w1/run", method="POST", json={"inputs": {}}):
             response = handler(
                 api,
-                session=sqlite_session,
                 app_model=app_model,
                 end_user=_make_end_user(),
                 workflow_id="w1",
@@ -749,14 +656,12 @@ class TestWorkflowRunByIdApi:
         else:
             billing_get_info.assert_not_called()
 
-    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
     def test_not_found(
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         sys.modules["controllers.service_api.app.workflow"]
@@ -773,16 +678,14 @@ class TestWorkflowRunByIdApi:
 
         with app.test_request_context("/workflows/1/run", method="POST", json={"inputs": {}}):
             with pytest.raises(NotFound):
-                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, workflow_id="w1")
+                handler(api, app_model=app_model, end_user=end_user, workflow_id="w1")
 
-    @pytest.mark.parametrize("sqlite_session", [()], indirect=True)
     def test_draft_workflow(
         self,
         app: Flask,
         monkeypatch: pytest.MonkeyPatch,
-        sqlite_session: Session,
         config_overrides: Callable[..., None],
-        app_generation: _AppGenerationBoundary,
+        app_generation: AppGenerateService,
     ) -> None:
         config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY)
         sys.modules["controllers.service_api.app.workflow"]
@@ -799,7 +702,7 @@ class TestWorkflowRunByIdApi:
 
         with app.test_request_context("/workflows/1/run", method="POST", json={"inputs": {}}):
             with pytest.raises(BadRequest):
-                handler(api, session=sqlite_session, app_model=app_model, end_user=end_user, workflow_id="w1")
+                handler(api, app_model=app_model, end_user=end_user, workflow_id="w1")
 
 
 class TestWorkflowTaskStopApi:
@@ -816,8 +719,7 @@ class TestWorkflowTaskStopApi:
 
     def test_success(self, app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         stop_mock = Mock()
-        workflow_module = sys.modules["controllers.service_api.app.workflow"]
-        monkeypatch.setattr(workflow_module.AppTaskService, "stop_workflow_task", stop_mock)
+        monkeypatch.setattr(AppTaskControlService, "stop_workflow_task", stop_mock)
 
         api = WorkflowTaskStopApi()
         handler = unwrap(api.post)
@@ -865,25 +767,15 @@ class TestWorkflowAppLogApi:
         assert response == _expected_workflow_log_pagination_payload()
 
 
-# =============================================================================
-# API Endpoint Tests
-#
-# ``WorkflowRunDetailApi``, ``WorkflowTaskStopApi``, and
-# ``WorkflowAppLogApi`` use ``@validate_app_token`` which preserves
-# ``__wrapped__`` via ``functools.wraps``.  We call the unwrapped method
-# directly to bypass the decorator.
-# =============================================================================
-
-
 @pytest.fixture
-def workflow_app() -> App:
+def workflow_app() -> WebPassportApp:
     return _make_app_model(app_id=str(uuid.uuid4()), tenant_id=str(uuid.uuid4()))
 
 
 class TestWorkflowRunDetailApiGet:
     """Test suite for WorkflowRunDetailApi.get() endpoint.
 
-    ``get`` is wrapped by ``@validate_app_token`` (preserves ``__wrapped__``),
+    ``get`` is wrapped by ``@service_api_run_admission`` (preserves ``__wrapped__``),
     and we call the unwrapped method directly in tests.
     """
 
@@ -891,9 +783,7 @@ class TestWorkflowRunDetailApiGet:
     def test_get_workflow_run_success(
         self,
         app: Flask,
-        workflow_app: App,
-        monkeypatch: pytest.MonkeyPatch,
-        sqlite_engine: Engine,
+        workflow_app: WebPassportApp,
         sqlite_session: Session,
     ) -> None:
         """Test successful workflow run detail retrieval."""
@@ -904,7 +794,6 @@ class TestWorkflowRunDetailApiGet:
         )
         sqlite_session.add(run)
         sqlite_session.commit()
-        _bind_sqlite_database(monkeypatch, sqlite_engine, sqlite_session)
 
         from controllers.service_api.app.workflow import WorkflowRunDetailApi
 
@@ -944,13 +833,13 @@ class TestWorkflowRunDetailApiGet:
 class TestWorkflowAppLogApiGet:
     """Test suite for WorkflowAppLogApi.get() endpoint.
 
-    ``get`` is wrapped by ``@validate_app_token``.
+    ``get`` is wrapped by ``@service_api_run_admission``.
     """
 
     def test_get_workflow_logs_success(
         self,
         app: Flask,
-        workflow_app: App,
+        workflow_app: WebPassportApp,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Test successful workflow log retrieval."""

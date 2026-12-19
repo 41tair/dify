@@ -8,10 +8,8 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, WithJsonSchema, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
-from configs import dify_config
 from controllers.common.controller_schemas import WorkflowRunPayload as WorkflowRunPayloadBase
 from controllers.common.fields import SimpleResultResponse, WorkflowBlockingResponse
 from controllers.common.schema import (
@@ -20,7 +18,11 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
-from controllers.console.app.wraps import with_session
+from controllers.common.trace_headers import (
+    get_external_trace_id,
+    get_trace_session_id,
+    omit_trace_session_id_from_payload,
+)
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     CompletionRequestError,
@@ -37,17 +39,15 @@ from controllers.service_api.schema import (
     expect_with_user,
     json_or_event_stream_response,
 )
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.wraps import service_api_generation_admission, service_api_run_admission
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
 from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
-from enums import CloudPlan, DeploymentEdition
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from fields.base import ResponseModel
 from fields.end_user_fields import SimpleEndUser
 from fields.member_fields import SimpleAccountResponse
@@ -56,11 +56,9 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
-from models.model import App, AppMode, EndUser
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.generation import InvokeFrom
 from services.app.service_api_contracts import ServiceApiEndUserAuthError
-from services.app_task_service import AppTaskService
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.app import (
     IsDraftWorkflowError,
     WorkflowIdFormatError,
@@ -70,7 +68,6 @@ from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from services.errors.llm import InvokeRateLimitError
-from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
 
@@ -255,13 +252,13 @@ class WorkflowRunDetailApi(Resource):
             404: "Workflow run not found",
         }
     )
-    @validate_app_token
+    @service_api_run_admission
     @service_api_ns.response(
         200,
         "Workflow run details retrieved successfully",
         service_api_ns.models[WorkflowRunResponse.__name__],
     )
-    def get(self, app_model: App, workflow_run_id: str):
+    def get(self, app_model: WebPassportApp, workflow_run_id: str):
         """Get a workflow task running detail.
 
         Returns detailed information about a specific workflow run.
@@ -270,15 +267,7 @@ class WorkflowRunDetailApi(Resource):
         if app_mode not in [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT]:
             raise NotWorkflowAppError()
 
-        # Use repository to get workflow run
-        session_maker = sessionmaker(bind=db.engine, expire_on_commit=False)
-        workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker)
-
-        workflow_run = workflow_run_repo.get_workflow_run_by_id(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            run_id=workflow_run_id,
-        )
+        workflow_run = application_services().public_generation.workflow_run(app_model, workflow_run_id)
         if not workflow_run:
             raise NotFound("Workflow run not found.")
         return dump_response(WorkflowRunResponse, workflow_run)
@@ -347,9 +336,8 @@ class WorkflowRunApi(Resource):
         "Workflow executed successfully",
         service_api_ns.models[WorkflowBlockingResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Execute a workflow.
 
         Runs a workflow with the provided inputs and returns the results.
@@ -367,16 +355,10 @@ class WorkflowRunApi(Resource):
         external_trace_id = get_external_trace_id(request)
         if external_trace_id:
             args["external_trace_id"] = external_trace_id
-        streaming = payload.response_mode == "streaming"
 
         try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=end_user,
-                args=args,
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=streaming,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.SERVICE_API
             )
 
             # response-contract:ignore compact_generate_response
@@ -483,9 +465,8 @@ class WorkflowRunByIdApi(Resource):
         "Workflow executed successfully",
         service_api_ns.models[WorkflowBlockingResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser, workflow_id: str):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, workflow_id: str):
         """Run specific workflow by ID.
 
         Executes a specific workflow version identified by its ID.
@@ -494,9 +475,8 @@ class WorkflowRunByIdApi(Resource):
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        if dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD:
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                raise WorkflowVersionExecutionNotAllowedError()
+        if not application_services().public_generation.allows_version(app_model.tenant_id):
+            raise WorkflowVersionExecutionNotAllowedError()
 
         payload = WorkflowRunPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
         args = payload.model_dump(exclude_none=True)
@@ -510,16 +490,10 @@ class WorkflowRunByIdApi(Resource):
         external_trace_id = get_external_trace_id(request)
         if external_trace_id:
             args["external_trace_id"] = external_trace_id
-        streaming = payload.response_mode == "streaming"
 
         try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=end_user,
-                args=args,
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=streaming,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.SERVICE_API
             )
 
             # response-contract:ignore compact_generate_response
@@ -582,19 +556,15 @@ class WorkflowTaskStopApi(Resource):
         }
     )
     @service_api_ns.response(200, "Task stopped successfully", service_api_ns.models[SimpleResultResponse.__name__])
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    def post(self, app_model: App, end_user: EndUser, task_id: str):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         """Stop a running workflow task."""
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        AppTaskService.stop_workflow_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            app_mode=app_mode,
-            owner=None,
+        application_services().public_generation.stop(
+            app=app_model, actor=end_user, task_id=task_id, invoke_from=InvokeFrom.SERVICE_API
         )
 
         return SimpleResultResponse(result="success").model_dump()
@@ -620,13 +590,13 @@ class WorkflowAppLogApi(Resource):
             401: "Unauthorized - invalid API token",
         }
     )
-    @validate_app_token
+    @service_api_run_admission
     @service_api_ns.response(
         200,
         "Logs retrieved successfully",
         service_api_ns.models[WorkflowAppLogPaginationResponse.__name__],
     )
-    def get(self, app_model: App):
+    def get(self, app_model: WebPassportApp):
         """Get workflow app logs.
 
         Returns paginated workflow execution logs with filtering options.

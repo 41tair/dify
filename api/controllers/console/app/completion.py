@@ -16,6 +16,7 @@ import services
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import AgentId, PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
+from controllers.common.trace_headers import get_external_trace_id
 from controllers.console import console_ns
 from controllers.console.app.error import (
     AgentPreviewUnavailableError,
@@ -39,7 +40,6 @@ from controllers.console.wraps import (
     with_current_user_id,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.helper.trace_id_helper import get_external_trace_id
 from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,

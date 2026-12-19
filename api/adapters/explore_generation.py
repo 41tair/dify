@@ -7,12 +7,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from models import Account, App
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import GenerationResponse, GenerationStream, InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.conversation_service import ConversationService
-from services.entities.explore import ExploreApp, GenerationResponse, GenerationStream, InstalledAppRef, TrialAppRef
+from services.entities.explore import ExploreApp, InstalledAppRef, TrialAppRef
 
 logger = logging.getLogger(__name__)
 

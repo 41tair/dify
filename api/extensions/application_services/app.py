@@ -71,6 +71,7 @@ from services.app_tracing_config_service import AppTracingConfigService
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.enterprise.enterprise_service import EnterpriseService
+from services.entities.passport_entities import WebPassportApp
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.feature_service_gateway import FeatureServiceGateway
@@ -100,6 +101,7 @@ load_console_app = ConsoleAppRepository.get_console_app_by_id
 @dataclass(frozen=True, slots=True)
 class ServiceApiServices:
     admission: ServiceApiAdmission
+    load_generation_identity: Callable[[str | None, str | None], tuple[WebPassportApp, ServiceApiAppRecord]]
     load_app_identity: Callable[[str | None, str | None], tuple[App, ServiceApiAppRecord]]
 
 
@@ -109,6 +111,7 @@ def build_service_api_services(
     """Share app and grant readers across both admission adapters without performing I/O."""
     return ServiceApiServices(
         admission=ServiceApiAdmission(apps=definitions, grants=grants, app_key=resolve_app_key),
+        load_generation_identity=definitions.get_service_api_generation_identity,
         load_app_identity=definitions.get_service_api_identity,
     )
 

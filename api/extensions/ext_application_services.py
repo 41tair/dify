@@ -112,6 +112,7 @@ from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.plugin import PluginManagement, build_plugin_catalog, build_plugin_management
 from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
+from extensions.application_services.public_generation import build_public_generation
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.application_services.skills import build_skill_assistant, build_skill_reads, build_skill_writes
@@ -219,6 +220,7 @@ from services.app.advanced_prompt_template_service import AdvancedPromptTemplate
 from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_runtime import AppMCPRuntime
 from services.app.mcp_server_service import AppMCPServerService
+from services.app.public_generation import PublicGenerationService
 from services.app.settings import AppSettingsService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
@@ -435,6 +437,7 @@ class ApplicationServices:
     snippets: SnippetService
     draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
+    public_generation: PublicGenerationService
     app_generation: AppGenerateService
     workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
@@ -1262,6 +1265,9 @@ def build_application_services(
         ),
         workflow_versions=build_workflow_versions(
             database_client, workflow_run_query_repository, workflow_agent_retirement
+        ),
+        public_generation=build_public_generation(
+            sessions=database_client, generation=app_generation, tasks=app_tasks, runs=run_services.reader
         ),
         workflow_runs=run_services.history,
         workflow_events=run_services.events,

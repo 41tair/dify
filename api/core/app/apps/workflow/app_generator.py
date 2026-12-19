@@ -35,11 +35,6 @@ from core.app.entities.task_entities import (
 )
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import (
-    extract_external_trace_id_from_args,
-    extract_parent_trace_context_from_args,
-    extract_trace_session_id_from_args,
-)
 from core.workflow.node_factory import get_default_root_node_id
 from extensions.ext_database import db
 from extensions.tracing import create_trace_scope
@@ -50,6 +45,11 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError
 from graphon.runtime import RuntimeState
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader
 from libs.flask_utils import preserve_flask_contexts
+from libs.trace_context import (
+    extract_external_trace_id_from_args,
+    extract_parent_trace_context_from_args,
+    extract_trace_session_id_from_args,
+)
 from models.account import Account
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, EndUser

@@ -201,7 +201,7 @@ def _inject_trace_headers(headers: Headers | None) -> Headers:
 
     # Generate and inject traceparent for non-OTEL scenarios
     try:
-        from core.helper.trace_id_helper import generate_traceparent_header
+        from libs.trace_context import generate_traceparent_header
 
         traceparent = generate_traceparent_header()
         if traceparent:

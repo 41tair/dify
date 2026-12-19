@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 
-from services.entities.explore import GenerationResponse, TrialAppRef
+from runtime_contracts.generation import GenerationResponse
+from services.entities.explore import TrialAppRef
 from services.explore.runtime import ExploreGenerationRuntime, require_chat, require_completion, require_workflow
 from services.trial_app_usage import TrialAppUsage
 

@@ -3,7 +3,9 @@
 The channel records where a run started. Only the resolved caller determines its identity.
 """
 
+from collections.abc import Iterator, Mapping
 from enum import StrEnum
+from typing import Protocol
 
 
 class UserFrom(StrEnum):
@@ -57,3 +59,14 @@ def task_owner_value(invoke_from: InvokeFrom, user_id: str) -> str:
     """Encode a queue owner with the namespace used at registration."""
     namespace = UserFrom.ACCOUNT if invoke_from.runs_as_account() else UserFrom.END_USER
     return f"{namespace}-{user_id}"
+
+
+class GenerationStream(Protocol):
+    def __iter__(self) -> Iterator[str]: ...
+
+    def __next__(self) -> str: ...
+
+    def close(self) -> None: ...
+
+
+type GenerationResponse = Mapping[str, object] | GenerationStream

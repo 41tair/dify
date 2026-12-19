@@ -9,8 +9,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from enums.app import AppMode
+from libs.generation_stream import RateLimitGenerator
 from repositories.app.mcp_server_repository import require_active_binding
 from repositories.app_scoped_end_user_repository import require_mcp_user
 from runtime_contracts.generation import InvokeFrom

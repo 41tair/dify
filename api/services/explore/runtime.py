@@ -6,13 +6,12 @@ from typing import Protocol
 
 from enums.app import AppMode
 from enums.creator import CreatorUserRole
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.entities.explore import (
     ExploreApp,
     ExploreNotChatError,
     ExploreNotCompletionError,
     ExploreNotWorkflowError,
-    GenerationResponse,
     InstalledAppRef,
     TrialAppRef,
 )

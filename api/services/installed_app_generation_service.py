@@ -6,8 +6,9 @@ from typing import Protocol
 
 from enums.app import AppMode
 from libs.datetime_utils import naive_utc_now
+from runtime_contracts.generation import GenerationResponse
 from services.end_user_connections.errors import ConnectionConfigurationError
-from services.entities.explore import GenerationResponse, InstalledAppRef
+from services.entities.explore import InstalledAppRef
 from services.explore.runtime import ExploreGenerationRuntime, require_chat, require_completion, require_workflow
 
 

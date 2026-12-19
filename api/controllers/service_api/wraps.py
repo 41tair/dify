@@ -32,6 +32,7 @@ from services.app.service_api_contracts import (
     ServiceApiScope,
 )
 from services.auth.api_key_contracts import ServiceApiCredential
+from services.entities.passport_entities import EndUserIdentity, WebPassportApp, WebPassportEndUser
 from services.errors.app import AppAbnormalStatusError, AppApiDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.workspace import WorkspaceArchivedError, WorkspaceNotFoundError, WorkspaceOwnerNotFoundError
@@ -42,11 +43,6 @@ class _TokenIdentity(Protocol):
     id: str
     tenant_id: str | None
     app_id: str | None
-
-
-class _EndUserIdentity(Protocol):
-    id: str
-    external_user_id: str | None
 
 
 class _RestxDocumentedView(Protocol):
@@ -158,6 +154,50 @@ def service_api_resource_admission[T, **P, R](
     return admitted
 
 
+def _generation_app() -> tuple[WebPassportApp, ServiceApiCredential]:
+    """Snapshot the token-bound app before reading a body, retaining native admission errors."""
+    with _app_token_scope() as (tenant_id, app_id, credential):
+        app, record = application_services().service_api.load_generation_identity(tenant_id, app_id)
+        require_available_app(record)
+    return app, credential
+
+
+def service_api_generation_admission[T, **P, R](
+    view: Callable[Concatenate[T, WebPassportApp, WebPassportEndUser, P], R],
+) -> Callable[Concatenate[T, P], R]:
+    """Apply the JSON user contract and login once. Pass only detached generation values to the route."""
+    fetch = FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True)
+
+    @wraps(view)
+    def admitted(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        app, credential = _generation_app()
+        actor, _, _ = resolve_service_api_end_user(
+            tenant_id=app.tenant_id, app_id=app.id, credential=credential, fetch_user_arg=fetch
+        )
+        if actor.app_id != app.id or actor.tenant_id != app.tenant_id:
+            raise Forbidden("End user does not belong to this app.")
+        user = WebPassportEndUser.from_identity(actor)
+        return view(self, app, user, *args, **kwargs)
+
+    document_app_token_contract(admitted, fetch)
+    return admitted
+
+
+def service_api_run_admission[T, **P, R](
+    view: Callable[Concatenate[T, WebPassportApp, P], R],
+) -> Callable[Concatenate[T, P], R]:
+    """Admit app-scoped run reads and signal the workspace owner login before reading the route."""
+
+    @wraps(view)
+    def admitted(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        app, _ = _generation_app()
+        _login_service_api_owner(app.tenant_id)
+        return view(self, app, *args, **kwargs)
+
+    document_app_token_contract(admitted, None)
+    return admitted
+
+
 @overload
 def validate_app_token[**P, R](view: Callable[P, R]) -> Callable[P, R]: ...
 
@@ -208,7 +248,7 @@ def resolve_service_api_end_user[M](
     credential: ServiceApiCredential,
     fetch_user_arg: FetchUserArg,
     parse: Callable[[], M] | None = None,
-) -> tuple[_EndUserIdentity, M | None, ServiceApiAppRecord]:
+) -> tuple[EndUserIdentity, M | None, ServiceApiAppRecord]:
     """Run policy before reading input and finish validation before provisioning.
 
     A workflow can be republished during a slow upload. Reauthorize it after
@@ -271,7 +311,7 @@ def admit_service_api_app(
         raise Forbidden(str(error)) from error
 
 
-def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str | None) -> _EndUserIdentity:
+def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str | None) -> EndUserIdentity:
     """Provision and attach the caller only after policy and input validation succeed."""
     end_user = application_services().app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
     current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore

@@ -108,7 +108,7 @@ from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from repositories.trial_app_repository import TrialAppRepository
 from runtime_contracts.agent_app import AgentAppNotPublishedError
 from runtime_contracts.agent_tool import AgentToolEntity
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer import redact_published_agent_composer
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
@@ -117,7 +117,7 @@ from services.app_definition_query_service import AppDefinitionQueryService
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.end_user_connections.revision import ConnectionRevisions
-from services.entities.explore import GenerationResponse, TrialAppRef
+from services.entities.explore import TrialAppRef
 from services.entities.feature_entities import FeatureModel
 from services.entities.message_entities import MessageAccount
 from services.errors.app_model_config import AppModelConfigBrokenError

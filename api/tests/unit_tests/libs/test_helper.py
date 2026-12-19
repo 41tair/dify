@@ -595,3 +595,27 @@ def test_compact_generate_response_sets_sse_no_buffering_headers() -> None:
         assert response.headers["Cache-Control"] == "no-cache"
         assert response.headers["X-Accel-Buffering"] == "no"
         assert response.get_data(as_text=True) == 'data: {"event": "workflow_started"}\n\n'
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_compact_generate_response_releases_slot_on_disconnect(started: bool) -> None:
+    from flask import Flask
+
+    from libs.generation_stream import RateLimitGenerator
+    from libs.helper import compact_generate_response
+
+    released: list[str] = []
+
+    class Limit:
+        def exit(self, request_id: str) -> None:
+            released.append(request_id)
+
+    with Flask(__name__).test_request_context("/v1/workflows/run"):
+        stream = RateLimitGenerator(Limit(), iter(["first", "last"]), "active")
+        response = compact_generate_response(stream)
+        if started:
+            assert next(iter(response.response)) == "first"
+        assert not released
+        response.close()
+        assert stream.closed
+        assert released == ["active"]

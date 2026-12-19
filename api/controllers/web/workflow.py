@@ -1,6 +1,5 @@
 import logging
 
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import InternalServerError
 
 from controllers.common.controller_schemas import WorkflowRunPayload as BaseWorkflowRunPayload
@@ -19,7 +18,6 @@ from controllers.common.end_user_connections import (
 )
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
-from controllers.console.app.wraps import with_session
 from controllers.web import web_ns
 from controllers.web.error import (
     CompletionRequestError,
@@ -38,13 +36,13 @@ from domain.model_runtime.errors import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
-from models.model import AppMode
+from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
-from services.app_task_service import AppTaskService
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
@@ -109,8 +107,7 @@ class WorkflowRunApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
-    @with_session
-    def post(self, session: Session, app_model: WebPassportApp, end_user: WebPassportEndUser):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """
         Run workflow
         """
@@ -122,12 +119,8 @@ class WorkflowRunApi(WebApiResource):
         args = payload.model_dump(mode="json", exclude_none=True)
 
         try:
-            response = application_services().app_generation.generate_web(
-                session=session,
-                app=app_model,
-                actor=end_user,
-                args=args,
-                streaming=True,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.WEB_APP
             )
 
             # response-contract:ignore compact_generate_response
@@ -185,12 +178,8 @@ class WorkflowTaskStopApi(WebApiResource):
         if app_mode != AppMode.WORKFLOW:
             raise NotWorkflowAppError()
 
-        AppTaskService.stop_workflow_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            app_mode=app_mode,
-            owner=None,
+        application_services().public_generation.stop(
+            app=app_model, actor=end_user, task_id=task_id, invoke_from=InvokeFrom.WEB_APP
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json")

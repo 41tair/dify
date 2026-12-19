@@ -15,9 +15,10 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from models import App, AppMode, Conversation, InstalledApp, Tenant
 from models.enums import ConversationFromSource
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
+from runtime_contracts.generation import GenerationResponse
 from services.account_errors import AccountNotFoundError
 from services.app_generate_service import AppGenerateService
-from services.entities.explore import GenerationResponse, InstalledAppRef
+from services.entities.explore import InstalledAppRef
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationCompletedError, ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError

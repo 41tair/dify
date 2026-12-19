@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 import services.app_generate_service as generation_module
 from adapters.explore_generation import AppGenerateServiceRuntime
 from core.app.apps import message_based_app_generator
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from enums import DeploymentEdition
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
@@ -23,13 +22,14 @@ from libs.broadcast_channel.redis.streams_channel import (
     _StreamsSubscriber,
     _StreamsSubscription,
 )
+from libs.generation_stream import RateLimitGenerator
 from models import Account, App, AppMode, AppModelConfig, Conversation, Workflow
 from models.enums import ConversationFromSource
 from models.workflow import WorkflowType
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
-from services.entities.explore import GenerationResponse, InstalledAppRef
+from services.entities.explore import InstalledAppRef
 from services.errors.app import WorkflowNotPublishedError
 from services.errors.conversation import ConversationNotExistsError
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -171,7 +171,7 @@ class _RateLimitExit:
 
 
 def _rate_limited_stream(source: Generator[str], rate: _RateLimitExit) -> RateLimitGenerator:
-    return RateLimitGenerator(rate_limit=cast(RateLimit, rate), generator=source, request_id="request-1")
+    return RateLimitGenerator(rate_limit=rate, generator=source, request_id="request-1")
 
 
 def test_runtime_loads_detached_entities_then_commits_work_and_returns_the_same_mapping(
@@ -334,7 +334,12 @@ def test_runtime_keeps_shared_completion_and_legacy_agent_dispatch(
     config_overrides: Callable[..., None],
     legacy_agent: bool,
 ) -> None:
-    config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_OTEL=False)
+    config_overrides(
+        DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY,
+        ENABLE_OTEL=False,
+        APP_DEFAULT_ACTIVE_REQUESTS=0,
+        APP_MAX_ACTIVE_REQUESTS=0,
+    )
     if legacy_agent:
         with sqlite_session_factory.begin() as session:
             app = session.get(App, harness.app_id)
@@ -365,8 +370,6 @@ def test_runtime_keeps_shared_completion_and_legacy_agent_dispatch(
 
     monkeypatch.setattr(generation_module.CompletionAppGenerator, "generate", generate)
     monkeypatch.setattr(generation_module.AgentChatAppGenerator, "generate", generate)
-    monkeypatch.setattr(RateLimit, "__init__", lambda _self, _app_id, _limit: None)
-    monkeypatch.setattr(RateLimit, "enter", lambda _self, request_id: request_id)
 
     result = harness.runtime.generate(app=harness.admitted, account_id=harness.account_id, args=_ARGS, streaming=True)
 

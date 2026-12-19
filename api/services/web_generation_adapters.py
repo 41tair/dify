@@ -1,7 +1,15 @@
-"""Adapt admitted Web values to the model methods still used by the generation runtime."""
+"""Adapt admitted Web and Service API values to the model methods still used by the generation runtime."""
 
+from collections.abc import Mapping
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from adapters.generation_session import run_generation
 from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
+from services.app_generate_service import AppGenerateService
+from services.conversation_service import ConversationService
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 
 
@@ -20,7 +28,8 @@ def web_generation_models(app: WebPassportApp, user: WebPassportEndUser) -> tupl
             tenant_id=app.tenant_id,
             mode=AppMode(app.mode),
             name=app.name,
-            enable_site=True,
+            enable_site=app.enable_site,
+            enable_api=app.enable_api,
             app_model_config_id=app.app_model_config_id,
             workflow_id=app.workflow_id,
             max_active_requests=app.max_active_requests,
@@ -38,3 +47,34 @@ def web_generation_models(app: WebPassportApp, user: WebPassportEndUser) -> tupl
             _is_anonymous=user.anonymous,
         ),
     )
+
+
+class PublicGenerationRuntime:
+    def __init__(self, *, sessions: sessionmaker[Session], generation: AppGenerateService) -> None:
+        """Use the composed session factory and the shared execution runtime."""
+        self._sessions = sessions
+        self._generation = generation
+
+    def generate(
+        self,
+        *,
+        app: WebPassportApp,
+        actor: WebPassportEndUser,
+        args: Mapping[str, object],
+        invoke_from: InvokeFrom,
+        streaming: bool,
+    ) -> GenerationResponse:
+        """Check supplied chat ownership before taking a quota slot or opening a stream."""
+        model, user = web_generation_models(app, actor)
+        conversation_id = args.get("conversation_id")
+        if isinstance(conversation_id, str) and conversation_id:
+            with self._sessions(expire_on_commit=False) as read:
+                ConversationService.get_conversation(
+                    app_model=model, conversation_id=conversation_id, user=user, session=read
+                )
+        return run_generation(
+            self._sessions,
+            lambda session: self._generation.generate(
+                session=session, app_model=model, user=user, args=args, invoke_from=invoke_from, streaming=streaming
+            ),
+        )

@@ -21,11 +21,12 @@ from models.enums import WorkflowRunTriggeredFrom
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
+from runtime_contracts.generation import GenerationResponse
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.app_task_service import AppTaskControlService
-from services.entities.explore import GenerationResponse, InstalledAppRef
+from services.entities.explore import InstalledAppRef
 from services.errors.llm import InvokeRateLimitError
 from services.explore.runtime import ExploreTasks
 from services.installed_app_generation_service import InstalledAppGenerationService

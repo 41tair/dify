@@ -2,10 +2,8 @@ import logging
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
 
-import services
 from controllers.common.end_user_connections import (
     ConnectionCheckUnavailableHTTPError,
     ConnectionConfigurationHTTPError,
@@ -21,7 +19,6 @@ from controllers.common.end_user_connections import (
 )
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
-from controllers.console.app.wraps import with_session
 from controllers.web import web_ns
 from controllers.web.error import (
     AgentNotPublishedError,
@@ -38,37 +35,30 @@ from controllers.web.error import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from controllers.web.wraps import WebApiResource
+from domain.conversation.modes import supports_conversation_history
 from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import uuid_value
-from models.model import AppMode
 from runtime_contracts.agent_app import AgentAppNotPublishedError
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
-from services.app_task_service import AppTaskService
+from services.app.public_generation import AgentBlockingUnsupportedError
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
 from services.end_user_connections.preflight import ConnectionId, NodeId
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
+from services.errors import app_model_config, conversation
 from services.errors.llm import InvokeRateLimitError
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_agent_app_streaming(*, app_mode: AppMode, response_mode: str | None) -> bool:
-    """Agent App runtime is SSE-only until backend blocking runs are supported."""
-    if app_mode != AppMode.AGENT:
-        return response_mode == "streaming"
-    if response_mode == "blocking":
-        raise BadRequest("Agent App only supports streaming response mode.")
-    return True
 
 
 class CompletionMessagePayload(BaseModel):
@@ -153,33 +143,25 @@ class CompletionApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
-    @with_session
-    def post(self, session: Session, app_model: WebPassportApp, end_user: WebPassportEndUser):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         if app_model.mode != AppMode.COMPLETION:
             raise NotCompletionAppError()
 
         payload = CompletionMessagePayload.model_validate(web_ns.payload or {})
         args = payload.model_dump(exclude_none=True)
 
-        streaming = payload.response_mode == "streaming"
-        args["auto_generate_name"] = False
-
         try:
-            response = application_services().app_generation.generate_web(
-                session=session,
-                app=app_model,
-                actor=end_user,
-                args=args,
-                streaming=streaming,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.WEB_APP
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except AgentAppNotPublishedError as caught_error:
@@ -219,13 +201,8 @@ class CompletionStopApi(WebApiResource):
         if app_model.mode != AppMode.COMPLETION:
             raise NotCompletionAppError()
 
-        AppTaskService.stop_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            invoke_from=InvokeFrom.WEB_APP,
-            user_id=end_user.id,
-            app_mode=AppMode.value_of(app_model.mode),
+        application_services().public_generation.stop(
+            app=app_model, actor=end_user, task_id=task_id, invoke_from=InvokeFrom.WEB_APP
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
@@ -268,47 +245,36 @@ class ChatApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
-    @with_session
-    def post(self, session: Session, app_model: WebPassportApp, end_user: WebPassportEndUser):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         payload = ChatMessagePayload.model_validate(web_ns.payload or {})
-        if app_mode != AppMode.ADVANCED_CHAT and (
-            payload.connection_revision is not None or payload.connections is not None
-        ):
-            raise ValueError("Connection selections require a Chatflow app.")
         args = payload.model_dump(mode="json", exclude_none=True)
         if "connections" in payload.model_fields_set and payload.connections is None:
             args["connections"] = None
 
-        streaming = _resolve_agent_app_streaming(app_mode=app_mode, response_mode=payload.response_mode)
-        args["auto_generate_name"] = False
-
         try:
-            response = application_services().app_generation.generate_web(
-                session=session,
-                app=app_model,
-                actor=end_user,
-                args=args,
-                streaming=streaming,
-                conversation_id=payload.conversation_id,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.WEB_APP
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except AgentBlockingUnsupportedError as error:
+            raise BadRequest(str(error)) from error
         except EndUserBusyError as error:
             raise EndUserBusyHTTPError() from error
         except WebExecutionResourcesChangedError as error:
             raise WebExecutionResourcesChangedHTTPError() from error
         except ConnectionError as error:
             raise_connection_error(error)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except AgentAppNotPublishedError as caught_error:
@@ -348,16 +314,11 @@ class ChatStopApi(WebApiResource):
     @web_ns.response(200, "Success", web_ns.models[SimpleResultResponse.__name__])
     def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
-        AppTaskService.stop_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            invoke_from=InvokeFrom.WEB_APP,
-            user_id=end_user.id,
-            app_mode=app_mode,
+        application_services().public_generation.stop(
+            app=app_model, actor=end_user, task_id=task_id, invoke_from=InvokeFrom.WEB_APP
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
