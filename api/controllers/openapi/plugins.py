@@ -29,7 +29,6 @@ from controllers.openapi._models import (
     PluginTaskResponse,
     PluginTaskStartResponse,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import (
     WORKSPACE_READ_GUARDS,
     CheckPluginInstallSetting,
@@ -38,15 +37,12 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.model_providers import ModelProviderApi
 from controllers.openapi.plugin_catalog import catalog_errors, provides_of, require_marketplace
 from controllers.openapi.tool_providers import ToolProviderApi
-from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalError
-from core.plugin.plugin_service import PluginService
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
 from services.errors.plugin import PluginInstallationForbiddenError
 from services.plugin.catalog_contracts import InstalledPlugin
-
-_IN_FLIGHT: Final = frozenset({PluginInstallTaskStatus.Pending, PluginInstallTaskStatus.Running})
+from services.plugin.lifecycle import PluginNotInstalledError, PluginUninstallError
 
 _TASK_READ: Final = (*WORKSPACE_READ_GUARDS, CheckPluginInstallSetting())
 
@@ -55,6 +51,10 @@ _TASK_READ: Final = (*WORKSPACE_READ_GUARDS, CheckPluginInstallSetting())
 def _plugin_errors() -> Generator[None]:
     try:
         yield
+    except PluginNotInstalledError as error:
+        raise PluginNotInstalled(str(error)) from error
+    except PluginUninstallError as error:
+        raise PluginServiceUnavailable() from error
     except PluginInstallationForbiddenError as error:
         raise PluginInstallForbidden(str(error)) from error
     except PluginDaemonClientSideError as error:
@@ -66,20 +66,6 @@ def _plugin_errors() -> Generator[None]:
         raise MarketplaceUnavailable() from error
 
 
-def _installed_by_id(context: RequestContext) -> dict[str, InstalledPlugin]:
-    """Resolve current installation IDs and providers within the admitted workspace."""
-    with catalog_errors():
-        return application_services().plugin_catalog.installed_by_id(context)
-
-
-def _installed(context: RequestContext, plugin_id: str) -> InstalledPlugin:
-    """Return the workspace installation or the existing plugin-not-installed error."""
-    plugin = _installed_by_id(context).get(plugin_id)
-    if plugin is None:
-        raise PluginNotInstalled(f"Plugin {plugin_id} is not installed.")
-    return plugin
-
-
 def _task_hint(workspace_id: str, task_id: str) -> Hint:
     return Hint(
         summary="Check again until success or failed",
@@ -88,27 +74,10 @@ def _task_hint(workspace_id: str, task_id: str) -> Hint:
     )
 
 
-def _start_response(
-    context: RequestContext, task_id: str, all_installed: bool, plugin_ids: Sequence[str]
-) -> PluginTaskStartResponse:
-    hints = (
-        _provider_hints(context, plugin_ids) if all_installed else [_task_hint(context.active_workspace_id, task_id)]
-    )
-    return PluginTaskStartResponse(task_id=task_id, all_installed=all_installed, hints=hints)
-
-
-def _plugin_id_of(identifier: str) -> str:
-    return identifier.split(":", 1)[0]
-
-
-def _provider_hints(context: RequestContext, plugin_ids: Sequence[str]) -> list[Hint]:
+def _provider_hints(context: RequestContext, providers: Sequence[InstalledPlugin]) -> list[Hint]:
     workspace_id = context.active_workspace_id
-    installed = _installed_by_id(context)
     hints: list[Hint] = []
-    for plugin_id in plugin_ids:
-        plugin = installed.get(plugin_id)
-        if plugin is None:
-            continue
+    for plugin in providers:
         provides = provides_of(plugin)
         if provides.model_provider:
             hints.append(
@@ -132,6 +101,7 @@ def _provider_hints(context: RequestContext, plugin_ids: Sequence[str]) -> list[
 @openapi_ns.route("/workspaces/<string:workspace_id>/plugins:install")
 class PluginInstallApi(Resource):
     @endpoint(
+        context="workspace",
         op="install.plugin",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -143,19 +113,22 @@ class PluginInstallApi(Resource):
         body=PluginInstallPayload,
         returns=(HTTPStatus.OK, PluginTaskStartResponse, "Install started"),
     )
-    def post(self, ctx: Context, workspace_id: str, *, body: PluginInstallPayload):
+    def post(self, ctx: RequestContext, workspace_id: str, *, body: PluginInstallPayload):
         require_marketplace()
-        with _plugin_errors():
-            started = PluginService.install_from_marketplace_pkg(
-                ctx.request_context.active_workspace_id, body.identifiers
-            )
-        plugin_ids = [_plugin_id_of(identifier) for identifier in body.identifiers]
-        return _start_response(ctx.request_context, started.task_id, started.all_installed, plugin_ids)
+        with catalog_errors(), _plugin_errors():
+            started, providers = application_services().plugins.lifecycle.start_install(ctx, body.identifiers)
+        hints = (
+            _provider_hints(ctx, providers)
+            if started.all_installed
+            else [_task_hint(ctx.active_workspace_id, started.task_id)]
+        )
+        return PluginTaskStartResponse(task_id=started.task_id, all_installed=started.all_installed, hints=hints)
 
 
 @openapi_ns.route("/workspaces/<string:workspace_id>/plugin-tasks/<string:task_id>")
 class PluginTaskApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.plugin.task",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -164,15 +137,15 @@ class PluginTaskApi(Resource):
         requirements=_TASK_READ,
         returns=(HTTPStatus.OK, PluginTaskResponse, "Install task"),
     )
-    def get(self, ctx: Context, workspace_id: str, task_id: str):
-        with _plugin_errors():
-            task = PluginService.fetch_install_task(ctx.request_context.active_workspace_id, task_id)
-        if task.status in _IN_FLIGHT:
-            hints = [_task_hint(ctx.request_context.active_workspace_id, task_id)]
-        elif task.status == PluginInstallTaskStatus.Success:
-            hints = _provider_hints(ctx.request_context, [plugin.plugin_id for plugin in task.plugins])
-        else:
-            hints = []
+    def get(self, ctx: RequestContext, workspace_id: str, task_id: str):
+        with catalog_errors(), _plugin_errors():
+            progress = application_services().plugins.lifecycle.progress(ctx, task_id)
+        task = progress.task
+        hints = (
+            [_task_hint(ctx.active_workspace_id, task_id)]
+            if progress.poll
+            else _provider_hints(ctx, progress.providers)
+        )
         return PluginTaskResponse(
             task_id=task_id,
             status=task.status,
@@ -192,6 +165,7 @@ class PluginTaskApi(Resource):
 @openapi_ns.route("/workspaces/<string:workspace_id>/plugins/<path:plugin_id>")
 class PluginApi(Resource):
     @endpoint(
+        context="workspace",
         op="delete.plugin",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -202,10 +176,7 @@ class PluginApi(Resource):
         ),
         returns=(HTTPStatus.OK, PluginDeleteResponse, "Plugin uninstalled"),
     )
-    def delete(self, ctx: Context, workspace_id: str, plugin_id: str):
-        plugin = _installed(ctx.request_context, plugin_id)
-        with _plugin_errors():
-            uninstalled = PluginService.uninstall(ctx.request_context.active_workspace_id, plugin.installation_id)
-        if not uninstalled:
-            raise PluginServiceUnavailable()
+    def delete(self, ctx: RequestContext, workspace_id: str, plugin_id: str):
+        with catalog_errors(), _plugin_errors():
+            application_services().plugins.lifecycle.uninstall_by_id(ctx, plugin_id)
         return PluginDeleteResponse(plugin_id=plugin_id, deleted=True)

@@ -6,7 +6,9 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 from celery.exceptions import Retry
 
-from core.plugin.entities.plugin_daemon import PluginInstallTaskStartResponse
+from extensions.ext_application_services import ApplicationServices
+from runtime_contracts.plugin.installation import PluginInstallTaskStartResponse
+from services.plugin.lifecycle import PluginLifecycleService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -40,7 +42,7 @@ def test_install_default_plugins_task_installs_latest_identifiers(monkeypatch: p
     )
     install = MagicMock()
     monkeypatch.setattr(task_module.marketplace, "batch_fetch_plugin_manifests", fetch)
-    monkeypatch.setattr(task_module.PluginService, "install_from_marketplace_pkg", install)
+    monkeypatch.setattr(PluginLifecycleService, "install_from_marketplace_pkg", install)
 
     with patch.object(task_module.configure_default_models_task, "delay") as configure:
         install_default_plugins_task.run("tenant-1", plugin_ids)
@@ -64,7 +66,7 @@ def test_install_default_plugins_task_skips_missing_plugins(
     )
     install = MagicMock()
     monkeypatch.setattr(task_module.marketplace, "batch_fetch_plugin_manifests", fetch)
-    monkeypatch.setattr(task_module.PluginService, "install_from_marketplace_pkg", install)
+    monkeypatch.setattr(PluginLifecycleService, "install_from_marketplace_pkg", install)
 
     with (
         caplog.at_level(logging.WARNING, logger=task_module.logger.name),
@@ -96,7 +98,7 @@ def test_install_default_plugins_task_queues_model_configuration_after_daemon_in
     )
     with (
         patch.object(
-            task_module.PluginService,
+            PluginLifecycleService,
             "install_from_marketplace_pkg",
             return_value=PluginInstallTaskStartResponse(all_installed=all_installed, task_id="install-task-1"),
         ),
@@ -117,7 +119,7 @@ def test_configure_default_models_task_retries_while_plugins_are_installing(
 
     apply_config_overrides(monkeypatch, NEW_USER_DEFAULT_MODELS=configured_models)
     monkeypatch.setattr(
-        task_module.PluginService,
+        PluginLifecycleService,
         "fetch_install_task",
         MagicMock(return_value=SimpleNamespace(status=task_module.PluginInstallTaskStatus.Running)),
     )
@@ -146,7 +148,7 @@ def test_configure_default_models_task_sets_each_explicit_model(monkeypatch: pyt
             plugins=[],
         )
     )
-    monkeypatch.setattr(task_module.PluginService, "fetch_install_task", fetch_install_task)
+    monkeypatch.setattr(PluginLifecycleService, "fetch_install_task", fetch_install_task)
     model_provider_service = MagicMock()
     monkeypatch.setattr(task_module, "ModelProviderService", MagicMock(return_value=model_provider_service))
 
@@ -201,3 +203,8 @@ def test_configure_default_models_task_reports_initialization_failure(monkeypatc
     ):
         with pytest.raises(RuntimeError, match="Failed to initialize defaults for tenant tenant-1; model types: llm"):
             task_module.configure_default_models_task.run("tenant-1", None)
+
+
+@pytest.fixture(autouse=True)
+def _bind_plugins(monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices) -> None:
+    monkeypatch.setattr("tasks.install_default_plugins_task.application_services", lambda: application_service_graph)

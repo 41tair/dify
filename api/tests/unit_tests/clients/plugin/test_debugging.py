@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from pytest_mock import MockerFixture
 
-from core.plugin.impl.debugging import PluginDebuggingClient
+from clients.plugin.debugging import PluginDebuggingClient
 
 
 class TestPluginDebuggingClient:

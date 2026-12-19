@@ -4,10 +4,10 @@ import pytest
 
 from clients.plugin.catalog import PluginListWithoutTotalResponse
 from core.plugin.entities.plugin import PluginInstallationSource
-from core.plugin.entities.plugin_daemon import PluginModelProviderBinding
 from core.plugin.impl.asset import PluginAssetManager
 from domain.plugins.catalog import CategoryFilter
 from extensions.ext_redis import RedisClientWrapper
+from services.entities.model_provider_entities import PluginModelProviderBinding
 from services.plugin.catalog_gateway import DaemonCatalog
 from services.plugin.remote_model_cache import RemoteModelCache
 

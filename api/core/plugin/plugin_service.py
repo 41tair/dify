@@ -1,9 +1,7 @@
 """Core plugin service and tenant-scoped plugin metadata cache ownership.
 
-This module owns plugin daemon management calls that are shared by API services
-and core runtimes. Plugin model provider discovery is cached here, alongside
-plugin install, uninstall, and upgrade invalidation, so all cache mutations for
-plugin-owned provider metadata stay tenant-scoped and in one place.
+This module retains model discovery, shared SDK reads and the dataset conversion
+installer. Workspace management commands live in services.plugin.lifecycle.
 Provider cache payloads may be stored as prefixed zstd bytes; readers also
 accept legacy plain JSON payloads for rolling upgrades and existing Redis keys.
 
@@ -22,40 +20,19 @@ import zstandard
 from pydantic import TypeAdapter
 from redis import RedisError
 from redis.exceptions import LockError
-from sqlalchemy import delete, select, update
-from sqlalchemy.orm import Session
 from yarl import URL
 
 from clients.plugin.catalog import resolve_model_provider_installation_sources
+from clients.plugin.installer import PluginLifecycleClient
 from configs import dify_config
-from core.helper import marketplace
-from core.helper.download import download_with_size_limit
-from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
-from core.plugin.entities.bundle import PluginBundleDependency
 from core.plugin.entities.plugin import (
     PluginInstallationSource,
 )
-from core.plugin.entities.plugin_daemon import (
-    PluginDecodeResponse,
-    PluginInstallTask,
-    PluginInstallTaskStatus,
-    PluginModelProviderDeclaration,
-    PluginModelProviderEntity,
-)
-from core.plugin.impl.debugging import PluginDebuggingClient
-from core.plugin.impl.exc import PluginDaemonClientSideError
+from core.plugin.entities.plugin_daemon import PluginModelProviderDeclaration, PluginModelProviderEntity
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.plugin import PluginInstaller
-from enums import DeploymentEdition
-from extensions.ext_database import db
 from extensions.ext_redis import redis_client
-from models.provider import Provider, ProviderCredential, TenantPreferredModelProvider
 from models.provider_ids import GenericProviderID, ModelProviderID
-from services.enterprise.plugin_manager_service import (
-    PluginManagerService,
-    PreUninstallPluginRequest,
-)
-from services.errors.plugin import PluginInstallationForbiddenError
 from services.plugin import installation
 
 logger = logging.getLogger(__name__)
@@ -88,7 +65,6 @@ class PluginService:
         OrderedDict()
     )
     _parsed_plugin_model_providers_cache_lock = Lock()
-    PLUGIN_INSTALL_TASK_TERMINAL_STATUSES = (PluginInstallTaskStatus.Success, PluginInstallTaskStatus.Failed)
 
     @classmethod
     def _get_plugin_model_providers_cache_key(cls, tenant_id: str, generation: int | None = None) -> str:
@@ -500,24 +476,6 @@ class PluginService:
                     refresh_generation=generation,
                 )
 
-    @staticmethod
-    def _check_marketplace_only_permission() -> None:
-        """
-        Check if the marketplace only permission is enabled
-        """
-        permission = installation.require_permission()
-        if permission.restrict_to_marketplace_only:
-            raise PluginInstallationForbiddenError("Plugin installation is restricted to marketplace only")
-
-    @staticmethod
-    def get_debugging_key(tenant_id: str) -> str:
-        """
-        get the debugging key of the tenant
-        """
-        manager = PluginDebuggingClient()
-        return manager.get_debugging_key(tenant_id)
-
-
     @classmethod
     def get_plugin_icon_url(cls, tenant_id: str, filename: str) -> str:
         url_prefix = (
@@ -545,257 +503,6 @@ class PluginService:
             return False
 
     @staticmethod
-    def fetch_install_tasks(tenant_id: str, page: int, page_size: int) -> Sequence[PluginInstallTask]:
-        """
-        Fetch plugin installation tasks
-        """
-        manager = PluginInstaller()
-        tasks = manager.fetch_plugin_installation_tasks(tenant_id, page, page_size)
-        if any(task.status in PluginService.PLUGIN_INSTALL_TASK_TERMINAL_STATUSES for task in tasks):
-            PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return tasks
-
-    @staticmethod
-    def fetch_install_task(tenant_id: str, task_id: str) -> PluginInstallTask:
-        manager = PluginInstaller()
-        task = manager.fetch_plugin_installation_task(tenant_id, task_id)
-        if task.status in PluginService.PLUGIN_INSTALL_TASK_TERMINAL_STATUSES:
-            PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return task
-
-    @staticmethod
-    def delete_install_task(tenant_id: str, task_id: str) -> bool:
-        """
-        Delete a plugin installation task
-        """
-        manager = PluginInstaller()
-        return manager.delete_plugin_installation_task(tenant_id, task_id)
-
-    @staticmethod
-    def delete_all_install_task_items(
-        tenant_id: str,
-    ) -> bool:
-        """
-        Delete all plugin installation task items
-        """
-        manager = PluginInstaller()
-        return manager.delete_all_plugin_installation_task_items(tenant_id)
-
-    @staticmethod
-    def delete_install_task_item(tenant_id: str, task_id: str, identifier: str) -> bool:
-        """
-        Delete a plugin installation task item
-        """
-        manager = PluginInstaller()
-        return manager.delete_plugin_installation_task_item(tenant_id, task_id, identifier)
-
-    @staticmethod
-    def _retain_plugin_version_for_enterprise(tenant_id: str, plugin_unique_identifier: str) -> None:
-        """Tell the enterprise plugin manager before a tenant drops a plugin version.
-
-        Uninstalling and upgrading both remove a version from the tenant. When no tenant uses
-        the version any more, the plugin daemon deletes its records, but nothing deletes the
-        version's runtime (on Kubernetes: its DifyPlugin, Deployment and pods). The enterprise
-        plugin manager therefore keeps the version referenced, so it stays listed in the
-        enterprise console and its runtime is removed when an admin uninstalls it there.
-        The call is synchronous and never raises: a failure is logged and the caller goes on.
-        """
-        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.ENTERPRISE:
-            return
-        PluginManagerService.try_pre_uninstall_plugin(
-            PreUninstallPluginRequest(
-                tenant_id=tenant_id,
-                plugin_unique_identifier=plugin_unique_identifier,
-            )
-        )
-
-    @staticmethod
-    def upgrade_plugin_with_marketplace(
-        tenant_id: str, original_plugin_unique_identifier: str, new_plugin_unique_identifier: str
-    ):
-        """
-        Upgrade plugin with marketplace
-        """
-        if not dify_config.MARKETPLACE_ENABLED:
-            raise ValueError("marketplace is not enabled")
-
-        if original_plugin_unique_identifier == new_plugin_unique_identifier:
-            raise ValueError("you should not upgrade plugin with the same plugin")
-
-        # check if plugin pkg is already downloaded
-        manager = PluginInstaller()
-
-        permission = installation.require_permission()
-
-        try:
-            manager.fetch_plugin_manifest(tenant_id, new_plugin_unique_identifier)
-        except Exception:
-            # plugin not downloaded yet, download and upload pkg
-            pkg = installation.download_package(new_plugin_unique_identifier)
-            response = manager.upload_pkg(
-                tenant_id,
-                pkg,
-                verify_signature=permission.restrict_to_marketplace_only,
-            )
-
-            # check if the plugin is available to install
-            installation.check_scope(response.verification)
-        else:
-            # already downloaded, the cached pkg still has to satisfy the installation scope
-            decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
-            installation.check_scope(decode_response.verification)
-            marketplace.record_install_plugin_event(new_plugin_unique_identifier)
-
-        PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
-        result = manager.upgrade_plugin(
-            tenant_id,
-            original_plugin_unique_identifier,
-            new_plugin_unique_identifier,
-            PluginInstallationSource.Marketplace,
-            {
-                "plugin_unique_identifier": new_plugin_unique_identifier,
-            },
-        )
-        PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return result
-
-    @staticmethod
-    def upgrade_plugin_with_github(
-        tenant_id: str,
-        original_plugin_unique_identifier: str,
-        new_plugin_unique_identifier: str,
-        repo: str,
-        version: str,
-        package: str,
-    ):
-        """
-        Upgrade plugin with github
-        """
-        PluginService._check_marketplace_only_permission()
-        manager = PluginInstaller()
-        PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
-        result = manager.upgrade_plugin(
-            tenant_id,
-            original_plugin_unique_identifier,
-            new_plugin_unique_identifier,
-            PluginInstallationSource.Github,
-            {
-                "repo": repo,
-                "version": version,
-                "package": package,
-            },
-        )
-        PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return result
-
-    @staticmethod
-    def upload_pkg(tenant_id: str, pkg: bytes, verify_signature: bool = False) -> PluginDecodeResponse:
-        """
-        Upload plugin package files
-
-        returns: plugin_unique_identifier
-        """
-        PluginService._check_marketplace_only_permission()
-        manager = PluginInstaller()
-        permission = installation.require_permission()
-        response = manager.upload_pkg(
-            tenant_id,
-            pkg,
-            verify_signature=permission.restrict_to_marketplace_only,
-        )
-        installation.check_scope(response.verification)
-
-        return response
-
-    @staticmethod
-    def upload_pkg_from_github(
-        tenant_id: str, repo: str, version: str, package: str, verify_signature: bool = False
-    ) -> PluginDecodeResponse:
-        """
-        Install plugin from github release package files,
-        returns plugin_unique_identifier
-        """
-        PluginService._check_marketplace_only_permission()
-        try:
-            pkg = download_with_size_limit(
-                f"https://github.com/{repo}/releases/download/{version}/{package}",
-                dify_config.PLUGIN_MAX_PACKAGE_SIZE,
-            )
-        except ValueError as e:
-            raise PluginDaemonClientSideError(str(e)) from e
-        permission = installation.require_permission()
-
-        manager = PluginInstaller()
-        response = manager.upload_pkg(
-            tenant_id,
-            pkg,
-            verify_signature=permission.restrict_to_marketplace_only,
-        )
-        installation.check_scope(response.verification)
-
-        return response
-
-    @staticmethod
-    def upload_bundle(
-        tenant_id: str, bundle: bytes, verify_signature: bool = False
-    ) -> Sequence[PluginBundleDependency]:
-        """
-        Upload a plugin bundle and return the dependencies.
-        """
-        manager = PluginInstaller()
-        PluginService._check_marketplace_only_permission()
-        return manager.upload_bundle(tenant_id, bundle, verify_signature)
-
-    @staticmethod
-    def install_from_local_pkg(tenant_id: str, plugin_unique_identifiers: Sequence[str]):
-        PluginService._check_marketplace_only_permission()
-
-        manager = PluginInstaller()
-
-        for plugin_unique_identifier in plugin_unique_identifiers:
-            resp = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-            installation.check_scope(resp.verification)
-
-        result = manager.install_from_identifiers(
-            tenant_id,
-            plugin_unique_identifiers,
-            PluginInstallationSource.Package,
-            [
-                {"plugin_unique_identifier": plugin_unique_identifier}
-                for plugin_unique_identifier in plugin_unique_identifiers
-            ],
-        )
-        PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return result
-
-    @staticmethod
-    def install_from_github(tenant_id: str, plugin_unique_identifier: str, repo: str, version: str, package: str):
-        """
-        Install plugin from github release package files,
-        returns plugin_unique_identifier
-        """
-        PluginService._check_marketplace_only_permission()
-
-        manager = PluginInstaller()
-        plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-        installation.check_scope(plugin_decode_response.verification)
-
-        result = manager.install_from_identifiers(
-            tenant_id,
-            [plugin_unique_identifier],
-            PluginInstallationSource.Github,
-            [
-                {
-                    "repo": repo,
-                    "version": version,
-                    "package": package,
-                }
-            ],
-        )
-        PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return result
-
-    @staticmethod
     def install_from_marketplace_pkg(tenant_id: str, plugin_unique_identifiers: Sequence[str]):
         """
         Install plugin from marketplace package files,
@@ -804,7 +511,7 @@ class PluginService:
         if not dify_config.MARKETPLACE_ENABLED:
             raise ValueError("marketplace is not enabled")
 
-        manager = PluginInstaller()
+        manager = PluginLifecycleClient()
 
         # collect actual plugin_unique_identifiers
         actual_plugin_unique_identifiers = []
@@ -841,92 +548,6 @@ class PluginService:
             PluginInstallationSource.Marketplace,
             metas,
         )
-        PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-        return result
-
-    @staticmethod
-    def uninstall(tenant_id: str, plugin_installation_id: str, *, preserve_credentials: bool = False) -> bool:
-        """Uninstall a plugin and optionally retain model-provider credentials for replacement."""
-        manager = PluginInstaller()
-
-        # Resolve the trusted plugin ID before the daemon removes the installation record.
-        plugins = manager.list_plugins(tenant_id)
-        plugin = next((p for p in plugins if p.installation_id == plugin_installation_id), None)
-
-        if not plugin:
-            result = manager.uninstall(tenant_id, plugin_installation_id)
-            if result:
-                PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-            return result
-
-        PluginService._retain_plugin_version_for_enterprise(tenant_id, plugin.plugin_unique_identifier)
-
-        result = manager.uninstall(tenant_id, plugin_installation_id)
-        if not result:
-            return False
-
-        if preserve_credentials:
-            logger.info("Preserving credentials while replacing plugin: %s", plugin.plugin_id)
-        else:
-            plugin_id = plugin.plugin_id
-            logger.info("Deleting credentials after uninstalling plugin: %s", plugin_id)
-            provider_ids: Sequence[str] = []
-
-            with Session(db.engine) as session, session.begin():
-                session.execute(
-                    delete(TenantPreferredModelProvider).where(
-                        TenantPreferredModelProvider.tenant_id == tenant_id,
-                        TenantPreferredModelProvider.provider_name.like(f"{plugin_id}/%"),
-                    )
-                )
-
-                credential_ids = session.scalars(
-                    select(ProviderCredential.id).where(
-                        ProviderCredential.tenant_id == tenant_id,
-                        ProviderCredential.provider_name.like(f"{plugin_id}/%"),
-                    )
-                ).all()
-
-                if not credential_ids:
-                    logger.info("No credentials found for plugin: %s", plugin_id)
-                else:
-                    provider_ids = session.scalars(
-                        select(Provider.id).where(
-                            Provider.tenant_id == tenant_id,
-                            Provider.provider_name.like(f"{plugin_id}/%"),
-                            Provider.credential_id.in_(credential_ids),
-                        )
-                    ).all()
-
-                    session.execute(update(Provider).where(Provider.id.in_(provider_ids)).values(credential_id=None))
-                    session.execute(
-                        delete(ProviderCredential).where(
-                            ProviderCredential.id.in_(credential_ids),
-                        )
-                    )
-
-                    logger.info(
-                        "Completed deleting credentials and cleaning provider associations for plugin: %s",
-                        plugin_id,
-                    )
-
-            for provider_id in provider_ids:
-                ProviderCredentialsCache(
-                    tenant_id=tenant_id,
-                    identity_id=provider_id,
-                    cache_type=ProviderCredentialsCacheType.PROVIDER,
-                ).delete()
-
-            from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
-
-            ProviderManager.invalidate_configurations_cache(
-                tenant_id,
-                sources=(
-                    ProviderConfigurationCacheSource.PREFERRED_MODEL_PROVIDERS,
-                    ProviderConfigurationCacheSource.PROVIDER_CREDENTIALS,
-                ),
-            )
-
         PluginService.invalidate_plugin_model_providers_cache(tenant_id)
         return result
 

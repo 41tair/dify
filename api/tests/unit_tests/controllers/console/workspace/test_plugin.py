@@ -46,9 +46,7 @@ from controllers.console.workspace.plugin import (
     PluginUploadFromPkgApi,
 )
 from controllers.console.workspace.plugin_permission import PluginChangePermissionApi, PluginFetchPermissionApi
-from core.plugin.entities.plugin_daemon import PluginInstallTask
 from core.plugin.impl.exc import PluginDaemonClientSideError
-from core.plugin.plugin_service import PluginService
 from enums import CloudPlan, DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
@@ -72,8 +70,10 @@ from models.account import (
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from runtime_contracts.plugin.installation import PluginInstallTask
 from services.errors.billing import BillingUpstreamUnavailableError
-from tests.helpers.unit.config_override import config_overrides_context
+from services.plugin.lifecycle import PluginLifecycleService
+from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
 from tests.helpers.unit.controllers.error_body import raised_error
 from tests.helpers.unit.model_factories import make_account
 
@@ -151,7 +151,7 @@ class TestPluginDebuggingKeyApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.get_debugging_key", return_value="k"),
+            patch("services.plugin.lifecycle.PluginLifecycleService.debugging", return_value={"key": "k"}),
         ):
             result = method(api, "t1")
 
@@ -164,7 +164,7 @@ class TestPluginDebuggingKeyApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.get_debugging_key",
+                "services.plugin.lifecycle.PluginLifecycleService.debugging",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -183,7 +183,7 @@ class TestPluginUploadFromPkgApi:
 
         with (
             app.test_request_context("/", data=data, content_type="multipart/form-data"),
-            patch("controllers.console.workspace.plugin.PluginService.upload_pkg", return_value={"ok": True}),
+            patch("services.plugin.lifecycle.PluginLifecycleService.upload_pkg", return_value={"ok": True}),
         ):
             result = method(api, "t1")
 
@@ -199,8 +199,8 @@ class TestPluginUploadFromPkgApi:
 
         with (
             app.test_request_context("/", data=data, content_type="multipart/form-data"),
-            config_overrides_context(PLUGIN_MAX_PACKAGE_SIZE=0),
-            patch("controllers.console.workspace.plugin.PluginService.upload_pkg") as upload_pkg_mock,
+            patch.object(PluginLifecycleService, "package_limit", 0),
+            patch("services.plugin.lifecycle.PluginLifecycleService.upload_pkg") as upload_pkg_mock,
         ):
             with pytest.raises(ValueError, match="File size exceeds the maximum allowed size") as exc_info:
                 method(api, "t1")
@@ -218,9 +218,7 @@ class TestPluginInstallFromPkgApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_local_pkg", return_value={"ok": True}
-            ),
+            patch("services.plugin.lifecycle.PluginLifecycleService.install_from_local_pkg", return_value={"ok": True}),
         ):
             result = method(api, ParserPluginIdentifiers.model_validate(payload), "t1")
 
@@ -240,7 +238,7 @@ class TestPluginUninstallApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginService.uninstall", return_value=True) as uninstall_mock,
+            patch("services.plugin.lifecycle.PluginLifecycleService.uninstall", return_value=True) as uninstall_mock,
         ):
             result = method(api, ParserUninstall.model_validate(payload), "t1")
 
@@ -261,9 +259,7 @@ class TestPluginUploadFromGithubApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github", return_value={"ok": True}
-            ),
+            patch("services.plugin.lifecycle.PluginLifecycleService.upload_pkg_from_github", return_value={"ok": True}),
         ):
             result = method(api, ParserGithubUpload.model_validate(payload), "t1")
 
@@ -278,7 +274,7 @@ class TestPluginUploadFromGithubApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github",
+                "services.plugin.lifecycle.PluginLifecycleService.upload_pkg_from_github",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -294,7 +290,7 @@ class TestPluginUploadFromGithubApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.upload_pkg_from_github",
+                "services.plugin.lifecycle.PluginLifecycleService.upload_pkg_from_github",
                 side_effect=PluginDaemonClientSideError("Failed to download file: HTTP 403"),
             ),
         ):
@@ -319,7 +315,7 @@ class TestPluginUploadFromBundleApi:
                 data={"bundle": file},
                 content_type="multipart/form-data",
             ),
-            patch("controllers.console.workspace.plugin.PluginService.upload_bundle", return_value={"ok": True}),
+            patch("services.plugin.lifecycle.PluginLifecycleService.upload_bundle", return_value={"ok": True}),
         ):
             result = method(api, "t1")
 
@@ -341,8 +337,8 @@ class TestPluginUploadFromBundleApi:
                 data={"bundle": file},
                 content_type="multipart/form-data",
             ),
-            config_overrides_context(PLUGIN_MAX_BUNDLE_SIZE=0),
-            patch("controllers.console.workspace.plugin.PluginService.upload_bundle") as upload_bundle_mock,
+            patch.object(PluginLifecycleService, "bundle_limit", 0),
+            patch("services.plugin.lifecycle.PluginLifecycleService.upload_bundle") as upload_bundle_mock,
         ):
             with pytest.raises(ValueError, match="File size exceeds the maximum allowed size") as exc_info:
                 method(api, "t1")
@@ -365,7 +361,7 @@ class TestPluginInstallFromGithubApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginService.install_from_github", return_value={"ok": True}),
+            patch("services.plugin.lifecycle.PluginLifecycleService.install_from_github", return_value={"ok": True}),
         ):
             result = method(api, ParserGithubInstall.model_validate(payload), "t1")
 
@@ -385,7 +381,7 @@ class TestPluginInstallFromGithubApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_github",
+                "services.plugin.lifecycle.PluginLifecycleService.install_from_github",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -403,7 +399,7 @@ class TestPluginInstallFromMarketplaceApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_marketplace_pkg",
+                "services.plugin.lifecycle.PluginLifecycleService.install_from_marketplace_pkg",
                 return_value={"ok": True},
             ),
         ):
@@ -420,7 +416,7 @@ class TestPluginInstallFromMarketplaceApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.install_from_marketplace_pkg",
+                "services.plugin.lifecycle.PluginLifecycleService.install_from_marketplace_pkg",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -436,7 +432,7 @@ class TestPluginFetchInstallTasksApi:
         with (
             app.test_request_context("/?page=1&page_size=10"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_install_tasks",
+                "services.plugin.lifecycle.PluginLifecycleService.fetch_install_tasks",
                 return_value=[_plugin_task()],
             ),
         ):
@@ -451,7 +447,7 @@ class TestPluginFetchInstallTasksApi:
         with (
             app.test_request_context("/?page=1&page_size=10"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_install_tasks",
+                "services.plugin.lifecycle.PluginLifecycleService.fetch_install_tasks",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -466,7 +462,7 @@ class TestPluginFetchInstallTaskApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.fetch_install_task", return_value=_plugin_task()),
+            patch("services.plugin.lifecycle.PluginLifecycleService.fetch_install_task", return_value=_plugin_task()),
         ):
             result = method(api, "t1", "x")
 
@@ -479,7 +475,7 @@ class TestPluginFetchInstallTaskApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.fetch_install_task",
+                "services.plugin.lifecycle.PluginLifecycleService.fetch_install_task",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -494,7 +490,7 @@ class TestPluginDeleteInstallTaskApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.delete_install_task", return_value=True),
+            patch("services.plugin.lifecycle.PluginLifecycleService.delete_tasks", return_value=True),
         ):
             result = method(api, "t1", "x")
 
@@ -507,7 +503,7 @@ class TestPluginDeleteInstallTaskApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.delete_install_task",
+                "services.plugin.lifecycle.PluginLifecycleService.delete_tasks",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -522,9 +518,7 @@ class TestPluginDeleteAllInstallTaskItemsApi:
 
         with (
             app.test_request_context("/"),
-            patch(
-                "controllers.console.workspace.plugin.PluginService.delete_all_install_task_items", return_value=True
-            ),
+            patch("services.plugin.lifecycle.PluginLifecycleService.delete_tasks", return_value=True),
         ):
             result = method(api, "t1")
 
@@ -537,7 +531,7 @@ class TestPluginDeleteAllInstallTaskItemsApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.delete_all_install_task_items",
+                "services.plugin.lifecycle.PluginLifecycleService.delete_tasks",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -552,7 +546,7 @@ class TestPluginDeleteInstallTaskItemApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.plugin.PluginService.delete_install_task_item", return_value=True),
+            patch("services.plugin.lifecycle.PluginLifecycleService.delete_tasks", return_value=True),
         ):
             result = method(api, "t1", "task1", "item1")
 
@@ -565,7 +559,7 @@ class TestPluginDeleteInstallTaskItemApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.plugin.PluginService.delete_install_task_item",
+                "services.plugin.lifecycle.PluginLifecycleService.delete_tasks",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -586,7 +580,7 @@ class TestPluginUpgradeFromMarketplaceApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_marketplace",
+                "services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_marketplace",
                 return_value={"ok": True},
             ),
         ):
@@ -606,7 +600,7 @@ class TestPluginUpgradeFromMarketplaceApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_marketplace",
+                "services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_marketplace",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -630,7 +624,7 @@ class TestPluginUpgradeFromGithubApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_github",
+                "services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_github",
                 return_value={"ok": True},
             ),
         ):
@@ -653,7 +647,7 @@ class TestPluginUpgradeFromGithubApi:
         with (
             app.test_request_context("/", json=payload),
             patch(
-                "controllers.console.workspace.plugin.PluginService.upgrade_plugin_with_github",
+                "services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_github",
                 side_effect=PluginDaemonClientSideError("error"),
             ),
         ):
@@ -665,8 +659,6 @@ class TestPluginChangeAutoUpgradeApi:
     def test_success(self, app: Flask, sqlite_session: Session) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
-
-        user = _account()
 
         payload = {
             "category": TenantPluginAutoUpgradeCategory.TOOL.value,
@@ -680,7 +672,7 @@ class TestPluginChangeAutoUpgradeApi:
         }
 
         with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1")
 
         assert result["success"] is True
         saved = sqlite_session.scalar(
@@ -697,8 +689,6 @@ class TestPluginChangeAutoUpgradeApi:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
 
-        user = _account()
-
         payload = {
             "category": TenantPluginAutoUpgradeCategory.MODEL.value,
             "auto_upgrade": {
@@ -711,7 +701,7 @@ class TestPluginChangeAutoUpgradeApi:
         }
 
         with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1")
 
         assert result["success"] is True
         saved = sqlite_session.scalar(
@@ -725,11 +715,9 @@ class TestPluginChangeAutoUpgradeApi:
         assert saved.upgrade_time_of_day == 3600
         assert saved.upgrade_mode == TenantPluginAutoUpgradeMode.ALL
 
-    def test_auto_upgrade_fail(self, app: Flask, sqlite_session: Session) -> None:
+    def test_auto_upgrade_fail(self, app: Flask) -> None:
         api = PluginChangeAutoUpgradeApi()
         method = unwrap(api.post)
-
-        user = _account()
 
         payload = {
             "category": TenantPluginAutoUpgradeCategory.TOOL.value,
@@ -744,9 +732,9 @@ class TestPluginChangeAutoUpgradeApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.change_strategy", return_value=False),
+            patch("services.plugin.upgrade_settings.UpgradeSettingsService.change", return_value=False),
         ):
-            result = method(api, sqlite_session, ParserAutoUpgradeChange.model_validate(payload), "t1", user)
+            result = method(api, ParserAutoUpgradeChange.model_validate(payload), "t1")
 
         assert result["success"] is False
 
@@ -776,7 +764,6 @@ class TestPluginFetchAutoUpgradeApi:
         with app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.TOOL.value}"):
             result = method(
                 api,
-                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.TOOL.value}),
                 "t1",
             )
@@ -784,20 +771,15 @@ class TestPluginFetchAutoUpgradeApi:
         assert result["category"] == TenantPluginAutoUpgradeCategory.TOOL
         assert result["auto_upgrade"]["upgrade_time_of_day"] == 1
 
-    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask, sqlite_session: Session) -> None:
+    def test_returns_disabled_settings_when_strategy_is_missing(self, app: Flask) -> None:
         api = PluginFetchAutoUpgradeApi()
         method = unwrap(api.get)
 
         with (
             app.test_request_context(f"/?category={TenantPluginAutoUpgradeCategory.MODEL.value}"),
-            patch(
-                "controllers.console.workspace.plugin.PluginAutoUpgradeService.default_upgrade_time_of_day",
-                return_value=78300,
-            ),
         ):
             result = method(
                 api,
-                sqlite_session,
                 ParserAutoUpgradeFetch.model_validate({"category": TenantPluginAutoUpgradeCategory.MODEL.value}),
                 "t1",
             )
@@ -806,7 +788,7 @@ class TestPluginFetchAutoUpgradeApi:
             "category": TenantPluginAutoUpgradeCategory.MODEL,
             "auto_upgrade": {
                 "strategy_setting": TenantPluginAutoUpgradeStrategySetting.DISABLED,
-                "upgrade_time_of_day": 78300,
+                "upgrade_time_of_day": PluginAutoUpgradeService.default_upgrade_time_of_day("t1"),
                 "upgrade_mode": TenantPluginAutoUpgradeMode.EXCLUDE,
                 "exclude_plugins": [],
                 "include_plugins": [],
@@ -822,7 +804,7 @@ class TestPluginAutoUpgradeExcludePluginApi:
         payload = {"plugin_id": "p", "category": TenantPluginAutoUpgradeCategory.TOOL.value}
 
         with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is True
         saved = sqlite_session.scalar(
@@ -834,7 +816,7 @@ class TestPluginAutoUpgradeExcludePluginApi:
         assert saved is not None
         assert saved.exclude_plugins == ["p"]
 
-    def test_fail(self, app: Flask, sqlite_session: Session) -> None:
+    def test_fail(self, app: Flask) -> None:
         api = PluginAutoUpgradeExcludePluginApi()
         method = unwrap(api.post)
 
@@ -842,9 +824,9 @@ class TestPluginAutoUpgradeExcludePluginApi:
 
         with (
             app.test_request_context("/", json=payload),
-            patch("controllers.console.workspace.plugin.PluginAutoUpgradeService.exclude_plugin", return_value=False),
+            patch("services.plugin.upgrade_settings.UpgradeSettingsService.exclude", return_value=False),
         ):
-            result = method(api, sqlite_session, ParserExcludePlugin.model_validate(payload), "t1")
+            result = method(api, ParserExcludePlugin.model_validate(payload), "t1")
 
         assert result["success"] is False
 
@@ -988,7 +970,7 @@ class TestPluginSessionRoutes:
         )
         with (
             patch("controllers.console.wraps.FeatureService.get_workspace_plan") as plan,
-            patch.object(PluginService, "upload_pkg") as upload,
+            patch.object(PluginLifecycleService, "upload_pkg") as upload,
         ):
             response = harness.client.post("/console/api/workspaces/current/plugin/upload/pkg", headers=harness.headers)
         assert response.status_code == HTTPStatus.FORBIDDEN
@@ -1017,7 +999,7 @@ class TestPluginSessionRoutes:
                 )
         with (
             patch("controllers.console.wraps.FeatureService.get_workspace_plan", return_value=CloudPlan.TEAM) as plan,
-            patch.object(PluginService, "get_debugging_key", return_value="key") as key,
+            patch.object(PluginLifecycleService, "debugging", return_value={"key": "key"}) as key,
         ):
             response = harness.client.get(
                 "/console/api/workspaces/current/plugin/debugging-key", headers=harness.headers
@@ -1051,7 +1033,7 @@ class TestPluginSessionRoutes:
                 "get_plugin_permissions",
                 wraps=application_service_graph.workspaces.plugin_permissions.store.get_plugin_permissions,
             ) as read,
-            patch.object(PluginService, "install_from_marketplace_pkg", return_value={"ok": True}) as install,
+            patch.object(PluginLifecycleService, "install_from_marketplace_pkg", return_value={"ok": True}) as install,
         ):
             response = harness.client.post(
                 "/console/api/workspaces/current/plugin/install/marketplace",
@@ -1077,7 +1059,7 @@ class TestPluginSessionRoutes:
         config_overrides(RBAC_ENABLED=True)
         with (
             patch("services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=False) as check,
-            patch.object(PluginService, "uninstall") as uninstall,
+            patch.object(PluginLifecycleService, "uninstall") as uninstall,
         ):
             response = harness.client.post(
                 "/console/api/workspaces/current/plugin/uninstall",
@@ -1188,13 +1170,13 @@ class TestPluginSessionRoutes:
 
 
 _LOCAL_PLUGIN_PACKAGE_ROUTES = (
-    ("/console/api/workspaces/current/plugin/debugging-key", "PluginService.get_debugging_key"),
-    ("/console/api/workspaces/current/plugin/upload/pkg", "PluginService.upload_pkg"),
-    ("/console/api/workspaces/current/plugin/upload/github", "PluginService.upload_pkg_from_github"),
-    ("/console/api/workspaces/current/plugin/upload/bundle", "PluginService.upload_bundle"),
-    ("/console/api/workspaces/current/plugin/install/pkg", "PluginService.install_from_local_pkg"),
-    ("/console/api/workspaces/current/plugin/install/github", "PluginService.install_from_github"),
-    ("/console/api/workspaces/current/plugin/upgrade/github", "PluginService.upgrade_plugin_with_github"),
+    ("/console/api/workspaces/current/plugin/debugging-key", "PluginLifecycleService.debugging"),
+    ("/console/api/workspaces/current/plugin/upload/pkg", "PluginLifecycleService.upload_pkg"),
+    ("/console/api/workspaces/current/plugin/upload/github", "PluginLifecycleService.upload_pkg_from_github"),
+    ("/console/api/workspaces/current/plugin/upload/bundle", "PluginLifecycleService.upload_bundle"),
+    ("/console/api/workspaces/current/plugin/install/pkg", "PluginLifecycleService.install_from_local_pkg"),
+    ("/console/api/workspaces/current/plugin/install/github", "PluginLifecycleService.install_from_github"),
+    ("/console/api/workspaces/current/plugin/upgrade/github", "PluginLifecycleService.upgrade_plugin_with_github"),
 )
 
 
@@ -1268,7 +1250,7 @@ class TestLocalPluginPackagePaidPlanRoutes:
                 "controllers.console.wraps.FeatureService.get_workspace_plan",
                 return_value=CloudPlan.SANDBOX,
             ) as get_workspace_plan,
-            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+            patch(f"services.plugin.lifecycle.{service_target}") as service_mock,
         ):
             resp = self._request_local_plugin_route(harness, route)
 
@@ -1292,7 +1274,9 @@ class TestLocalPluginPackagePaidPlanRoutes:
         service_target: str,
     ) -> None:
         harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
-        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+        service_return_value: Any = (
+            {"key": "debug-key"} if service_target == "PluginLifecycleService.debugging" else {"ok": True}
+        )
 
         with (
             patch(
@@ -1300,14 +1284,14 @@ class TestLocalPluginPackagePaidPlanRoutes:
                 return_value=plan,
             ) as get_workspace_plan,
             patch(
-                f"controllers.console.workspace.plugin.{service_target}",
+                f"services.plugin.lifecycle.{service_target}",
                 return_value=service_return_value,
             ) as service_mock,
         ):
             resp = self._request_local_plugin_route(harness, route)
 
         assert resp.status_code == HTTPStatus.OK
-        if service_target == "PluginService.get_debugging_key":
+        if service_target == "PluginLifecycleService.debugging":
             payload = resp.get_json()
             assert payload is not None
             assert payload["key"] == "debug-key"
@@ -1333,7 +1317,7 @@ class TestLocalPluginPackagePaidPlanRoutes:
                 "controllers.console.wraps.FeatureService.get_workspace_plan",
                 side_effect=BillingUpstreamUnavailableError("billing unavailable"),
             ),
-            patch(f"controllers.console.workspace.plugin.{service_target}") as service_mock,
+            patch(f"services.plugin.lifecycle.{service_target}") as service_mock,
         ):
             resp = self._request_local_plugin_route(harness, route)
 
@@ -1354,7 +1338,9 @@ class TestLocalPluginPackagePaidPlanRoutes:
     ) -> None:
         harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
         config_overrides(DEPLOYMENT_EDITION=edition)
-        service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
+        service_return_value: Any = (
+            {"key": "debug-key"} if service_target == "PluginLifecycleService.debugging" else {"ok": True}
+        )
 
         with (
             patch("controllers.console.wraps._is_setup_completed", return_value=True),
@@ -1363,17 +1349,24 @@ class TestLocalPluginPackagePaidPlanRoutes:
                 side_effect=AssertionError("billing must not be queried outside cloud"),
             ),
             patch(
-                f"controllers.console.workspace.plugin.{service_target}",
+                f"services.plugin.lifecycle.{service_target}",
                 return_value=service_return_value,
             ) as service_mock,
         ):
             resp = self._request_local_plugin_route(harness, route)
 
         assert resp.status_code == HTTPStatus.OK
-        if service_target == "PluginService.get_debugging_key":
+        if service_target == "PluginLifecycleService.debugging":
             payload = resp.get_json()
             assert payload is not None
             assert payload["key"] == "debug-key"
         else:
             assert resp.get_json() == {"ok": True}
         service_mock.assert_called_once()
+
+
+@pytest.fixture(autouse=True)
+def _bind_plugins(monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices) -> None:
+    from controllers.console.workspace import plugin as module
+
+    monkeypatch.setattr(module, "application_services", lambda: application_service_graph)

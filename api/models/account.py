@@ -12,6 +12,11 @@ from sqlalchemy import DateTime, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from configs import dify_config
+from domain.plugins.auto_upgrade import (
+    TenantPluginAutoUpgradeCategory,
+    TenantPluginAutoUpgradeMode,
+    TenantPluginAutoUpgradeStrategySetting,
+)
 from domain.plugins.permissions import TenantPluginDebugPermission, TenantPluginInstallPermission
 from enums.account import AccountStatus, TenantAccountRole
 
@@ -305,27 +310,6 @@ class TenantPluginPermission(TypeBase):
         nullable=False,
         default=TenantPluginDebugPermission.NOBODY,
     )
-
-
-class TenantPluginAutoUpgradeCategory(enum.StrEnum):
-    TOOL = "tool"
-    MODEL = "model"
-    EXTENSION = "extension"
-    AGENT_STRATEGY = "agent-strategy"
-    DATASOURCE = "datasource"
-    TRIGGER = "trigger"
-
-
-class TenantPluginAutoUpgradeStrategySetting(enum.StrEnum):
-    DISABLED = "disabled"
-    FIX_ONLY = "fix_only"
-    LATEST = "latest"
-
-
-class TenantPluginAutoUpgradeMode(enum.StrEnum):
-    ALL = "all"
-    PARTIAL = "partial"
-    EXCLUDE = "exclude"
 
 
 class TenantPluginAutoUpgradeStrategy(TypeBase):

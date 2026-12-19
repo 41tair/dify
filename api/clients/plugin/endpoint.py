@@ -1,8 +1,23 @@
 from typing import Any, Literal
 
-from core.plugin.entities.endpoint import EndpointEntityWithInstance
+from pydantic import model_validator
+
+from configs import dify_config
 from core.plugin.impl.base import BasePluginClient
 from core.plugin.impl.exc import PluginDaemonInternalServerError
+from runtime_contracts.plugin.endpoint import EndpointEntityWithInstance
+
+
+class DaemonEndpoint(EndpointEntityWithInstance):
+    """Render a missing public URL when decoding daemon rows. Preserve any supplied URL."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def render_url_template(cls, values):
+        if "url" not in values:
+            url_template = dify_config.ENDPOINT_URL_TEMPLATE
+            values["url"] = url_template.replace("{hook_id}", values["hook_id"])
+        return values
 
 
 class PluginEndpointClient(BasePluginClient):
@@ -37,7 +52,7 @@ class PluginEndpointClient(BasePluginClient):
             raise PluginDaemonInternalServerError("Plugin daemon failed to create the endpoint")
         return success
 
-    def list_endpoints(self, tenant_id: str, user_id: str, page: int, page_size: int):
+    def list_endpoints(self, tenant_id: str, user_id: str, page: int, page_size: int) -> list[DaemonEndpoint]:
         """
         List all endpoints for the given tenant.
 
@@ -47,11 +62,13 @@ class PluginEndpointClient(BasePluginClient):
         return self._request_with_plugin_daemon_response(
             "GET",
             f"plugin/{tenant_id}/endpoint/list",
-            list[EndpointEntityWithInstance],
+            list[DaemonEndpoint],
             params={"page": page, "page_size": page_size},
         )
 
-    def list_endpoints_for_single_plugin(self, tenant_id: str, user_id: str, plugin_id: str, page: int, page_size: int):
+    def list_endpoints_for_single_plugin(
+        self, tenant_id: str, user_id: str, plugin_id: str, page: int, page_size: int
+    ) -> list[DaemonEndpoint]:
         """
         List all endpoints for the given tenant and plugin.
 
@@ -61,7 +78,7 @@ class PluginEndpointClient(BasePluginClient):
         return self._request_with_plugin_daemon_response(
             "GET",
             f"plugin/{tenant_id}/endpoint/list/plugin",
-            list[EndpointEntityWithInstance],
+            list[DaemonEndpoint],
             params={"plugin_id": plugin_id, "page": page, "page_size": page_size},
         )
 

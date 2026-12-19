@@ -11,6 +11,7 @@ from redis import RedisError
 
 from core.plugin.entities.marketplace import MarketplacePluginSnapshot
 from core.plugin.entities.plugin import PluginCategory, PluginInstallationSource
+from extensions.ext_application_services import ApplicationServices
 from models.account import (
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
@@ -66,7 +67,7 @@ def _run_task(
 ) -> tuple[MagicMock, list[tuple[str, str, str]]]:
     """
     Execute the celery task synchronously with mocks for the plugin manager,
-    the marketplace cache and PluginService.upgrade_plugin_with_marketplace.
+    the marketplace cache and PluginLifecycleService.upgrade_plugin_with_marketplace.
     Returns the upgrade-call recorder so each test can assert on it.
     """
     fake_manager = MagicMock()
@@ -81,7 +82,7 @@ def _run_task(
         patch(f"{MODULE}.PluginInstaller", return_value=fake_manager),
         patch(f"{MODULE}.marketplace_batch_fetch_plugin_manifests", return_value=manifests),
         patch(
-            f"{MODULE}.PluginService.upgrade_plugin_with_marketplace",
+            "services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_marketplace",
             side_effect=_record_upgrade,
         ) as upgrade_mock,
     ):
@@ -130,7 +131,7 @@ class TestUpgradeCallsMarketplaceService:
         with (
             patch(f"{MODULE}.PluginInstaller", return_value=fake_manager),
             patch(f"{MODULE}.marketplace_batch_fetch_plugin_manifests", return_value=[manifest]),
-            patch(f"{MODULE}.PluginService.upgrade_plugin_with_marketplace"),
+            patch("services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_marketplace"),
         ):
             from tasks.process_tenant_plugin_autoupgrade_check_task import (
                 _process_tenant_plugin_autoupgrade_check,
@@ -315,7 +316,9 @@ class TestErrorIsolation:
         with (
             patch(f"{MODULE}.PluginInstaller", return_value=fake_manager),
             patch(f"{MODULE}.marketplace_batch_fetch_plugin_manifests", return_value=manifests),
-            patch(f"{MODULE}.PluginService.upgrade_plugin_with_marketplace", side_effect=_upgrade),
+            patch(
+                "services.plugin.lifecycle.PluginLifecycleService.upgrade_plugin_with_marketplace", side_effect=_upgrade
+            ),
         ):
             from tasks.process_tenant_plugin_autoupgrade_check_task import (
                 _process_tenant_plugin_autoupgrade_check,
@@ -813,3 +816,10 @@ def test_task_hard_limit_precedes_lease_reuse() -> None:
     assert task.time_limit < CHECK_SLOT_LEASE_SECONDS
     assert task.acks_late is True
     assert task.reject_on_worker_lost is True
+
+
+@pytest.fixture(autouse=True)
+def _bind_plugins(monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices) -> None:
+    monkeypatch.setattr(
+        "tasks.process_tenant_plugin_autoupgrade_check_task.application_services", lambda: application_service_graph
+    )

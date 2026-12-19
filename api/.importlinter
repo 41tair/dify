@@ -4562,6 +4562,53 @@ forbidden_modules =
     services.credentials.tool_cache
 allow_indirect_imports = True
 
+[importlinter:contract:plugin-lifecycle-service]
+name = Plugin lifecycle and upgrade policy depend on contracts and detached values
+type = forbidden
+source_modules =
+    domain.plugins.auto_upgrade
+    services.plugin.lifecycle
+    services.plugin.endpoint_service
+    services.plugin.upgrade_settings
+forbidden_modules =
+    adapters
+    clients
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.plugin.installation
+    services.plugin.plugin_auto_upgrade_service
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:plugin-lifecycle-controllers]
+name = Plugin commands use the registered workspace services without daemon or SQL access
+type = forbidden
+source_modules =
+    controllers.console.workspace.plugin
+    controllers.console.workspace.endpoint
+    controllers.openapi.plugins
+forbidden_modules =
+    clients
+    configs
+    controllers.common.session
+    core.plugin.impl.plugin
+    core.plugin.plugin_service
+    extensions.ext_database
+    models
+    repositories
+    services.plugin.installation
+    services.plugin.plugin_auto_upgrade_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:plugin-catalog-service]
 name = Plugin catalog use cases and snapshots depend only on plain values and ports
 type = forbidden

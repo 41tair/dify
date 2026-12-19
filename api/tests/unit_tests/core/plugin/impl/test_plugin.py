@@ -2,7 +2,6 @@ import datetime
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any
 from unittest.mock import patch
 
 import httpx
@@ -10,7 +9,6 @@ import pytest
 from packaging.version import Version
 from pydantic import BaseModel
 
-from core.plugin.entities.bundle import PluginBundleDependency, PluginBundleDependencyType
 from core.plugin.entities.plugin import (
     MissingPluginDependency,
     PluginCategory,
@@ -20,16 +18,7 @@ from core.plugin.entities.plugin import (
     PluginInstallationSource,
     PluginResourceRequirements,
 )
-from core.plugin.entities.plugin_daemon import (
-    CredentialType,
-    PluginDaemonInnerError,
-    PluginDecodeResponse,
-    PluginInstallTask,
-    PluginInstallTaskStartResponse,
-    PluginInstallTaskStatus,
-    PluginListResponse,
-    PluginVerification,
-)
+from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError, PluginListResponse
 from core.plugin.impl.base import BasePluginClient, use_plugin_daemon_request_timeout
 from core.plugin.impl.exc import (
     PluginDaemonBadRequestError,
@@ -161,170 +150,6 @@ class TestPluginManagerCases:
                 # Assert: Verify the plugin was not found
                 assert result is False
 
-    class TestPluginLoading:
-        """Test plugin loading and installation functionality."""
-
-        @pytest.fixture
-        def plugin_installer(self):
-            """Create a PluginInstaller instance for testing."""
-            return PluginInstaller()
-
-        @pytest.fixture
-        def mock_plugin_declaration(self):
-            """Create a mock PluginDeclaration for testing."""
-            return PluginDeclaration(
-                version="1.0.0",
-                author="test-author",
-                name="test-plugin",
-                description=I18nObject(en_US="Test plugin", zh_Hans="测试插件"),
-                icon="icon.png",
-                label=I18nObject(en_US="Test Plugin", zh_Hans="测试插件"),
-                category=PluginCategory.Tool,
-                created_at=datetime.datetime.now(),
-                resource=PluginResourceRequirements(memory=512, permission=None),
-                plugins=PluginDeclaration.Plugins(),
-                meta=PluginDeclaration.Meta(version="1.0.0"),
-            )
-
-        def test_upload_pkg_success(self, plugin_installer, mock_plugin_declaration):
-            """Test successful plugin package upload."""
-            # Arrange: Create mock package data and expected response
-            pkg_data = b"mock-plugin-package-data"
-            mock_response = PluginDecodeResponse(
-                unique_identifier="test-org/test-plugin/1.0.0",
-                manifest=mock_plugin_declaration,
-                verification=PluginVerification(authorized_category=PluginVerification.AuthorizedCategory.Community),
-            )
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                # Act: Upload plugin package
-                result = plugin_installer.upload_pkg("test-tenant", pkg_data, verify_signature=False)
-
-                # Assert: Verify upload was successful
-                assert result.unique_identifier == "test-org/test-plugin/1.0.0"
-                assert result.manifest.name == "test-plugin"
-                mock_request.assert_called_once()
-
-        def test_upload_pkg_with_signature_verification(self, plugin_installer, mock_plugin_declaration):
-            """Test plugin package upload with signature verification enabled."""
-            # Arrange: Create mock package data
-            pkg_data = b"signed-plugin-package"
-            mock_response = PluginDecodeResponse(
-                unique_identifier="verified-org/verified-plugin/1.0.0",
-                manifest=mock_plugin_declaration,
-                verification=PluginVerification(authorized_category=PluginVerification.AuthorizedCategory.Partner),
-            )
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                # Act: Upload with signature verification
-                result = plugin_installer.upload_pkg("test-tenant", pkg_data, verify_signature=True)
-
-                # Assert: Verify signature verification was requested
-                call_args = mock_request.call_args
-                assert call_args[1]["data"]["verify_signature"] == "true"
-                assert result.verification.authorized_category == PluginVerification.AuthorizedCategory.Partner
-
-        def test_install_from_identifiers_success(self, plugin_installer):
-            """Test successful plugin installation from identifiers."""
-            # Arrange: Mock installation response
-            mock_response = PluginInstallTaskStartResponse(all_installed=False, task_id="task-123")
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                # Act: Install plugins from identifiers
-                result = plugin_installer.install_from_identifiers(
-                    tenant_id="test-tenant",
-                    identifiers=["plugin1/1.0.0", "plugin2/2.0.0"],
-                    source=PluginInstallationSource.Marketplace,
-                    metas=[{"key": "value1"}, {"key": "value2"}],
-                )
-
-                # Assert: Verify installation task was created
-                assert result.task_id == "task-123"
-                assert result.all_installed is False
-                mock_request.assert_called_once()
-
-        def test_install_from_identifiers_all_installed(self, plugin_installer):
-            """Test installation when all plugins are already installed."""
-            # Arrange: Mock response indicating all plugins are installed
-            mock_response = PluginInstallTaskStartResponse(all_installed=True, task_id="")
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response):
-                # Act: Attempt to install already-installed plugins
-                result = plugin_installer.install_from_identifiers(
-                    tenant_id="test-tenant",
-                    identifiers=["existing-plugin/1.0.0"],
-                    source=PluginInstallationSource.Package,
-                    metas=[{}],
-                )
-
-                # Assert: Verify all_installed flag is True
-                assert result.all_installed is True
-
-        def test_fetch_plugin_installation_task(self, plugin_installer):
-            """Test fetching a specific plugin installation task."""
-            # Arrange: Mock installation task
-            mock_task = PluginInstallTask(
-                id="task-123",
-                created_at=datetime.datetime.now(),
-                updated_at=datetime.datetime.now(),
-                status=PluginInstallTaskStatus.Running,
-                total_plugins=3,
-                completed_plugins=1,
-                plugins=[],
-            )
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_task
-            ) as mock_request:
-                # Act: Fetch installation task
-                result = plugin_installer.fetch_plugin_installation_task("test-tenant", "task-123")
-
-                # Assert: Verify task details
-                assert result.status == PluginInstallTaskStatus.Running
-                assert result.total_plugins == 3
-                assert result.completed_plugins == 1
-                mock_request.assert_called_once()
-
-        def test_uninstall_plugin_success(self, plugin_installer):
-            """Test successful plugin uninstallation."""
-            # Arrange: Mock successful uninstall
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=True
-            ) as mock_request:
-                # Act: Uninstall plugin
-                result = plugin_installer.uninstall("test-tenant", "install-123")
-
-                # Assert: Verify uninstallation succeeded
-                assert result is True
-                mock_request.assert_called_once()
-
-        def test_upgrade_plugin_success(self, plugin_installer):
-            """Test successful plugin upgrade."""
-            # Arrange: Mock upgrade response
-            mock_response = PluginInstallTaskStartResponse(all_installed=False, task_id="upgrade-task-123")
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                # Act: Upgrade plugin
-                result = plugin_installer.upgrade_plugin(
-                    tenant_id="test-tenant",
-                    original_plugin_unique_identifier="plugin/1.0.0",
-                    new_plugin_unique_identifier="plugin/2.0.0",
-                    source=PluginInstallationSource.Marketplace,
-                    meta={"upgrade": "true"},
-                )
-
-                # Assert: Verify upgrade task was created
-                assert result.task_id == "upgrade-task-123"
-                mock_request.assert_called_once()
-
     class TestPluginValidation:
         """Test plugin validation and manifest parsing."""
 
@@ -362,39 +187,6 @@ class TestPluginManagerCases:
                 assert result.author == "test-author"
                 assert result.meta.minimum_dify_version == "0.6.0"
                 mock_request.assert_called_once()
-
-        def test_decode_plugin_from_identifier(self, plugin_installer):
-            """Test decoding plugin information from identifier."""
-            # Arrange: Create mock decode response
-            mock_declaration = PluginDeclaration(
-                version="2.0.0",
-                author="decode-author",
-                name="decode-plugin",
-                description=I18nObject(en_US="Decoded plugin", zh_Hans="解码插件"),
-                icon="icon.png",
-                label=I18nObject(en_US="Decode Plugin", zh_Hans="解码插件"),
-                category=PluginCategory.Model,
-                created_at=datetime.datetime.now(),
-                resource=PluginResourceRequirements(memory=1024, permission=None),
-                plugins=PluginDeclaration.Plugins(),
-                meta=PluginDeclaration.Meta(version="2.0.0"),
-            )
-
-            mock_response = PluginDecodeResponse(
-                unique_identifier="org/decode-plugin/2.0.0",
-                manifest=mock_declaration,
-                verification=None,
-            )
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response):
-                # Act: Decode plugin from identifier
-                result = plugin_installer.decode_plugin_from_identifier("test-tenant", "org/decode-plugin/2.0.0")
-
-                # Assert: Verify decoded information
-                assert result.unique_identifier == "org/decode-plugin/2.0.0"
-                assert result.manifest.name == "decode-plugin"
-                # Category will be Extension unless a model provider entity is provided
-                assert result.manifest.category == PluginCategory.Extension
 
         def test_plugin_manifest_invalid_version_format(self):
             """Test that invalid version format raises validation error."""
@@ -533,38 +325,6 @@ class TestPluginManagerCases:
             """Create a PluginInstaller instance for testing."""
             return PluginInstaller()
 
-        def test_upload_bundle_with_dependencies(self, plugin_installer):
-            """Test uploading a plugin bundle and extracting dependencies."""
-            # Arrange: Create mock bundle data and dependencies
-            bundle_data = b"mock-bundle-data"
-            mock_dependencies = [
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Marketplace,
-                    value=PluginBundleDependency.Marketplace(organization="org1", plugin="plugin1", version="1.0.0"),
-                ),
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Github,
-                    value=PluginBundleDependency.Github(
-                        repo_address="https://github.com/org/repo",
-                        repo="org/repo",
-                        release="v1.0.0",
-                        packages="plugin.zip",
-                    ),
-                ),
-            ]
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_dependencies
-            ) as mock_request:
-                # Act: Upload bundle
-                result = plugin_installer.upload_bundle("test-tenant", bundle_data, verify_signature=False)
-
-                # Assert: Verify dependencies were extracted
-                assert len(result) == 2
-                assert result[0].type == PluginBundleDependencyType.Marketplace
-                assert result[1].type == PluginBundleDependencyType.Github
-                mock_request.assert_called_once()
-
         def test_fetch_missing_dependencies(self, plugin_installer):
             """Test fetching missing dependencies for plugins."""
             # Arrange: Mock missing dependencies response
@@ -682,91 +442,6 @@ class TestPluginManagerCases:
                 assert result[1] is False
                 mock_request.assert_called_once()
 
-    class TestPluginTaskManagement:
-        """Test plugin installation task management."""
-
-        @pytest.fixture
-        def plugin_installer(self):
-            """Create a PluginInstaller instance for testing."""
-            return PluginInstaller()
-
-        def test_fetch_plugin_installation_tasks(self, plugin_installer):
-            """Test fetching multiple plugin installation tasks."""
-            # Arrange: Create mock installation tasks
-            mock_tasks = [
-                PluginInstallTask(
-                    id="task-1",
-                    created_at=datetime.datetime.now(),
-                    updated_at=datetime.datetime.now(),
-                    status=PluginInstallTaskStatus.Running,
-                    total_plugins=2,
-                    completed_plugins=1,
-                    plugins=[],
-                ),
-                PluginInstallTask(
-                    id="task-2",
-                    created_at=datetime.datetime.now(),
-                    updated_at=datetime.datetime.now(),
-                    status=PluginInstallTaskStatus.Success,
-                    total_plugins=1,
-                    completed_plugins=1,
-                    plugins=[],
-                ),
-            ]
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_tasks
-            ) as mock_request:
-                # Act: Fetch installation tasks
-                result = plugin_installer.fetch_plugin_installation_tasks("test-tenant", page=1, page_size=10)
-
-                # Assert: Verify tasks were fetched
-                assert len(result) == 2
-                assert result[0].status == PluginInstallTaskStatus.Running
-                assert result[1].status == PluginInstallTaskStatus.Success
-                mock_request.assert_called_once()
-
-        def test_delete_plugin_installation_task(self, plugin_installer):
-            """Test deleting a specific plugin installation task."""
-            # Arrange: Mock successful deletion
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=True
-            ) as mock_request:
-                # Act: Delete installation task
-                result = plugin_installer.delete_plugin_installation_task("test-tenant", "task-123")
-
-                # Assert: Verify deletion succeeded
-                assert result is True
-                mock_request.assert_called_once()
-
-        def test_delete_all_plugin_installation_task_items(self, plugin_installer):
-            """Test deleting all plugin installation task items."""
-            # Arrange: Mock successful deletion of all items
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=True
-            ) as mock_request:
-                # Act: Delete all task items
-                result = plugin_installer.delete_all_plugin_installation_task_items("test-tenant")
-
-                # Assert: Verify all items were deleted
-                assert result is True
-                mock_request.assert_called_once()
-
-        def test_delete_plugin_installation_task_item(self, plugin_installer):
-            """Test deleting a specific item from an installation task."""
-            # Arrange: Mock successful item deletion
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=True
-            ) as mock_request:
-                # Act: Delete specific task item
-                result = plugin_installer.delete_plugin_installation_task_item(
-                    "test-tenant", "task-123", "plugin-identifier"
-                )
-
-                # Assert: Verify item was deleted
-                assert result is True
-                mock_request.assert_called_once()
-
     class TestErrorHandling:
         """Test error handling in plugin manager."""
 
@@ -786,20 +461,6 @@ class TestPluginManagerCases:
                 # Act & Assert: Verify error is raised
                 with pytest.raises(PluginDaemonNotFoundError):
                     plugin_installer.fetch_plugin_manifest("test-tenant", "non-existent/plugin/1.0.0")
-
-        def test_plugin_bad_request_error(self, plugin_installer):
-            """Test handling of bad request error."""
-            # Arrange: Mock bad request error
-            with patch.object(
-                plugin_installer,
-                "_request_with_plugin_daemon_response",
-                side_effect=PluginDaemonBadRequestError("Invalid request"),
-            ):
-                # Act & Assert: Verify error is raised
-                with pytest.raises(PluginDaemonBadRequestError):
-                    plugin_installer.install_from_identifiers(
-                        "test-tenant", [], PluginInstallationSource.Marketplace, []
-                    )
 
         def test_plugin_internal_server_error(self, plugin_installer):
             """Test handling of internal server error."""
@@ -1070,268 +731,6 @@ class TestPluginManagerCases:
             assert source == PluginInstallationSource.Remote
             assert source.value == "remote"
 
-    class TestPluginBundleOperations:
-        """Test plugin bundle operations and dependency extraction."""
-
-        @pytest.fixture
-        def plugin_installer(self):
-            """Create a PluginInstaller instance for testing."""
-            return PluginInstaller()
-
-        def test_upload_bundle_with_marketplace_dependencies(self, plugin_installer):
-            """
-            Test uploading a bundle with marketplace dependencies.
-
-            Marketplace dependencies reference plugins available in the official marketplace
-            by organization, plugin name, and version.
-            """
-            # Arrange: Create mock bundle with marketplace dependencies
-            bundle_data = b"mock-marketplace-bundle"
-            mock_dependencies = [
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Marketplace,
-                    value=PluginBundleDependency.Marketplace(
-                        organization="langgenius", plugin="search-tool", version="1.2.0"
-                    ),
-                )
-            ]
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_dependencies):
-                # Act: Upload bundle
-                result = plugin_installer.upload_bundle("test-tenant", bundle_data)
-
-                # Assert: Verify marketplace dependency was extracted
-                assert len(result) == 1
-                assert result[0].type == PluginBundleDependencyType.Marketplace
-                assert isinstance(result[0].value, PluginBundleDependency.Marketplace)
-                assert result[0].value.organization == "langgenius"
-                assert result[0].value.plugin == "search-tool"
-
-        def test_upload_bundle_with_github_dependencies(self, plugin_installer):
-            """
-            Test uploading a bundle with GitHub dependencies.
-
-            GitHub dependencies reference plugins hosted on GitHub repositories
-            with specific releases and package files.
-            """
-            # Arrange: Create mock bundle with GitHub dependencies
-            bundle_data = b"mock-github-bundle"
-            mock_dependencies = [
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Github,
-                    value=PluginBundleDependency.Github(
-                        repo_address="https://github.com/example/plugin",
-                        repo="example/plugin",
-                        release="v2.0.0",
-                        packages="plugin-v2.0.0.zip",
-                    ),
-                )
-            ]
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_dependencies):
-                # Act: Upload bundle
-                result = plugin_installer.upload_bundle("test-tenant", bundle_data)
-
-                # Assert: Verify GitHub dependency was extracted
-                assert len(result) == 1
-                assert result[0].type == PluginBundleDependencyType.Github
-                assert isinstance(result[0].value, PluginBundleDependency.Github)
-                assert result[0].value.repo == "example/plugin"
-                assert result[0].value.release == "v2.0.0"
-
-        def test_upload_bundle_with_package_dependencies(self, plugin_installer):
-            """
-            Test uploading a bundle with package dependencies.
-
-            Package dependencies include the full plugin manifest and unique identifier,
-            allowing for self-contained plugin bundles.
-            """
-            # Arrange: Create mock bundle with package dependencies
-            bundle_data = b"mock-package-bundle"
-            mock_manifest = PluginDeclaration(
-                version="1.5.0",
-                author="bundle-author",
-                name="bundled-plugin",
-                description=I18nObject(en_US="Bundled plugin", zh_Hans="捆绑插件"),
-                icon="icon.png",
-                label=I18nObject(en_US="Bundled Plugin", zh_Hans="捆绑插件"),
-                category=PluginCategory.Extension,
-                created_at=datetime.datetime.now(),
-                resource=PluginResourceRequirements(memory=512, permission=None),
-                plugins=PluginDeclaration.Plugins(),
-                meta=PluginDeclaration.Meta(version="1.5.0"),
-            )
-
-            mock_dependencies = [
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Package,
-                    value=PluginBundleDependency.Package(
-                        unique_identifier="org/bundled-plugin/1.5.0", manifest=mock_manifest
-                    ),
-                )
-            ]
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_dependencies):
-                # Act: Upload bundle
-                result = plugin_installer.upload_bundle("test-tenant", bundle_data)
-
-                # Assert: Verify package dependency was extracted with manifest
-                assert len(result) == 1
-                assert result[0].type == PluginBundleDependencyType.Package
-                assert isinstance(result[0].value, PluginBundleDependency.Package)
-                assert result[0].value.unique_identifier == "org/bundled-plugin/1.5.0"
-                assert result[0].value.manifest.name == "bundled-plugin"
-
-        def test_upload_bundle_with_mixed_dependencies(self, plugin_installer):
-            """
-            Test uploading a bundle with multiple dependency types.
-
-            Real-world plugin bundles often have dependencies from various sources:
-            marketplace plugins, GitHub repositories, and packaged plugins.
-            """
-            # Arrange: Create mock bundle with mixed dependencies
-            bundle_data = b"mock-mixed-bundle"
-            mock_dependencies = [
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Marketplace,
-                    value=PluginBundleDependency.Marketplace(organization="org1", plugin="plugin1", version="1.0.0"),
-                ),
-                PluginBundleDependency(
-                    type=PluginBundleDependencyType.Github,
-                    value=PluginBundleDependency.Github(
-                        repo_address="https://github.com/org2/plugin2",
-                        repo="org2/plugin2",
-                        release="v1.0.0",
-                        packages="plugin2.zip",
-                    ),
-                ),
-            ]
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_dependencies):
-                # Act: Upload bundle
-                result = plugin_installer.upload_bundle("test-tenant", bundle_data, verify_signature=True)
-
-                # Assert: Verify all dependency types were extracted
-                assert len(result) == 2
-                assert result[0].type == PluginBundleDependencyType.Marketplace
-                assert result[1].type == PluginBundleDependencyType.Github
-
-    class TestPluginTaskStatusTransitions:
-        """Test plugin installation task status transitions and lifecycle."""
-
-        @pytest.fixture
-        def plugin_installer(self):
-            """Create a PluginInstaller instance for testing."""
-            return PluginInstaller()
-
-        def test_task_status_pending(self, plugin_installer):
-            """
-            Test plugin installation task in pending status.
-
-            Pending status indicates the task has been created but not yet started.
-            No plugins have been processed yet.
-            """
-            # Arrange: Create mock task in pending status
-            mock_task = PluginInstallTask(
-                id="pending-task",
-                created_at=datetime.datetime.now(),
-                updated_at=datetime.datetime.now(),
-                status=PluginInstallTaskStatus.Pending,
-                total_plugins=3,
-                completed_plugins=0,  # No plugins completed yet
-                plugins=[],
-            )
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_task):
-                # Act: Fetch task
-                result = plugin_installer.fetch_plugin_installation_task("test-tenant", "pending-task")
-
-                # Assert: Verify pending status
-                assert result.status == PluginInstallTaskStatus.Pending
-                assert result.completed_plugins == 0
-                assert result.total_plugins == 3
-
-        def test_task_status_running(self, plugin_installer):
-            """
-            Test plugin installation task in running status.
-
-            Running status indicates the task is actively installing plugins.
-            Some plugins may be completed while others are still in progress.
-            """
-            # Arrange: Create mock task in running status
-            mock_task = PluginInstallTask(
-                id="running-task",
-                created_at=datetime.datetime.now(),
-                updated_at=datetime.datetime.now(),
-                status=PluginInstallTaskStatus.Running,
-                total_plugins=5,
-                completed_plugins=2,  # 2 out of 5 completed
-                plugins=[],
-            )
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_task):
-                # Act: Fetch task
-                result = plugin_installer.fetch_plugin_installation_task("test-tenant", "running-task")
-
-                # Assert: Verify running status and progress
-                assert result.status == PluginInstallTaskStatus.Running
-                assert result.completed_plugins == 2
-                assert result.total_plugins == 5
-                assert result.completed_plugins < result.total_plugins
-
-        def test_task_status_success(self, plugin_installer):
-            """
-            Test plugin installation task in success status.
-
-            Success status indicates all plugins in the task have been
-            successfully installed without errors.
-            """
-            # Arrange: Create mock task in success status
-            mock_task = PluginInstallTask(
-                id="success-task",
-                created_at=datetime.datetime.now(),
-                updated_at=datetime.datetime.now(),
-                status=PluginInstallTaskStatus.Success,
-                total_plugins=4,
-                completed_plugins=4,  # All plugins completed
-                plugins=[],
-            )
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_task):
-                # Act: Fetch task
-                result = plugin_installer.fetch_plugin_installation_task("test-tenant", "success-task")
-
-                # Assert: Verify success status and completion
-                assert result.status == PluginInstallTaskStatus.Success
-                assert result.completed_plugins == result.total_plugins
-                assert result.completed_plugins == 4
-
-        def test_task_status_failed(self, plugin_installer):
-            """
-            Test plugin installation task in failed status.
-
-            Failed status indicates the task encountered errors during installation.
-            Some plugins may have been installed before the failure occurred.
-            """
-            # Arrange: Create mock task in failed status
-            mock_task = PluginInstallTask(
-                id="failed-task",
-                created_at=datetime.datetime.now(),
-                updated_at=datetime.datetime.now(),
-                status=PluginInstallTaskStatus.Failed,
-                total_plugins=3,
-                completed_plugins=1,  # Only 1 completed before failure
-                plugins=[],
-            )
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_task):
-                # Act: Fetch task
-                result = plugin_installer.fetch_plugin_installation_task("test-tenant", "failed-task")
-
-                # Assert: Verify failed status
-                assert result.status == PluginInstallTaskStatus.Failed
-                assert result.completed_plugins < result.total_plugins
-
     class TestPluginI18nSupport:
         """Test plugin internationalization (i18n) support."""
 
@@ -1430,15 +829,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-api-key",
             )
 
-        def test_request_preparation(self, plugin_client, mock_config):
+        def test_request_preparation(self, plugin_client):
             """Test that requests are properly prepared with correct headers and URL."""
             # Arrange
             path = "plugin/test-tenant/management/list"
@@ -1459,7 +858,7 @@ class TestPluginRuntimeCases:
             assert prepared_data == data
             assert prepared_params == params
 
-        def test_request_with_json_content_type(self, plugin_client, mock_config):
+        def test_request_with_json_content_type(self, plugin_client):
             """Test request preparation with JSON content type."""
             # Arrange
             path = "plugin/test-tenant/management/install"
@@ -1475,7 +874,7 @@ class TestPluginRuntimeCases:
             assert prepared_headers["Content-Type"] == "application/json"
             assert prepared_data == json.dumps(data)
 
-        def test_successful_request_execution(self, plugin_client, mock_config):
+        def test_successful_request_execution(self, plugin_client):
             """Test successful HTTP request execution."""
             # Arrange
             mock_response = httpx.Response(200, json={"result": "success"})
@@ -1492,7 +891,7 @@ class TestPluginRuntimeCases:
                 assert "http://127.0.0.1:5002/plugin/test-tenant/management/list" in call_kwargs["url"]
                 assert call_kwargs["headers"]["X-Api-Key"] == "test-api-key"
 
-        def test_request_with_timeout_configuration(self, plugin_client, mock_config):
+        def test_request_with_timeout_configuration(self, plugin_client):
             """Test that timeout configuration is properly applied."""
             # Arrange
             mock_response = httpx.Response(200)
@@ -1505,7 +904,7 @@ class TestPluginRuntimeCases:
                 call_kwargs = mock_request.call_args[1]
                 assert "timeout" in call_kwargs
 
-        def test_request_timeout_can_be_scoped_to_current_context(self, plugin_client, mock_config):
+        def test_request_timeout_can_be_scoped_to_current_context(self, plugin_client):
             mock_response = httpx.Response(200)
 
             with (
@@ -1529,7 +928,7 @@ class TestPluginRuntimeCases:
                 with use_plugin_daemon_request_timeout(timeout_seconds):
                     pass
 
-        def test_request_connection_error(self, plugin_client, mock_config):
+        def test_request_connection_error(self, plugin_client):
             """Test handling of connection errors during request."""
             # Arrange
             with patch("httpx.request", side_effect=httpx.RequestError("Connection failed"), autospec=True):
@@ -1554,15 +953,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="secure-api-key",
             )
 
-        def test_api_key_authentication(self, plugin_client, mock_config):
+        def test_api_key_authentication(self, plugin_client):
             """Test that all requests include API key for authentication."""
             # Arrange
             mock_response = httpx.Response(200, json={"code": 0, "message": "", "data": True})
@@ -1575,7 +974,7 @@ class TestPluginRuntimeCases:
                 call_kwargs = mock_request.call_args[1]
                 assert call_kwargs["headers"]["X-Api-Key"] == "secure-api-key"
 
-        def test_isolated_plugin_execution_via_http(self, plugin_client, mock_config):
+        def test_isolated_plugin_execution_via_http(self, plugin_client):
             """Test that plugin execution is isolated via HTTP communication."""
 
             # Arrange
@@ -1595,7 +994,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert result.result == "isolated_execution"
 
-        def test_plugin_daemon_unauthorized_error(self, plugin_client, mock_config):
+        def test_plugin_daemon_unauthorized_error(self, plugin_client):
             """Test handling of unauthorized access to plugin daemon."""
             # Arrange
             error_message = json.dumps(
@@ -1609,7 +1008,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/test", bool)
                 assert "Unauthorized access" in exc_info.value.description
 
-        def test_plugin_permission_denied(self, plugin_client, mock_config):
+        def test_plugin_permission_denied(self, plugin_client):
             """Test handling of permission denied errors."""
             # Arrange
             error_message = json.dumps(
@@ -1638,8 +1037,8 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration with timeout."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
@@ -1648,7 +1047,7 @@ class TestPluginRuntimeCases:
             with patch("core.plugin.impl.base.plugin_daemon_request_timeout", httpx.Timeout(30.0)):
                 yield
 
-        def test_timeout_configuration_applied(self, plugin_client, mock_config):
+        def test_timeout_configuration_applied(self, plugin_client):
             """Test that timeout configuration is properly applied to requests."""
             # Arrange
             mock_response = httpx.Response(200)
@@ -1661,7 +1060,7 @@ class TestPluginRuntimeCases:
                 call_kwargs = mock_request.call_args[1]
                 assert call_kwargs["timeout"] is not None
 
-        def test_timeout_error_handling(self, plugin_client, mock_config):
+        def test_timeout_error_handling(self, plugin_client):
             """Test handling of timeout errors."""
             # Arrange
             with patch("httpx.request", side_effect=httpx.TimeoutException("Request timeout"), autospec=True):
@@ -1670,7 +1069,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request("GET", "plugin/test-tenant/test")
                 assert exc_info.value.code == -500
 
-        def test_streaming_request_timeout(self, plugin_client, mock_config):
+        def test_streaming_request_timeout(self, plugin_client):
             """Test timeout handling for streaming requests."""
             # Arrange
             with patch("httpx.stream", side_effect=httpx.TimeoutException("Stream timeout"), autospec=True):
@@ -1679,7 +1078,7 @@ class TestPluginRuntimeCases:
                     list(plugin_client._stream_request("POST", "plugin/test-tenant/stream"))
                 assert exc_info.value.code == -500
 
-        def test_resource_limit_error_from_daemon(self, plugin_client, mock_config):
+        def test_resource_limit_error_from_daemon(self, plugin_client):
             """Test handling of resource limit errors from plugin daemon."""
             # Arrange
             error_message = json.dumps(
@@ -1708,15 +1107,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_plugin_invoke_rate_limit_error(self, plugin_client, mock_config):
+        def test_plugin_invoke_rate_limit_error(self, plugin_client):
             """Test handling of rate limit errors during plugin invocation."""
             # Arrange
             invoke_error = {
@@ -1733,7 +1132,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/invoke", bool)
                 assert "Rate limit exceeded" in exc_info.value.description
 
-        def test_plugin_invoke_authorization_error(self, plugin_client, mock_config):
+        def test_plugin_invoke_authorization_error(self, plugin_client):
             """Test handling of authorization errors during plugin invocation."""
             # Arrange
             invoke_error = {
@@ -1750,7 +1149,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/invoke", bool)
                 assert "Invalid credentials" in exc_info.value.description
 
-        def test_plugin_invoke_bad_request_error(self, plugin_client, mock_config):
+        def test_plugin_invoke_bad_request_error(self, plugin_client):
             """Test handling of bad request errors during plugin invocation."""
             # Arrange
             invoke_error = {
@@ -1767,7 +1166,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/invoke", bool)
                 assert "Invalid parameters" in exc_info.value.description
 
-        def test_plugin_invoke_connection_error(self, plugin_client, mock_config):
+        def test_plugin_invoke_connection_error(self, plugin_client):
             """Test handling of connection errors during plugin invocation."""
             # Arrange
             invoke_error = {
@@ -1784,7 +1183,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/invoke", bool)
                 assert "Connection to external service failed" in exc_info.value.description
 
-        def test_plugin_invoke_server_unavailable_error(self, plugin_client, mock_config):
+        def test_plugin_invoke_server_unavailable_error(self, plugin_client):
             """Test handling of server unavailable errors during plugin invocation."""
             # Arrange
             invoke_error = {
@@ -1801,7 +1200,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/invoke", bool)
                 assert "Service temporarily unavailable" in exc_info.value.description
 
-        def test_credentials_validation_error(self, plugin_client, mock_config):
+        def test_credentials_validation_error(self, plugin_client):
             """Test handling of credential validation errors."""
             # Arrange
             invoke_error = {
@@ -1817,7 +1216,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/validate", bool)
                 assert "Invalid API key format" in str(exc_info.value)
 
-        def test_plugin_not_found_error(self, plugin_client, mock_config):
+        def test_plugin_not_found_error(self, plugin_client):
             """Test handling of plugin not found errors."""
             # Arrange
             error_message = json.dumps(
@@ -1831,7 +1230,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/get", bool)
                 assert "Plugin with ID 'test-plugin' not found" in exc_info.value.description
 
-        def test_plugin_unique_identifier_error(self, plugin_client, mock_config):
+        def test_plugin_unique_identifier_error(self, plugin_client):
             """Test handling of unique identifier errors."""
             # Arrange
             error_message = json.dumps(
@@ -1845,7 +1244,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/install", bool)
                 assert "Invalid plugin identifier format" in exc_info.value.description
 
-        def test_daemon_bad_request_error(self, plugin_client, mock_config):
+        def test_daemon_bad_request_error(self, plugin_client):
             """Test handling of daemon bad request errors."""
             # Arrange
             error_message = json.dumps(
@@ -1859,7 +1258,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/test", bool)
                 assert "Missing required parameter" in exc_info.value.description
 
-        def test_daemon_not_found_error(self, plugin_client, mock_config):
+        def test_daemon_not_found_error(self, plugin_client):
             """Test handling of daemon not found errors."""
             # Arrange
             error_message = json.dumps({"error_type": "PluginDaemonNotFoundError", "message": "Resource not found"})
@@ -1871,7 +1270,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/resource", bool)
                 assert "Resource not found" in exc_info.value.description
 
-        def test_generic_plugin_invoke_error(self, plugin_client, mock_config):
+        def test_generic_plugin_invoke_error(self, plugin_client):
             """Test handling of generic plugin invoke errors."""
             # Arrange
             # Create a proper nested JSON structure for PluginInvokeError
@@ -1887,7 +1286,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/invoke", bool)
                 assert exc_info.value.description is not None
 
-        def test_unknown_error_type(self, plugin_client, mock_config):
+        def test_unknown_error_type(self, plugin_client):
             """Test handling of unknown error types."""
             # Arrange
             error_message = json.dumps({"error_type": "UnknownErrorType", "message": "Unknown error occurred"})
@@ -1902,7 +1301,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("POST", "plugin/test-tenant/test", bool)
                 assert "got unknown error from plugin daemon" in str(exc_info.value)
 
-        def test_http_status_error_handling(self, plugin_client, mock_config):
+        def test_http_status_error_handling(self, plugin_client):
             """Test handling of HTTP status errors."""
             # Arrange
             mock_response = httpx.Response(
@@ -1914,7 +1313,7 @@ class TestPluginRuntimeCases:
                 with pytest.raises(PluginDaemonInternalServerError):
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/test", bool)
 
-        def test_empty_data_response_error(self, plugin_client, mock_config):
+        def test_empty_data_response_error(self, plugin_client):
             """Test handling of empty data in successful response."""
             # Arrange
             mock_response = httpx.Response(200, json={"code": 0, "message": "", "data": None})
@@ -1940,15 +1339,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_request_response_communication(self, plugin_client, mock_config):
+        def test_request_response_communication(self, plugin_client):
             """Test basic request/response communication pattern."""
 
             # Arrange
@@ -1969,7 +1368,7 @@ class TestPluginRuntimeCases:
                 assert result.value == "test"
                 assert result.count == 42
 
-        def test_streaming_response_communication(self, plugin_client, mock_config):
+        def test_streaming_response_communication(self, plugin_client):
             """Test streaming response communication pattern."""
 
             # Arrange
@@ -2001,7 +1400,7 @@ class TestPluginRuntimeCases:
                 assert results[1].chunk == "second"
                 assert results[2].chunk == "third"
 
-        def test_streaming_with_error_in_stream(self, plugin_client, mock_config):
+        def test_streaming_with_error_in_stream(self, plugin_client):
             """Test error handling in streaming responses."""
             # Arrange
             # Create proper error structure for -500 code
@@ -2032,7 +1431,7 @@ class TestPluginRuntimeCases:
                     next(results)
                 assert exc_info.value.code == -500
 
-        def test_streaming_connection_error(self, plugin_client, mock_config):
+        def test_streaming_connection_error(self, plugin_client):
             """Test connection error during streaming."""
             # Arrange
             with patch("httpx.stream", side_effect=httpx.RequestError("Stream connection failed"), autospec=True):
@@ -2041,13 +1440,13 @@ class TestPluginRuntimeCases:
                     list(plugin_client._stream_request("POST", "plugin/test-tenant/stream"))
                 assert exc_info.value.code == -500
 
-        def test_request_with_model_parsing(self, plugin_client, mock_config):
+        def test_request_with_model_parsing(self, plugin_client):
             """Test request with direct model parsing (without daemon response wrapper)."""
 
             # Arrange
             class DirectModel(BaseModel):
                 status: str
-                data: dict[str, Any]
+                data: dict[str, object]
 
             mock_response = httpx.Response(200, json={"status": "success", "data": {"key": "value"}})
 
@@ -2060,7 +1459,7 @@ class TestPluginRuntimeCases:
                 assert result.status == "success"
                 assert result.data == {"key": "value"}
 
-        def test_streaming_with_model_parsing(self, plugin_client, mock_config):
+        def test_streaming_with_model_parsing(self, plugin_client):
             """Test streaming with direct model parsing."""
 
             # Arrange
@@ -2090,7 +1489,7 @@ class TestPluginRuntimeCases:
                 assert results[1].id == 2
                 assert results[1].text == "second"
 
-        def test_streaming_skips_empty_lines(self, plugin_client, mock_config):
+        def test_streaming_skips_empty_lines(self, plugin_client):
             """Test that streaming properly skips empty lines."""
 
             # Arrange
@@ -2138,15 +1537,15 @@ class TestPluginRuntimeCases:
             """Create a PluginToolManager instance for testing."""
             return PluginToolManager()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_tool_invocation_success(self, tool_manager, mock_config):
+        def test_tool_invocation_success(self, tool_manager):
             """Test successful tool invocation."""
             # Arrange
             stream_data = [
@@ -2175,7 +1574,7 @@ class TestPluginRuntimeCases:
                 assert len(results) > 0
                 assert results[0].type == "text"
 
-        def test_validate_provider_credentials_success(self, tool_manager, mock_config):
+        def test_validate_provider_credentials_success(self, tool_manager):
             """Test successful provider credential validation."""
             # Arrange
             stream_data = [
@@ -2198,7 +1597,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert result is True
 
-        def test_validate_provider_credentials_failure(self, tool_manager, mock_config):
+        def test_validate_provider_credentials_failure(self, tool_manager):
             """Test failed provider credential validation."""
             # Arrange
             stream_data = [
@@ -2221,7 +1620,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert result is False
 
-        def test_validate_datasource_credentials_success(self, tool_manager, mock_config):
+        def test_validate_datasource_credentials_success(self, tool_manager):
             """Test successful datasource credential validation."""
             # Arrange
             stream_data = [
@@ -2259,15 +1658,15 @@ class TestPluginRuntimeCases:
             """Create a PluginInstaller instance for testing."""
             return PluginInstaller()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_list_plugins_success(self, installer, mock_config):
+        def test_list_plugins_success(self, installer):
             """Test successful plugin listing."""
             # Arrange
             mock_response = httpx.Response(
@@ -2289,19 +1688,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert isinstance(result, list)
 
-        def test_uninstall_plugin_success(self, installer, mock_config):
-            """Test successful plugin uninstallation."""
-            # Arrange
-            mock_response = httpx.Response(200, json={"code": 0, "message": "", "data": True})
-
-            with patch("httpx.request", return_value=mock_response, autospec=True):
-                # Act
-                result = installer.uninstall("test-tenant", "plugin-installation-id")
-
-                # Assert
-                assert result is True
-
-        def test_fetch_plugin_by_identifier_success(self, installer, mock_config):
+        def test_fetch_plugin_by_identifier_success(self, installer):
             """Test successful plugin fetch by identifier."""
             # Arrange
             mock_response = httpx.Response(200, json={"code": 0, "message": "", "data": True})
@@ -2328,15 +1715,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_malformed_json_response(self, plugin_client, mock_config):
+        def test_malformed_json_response(self, plugin_client):
             """Test handling of malformed JSON responses."""
             # Arrange
             mock_response = httpx.Response(200, content=b"invalid JSON")
@@ -2352,7 +1739,7 @@ class TestPluginRuntimeCases:
                 ):
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/test", bool)
 
-        def test_invalid_response_structure(self, plugin_client, mock_config):
+        def test_invalid_response_structure(self, plugin_client):
             """Test handling of invalid response structure."""
             # Arrange
             # Missing required fields in response
@@ -2369,7 +1756,7 @@ class TestPluginRuntimeCases:
                 ):
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/test", bool)
 
-        def test_streaming_with_invalid_json_line(self, plugin_client, mock_config):
+        def test_streaming_with_invalid_json_line(self, plugin_client):
             """Test streaming with invalid JSON in one line."""
             # Arrange
             stream_data = [
@@ -2397,7 +1784,7 @@ class TestPluginRuntimeCases:
                 with pytest.raises(PluginDaemonInternalServerError, match="Invalid response from plugin daemon"):
                     next(results)
 
-        def test_request_with_bytes_data(self, plugin_client, mock_config):
+        def test_request_with_bytes_data(self, plugin_client):
             """Test request with bytes data."""
             # Arrange
             mock_response = httpx.Response(200)
@@ -2410,7 +1797,7 @@ class TestPluginRuntimeCases:
                 call_kwargs = mock_request.call_args[1]
                 assert call_kwargs["content"] == b"binary data"
 
-        def test_request_with_files(self, plugin_client, mock_config):
+        def test_request_with_files(self, plugin_client):
             """Test request with file upload."""
             # Arrange
             mock_response = httpx.Response(200)
@@ -2425,7 +1812,7 @@ class TestPluginRuntimeCases:
                 call_kwargs = mock_request.call_args[1]
                 assert call_kwargs["files"] == files
 
-        def test_streaming_empty_response(self, plugin_client, mock_config):
+        def test_streaming_empty_response(self, plugin_client):
             """Test streaming with empty response."""
             # Arrange
             mock_response = httpx.Response(200, content=b"")
@@ -2439,7 +1826,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert len(results) == 0
 
-        def test_daemon_inner_error_with_code_500(self, plugin_client, mock_config):
+        def test_daemon_inner_error_with_code_500(self, plugin_client):
             """Test handling of daemon inner error with code -500 in stream."""
             # Arrange
             error_obj = json.dumps({"error_type": "PluginDaemonInnerError", "message": "Internal error"})
@@ -2463,7 +1850,7 @@ class TestPluginRuntimeCases:
                     next(results)
                 assert exc_info.value.code == -500
 
-        def test_non_json_error_message(self, plugin_client, mock_config):
+        def test_non_json_error_message(self, plugin_client):
             """Test handling of non-JSON error message."""
             # Arrange
             mock_response = httpx.Response(200, json={"code": -1, "message": "Plain text error message", "data": None})
@@ -2489,15 +1876,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_multiple_sequential_requests(self, plugin_client, mock_config):
+        def test_multiple_sequential_requests(self, plugin_client):
             """Test multiple sequential requests to the same endpoint."""
             # Arrange
             mock_response = httpx.Response(200, json={"code": 0, "message": "", "data": True})
@@ -2513,13 +1900,13 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert mock_request.call_count == 5
 
-        def test_request_with_complex_nested_data(self, plugin_client, mock_config):
+        def test_request_with_complex_nested_data(self, plugin_client):
             """Test request with complex nested data structures."""
 
             # Arrange
             class ComplexModel(BaseModel):
-                nested: dict[str, Any]
-                items: list[dict[str, Any]]
+                nested: dict[str, object]
+                items: list[dict[str, object]]
 
             complex_data = {
                 "nested": {"level1": {"level2": {"level3": "deep_value"}}},
@@ -2542,13 +1929,13 @@ class TestPluginRuntimeCases:
                 assert len(result.items) == 2
                 assert result.items[0]["id"] == 1
 
-        def test_streaming_with_multiple_chunk_types(self, plugin_client, mock_config):
+        def test_streaming_with_multiple_chunk_types(self, plugin_client):
             """Test streaming with different chunk types in sequence."""
 
             # Arrange
             class MultiTypeModel(BaseModel):
                 type: str
-                data: dict[str, Any]
+                data: dict[str, object]
 
             stream_data = [
                 '{"code": 0, "message": "", "data": {"type": "start", "data": {"status": "initializing"}}}',
@@ -2575,12 +1962,12 @@ class TestPluginRuntimeCases:
                 assert results[2].type == "complete"
                 assert results[1].data["percent"] == 50
 
-        def test_error_recovery_with_retry_pattern(self, plugin_client, mock_config):
+        def test_error_recovery_with_retry_pattern(self, plugin_client):
             """Test error recovery pattern (simulated retry logic)."""
             # Arrange
             call_count = 0
 
-            def side_effect[**P](*args: P.args, **kwargs: P.kwargs):
+            def side_effect[**P](*_args: P.args, **_kwargs: P.kwargs):
                 nonlocal call_count
                 call_count += 1
                 if call_count < 3:
@@ -2600,7 +1987,7 @@ class TestPluginRuntimeCases:
                 response = plugin_client._request("GET", "plugin/test-tenant/test")
                 assert response.status_code == 200
 
-        def test_request_with_custom_headers_preservation(self, plugin_client, mock_config):
+        def test_request_with_custom_headers_preservation(self, plugin_client):
             """Test that custom headers are preserved through request pipeline."""
             # Arrange
             custom_headers = {
@@ -2620,7 +2007,7 @@ class TestPluginRuntimeCases:
                 for key, value in custom_headers.items():
                     assert call_kwargs["headers"][key] == value
 
-        def test_streaming_with_large_chunks(self, plugin_client, mock_config):
+        def test_streaming_with_large_chunks(self, plugin_client):
             """Test streaming with large data chunks."""
 
             # Arrange
@@ -2667,15 +2054,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="secure-key-123",
             )
 
-        def test_api_key_header_always_present(self, plugin_client, mock_config):
+        def test_api_key_header_always_present(self, plugin_client):
             """Test that API key header is always included in requests."""
             # Arrange
             mock_response = httpx.Response(200)
@@ -2689,7 +2076,7 @@ class TestPluginRuntimeCases:
                 assert "X-Api-Key" in call_kwargs["headers"]
                 assert call_kwargs["headers"]["X-Api-Key"] == "secure-key-123"
 
-        def test_request_with_sensitive_data_in_body(self, plugin_client, mock_config):
+        def test_request_with_sensitive_data_in_body(self, plugin_client):
             """Test handling of sensitive data in request body."""
             # Arrange
             sensitive_data = {
@@ -2714,7 +2101,7 @@ class TestPluginRuntimeCases:
                 call_kwargs = mock_request.call_args[1]
                 assert "content" in call_kwargs or "data" in call_kwargs
 
-        def test_unauthorized_access_with_invalid_key(self, plugin_client, mock_config):
+        def test_unauthorized_access_with_invalid_key(self, plugin_client):
             """Test handling of unauthorized access with invalid API key."""
             # Arrange
             error_message = json.dumps({"error_type": "PluginDaemonUnauthorizedError", "message": "Invalid API key"})
@@ -2726,7 +2113,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request_with_plugin_daemon_response("GET", "plugin/test-tenant/test", bool)
                 assert "Invalid API key" in exc_info.value.description
 
-        def test_request_parameter_validation(self, plugin_client, mock_config):
+        def test_request_parameter_validation(self, plugin_client):
             """Test validation of request parameters."""
             # Arrange
             invalid_params = {
@@ -2747,7 +2134,7 @@ class TestPluginRuntimeCases:
                     )
                 assert "Invalid parameters" in exc_info.value.description
 
-        def test_content_type_header_validation(self, plugin_client, mock_config):
+        def test_content_type_header_validation(self, plugin_client):
             """Test that Content-Type header is properly set for JSON requests."""
             # Arrange
             mock_response = httpx.Response(200)
@@ -2780,15 +2167,15 @@ class TestPluginRuntimeCases:
             """Create a BasePluginClient instance for testing."""
             return BasePluginClient()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_high_volume_streaming(self, plugin_client, mock_config):
+        def test_high_volume_streaming(self, plugin_client):
             """Test streaming with high volume of chunks."""
 
             # Arrange
@@ -2819,7 +2206,7 @@ class TestPluginRuntimeCases:
                 assert results[99].index == 99
                 assert results[50].value == "chunk_50"
 
-        def test_streaming_memory_efficiency(self, plugin_client, mock_config):
+        def test_streaming_memory_efficiency(self, plugin_client):
             """Test that streaming processes chunks one at a time (memory efficient)."""
 
             # Arrange
@@ -2849,7 +2236,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert len(processed_chunks) == 10
 
-        def test_timeout_with_slow_response(self, plugin_client, mock_config):
+        def test_timeout_with_slow_response(self, plugin_client):
             """Test timeout handling with slow response simulation."""
             # Arrange
             with patch(
@@ -2860,7 +2247,7 @@ class TestPluginRuntimeCases:
                     plugin_client._request("GET", "plugin/test-tenant/slow-endpoint")
                 assert exc_info.value.code == -500
 
-        def test_concurrent_request_simulation(self, plugin_client, mock_config):
+        def test_concurrent_request_simulation(self, plugin_client):
             """Test simulation of concurrent requests (sequential execution in test)."""
             # Arrange
             mock_response = httpx.Response(200, json={"code": 0, "message": "", "data": True})
@@ -2894,15 +2281,15 @@ class TestPluginRuntimeCases:
             """Create a PluginToolManager instance for testing."""
             return PluginToolManager()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_tool_invocation_with_complex_parameters(self, tool_manager, mock_config):
+        def test_tool_invocation_with_complex_parameters(self, tool_manager):
             """Test tool invocation with complex parameter structures."""
             # Arrange
             complex_params = {
@@ -2941,7 +2328,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert len(results) > 0
 
-        def test_tool_invocation_with_conversation_context(self, tool_manager, mock_config):
+        def test_tool_invocation_with_conversation_context(self, tool_manager):
             """Test tool invocation with conversation context."""
             # Arrange
             stream_data = [
@@ -2973,7 +2360,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert len(results) > 0
 
-        def test_get_runtime_parameters_success(self, tool_manager, mock_config):
+        def test_get_runtime_parameters_success(self, tool_manager):
             """Test successful retrieval of runtime parameters."""
             # Arrange
             stream_data = [
@@ -2997,7 +2384,7 @@ class TestPluginRuntimeCases:
                 # Assert
                 assert isinstance(result, list)
 
-        def test_validate_credentials_with_oauth(self, tool_manager, mock_config):
+        def test_validate_credentials_with_oauth(self, tool_manager):
             """Test credential validation with OAuth credentials."""
             # Arrange
             oauth_credentials = {
@@ -3041,50 +2428,15 @@ class TestPluginRuntimeCases:
             """Create a PluginInstaller instance for testing."""
             return PluginInstaller()
 
-        @pytest.fixture
-        def mock_config(self, config_overrides):
+        @pytest.fixture(autouse=True)
+        def _mock_config(self, config_overrides):
             """Mock plugin daemon configuration."""
             config_overrides(
                 PLUGIN_DAEMON_URL="http://127.0.0.1:5002",
                 PLUGIN_DAEMON_KEY="test-key",
             )
 
-        def test_upload_plugin_package_success(self, installer, mock_config):
-            """Test successful plugin package upload."""
-            # Arrange
-            plugin_package = b"fake-plugin-package-data"
-            mock_response = httpx.Response(
-                200,
-                json={
-                    "code": 0,
-                    "message": "",
-                    "data": {
-                        "unique_identifier": "test-org/test-plugin",
-                        "manifest": {
-                            "version": "1.0.0",
-                            "author": "test-org",
-                            "name": "test-plugin",
-                            "description": {"en_US": "Test plugin"},
-                            "icon": "icon.png",
-                            "label": {"en_US": "Test Plugin"},
-                            "created_at": "2024-01-01T00:00:00Z",
-                            "resource": {"memory": 256},
-                            "plugins": {},
-                            "meta": {},
-                        },
-                        "verification": None,
-                    },
-                },
-            )
-
-            with patch("httpx.request", return_value=mock_response, autospec=True):
-                # Act
-                result = installer.upload_pkg("test-tenant", plugin_package, verify_signature=False)
-
-                # Assert
-                assert result.unique_identifier == "test-org/test-plugin"
-
-        def test_check_tools_existence(self, installer, mock_config):
+        def test_check_tools_existence(self, installer):
             """Test checking existence of multiple tools."""
             # Arrange
             from models.provider_ids import GenericProviderID

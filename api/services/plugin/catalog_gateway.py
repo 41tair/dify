@@ -6,11 +6,12 @@ from mimetypes import guess_type
 from typing import Any, override
 
 from clients.plugin.catalog import PluginCatalogClient
+from clients.plugin.endpoint import PluginEndpointClient
+from clients.plugin.installer import PluginLifecycleClient
 from configs import dify_config
 from core.helper.position_helper import is_filtered
 from core.plugin.entities.plugin import PluginCategory
 from core.plugin.impl.asset import PluginAssetManager
-from core.plugin.impl.endpoint import PluginEndpointClient
 from core.plugin.impl.exc import PluginDaemonClientSideError, PluginDaemonInternalError
 from core.plugin.impl.plugin import PluginInstaller
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
@@ -166,12 +167,12 @@ class DaemonCatalog(PluginCatalogClient):
         """Resolve the shared installation policy before probing the package cache."""
         if not dify_config.MARKETPLACE_ENABLED:
             raise ValueError("marketplace is not enabled")
-        return installation.require_permission().restrict_to_marketplace_only
+        return installation.require_signature()
 
     def stage_package(self, tenant_id: str, identifier: str, verify: bool) -> Mapping[str, Any]:
         """Only freshly uploaded packages must recheck verification category."""
         with _catalog_request():
             package = installation.download_package(identifier)
-            response = PluginInstaller().upload_pkg(tenant_id, package, verify_signature=verify)
+            response = PluginLifecycleClient().upload_pkg(tenant_id, package, verify_signature=verify)
             installation.check_scope(response.verification)
         return response.manifest.model_dump()

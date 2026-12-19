@@ -6,9 +6,9 @@ from celery import shared_task
 
 from configs import dify_config
 from core.helper import marketplace
-from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
-from core.plugin.plugin_service import PluginService
+from extensions.ext_application_services import application_services
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.plugin.installation import PluginInstallTaskStatus
 from services.model_provider.service import ModelProviderService
 
 logger = logging.getLogger(__name__)
@@ -20,7 +20,9 @@ def configure_default_models_task(self, tenant_id: str, plugin_install_task_id: 
     plugin_install_failed = False
     if plugin_install_task_id:
         try:
-            install_task = PluginService.fetch_install_task(tenant_id, plugin_install_task_id)
+            install_task = application_services().plugins.lifecycle.fetch_install_task(
+                tenant_id, plugin_install_task_id
+            )
         except Exception as exc:
             logger.warning(
                 "Failed to fetch default plugin installation task for tenant %s; retrying",
@@ -94,7 +96,7 @@ def install_default_plugins_task(tenant_id: str, plugin_ids: list[str]) -> None:
         if not plugin_identifiers:
             return
 
-        response = PluginService.install_from_marketplace_pkg(tenant_id, plugin_identifiers)
+        response = application_services().plugins.lifecycle.install_from_marketplace_pkg(tenant_id, plugin_identifiers)
         configure_default_models_task.delay(
             tenant_id,
             None if response.all_installed else response.task_id,

@@ -27,7 +27,6 @@ from controllers.openapi._i18n import localized
 from controllers.openapi._upload import UploadPart, UploadParts
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from core.plugin.entities.plugin import PluginCategory
-from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
 from core.tools.entities.api_entities import ToolApiEntity
 from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
@@ -45,6 +44,7 @@ from libs.datetime_utils import to_utc_iso
 from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_timestamp, uuid_value
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
+from runtime_contracts.plugin.installation import PluginInstallTaskStatus
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode

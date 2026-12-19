@@ -16,12 +16,11 @@ from pydantic import TypeAdapter
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from clients.plugin.installer import PluginLifecycleClient
 from configs import dify_config
 from core.agent.entities import AgentToolEntity
 from core.helper import marketplace
 from core.plugin.entities.plugin import PluginInstallationSource
-from core.plugin.entities.plugin_daemon import PluginInstallTaskStatus
-from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderType
 from extensions.ext_database import db
@@ -31,6 +30,7 @@ from models.model import App, AppMode, AppModelConfig
 from models.provider_ids import ModelProviderID, ToolProviderID
 from models.tools import BuiltinToolProvider
 from models.workflow import Workflow
+from runtime_contracts.plugin.installation import PluginInstallTaskStatus
 
 logger = logging.getLogger(__name__)
 
@@ -362,7 +362,7 @@ class PluginMigration:
         """
         Install plugins.
         """
-        manager = PluginInstaller()
+        manager = PluginLifecycleClient()
 
         extracted = cls.extract_unique_plugins(extracted_plugins)
         package_identifier_by_plugin_id = extracted["plugins"]
@@ -463,7 +463,7 @@ class PluginMigration:
         """
         Install rag pipeline plugins.
         """
-        manager = PluginInstaller()
+        manager = PluginLifecycleClient()
 
         extracted = cls.extract_unique_plugins(extracted_plugins)
         package_identifier_by_plugin_id = extracted["plugins"]
@@ -568,7 +568,7 @@ class PluginMigration:
                 "Marketplace disabled in offline mode; cannot bulk-install plugins. "
                 "Pre-upload plugin packages via Console first."
             )
-        manager = PluginInstaller()
+        manager = PluginLifecycleClient()
 
         # download all the plugins and upload
         thread_pool = ThreadPoolExecutor(max_workers=10)

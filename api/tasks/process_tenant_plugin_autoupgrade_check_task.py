@@ -14,7 +14,7 @@ from core.helper.marketplace import batch_fetch_plugin_manifests, get_plugin_pkg
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
 from core.plugin.entities.plugin import PluginInstallation, PluginInstallationSource
 from core.plugin.impl.plugin import PluginInstaller
-from core.plugin.plugin_service import PluginService
+from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
 from models.account import (
     TenantPluginAutoUpgradeCategory,
@@ -383,7 +383,7 @@ def _process_tenant_plugin_autoupgrade_check(
                         # Use the service that downloads and uploads the package to the daemon
                         # first; calling manager.upgrade_plugin directly skips that step and the
                         # daemon fails because the package never reaches its local bucket.
-                        _ = PluginService.upgrade_plugin_with_marketplace(
+                        _ = application_services().plugins.lifecycle.upgrade_plugin_with_marketplace(
                             tenant_id,
                             original_unique_identifier,
                             new_unique_identifier,
