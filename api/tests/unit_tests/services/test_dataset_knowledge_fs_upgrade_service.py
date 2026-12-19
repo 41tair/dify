@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.model_entities import ModelStatus
 from enums.knowledge_fs import KnowledgeFSStagedUploadStatus
 from extensions.storage.storage_type import StorageType
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -38,6 +37,7 @@ from models.knowledge_fs import (
 )
 from models.model import UploadFile
 from models.oauth import DatasourceProvider
+from runtime_contracts.model_entities import ModelStatus
 from services import dataset_knowledge_fs_upgrade_service as upgrade_module
 from services.dataset_knowledge_fs_upgrade_service import (
     UPGRADE_DELIVERY_TIMEOUT,

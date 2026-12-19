@@ -9,7 +9,6 @@ from pytest_mock import MockerFixture
 
 from adapters.model_catalog.models import ProviderConfigurations, get_provider_models
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
-from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.hosting_configuration import HostingConfiguration
 from core.model_manager import (
@@ -40,6 +39,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.provider import ProviderType
+from runtime_contracts.model_entities import ModelStatus
 from runtime_contracts.provider_entities import (
     CustomConfiguration,
     CustomModelConfiguration,

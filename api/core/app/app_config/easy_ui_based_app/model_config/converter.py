@@ -2,12 +2,12 @@ from typing_extensions import TypedDict
 
 from core.app.app_config.entities import EasyUIBasedAppConfig
 from core.app.entities.app_invoke_entities import ModelConfigWithCredentialsEntity
-from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderModelBundle, bind_model_route
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
+from runtime_contracts.model_entities import ModelStatus
 
 
 class ProviderCredentials(TypedDict):

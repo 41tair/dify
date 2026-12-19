@@ -43,13 +43,13 @@ from controllers.openapi._models import (
     ProviderCredentialUpdatePayload,
 )
 from controllers.openapi._search import matches
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from machinery.context import RequestContext
+from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity
 from runtime_contracts.provider_entities import CustomModelConfiguration
 from services.entities.model_provider_entities import CustomConfigurationStatus, ProviderResponse
 from services.errors.app_model_config import ProviderNotFoundError
@@ -209,6 +209,7 @@ def model_rows(models: Iterable[ModelWithProviderEntity], *, words: str, languag
 @openapi_ns.route(_PROVIDER_PATH)
 class ModelProviderApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.model_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -217,12 +218,12 @@ class ModelProviderApi(Resource):
         requirements=WORKSPACE_READ_GUARDS,
         returns=(HTTPStatus.OK, ModelProviderDetailResponse, "Model provider"),
     )
-    def get(self, ctx: Context, workspace_id: str, provider: str):
+    def get(self, ctx: RequestContext, workspace_id: str, provider: str):
         with _model_provider_errors():
             response, visible = application_services().model_catalog.describe_provider(
-                ctx.workspace.id, provider, ctx.account.id
+                ctx.active_workspace_id, provider, ctx.account_id
             )
-        language = ctx.account.interface_language
+        language = ctx.interface_language
         form = _form(
             response.provider_credential_schema.credential_form_schemas if response.provider_credential_schema else [],
             language,
@@ -236,7 +237,7 @@ class ModelProviderApi(Resource):
                 Hint(
                     summary="Ask the user for these values, then save them",
                     op=op_of(ModelProviderCredentialsApi.post),
-                    input={"workspace_id": ctx.workspace.id, "provider": provider, "credentials": None},
+                    input={"workspace_id": ctx.active_workspace_id, "provider": provider, "credentials": None},
                     form=[field.model_dump() for field in form],
                 )
             ]
@@ -245,7 +246,7 @@ class ModelProviderApi(Resource):
             Hint(
                 summary="List its models",
                 op=op_of(ModelsApi.get),
-                input={"workspace_id": ctx.workspace.id, "provider": provider},
+                input={"workspace_id": ctx.active_workspace_id, "provider": provider},
             )
         )
         return ModelProviderDetailResponse(
@@ -272,6 +273,7 @@ class ModelProviderApi(Resource):
 @openapi_ns.route(f"{_PROVIDER_PATH}/credentials")
 class ModelProviderCredentialsApi(Resource):
     @endpoint(
+        context="workspace",
         op="create.model_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -286,18 +288,22 @@ class ModelProviderCredentialsApi(Resource):
         body=ProviderCredentialCreatePayload,
         returns=(HTTPStatus.CREATED, CredentialWriteResponse, "Credential saved"),
     )
-    def post(self, ctx: Context, workspace_id: str, provider: str, *, body: ProviderCredentialCreatePayload):
+    def post(self, ctx: RequestContext, workspace_id: str, provider: str, *, body: ProviderCredentialCreatePayload):
         with _model_provider_errors():
             credential_id = application_services().model_settings.providers.create_provider_credential(
-                tenant_id=ctx.workspace.id, provider=provider, credentials=body.credentials, credential_name=body.name
+                tenant_id=ctx.active_workspace_id,
+                provider=provider,
+                credentials=body.credentials,
+                credential_name=body.name,
             )
-        response = _provider(ctx.workspace.id, provider)
-        return _provider_write_response(ctx.workspace.id, response, credential_id), HTTPStatus.CREATED
+        response = _provider(ctx.active_workspace_id, provider)
+        return _provider_write_response(ctx.active_workspace_id, response, credential_id), HTTPStatus.CREATED
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/credentials/<string:credential_id>")
 class ModelProviderCredentialApi(Resource):
     @endpoint(
+        context="workspace",
         op="set.model_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -318,7 +324,7 @@ class ModelProviderCredentialApi(Resource):
     )
     def patch(
         self,
-        ctx: Context,
+        ctx: RequestContext,
         workspace_id: str,
         provider: str,
         credential_id: str,
@@ -327,15 +333,18 @@ class ModelProviderCredentialApi(Resource):
     ):
         with _model_provider_errors():
             application_services().model_settings.providers.update_provider_credential(
-                tenant_id=ctx.workspace.id,
+                tenant_id=ctx.active_workspace_id,
                 provider=provider,
                 credentials=body.credentials,
                 credential_id=credential_id,
                 credential_name=body.name,
             )
-        return _provider_write_response(ctx.workspace.id, _provider(ctx.workspace.id, provider), credential_id)
+        return _provider_write_response(
+            ctx.active_workspace_id, _provider(ctx.active_workspace_id, provider), credential_id
+        )
 
     @endpoint(
+        context="workspace",
         op="delete.model_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -350,18 +359,20 @@ class ModelProviderCredentialApi(Resource):
         requirements=_MANAGE,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Credential deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, provider: str, credential_id: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, provider: str, credential_id: str):
         """Delete a saved model provider credential.
 
         Answers 404 when `credential_id` is not among the credentials that
         `describe.model_provider` lists for this provider.
         """
-        visible = application_services().model_settings.provider_credentials(ctx.workspace.id, provider, ctx.account.id)
+        visible = application_services().model_settings.provider_credentials(
+            ctx.active_workspace_id, provider, ctx.account_id
+        )
         if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
             application_services().model_settings.providers.remove_provider_credential(
-                tenant_id=ctx.workspace.id, provider=provider, credential_id=credential_id
+                tenant_id=ctx.active_workspace_id, provider=provider, credential_id=credential_id
             )
         return SimpleResultResponse(result="success")
 
@@ -369,6 +380,7 @@ class ModelProviderCredentialApi(Resource):
 @openapi_ns.route("/workspaces/<string:workspace_id>/models")
 class ModelsApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.model",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
@@ -381,18 +393,18 @@ class ModelsApi(Resource):
         query=ModelListQuery,
         returns=(HTTPStatus.OK, ModelListResponse, "Models"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: ModelListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: ModelListQuery):
         models = application_services().model_catalog.providers.list_models(
-            ctx.workspace.id, provider=query.provider, model_type=query.model_type
+            ctx.active_workspace_id, provider=query.provider, model_type=query.model_type
         )
-        rows = model_rows(models, words=query.query, language=ctx.account.interface_language)
+        rows = model_rows(models, words=query.query, language=ctx.interface_language)
         page = ModelListResponse.page_of(rows, query=query)
         unready = sorted({row.provider for row in page.data if row.status != ModelStatus.ACTIVE})
         page.hints = [
             Hint(
                 summary="Set up this provider to use its models",
                 op=op_of(ModelProviderApi.get),
-                input={"workspace_id": ctx.workspace.id, "provider": provider},
+                input={"workspace_id": ctx.active_workspace_id, "provider": provider},
             )
             for provider in unready
         ]
@@ -402,6 +414,7 @@ class ModelsApi(Resource):
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/credentials")
 class ModelCredentialsApi(Resource):
     @endpoint(
+        context="workspace",
         op="create.model.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -422,23 +435,24 @@ class ModelCredentialsApi(Resource):
         body=ModelCredentialCreatePayload,
         returns=(HTTPStatus.CREATED, CredentialWriteResponse, "Credential saved"),
     )
-    def post(self, ctx: Context, workspace_id: str, provider: str, *, body: ModelCredentialCreatePayload):
+    def post(self, ctx: RequestContext, workspace_id: str, provider: str, *, body: ModelCredentialCreatePayload):
         with _model_provider_errors():
             credential_id = application_services().model_settings.providers.create_model_credential(
-                tenant_id=ctx.workspace.id,
+                tenant_id=ctx.active_workspace_id,
                 provider=provider,
                 model_type=body.model_type.value,
                 model=body.model,
                 credentials=body.credentials,
                 credential_name=body.name,
             )
-        response = _provider(ctx.workspace.id, provider)
-        return _model_write_response(ctx.workspace.id, response, body, credential_id), HTTPStatus.CREATED
+        response = _provider(ctx.active_workspace_id, provider)
+        return _model_write_response(ctx.active_workspace_id, response, body, credential_id), HTTPStatus.CREATED
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/credentials/<string:credential_id>")
 class ModelCredentialApi(Resource):
     @endpoint(
+        context="workspace",
         op="set.model.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -460,11 +474,17 @@ class ModelCredentialApi(Resource):
         returns=(HTTPStatus.OK, CredentialWriteResponse, "Credential replaced"),
     )
     def patch(
-        self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, body: ModelCredentialUpdatePayload
+        self,
+        ctx: RequestContext,
+        workspace_id: str,
+        provider: str,
+        credential_id: str,
+        *,
+        body: ModelCredentialUpdatePayload,
     ):
         with _model_provider_errors():
             application_services().model_settings.providers.update_model_credential(
-                tenant_id=ctx.workspace.id,
+                tenant_id=ctx.active_workspace_id,
                 provider=provider,
                 model_type=body.model_type.value,
                 model=body.model,
@@ -472,9 +492,12 @@ class ModelCredentialApi(Resource):
                 credential_id=credential_id,
                 credential_name=body.name,
             )
-        return _model_write_response(ctx.workspace.id, _provider(ctx.workspace.id, provider), body, credential_id)
+        return _model_write_response(
+            ctx.active_workspace_id, _provider(ctx.active_workspace_id, provider), body, credential_id
+        )
 
     @endpoint(
+        context="workspace",
         op="delete.model.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -495,20 +518,22 @@ class ModelCredentialApi(Resource):
         query=ModelRefQuery,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Credential deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, query: ModelRefQuery):
+    def delete(
+        self, ctx: RequestContext, workspace_id: str, provider: str, credential_id: str, *, query: ModelRefQuery
+    ):
         """Delete a saved credential of one model.
 
         `model` and `model_type` are required query parameters. Answers 404
         when `credential_id` is not among the credentials this model lists.
         """
         visible = application_services().model_settings.custom_credentials(
-            ctx.workspace.id, provider, query.model_type.value, query.model
+            ctx.active_workspace_id, provider, query.model_type.value, query.model
         )
         if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
             application_services().model_settings.providers.remove_model_credential(
-                tenant_id=ctx.workspace.id,
+                tenant_id=ctx.active_workspace_id,
                 provider=provider,
                 model_type=query.model_type.value,
                 model=query.model,
@@ -520,6 +545,7 @@ class ModelCredentialApi(Resource):
 @openapi_ns.route(f"{_PROVIDER_PATH}/credentials/<string:credential_id>:activate")
 class ModelProviderCredentialActivateApi(Resource):
     @endpoint(
+        context="workspace",
         op="activate.model_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -533,25 +559,30 @@ class ModelProviderCredentialActivateApi(Resource):
         requirements=_USE,
         returns=(HTTPStatus.OK, CredentialWriteResponse, "Credential activated"),
     )
-    def post(self, ctx: Context, workspace_id: str, provider: str, credential_id: str):
+    def post(self, ctx: RequestContext, workspace_id: str, provider: str, credential_id: str):
         """Make a saved model provider credential the active one.
 
         Answers 404 when `credential_id` is not among the credentials that
         `describe.model_provider` lists for this provider.
         """
-        visible = application_services().model_settings.provider_credentials(ctx.workspace.id, provider, ctx.account.id)
+        visible = application_services().model_settings.provider_credentials(
+            ctx.active_workspace_id, provider, ctx.account_id
+        )
         if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
             application_services().model_settings.providers.switch_active_provider_credential(
-                tenant_id=ctx.workspace.id, provider=provider, credential_id=credential_id
+                tenant_id=ctx.active_workspace_id, provider=provider, credential_id=credential_id
             )
-        return _provider_write_response(ctx.workspace.id, _provider(ctx.workspace.id, provider), credential_id)
+        return _provider_write_response(
+            ctx.active_workspace_id, _provider(ctx.active_workspace_id, provider), credential_id
+        )
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/credentials/<string:credential_id>:activate")
 class ModelCredentialActivateApi(Resource):
     @endpoint(
+        context="workspace",
         op="activate.model.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -571,31 +602,34 @@ class ModelCredentialActivateApi(Resource):
         body=ModelRef,
         returns=(HTTPStatus.OK, CredentialWriteResponse, "Credential activated"),
     )
-    def post(self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, body: ModelRef):
+    def post(self, ctx: RequestContext, workspace_id: str, provider: str, credential_id: str, *, body: ModelRef):
         """Make a saved credential the active one for one model.
 
         Answers 404 when `credential_id` is not among the credentials this
         model lists.
         """
         visible = application_services().model_settings.custom_credentials(
-            ctx.workspace.id, provider, body.model_type.value, body.model
+            ctx.active_workspace_id, provider, body.model_type.value, body.model
         )
         if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
             application_services().model_settings.providers.switch_active_custom_model_credential(
-                tenant_id=ctx.workspace.id,
+                tenant_id=ctx.active_workspace_id,
                 provider=provider,
                 model_type=body.model_type.value,
                 model=body.model,
                 credential_id=credential_id,
             )
-        return _model_write_response(ctx.workspace.id, _provider(ctx.workspace.id, provider), body, credential_id)
+        return _model_write_response(
+            ctx.active_workspace_id, _provider(ctx.active_workspace_id, provider), body, credential_id
+        )
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models")
 class ProviderModelsApi(Resource):
     @endpoint(
+        context="workspace",
         op="delete.model",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -611,7 +645,7 @@ class ProviderModelsApi(Resource):
         query=ModelRefQuery,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Model deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelRefQuery):
+    def delete(self, ctx: RequestContext, workspace_id: str, provider: str, *, query: ModelRefQuery):
         """Delete a custom model, keeping its saved credentials.
 
         `model` and `model_type` are required query parameters. Answers 404
@@ -620,11 +654,14 @@ class ProviderModelsApi(Resource):
         `delete.model.credential`: deleting the last one also removes the model.
         """
         ref = ModelRef(model=query.model, model_type=query.model_type)
-        if _custom_model(_provider(ctx.workspace.id, provider), ref) is None:
+        if _custom_model(_provider(ctx.active_workspace_id, provider), ref) is None:
             raise ModelNotFound()
         with _model_provider_errors():
             application_services().model_settings.providers.remove_model(
-                tenant_id=ctx.workspace.id, provider=provider, model_type=query.model_type.value, model=query.model
+                tenant_id=ctx.active_workspace_id,
+                provider=provider,
+                model_type=query.model_type.value,
+                model=query.model,
             )
         return SimpleResultResponse(result="success")
 
@@ -639,6 +676,7 @@ def _model_type(value: str) -> ModelType:
 @openapi_ns.route("/workspaces/<string:workspace_id>/default-models/<string:model_type>")
 class DefaultModelApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.default_model",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -647,14 +685,16 @@ class DefaultModelApi(Resource):
         requirements=WORKSPACE_READ_GUARDS,
         returns=(HTTPStatus.OK, DefaultModelResponse, "Default model"),
     )
-    def get(self, ctx: Context, workspace_id: str, model_type: str):
+    def get(self, ctx: RequestContext, workspace_id: str, model_type: str):
         """Read the workspace's default model of one model type.
 
         `provider` and `model` are null while no default is set. An unknown
         `model_type` answers 422.
         """
         kind = _model_type(model_type)
-        entity = application_services().model_catalog.get_default_model_of_model_type(ctx.workspace.id, kind.value)
+        entity = application_services().model_catalog.get_default_model_of_model_type(
+            ctx.active_workspace_id, kind.value
+        )
         return DefaultModelResponse(
             model_type=kind.value,
             provider=entity.provider.provider if entity else None,
@@ -662,6 +702,7 @@ class DefaultModelApi(Resource):
         )
 
     @endpoint(
+        context="workspace",
         op="set.default_model",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -676,7 +717,7 @@ class DefaultModelApi(Resource):
         body=DefaultModelPayload,
         returns=(HTTPStatus.OK, DefaultModelResponse, "Default model set"),
     )
-    def put(self, ctx: Context, workspace_id: str, model_type: str, *, body: DefaultModelPayload):
+    def put(self, ctx: RequestContext, workspace_id: str, model_type: str, *, body: DefaultModelPayload):
         """Set the workspace's default model of one model type.
 
         An unknown `model_type` answers 422.
@@ -684,15 +725,15 @@ class DefaultModelApi(Resource):
         kind = _model_type(model_type)
         with _model_provider_errors():
             application_services().model_settings.providers.update_default_model_of_model_type(
-                tenant_id=ctx.workspace.id, model_type=kind.value, provider=body.provider, model=body.model
+                tenant_id=ctx.active_workspace_id, model_type=kind.value, provider=body.provider, model=body.model
             )
         return DefaultModelResponse(model_type=kind.value, provider=body.provider, model=body.model)
 
 
-def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> ModelSettingsResponse:
+def _model_settings(ctx: RequestContext, provider: str, ref: ModelSettingsQuery) -> ModelSettingsResponse:
     try:
         state = application_services().model_settings.describe(
-            ctx.workspace.id, provider, ref.model_type, ref.model, ref.config_from
+            ctx.active_workspace_id, provider, ref.model_type, ref.model, ref.config_from
         )
     except ProviderNotFoundError as exc:
         raise ProviderNotFound() from exc
@@ -720,6 +761,7 @@ def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> Mod
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/settings")
 class ModelSettingsApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.model.settings",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -739,7 +781,7 @@ class ModelSettingsApi(Resource):
         query=ModelSettingsQuery,
         returns=(HTTPStatus.OK, ModelSettingsResponse, "Model settings"),
     )
-    def get(self, ctx: Context, workspace_id: str, provider: str, *, query: ModelSettingsQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, provider: str, *, query: ModelSettingsQuery):
         """Read a model's enabled flag and load-balancing entries.
 
         `enabled` is false while the model is disabled for this workspace.
@@ -749,6 +791,7 @@ class ModelSettingsApi(Resource):
         return _model_settings(ctx, provider, query)
 
     @endpoint(
+        context="workspace",
         op="set.model.settings",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -776,7 +819,7 @@ class ModelSettingsApi(Resource):
         body=ModelSettingsPutPayload,
         returns=(HTTPStatus.OK, ModelSettingsResponse, "Model settings"),
     )
-    def put(self, ctx: Context, workspace_id: str, provider: str, *, body: ModelSettingsPutPayload):
+    def put(self, ctx: RequestContext, workspace_id: str, provider: str, *, body: ModelSettingsPutPayload):
         """Replace a model's enabled flag and load-balancing entries.
 
         The list is declarative: load-balancing entries the workspace has but
@@ -788,7 +831,7 @@ class ModelSettingsApi(Resource):
         """
         with _model_provider_errors():
             application_services().model_settings.replace(
-                ctx.workspace.id,
+                ctx.active_workspace_id,
                 provider,
                 body.model_type,
                 body.model,

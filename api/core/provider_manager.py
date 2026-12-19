@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from adapters.model_catalog.models import ProviderConfigurations
 from configs import dify_config
-from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.helper import encrypter
 from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
@@ -45,6 +44,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import DefaultModelEntity, DefaultModelProviderEntity
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
     CredentialConfiguration,

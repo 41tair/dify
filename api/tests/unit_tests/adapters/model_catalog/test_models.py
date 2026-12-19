@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 
 from adapters.model_catalog.models import ProviderConfigurations, _get_custom_provider_models, get_provider_models
-from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums.provider import ProviderQuotaType
@@ -22,6 +21,7 @@ from models.provider import (
     ProviderType,
 )
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import ModelStatus
 from runtime_contracts.provider_entities import (
     CredentialConfiguration,
     CustomConfiguration,

@@ -8,13 +8,13 @@ from typing import override
 from pydantic import BaseModel, Field
 
 from configs import dify_config
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, _exhausted_hosted_credit_fallback
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from models.enums import CredentialSourceType
 from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from runtime_contracts.provider_entities import (
     ModelSettings,
     QuotaConfiguration,

@@ -4,7 +4,6 @@ from collections.abc import Iterator
 
 from adapters.model_catalog.bindings import BindingClient
 from configs import dify_config
-from core.entities.model_entities import ModelWithProviderEntity
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
 from core.helper.position_helper import is_filtered
 from core.plugin.impl.model_runtime_factory import create_plugin_model_provider_factory, create_plugin_provider_manager
@@ -14,6 +13,7 @@ from extensions import ext_hosting_provider
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import ModelWithProviderEntity
 from runtime_contracts.provider_entities import CustomModelConfiguration
 from services.entities.model_provider_entities import (
     CustomConfigurationResponse,

@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants import IMAGE_EXTENSIONS
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
 from enums.provider import ProviderQuotaType
 from extensions.application_services.agent import build_agent_llm_inner_service
@@ -33,6 +32,7 @@ from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType
 from models.model import App, AppMode
 from models.provider import ProviderType
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from runtime_contracts.provider_entities import (
     ModelSettings,
     QuotaConfiguration,

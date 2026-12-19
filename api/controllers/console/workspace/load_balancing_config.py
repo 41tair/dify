@@ -1,29 +1,16 @@
-from typing import Protocol
-
 from flask_restx import Resource
 from pydantic import BaseModel
-from werkzeug.exceptions import Forbidden
 
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.wraps import (
-    account_initialization_required,
-    model_validate,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
-)
-from enums.account import TenantAccountRole
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.workspace.model_admission import privileged_balancing_role
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
-from libs.login import login_required
-
-
-class RoleHolder(Protocol):
-    @property
-    def current_role(self) -> TenantAccountRole | None: ...
+from machinery.context import RequestContext
 
 
 class LoadBalancingCredentialPayload(BaseModel):
@@ -51,48 +38,16 @@ class LoadBalancingCredentialsValidateApi(Resource):
         "Credential validation result",
         console_ns.models[LoadBalancingCredentialValidateResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(LoadBalancingCredentialPayload)
+    @privileged_balancing_role
     def post(
         self,
         req_data: LoadBalancingCredentialPayload,
-        current_tenant_id: str,
-        current_user: RoleHolder,
+        request_context: RequestContext,
         provider: str,
     ):
-        if not TenantAccountRole.is_privileged_role(current_user.current_role):
-            raise Forbidden()
-
-        tenant_id = current_tenant_id
-
-        # validate model load balancing credentials
-        model_load_balancing_service = application_services().model_settings.balancing
-
-        result = True
-        error = ""
-
-        try:
-            model_load_balancing_service.validate_load_balancing_credentials(
-                tenant_id=tenant_id,
-                provider=provider,
-                model=req_data.model,
-                model_type=req_data.model_type,
-                credentials=req_data.credentials,
-            )
-        except CredentialsValidateFailedError as ex:
-            result = False
-            error = str(ex)
-
-        response = {"result": "success" if result else "error"}
-
-        if not result:
-            response["error"] = error
-
-        return response
+        return _validate_credentials(request_context, req_data, provider)
 
 
 @console_ns.route(
@@ -105,47 +60,32 @@ class LoadBalancingConfigCredentialsValidateApi(Resource):
         "Credential validation result",
         console_ns.models[LoadBalancingCredentialValidateResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(LoadBalancingCredentialPayload)
+    @privileged_balancing_role
     def post(
         self,
         req_data: LoadBalancingCredentialPayload,
-        current_tenant_id: str,
-        current_user: RoleHolder,
+        request_context: RequestContext,
         provider: str,
         config_id: str,
     ):
-        if not TenantAccountRole.is_privileged_role(current_user.current_role):
-            raise Forbidden()
+        return _validate_credentials(request_context, req_data, provider, config_id=config_id)
 
-        tenant_id = current_tenant_id
 
-        # validate model load balancing config credentials
-        model_load_balancing_service = application_services().model_settings.balancing
-
-        result = True
-        error = ""
-
-        try:
-            model_load_balancing_service.validate_load_balancing_credentials(
-                tenant_id=tenant_id,
-                provider=provider,
-                model=req_data.model,
-                model_type=req_data.model_type,
-                credentials=req_data.credentials,
-                config_id=config_id,
-            )
-        except CredentialsValidateFailedError as ex:
-            result = False
-            error = str(ex)
-
-        response = {"result": "success" if result else "error"}
-
-        if not result:
-            response["error"] = error
-
-        return response
+def _validate_credentials(
+    ctx: RequestContext, payload: LoadBalancingCredentialPayload, provider: str, *, config_id: str | None = None
+) -> dict[str, str]:
+    """Validate a privileged caller's new or saved provider credentials and relay only the public result."""
+    try:
+        application_services().model_settings.balancing.validate_load_balancing_credentials(
+            tenant_id=ctx.active_workspace_id,
+            provider=provider,
+            model=payload.model,
+            model_type=payload.model_type,
+            credentials=payload.credentials,
+            config_id=config_id,
+        )
+    except CredentialsValidateFailedError as exc:
+        return {"result": "error", "error": str(exc)}
+    return {"result": "success"}

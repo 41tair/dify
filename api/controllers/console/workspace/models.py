@@ -5,7 +5,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 
 from controllers.common.fields import SimpleResultResponse, ValidationResultResponse
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import (
     query_params_from_model,
     register_enum_models,
@@ -13,22 +13,17 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    is_admin_or_owner_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user_id,
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.workspace.model_admission import (
+    MODEL_ADMIN_ROLES,
 )
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.helper import uuid_value
-from libs.login import login_required
+from machinery.context import RequestContext
 from runtime_contracts.provider_entities import CredentialConfiguration, DefaultModelSetting
 from services.entities.model_provider_entities import (
     DefaultModelResponse,
@@ -205,28 +200,24 @@ class DefaultModelApi(Resource):
     @console_ns.response(
         200, "Default model retrieved successfully", console_ns.models[DefaultModelDataResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ParserGetDefault)
-    def get(self, req_data: ParserGetDefault, tenant_id: str):
+    def get(self, req_data: ParserGetDefault, request_context: RequestContext):
         default_model_entity = application_services().model_catalog.get_default_model_of_model_type(
-            tenant_id=tenant_id, model_type=req_data.model_type
+            tenant_id=request_context.active_workspace_id, model_type=req_data.model_type
         )
 
         return DefaultModelDataResponse(data=default_model_entity).model_dump(mode="json")
 
     @console_ns.expect(console_ns.models[ParserPostDefault.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()),),
+    )
     @model_validate(ParserPostDefault)
-    def post(self, req_data: ParserPostDefault, tenant_id: str):
+    def post(self, req_data: ParserPostDefault, request_context: RequestContext):
         model_provider_service = application_services().model_settings.providers
         model_settings = [
             DefaultModelSetting(
@@ -237,7 +228,9 @@ class DefaultModelApi(Resource):
             for setting in req_data.model_settings
             if setting.provider is not None and setting.model is not None
         ]
-        model_provider_service.update_default_models(tenant_id=tenant_id, model_settings=model_settings)
+        model_provider_service.update_default_models(
+            tenant_id=request_context.active_workspace_id, model_settings=model_settings
+        )
 
         return SimpleResultResponse(result="success").model_dump(mode="json")
 
@@ -247,28 +240,26 @@ class ModelProviderModelApi(Resource):
     @console_ns.response(
         200, "Provider models retrieved successfully", console_ns.models[ProviderModelListResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str, provider: str):
-        models = application_services().model_catalog.models.by_provider(tenant_id=tenant_id, provider=provider)
+    @console_account_admission()
+    def get(self, request_context: RequestContext, provider: str):
+        models = application_services().model_catalog.models.by_provider(
+            tenant_id=request_context.active_workspace_id, provider=provider
+        )
 
         return ProviderModelListResponse(data=models).model_dump(mode="json")
 
     @console_ns.expect(console_ns.models[ParserPostModels.__name__])
     @console_ns.response(200, "Model updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()),),
+    )
     @model_validate(ParserPostModels)
-    def post(self, req_data: ParserPostModels, tenant_id: str, provider: str):
+    def post(self, req_data: ParserPostModels, request_context: RequestContext, provider: str):
         balancing = req_data.load_balancing
         application_services().model_settings.configure(
-            tenant_id,
+            request_context.active_workspace_id,
             provider,
             req_data.model_type,
             req_data.model,
@@ -282,17 +273,19 @@ class ModelProviderModelApi(Resource):
 
     @console_ns.doc(params=query_params_from_model(ParserDeleteModels))
     @console_ns.response(204, "Model deleted successfully")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()),),
+    )
     @model_validate(ParserDeleteModels)
-    def delete(self, req_data: ParserDeleteModels, tenant_id: str, provider: str):
+    def delete(self, req_data: ParserDeleteModels, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         model_provider_service.remove_model(
-            tenant_id=tenant_id, provider=provider, model=req_data.model, model_type=req_data.model_type
+            tenant_id=request_context.active_workspace_id,
+            provider=provider,
+            model=req_data.model,
+            model_type=req_data.model_type,
         )
 
         return "", 204
@@ -306,41 +299,38 @@ class ModelProviderModelCredentialApi(Resource):
         "Model credentials retrieved successfully",
         console_ns.models[ModelCredentialResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserGetCredentials)
-    def get(self, req_data: ParserGetCredentials, tenant_id: str, actor_id: str, provider: str):
+    def get(self, req_data: ParserGetCredentials, request_context: RequestContext, provider: str):
         details = application_services().model_settings.credential_details(
-            tenant_id,
+            request_context.active_workspace_id,
             provider,
             req_data.model_type,
             req_data.model,
             req_data.credential_id,
             req_data.config_from or "",
-            actor_id,
+            request_context.account_id,
         )
         return ModelCredentialResponse.model_validate(details).model_dump(mode="json")
 
     @console_ns.expect(console_ns.models[ParserCreateCredential.__name__])
     @console_ns.response(201, "Model credential created successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()),),
+    )
     @model_validate(ParserCreateCredential)
-    def post(self, req_data: ParserCreateCredential, tenant_id: str, provider: str):
+    def post(self, req_data: ParserCreateCredential, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
 
         try:
             model_provider_service.create_model_credential(
-                tenant_id=tenant_id,
+                tenant_id=request_context.active_workspace_id,
                 provider=provider,
                 model=req_data.model,
                 model_type=req_data.model_type,
@@ -349,8 +339,8 @@ class ModelProviderModelCredentialApi(Resource):
             )
         except CredentialsValidateFailedError as ex:
             logger.exception(
-                "Failed to save model credentials, tenant_id: %s, model: %s, model_type: %s",
-                tenant_id,
+                "Failed to save model credentials, request_context.active_workspace_id: %s, model: %s, model_type: %s",
+                request_context.active_workspace_id,
                 req_data.model,
                 req_data.model_type,
             )
@@ -360,19 +350,18 @@ class ModelProviderModelCredentialApi(Resource):
 
     @console_ns.expect(console_ns.models[ParserUpdateCredential.__name__])
     @console_ns.response(200, "Model credential updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserUpdateCredential)
-    def put(self, req_data: ParserUpdateCredential, current_tenant_id: str, provider: str):
+    def put(self, req_data: ParserUpdateCredential, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
 
         try:
             model_provider_service.update_model_credential(
-                tenant_id=current_tenant_id,
+                tenant_id=request_context.active_workspace_id,
                 provider=provider,
                 model_type=req_data.model_type,
                 model=req_data.model,
@@ -387,17 +376,16 @@ class ModelProviderModelCredentialApi(Resource):
 
     @console_ns.doc(params=query_params_from_model(ParserDeleteCredential))
     @console_ns.response(204, "Credential deleted successfully")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserDeleteCredential)
-    def delete(self, req_data: ParserDeleteCredential, current_tenant_id: str, provider: str):
+    def delete(self, req_data: ParserDeleteCredential, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         model_provider_service.remove_model_credential(
-            tenant_id=current_tenant_id,
+            tenant_id=request_context.active_workspace_id,
             provider=provider,
             model_type=req_data.model_type,
             model=req_data.model,
@@ -411,17 +399,16 @@ class ModelProviderModelCredentialApi(Resource):
 class ModelProviderModelCredentialSwitchApi(Resource):
     @console_ns.expect(console_ns.models[ParserSwitch.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()),),
+    )
     @model_validate(ParserSwitch)
-    def post(self, req_data: ParserSwitch, current_tenant_id: str, provider: str):
+    def post(self, req_data: ParserSwitch, request_context: RequestContext, provider: str):
         service = application_services().model_settings.providers
         service.add_model_credential_to_model_list(
-            tenant_id=current_tenant_id,
+            tenant_id=request_context.active_workspace_id,
             provider=provider,
             model_type=req_data.model_type,
             model=req_data.model,
@@ -436,17 +423,19 @@ class ModelProviderModelCredentialSwitchApi(Resource):
 class ModelProviderModelEnableApi(Resource):
     @console_ns.expect(console_ns.models[ParserDeleteModels.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="role",
+        rbac_checks=(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()),),
+    )
     @model_validate(ParserDeleteModels)
-    def patch(self, req_data: ParserDeleteModels, tenant_id: str, provider: str):
+    def patch(self, req_data: ParserDeleteModels, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         model_provider_service.enable_model(
-            tenant_id=tenant_id, provider=provider, model=req_data.model, model_type=req_data.model_type
+            tenant_id=request_context.active_workspace_id,
+            provider=provider,
+            model=req_data.model,
+            model_type=req_data.model_type,
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json")
@@ -458,17 +447,19 @@ class ModelProviderModelEnableApi(Resource):
 class ModelProviderModelDisableApi(Resource):
     @console_ns.expect(console_ns.models[ParserDeleteModels.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="role",
+        rbac_checks=(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()),),
+    )
     @model_validate(ParserDeleteModels)
-    def patch(self, req_data: ParserDeleteModels, tenant_id: str, provider: str):
+    def patch(self, req_data: ParserDeleteModels, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         model_provider_service.disable_model(
-            tenant_id=tenant_id, provider=provider, model=req_data.model, model_type=req_data.model_type
+            tenant_id=request_context.active_workspace_id,
+            provider=provider,
+            model=req_data.model,
+            model_type=req_data.model_type,
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json")
@@ -491,12 +482,9 @@ class ModelProviderModelValidateApi(Resource):
         "Model credentials validated successfully",
         console_ns.models[ValidationResultResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ParserValidate)
-    def post(self, req_data: ParserValidate, tenant_id: str, provider: str):
+    def post(self, req_data: ParserValidate, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
 
         result = True
@@ -504,7 +492,7 @@ class ModelProviderModelValidateApi(Resource):
 
         try:
             model_provider_service.validate_model_credentials(
-                tenant_id=tenant_id,
+                tenant_id=request_context.active_workspace_id,
                 provider=provider,
                 model=req_data.model,
                 model_type=req_data.model_type,
@@ -528,14 +516,11 @@ class ModelProviderModelParameterRuleApi(Resource):
         "Model parameter rules retrieved successfully",
         console_ns.models[ModelParameterRuleListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ParserParameter)
-    def get(self, req_data: ParserParameter, tenant_id: str, provider: str):
+    def get(self, req_data: ParserParameter, request_context: RequestContext, provider: str):
         parameter_rules = application_services().model_catalog.providers.get_model_parameter_rules(
-            tenant_id=tenant_id, provider=provider, model=req_data.model
+            tenant_id=request_context.active_workspace_id, provider=provider, model=req_data.model
         )
 
         return ModelParameterRuleListResponse(data=parameter_rules).model_dump(mode="json")
@@ -546,11 +531,10 @@ class ModelProviderAvailableModelApi(Resource):
     @console_ns.response(
         200, "Available models retrieved successfully", console_ns.models[AvailableModelListResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str, model_type: str):
-        models = application_services().model_catalog.models.by_type(tenant_id=tenant_id, model_type=model_type)
+    @console_account_admission()
+    def get(self, request_context: RequestContext, model_type: str):
+        models = application_services().model_catalog.models.by_type(
+            tenant_id=request_context.active_workspace_id, model_type=model_type
+        )
 
         return AvailableModelListResponse(data=models).model_dump(mode="json")

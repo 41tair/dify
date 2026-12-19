@@ -2,26 +2,22 @@
 
 from __future__ import annotations
 
-import builtins
-import importlib
-import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
-from types import ModuleType
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import create_autospec
 
 import pytest
 from flask import Flask, g
-from flask.views import MethodView
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, UnprocessableEntity
 
 from adapters.model_catalog.models import ProviderConfigurations
 from constants import HIDDEN_VALUE
 from controllers.console.workspace.load_balancing_config import (
     LoadBalancingConfigCredentialsValidateApi,
     LoadBalancingCredentialPayload,
+    LoadBalancingCredentialsValidateApi,
     LoadBalancingCredentialValidateResponse,
 )
 from controllers.console.wraps import _is_setup_completed
@@ -42,11 +38,6 @@ from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
 from graphon.model_runtime.protocols.provider_runtime import ModelProviderRuntime
 from graphon.model_runtime.protocols.runtime import ModelRuntime
-from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
-
-if not hasattr(builtins, "MethodView"):
-    builtins.MethodView = MethodView  # type: ignore[attr-defined]
-
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import DifySetup
 from models.provider import LoadBalancingModelConfig, ProviderType
@@ -56,8 +47,9 @@ from repositories.model_provider.load_balancing import (
     ModelLoadBalancingRepository,
     encrypter_token_cipher,
 )
+from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_account
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 @pytest.fixture
@@ -68,137 +60,70 @@ def app() -> Flask:
 
 
 @pytest.fixture
-def load_balancing_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """Reload controller module with lightweight decorators for testing."""
+def checks(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> Iterator[list[dict[str, object]]]:
+    """Run the real admission and validation path with a recording provider operation."""
+    calls: list[dict[str, object]] = []
 
-    from controllers.console import console_ns, wraps
-    from libs import login
+    def record(_repository: ModelLoadBalancingRepository, **kwargs: object) -> None:
+        calls.append(kwargs)
+        if kwargs["credentials"] == {"api_key": "invalid"}:
+            raise CredentialsValidateFailedError("invalid credentials")
 
-    def _noop(func: Callable[..., object]) -> Callable[..., object]:
-        return func
-
-    monkeypatch.setattr(login, "login_required", _noop)
-    monkeypatch.setattr(wraps, "setup_required", _noop)
-    monkeypatch.setattr(wraps, "account_initialization_required", _noop)
-
-    def _noop_route(*_args: object, **_kwargs: object):  # type: ignore[override]
-        def _decorator(cls: type) -> type:
-            return cls
-
-        return _decorator
-
-    monkeypatch.setattr(console_ns, "route", _noop_route)
-
-    module_name = "controllers.console.workspace.load_balancing_config"
-    sys.modules.pop(module_name, None)
-    module = importlib.import_module(module_name)
-    return module
-
-
-def _account(role: TenantAccountRole) -> Account:
-    return make_account(name="Owner", email="owner@example.com", role=role)
-
-
-def _prepare_context(
-    module: ModuleType, monkeypatch: pytest.MonkeyPatch, role: TenantAccountRole = TenantAccountRole.OWNER
-) -> MagicMock:
-    user = _account(role)
-    from controllers.console import wraps
-
-    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: (user, "tenant-123"))
-    mock_service = MagicMock()
-    graph = MagicMock()
-    graph.model_settings.balancing = mock_service
-    monkeypatch.setattr(module, "application_services", lambda: graph)
-    return mock_service
+    monkeypatch.setattr(ModelLoadBalancingRepository, "validate_load_balancing_credentials", record)
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+    with config_overrides_context(LOGIN_DISABLED=True):
+        yield calls
 
 
 def _request_payload() -> dict[str, object]:
     return {"model": "gpt-4o", "model_type": ModelType.LLM, "credentials": {"api_key": "sk-***"}}
 
 
-def test_validate_credentials_success(
-    app: Flask, load_balancing_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = _prepare_context(load_balancing_module, monkeypatch)
-
-    with app.test_request_context(
-        "/workspaces/current/model-providers/openai/models/load-balancing-configs/credentials-validate",
-        method="POST",
-        json=_request_payload(),
-    ):
-        response = load_balancing_module.LoadBalancingCredentialsValidateApi().post(provider="openai")
-
+@pytest.mark.parametrize("config_id", [None, "cfg-1"])
+def test_validate_credentials_success(app: Flask, checks: list[dict[str, object]], config_id: str | None) -> None:
+    with app.test_request_context("/", method="POST", json=_request_payload()):
+        g._login_user = make_account(tenant=make_tenant(tenant_id="tenant-123"), role=TenantAccountRole.OWNER)
+        if config_id is None:
+            response = LoadBalancingCredentialsValidateApi().post(provider="openai")
+        else:
+            response = LoadBalancingConfigCredentialsValidateApi().post(provider="openai", config_id=config_id)
     assert response == {"result": "success"}
-    service.validate_load_balancing_credentials.assert_called_once_with(
-        tenant_id="tenant-123",
-        provider="openai",
-        model="gpt-4o",
-        model_type=ModelType.LLM,
-        credentials={"api_key": "sk-***"},
-    )
-    call_args = service.validate_load_balancing_credentials.call_args
-    assert call_args is not None
-    assert "session" not in call_args.kwargs
+    assert checks == [
+        {
+            "tenant_id": "tenant-123",
+            "provider": "openai",
+            "model": "gpt-4o",
+            "model_type": ModelType.LLM,
+            "credentials": {"api_key": "sk-***"},
+            "config_id": config_id,
+        }
+    ]
 
 
-def test_validate_credentials_returns_error_message(
-    app: Flask, load_balancing_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = _prepare_context(load_balancing_module, monkeypatch)
-    service.validate_load_balancing_credentials.side_effect = CredentialsValidateFailedError("invalid credentials")
-
-    with app.test_request_context(
-        "/workspaces/current/model-providers/openai/models/load-balancing-configs/credentials-validate",
-        method="POST",
-        json=_request_payload(),
-    ):
-        response = load_balancing_module.LoadBalancingCredentialsValidateApi().post(provider="openai")
-
+def test_validate_credentials_returns_error_message(app: Flask, checks: list[dict[str, object]]) -> None:
+    payload = {**_request_payload(), "credentials": {"api_key": "invalid"}}
+    with app.test_request_context("/", method="POST", json=payload):
+        g._login_user = make_account(tenant=make_tenant(), role=TenantAccountRole.ADMIN)
+        response = LoadBalancingCredentialsValidateApi().post(provider="openai")
     assert response == {"result": "error", "error": "invalid credentials"}
+    assert len(checks) == 1
 
 
-def test_validate_credentials_requires_privileged_role(
-    app: Flask, load_balancing_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("rbac", [False, True])
+@pytest.mark.parametrize(("payload", "error"), [({}, UnprocessableEntity), (_request_payload(), Forbidden)])
+def test_validate_credentials_checks_real_role_after_input(
+    app: Flask, checks: list[dict[str, object]], rbac: bool, payload: dict[str, object], error: type[Exception]
 ) -> None:
-    _prepare_context(load_balancing_module, monkeypatch, role=TenantAccountRole.NORMAL)
-
-    with app.test_request_context(
-        "/workspaces/current/model-providers/openai/models/load-balancing-configs/credentials-validate",
-        method="POST",
-        json=_request_payload(),
-    ):
-        api = load_balancing_module.LoadBalancingCredentialsValidateApi()
-        with pytest.raises(Forbidden):
-            api.post(provider="openai")
-
-
-def test_validate_credentials_with_config_id(
-    app: Flask, load_balancing_module: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    service = _prepare_context(load_balancing_module, monkeypatch)
-
-    with app.test_request_context(
-        "/workspaces/current/model-providers/openai/models/load-balancing-configs/cfg-1/credentials-validate",
-        method="POST",
-        json=_request_payload(),
-    ):
-        response = load_balancing_module.LoadBalancingConfigCredentialsValidateApi().post(
-            provider="openai", config_id="cfg-1"
-        )
-
-    assert response == {"result": "success"}
-    service.validate_load_balancing_credentials.assert_called_once_with(
-        tenant_id="tenant-123",
-        provider="openai",
-        model="gpt-4o",
-        model_type=ModelType.LLM,
-        credentials={"api_key": "sk-***"},
-        config_id="cfg-1",
-    )
-    call_args = service.validate_load_balancing_credentials.call_args
-    assert call_args is not None
-    assert "session" not in call_args.kwargs
+    with app.test_request_context("/", method="POST", json=payload), config_overrides_context(RBAC_ENABLED=rbac):
+        g._login_user = make_account(tenant=make_tenant(), role=TenantAccountRole.NORMAL)
+        with pytest.raises(error):
+            LoadBalancingCredentialsValidateApi().post(provider="openai")
+        with pytest.raises(error):
+            LoadBalancingConfigCredentialsValidateApi().post(provider="openai", config_id="cfg-1")
+    assert checks == []
 
 
 class _CredentialValidationRuntime:

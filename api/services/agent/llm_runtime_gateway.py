@@ -9,7 +9,6 @@ from pydantic import JsonValue, TypeAdapter
 
 from adapters.files.access import DatabaseFileAccessController
 from context.file_access import FileAccessScope, bind_file_access_scope
-from core.entities.model_entities import ModelStatus
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from factories.file_factory.builders import build_from_mapping
@@ -22,6 +21,7 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import ModelType
 from runtime_contracts.file_reference import is_canonical_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.model_entities import ModelStatus
 from services.entities.agent_llm_inner import AgentLLMInvokeRequest
 from services.errors.agent_inner import AgentLLMModelNotFoundError
 

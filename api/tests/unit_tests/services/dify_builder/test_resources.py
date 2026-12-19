@@ -30,9 +30,9 @@ from tests.unit_tests.services.dify_builder.installed_tool_inventory import (
 
 
 def _provider_models(provider: str, models: list[str]) -> ProviderWithModelsResponse:
-    from core.entities.model_entities import ModelStatus, ProviderModelWithStatusEntity
     from graphon.model_runtime.entities.common_entities import I18nObject
     from graphon.model_runtime.entities.model_entities import FetchFrom, ModelType
+    from runtime_contracts.model_entities import ModelStatus, ProviderModelWithStatusEntity
     from services.entities.model_provider_entities import CustomConfigurationStatus, ProviderWithModelsResponse
 
     return ProviderWithModelsResponse(

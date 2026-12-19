@@ -7,7 +7,6 @@ from typing import Any
 from dify_agent.layers.dify_plugin import DifyModelModality
 
 from core.app.entities.app_invoke_entities import DifyRunContext, ModelConfigWithCredentialsEntity
-from core.entities.model_entities import ModelWithProviderEntity
 from core.entities.provider_configuration import configuration_for_model
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
@@ -17,6 +16,7 @@ from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPro
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.llm.exc import LLMModeRequiredError, ModelNotExistError
 from graphon.nodes.llm.protocols import CredentialsProvider
+from runtime_contracts.model_entities import ModelWithProviderEntity
 
 
 class DifyCredentialsProvider:

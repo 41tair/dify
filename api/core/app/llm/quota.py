@@ -22,7 +22,6 @@ from core.credit_usage import (
     normalize_credit_usage_app_type,
     normalize_credit_usage_created_by,
 )
-from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration, configuration_for_model
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
@@ -34,6 +33,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from models.provider import Provider, ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import ModelStatus
 from runtime_contracts.provider_entities import QuotaUnit
 from services.credit_pool_service import (
     CREDIT_USAGE_APP_TYPE_META_KEY,

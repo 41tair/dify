@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from inspect import unwrap
-from types import FunctionType, SimpleNamespace
+from types import FunctionType
 from unittest.mock import patch
 
 import pytest
@@ -44,6 +44,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.external_api import ExternalApi
+from machinery.context import RequestContext
 from models import Account
 from models.account import TenantAccountRole
 from models.provider import ProviderType
@@ -62,6 +63,7 @@ from services.entities.model_provider_entities import (
 from services.workspace.contracts import EffectiveCreditPool
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.rbac_introspection import rbac_checks
+from tests.helpers.unit.model_factories import make_tenant
 
 
 @pytest.mark.parametrize(
@@ -81,24 +83,27 @@ def test_workspace_credential_mutations_require_management_permission(
     assert isinstance(check.locator, Workspace)
 
 
-@pytest.mark.parametrize(
-    "method",
-    [
-        ModelProviderCredentialApi.get,
-        ModelProviderModelCredentialApi.get,
-    ],
-)
+@pytest.mark.parametrize("resource", [ModelProviderCredentialApi, ModelProviderModelCredentialApi])
 def test_model_provider_credential_get_requires_admin_and_rbac(
-    method: FunctionType,
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    resource: type[ModelProviderCredentialApi] | type[ModelProviderModelCredentialApi],
 ) -> None:
-    """GET endpoints that return provider credential details must enforce
-    the same admin + RBAC gates as their sibling POST/PUT/DELETE methods."""
-    legacy_wrapper = unwrap(method, stop=lambda wrapper: "is_admin_or_owner_required" in wrapper.__code__.co_qualname)
-    assert "is_admin_or_owner_required" in legacy_wrapper.__code__.co_qualname
-
-    [check] = rbac_checks(method)
+    """Reject ordinary members before parsing credential queries and declare the management permission."""
+    [check] = rbac_checks(resource.get)
     assert check.scene == RBACPermission.CREDENTIAL_MANAGE
     assert isinstance(check.locator, Workspace)
+    account = make_account()
+    account.role = TenantAccountRole.NORMAL
+    account._current_tenant = make_tenant()
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+    with (
+        app.test_request_context("/?credential_id=invalid"),
+        config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
+    ):
+        g._login_user = account
+        with pytest.raises(Forbidden):
+            resource().get(provider="openai")
 
 
 def test_tool_oauth_custom_client_get_requires_admin_and_rbac() -> None:
@@ -143,6 +148,10 @@ def test_tool_mcp_detail_get_requires_rbac() -> None:
 
 VALID_UUID = "123e4567-e89b-12d3-a456-426614174000"
 INVALID_UUID = "123"
+
+
+def _ctx(workspace_id: str, account_id: str = "account-1") -> RequestContext:
+    return RequestContext("request", None, account_id, workspace_id)
 
 
 def make_account() -> Account:
@@ -243,7 +252,7 @@ class TestModelProviderListApi:
                 return_value=[provider],
             ) as get_provider_list,
         ):
-            result = method(api, ParserModelList.model_validate(_payload()), "tenant1")
+            result = method(api, ParserModelList.model_validate(_payload()), _ctx("tenant1"))
 
         get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=ModelType.LLM)
         assert result == {"data": [expected_provider_payload()]}
@@ -259,7 +268,7 @@ class TestModelProviderListApi:
                 return_value=[],
             ) as get_provider_list,
         ):
-            result = method(api, ParserModelList.model_validate(_payload()), "tenant1")
+            result = method(api, ParserModelList.model_validate(_payload()), _ctx("tenant1"))
 
         get_provider_list.assert_called_once_with(tenant_id="tenant1", model_type=None)
         assert result == {"data": []}
@@ -316,7 +325,7 @@ class TestModelProviderSummaryListApi:
                 return_value=([provider], {"langgenius/openai": plugin}),
             ) as get_provider_summary_list,
         ):
-            result = method(api, "tenant1")
+            result = method(api, _ctx("tenant1"))
 
         get_provider_summary_list.assert_called_once_with(tenant_id="tenant1")
         assert result["data"][0]["provider"] == "langgenius/openai/openai"
@@ -358,7 +367,7 @@ class TestModelProviderCreditsApi:
         ) as services:
             get_effective_credit_pool = services.return_value.workspaces.management.get_effective_credit_pool
             get_effective_credit_pool.return_value = credit_pool
-            result = method(api, "tenant1")
+            result = method(api, _ctx("tenant1"))
 
         get_effective_credit_pool.assert_called_once_with("tenant1")
         assert result == {
@@ -380,7 +389,7 @@ class TestModelProviderCreditsApi:
             "controllers.console.workspace.model_providers.application_services",
         ) as services:
             services.return_value.workspaces.management.get_effective_credit_pool.return_value = EffectiveCreditPool()
-            result = method(api, "tenant1")
+            result = method(api, _ctx("tenant1"))
 
         assert result == {
             "pool_type": None,
@@ -410,7 +419,7 @@ class TestModelProviderCredentialApi:
                 },
             ) as get_provider_credential,
         ):
-            result = method(api, ParserCredentialId.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(api, ParserCredentialId.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
         get_provider_credential.assert_called_once_with(
             tenant_id="tenant1", provider="openai", credential_id=VALID_UUID
@@ -434,7 +443,7 @@ class TestModelProviderCredentialApi:
                 return_value=None,
             ) as get_provider_credential,
         ):
-            result = method(api, ParserCredentialId.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(api, ParserCredentialId.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
         get_provider_credential.assert_called_once_with(tenant_id="tenant1", provider="openai", credential_id=None)
         assert result == {"credentials": None}
@@ -445,7 +454,7 @@ class TestModelProviderCredentialApi:
 
         with app.test_request_context(f"/?credential_id={INVALID_UUID}"):
             with pytest.raises(ValidationError):
-                method(api, ParserCredentialId.model_validate(_payload()), "tenant1", provider="openai")
+                method(api, ParserCredentialId.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
     def test_post_create_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
@@ -461,7 +470,7 @@ class TestModelProviderCredentialApi:
             ) as create_provider_credential,
         ):
             result, status = method(
-                api, ParserCredentialCreate.model_validate(_payload()), "tenant1", provider="openai"
+                api, ParserCredentialCreate.model_validate(_payload()), _ctx("tenant1"), provider="openai"
             )
 
         create_provider_credential.assert_called_once_with(
@@ -487,7 +496,7 @@ class TestModelProviderCredentialApi:
             ),
         ):
             with pytest.raises(ValueError, match="bad"):
-                method(api, ParserCredentialCreate.model_validate(_payload()), "tenant1", provider="openai")
+                method(api, ParserCredentialCreate.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
     def test_put_update_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
@@ -502,7 +511,7 @@ class TestModelProviderCredentialApi:
                 return_value=None,
             ) as update_provider_credential,
         ):
-            result = method(api, ParserCredentialUpdate.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(api, ParserCredentialUpdate.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
         update_provider_credential.assert_called_once_with(
             tenant_id="tenant1",
@@ -521,7 +530,7 @@ class TestModelProviderCredentialApi:
 
         with app.test_request_context("/", json=payload):
             with pytest.raises(ValidationError):
-                method(api, ParserCredentialUpdate.model_validate(_payload()), "tenant1", provider="openai")
+                method(api, ParserCredentialUpdate.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
     def test_delete_success(self, app: Flask) -> None:
         api = ModelProviderCredentialApi()
@@ -537,7 +546,7 @@ class TestModelProviderCredentialApi:
             ) as remove_provider_credential,
         ):
             result, status = method(
-                api, ParserCredentialDelete.model_validate(_payload()), "tenant1", provider="openai"
+                api, ParserCredentialDelete.model_validate(_payload()), _ctx("tenant1"), provider="openai"
             )
 
         remove_provider_credential.assert_called_once_with(
@@ -561,7 +570,7 @@ class TestModelProviderCredentialSwitchApi:
                 return_value=None,
             ) as switch_active_provider_credential,
         ):
-            result = method(api, ParserCredentialSwitch.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(api, ParserCredentialSwitch.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
         switch_active_provider_credential.assert_called_once_with(
             tenant_id="tenant1",
@@ -578,7 +587,7 @@ class TestModelProviderCredentialSwitchApi:
 
         with app.test_request_context("/", json=payload):
             with pytest.raises(ValidationError):
-                method(api, ParserCredentialSwitch.model_validate(_payload()), "tenant1", provider="openai")
+                method(api, ParserCredentialSwitch.model_validate(_payload()), _ctx("tenant1"), provider="openai")
 
 
 class TestModelProviderValidateApi:
@@ -595,7 +604,9 @@ class TestModelProviderValidateApi:
                 return_value=None,
             ) as validate_provider_credentials,
         ):
-            result = method(api, ParserCredentialValidate.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(
+                api, ParserCredentialValidate.model_validate(_payload()), _ctx("tenant1"), provider="openai"
+            )
 
         validate_provider_credentials.assert_called_once_with(
             tenant_id="tenant1", provider="openai", credentials={"a": "b"}
@@ -615,7 +626,9 @@ class TestModelProviderValidateApi:
                 side_effect=CredentialsValidateFailedError("bad"),
             ),
         ):
-            result = method(api, ParserCredentialValidate.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(
+                api, ParserCredentialValidate.model_validate(_payload()), _ctx("tenant1"), provider="openai"
+            )
 
         assert result == {"result": "error", "error": "bad"}
 
@@ -701,7 +714,9 @@ class TestPreferredProviderTypeUpdateApi:
                 return_value=None,
             ) as switch_preferred_provider,
         ):
-            result = method(api, ParserPreferredProviderType.model_validate(_payload()), "tenant1", provider="openai")
+            result = method(
+                api, ParserPreferredProviderType.model_validate(_payload()), _ctx("tenant1"), provider="openai"
+            )
 
         switch_preferred_provider.assert_called_once_with(
             tenant_id="tenant1", provider="openai", preferred_provider_type="custom"
@@ -716,23 +731,31 @@ class TestPreferredProviderTypeUpdateApi:
 
         with app.test_request_context("/", json=payload):
             with pytest.raises(ValidationError):
-                method(api, ParserPreferredProviderType.model_validate(_payload()), "tenant1", provider="openai")
+                method(
+                    api,
+                    ParserPreferredProviderType.model_validate(_payload()),
+                    _ctx("tenant1"),
+                    provider="openai",
+                )
 
 
 class TestModelProviderPaymentCheckoutUrlApi:
     def test_checkout_success(self, app: Flask) -> None:
         api = ModelProviderPaymentCheckoutUrlApi()
-        method = unwrap(api.get)
-
         user = make_account()
+        user.role = TenantAccountRole.OWNER
+        user._current_tenant = make_tenant(tenant_id="tenant1")
         with (
             app.test_request_context("/"),
+            config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
+            patch("controllers.console.wraps._is_setup_completed", return_value=True),
             patch(
                 "services.billing_client.billing.model_provider_get_model_provider_payment_link",
                 return_value=billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider"),
             ) as get_model_provider_payment_link,
         ):
-            result = method(api, "tenant1", user, provider="anthropic")
+            g._login_user = user
+            result = api.get(provider="anthropic")
 
         get_model_provider_payment_link.assert_called_once_with(
             provider_name="anthropic",
@@ -748,7 +771,7 @@ class TestModelProviderPaymentCheckoutUrlApi:
 
         with app.test_request_context("/"):
             with pytest.raises(ValueError, match="provider name openai is invalid"):
-                method(api, "tenant1", make_account(), provider="openai")
+                method(api, _ctx("tenant1", "account-1"), "owner@example.com", provider="openai")
 
     def test_checkout_rejects_non_privileged_role(self, app: Flask) -> None:
         api = ModelProviderPaymentCheckoutUrlApi()
@@ -806,16 +829,12 @@ class TestModelValidateDecorator:
     ) -> None:
         account = make_account()
         account.role = TenantAccountRole.OWNER
+        account._current_tenant = make_tenant(tenant_id="tenant1")
 
         with (
             app.test_request_context(url, method=verb, json=body),
             config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=False),
             patch("controllers.console.wraps._is_setup_completed", return_value=True),
-            patch(
-                "controllers.console.wraps.current_account_with_tenant",
-                return_value=(account, "tenant1"),
-            ),
-            patch("libs.login.current_user", SimpleNamespace(_get_current_object=lambda: account)),
             patch("controllers.console.workspace.model_providers.application_services") as service,
         ):
             g._login_user = account

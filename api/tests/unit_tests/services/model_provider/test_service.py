@@ -8,11 +8,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.model_entities import (
-    ModelStatus,
-    ModelWithProviderEntity,
-    SimpleModelProviderEntity,
-)
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
     FetchFrom,
@@ -24,6 +19,11 @@ from graphon.model_runtime.entities.provider_entities import (
 )
 from models.provider import (
     TenantDefaultModel,
+)
+from runtime_contracts.model_entities import (
+    ModelStatus,
+    ModelWithProviderEntity,
+    SimpleModelProviderEntity,
 )
 from services.model_provider.service import ModelProviderService
 

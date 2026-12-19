@@ -6,7 +6,6 @@ from collections.abc import Generator, Mapping
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.credit_usage import CreditUsageCreatedBy
-from core.entities.model_entities import ModelWithProviderEntity
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
 from core.model_context import get_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
@@ -22,6 +21,7 @@ from graphon.model_runtime.entities.llm_entities import (
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import ModelWithProviderEntity
 from services.plugin.invocation_contracts import RequestInvokeLLMWithStructuredOutput
 
 

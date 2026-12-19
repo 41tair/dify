@@ -12,7 +12,6 @@ from flask import Flask, current_app
 from opentelemetry.trace import get_current_span
 from pydantic import TypeAdapter
 
-from core.entities.model_entities import ModelStatus
 from core.model_manager import ModelManager
 from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
@@ -26,6 +25,7 @@ from graphon.model_runtime.entities.message_entities import PromptMessageTool
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from libs.datetime_utils import Timing, measure_time
+from runtime_contracts.model_entities import ModelStatus
 from services.errors.knowledge_retrieval import (
     InvalidModelTypeError,
     ModelCredentialsNotInitializedError,

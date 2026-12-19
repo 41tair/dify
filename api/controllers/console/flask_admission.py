@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from functools import wraps
-from typing import Concatenate
+from typing import Concatenate, Literal
 
 from flask import Response, abort, request
 from werkzeug.exceptions import Forbidden, Unauthorized
@@ -34,6 +34,7 @@ from libs.login import (
 )
 from libs.token import extract_console_cookie_token, is_admin_api_key_request
 from machinery.context import AccountRequestContext, RequestContext
+from machinery.errors import ActiveWorkspaceRequiredError
 from machinery.logging_context import get_request_id, get_trace_id
 from services.system_feature_service import SystemFeatureService
 
@@ -133,6 +134,7 @@ def console_account_admission[T, **P, R](
     require_email_password_login: bool = False,
     require_paid_plan: bool = False,
     require_initialized: bool = True,
+    initialize_after: Literal["role", "rbac"] | None = None,
     require_valid_enterprise_license: bool = False,
     require_owner_transfer_enabled: bool = False,
     billing_resource: str | None = None,
@@ -152,9 +154,17 @@ def console_account_admission[T, **P, R](
     checks precede the paid plan check and context construction. For workspace-optional requests,
     initialization is checked when resolving the signed-in account.
 
+    Model settings require the membership role before workspace resolution and initialization.
+    With initialize_after the route selects whether initialization precedes or follows RBAC.
+    Existing routes retain their ordinary initialization-first order.
+
     With ``require_active_workspace=False`` an account without a current workspace is admitted
     with an empty ``active_workspace_id``; role, RBAC and paid plan checks require a workspace.
     """
+    if initialize_after not in (None, "role", "rbac"):
+        raise ValueError("Unknown initialization order.")
+    if initialize_after is not None and (not require_initialized or not require_active_workspace or not allowed_roles):
+        raise ValueError("Delayed initialization requires a workspace role check and account initialization.")
     if not require_active_workspace and (allowed_roles is not None or rbac_checks is not None or require_paid_plan):
         raise ValueError("Workspace role and paid plan checks require an active workspace.")
 
@@ -167,7 +177,7 @@ def console_account_admission[T, **P, R](
         @wraps(view)
         def inject_request_context(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
             """After earlier gates, authorize the caller and pass only a snapshot to the view."""
-            if require_active_workspace:
+            if require_active_workspace and initialize_after is None:
                 account_with_tenant = current_account_with_tenant()
                 account = account_with_tenant.account
                 tenant_id = account_with_tenant.tenant_id
@@ -175,12 +185,16 @@ def console_account_admission[T, **P, R](
                 signed_in, current_tenant_id = current_account_with_tenant_optional()
                 if signed_in is None:
                     raise Unauthorized()
-                if require_initialized and signed_in.status == AccountStatus.UNINITIALIZED:
+                if require_initialized and initialize_after is None and signed_in.status == AccountStatus.UNINITIALIZED:
                     raise AccountNotInitializedError()
                 account = signed_in
                 tenant_id = current_tenant_id or ""
             if allowed_roles is not None and not rbac_admission.enabled and account.role not in allowed_roles:
                 raise Forbidden()
+            if initialize_after is not None and not tenant_id:
+                raise ActiveWorkspaceRequiredError()
+            if initialize_after == "role" and account.status == AccountStatus.UNINITIALIZED:
+                raise AccountNotInitializedError()
             if rbac_checks is not None:
                 enforce_rbac_checks(
                     tenant_id=tenant_id,
@@ -188,6 +202,8 @@ def console_account_admission[T, **P, R](
                     checks=rbac_checks,
                     path_args=kwargs,
                 )
+            if initialize_after == "rbac" and account.status == AccountStatus.UNINITIALIZED:
+                raise AccountNotInitializedError()
             if require_paid_plan:
                 require_cloud_paid_plan(tenant_id)
             request_context = RequestContext(
@@ -216,7 +232,7 @@ def console_account_admission[T, **P, R](
             admitted = enterprise_license_required(admitted)
         if capability is not None:
             admitted = console_capability_required(capability)(admitted)
-        if require_initialized and require_active_workspace:
+        if require_initialized and require_active_workspace and initialize_after is None:
             admitted = account_initialization_required(admitted)
         admitted = login_required(admitted)
         admitted = setup_required(admitted)

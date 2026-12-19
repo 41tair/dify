@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from adapters.app import model_selection as model_config_manager_module
 from adapters.model_catalog.models import ProviderConfigurations
 from controllers.console.app import completion as completion_module
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
@@ -24,6 +23,7 @@ from libs.external_api import ExternalApi
 from machinery.context import AppRequestContext, RequestContext
 from models.account import TenantAccountJoin, TenantAccountRole
 from models.model import AppMode, AppModelConfig
+from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 
 _TENANT_ID = "tenant-1"

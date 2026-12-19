@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.app.apps.exc import ModerationInvocationError
-from core.entities.model_entities import ModelStatus
 from core.model_manager import ModelInstance, ModelManager
 from core.prompt.advanced_prompt_transform import AdvancedPromptTransform
 from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate
@@ -19,6 +18,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from graphon.nodes.llm.entities import ModelConfig
 from libs.json_in_md_parser import parse_and_check_json_markdown
+from runtime_contracts.model_entities import ModelStatus
 from services.errors.knowledge_retrieval import (
     InvalidModelTypeError,
     ModelCredentialsNotInitializedError,

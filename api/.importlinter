@@ -5883,9 +5883,8 @@ forbidden_modules =
     adapters
     configs
     controllers.common.session
-    core.entities.provider_configuration
-    core.plugin
-    core.provider_manager
+    controllers.openapi.auth.context
+    core
     extensions.ext_database
     extensions.application_services
     models
@@ -5894,6 +5893,35 @@ forbidden_modules =
     services.billing_client
     services.model_provider.service
     sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:model-runtime-contracts]
+name = Shared model status and provider contracts stay independent of application and kernel code
+type = forbidden
+source_modules =
+    runtime_contracts.model_entities
+forbidden_modules =
+    adapters
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+
+[importlinter:contract:model-workspace-identities]
+name = Workspace model handlers receive admitted identity values
+type = forbidden
+source_modules =
+    controllers.console.workspace.models
+    controllers.console.workspace.model_providers
+    controllers.console.workspace.load_balancing_config
+forbidden_modules =
+    libs.login
+    controllers.common.wraps
+    models.account
 allow_indirect_imports = True
 
 [importlinter:contract:token-management-services]

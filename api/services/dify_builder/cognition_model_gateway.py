@@ -3,12 +3,12 @@
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
-from core.entities.model_entities import ModelWithProviderEntity
 from core.model_manager import ModelInstance, ModelManager
 from domain.dify_builder.models import Actor
 from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
 from models.provider import ProviderType
+from runtime_contracts.model_entities import ModelWithProviderEntity
 from services.dify_builder.application.cognition_policy import CognitionModel, CognitionPolicyDeniedError
 
 

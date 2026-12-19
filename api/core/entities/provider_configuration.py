@@ -7,7 +7,6 @@ from typing import Any, Self
 from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationInfo, model_validator
 
 from configs import dify_config
-from core.entities.model_entities import ModelWithProviderEntity
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_assembly
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, QuotaExceededError
 from enums.credentials import PluginCredentialType
@@ -22,6 +21,7 @@ from graphon.model_runtime.protocols.runtime import ModelRuntime
 from models.provider import (
     ProviderType,
 )
+from runtime_contracts.model_entities import ModelWithProviderEntity
 from runtime_contracts.provider_entities import (
     CustomConfiguration,
     ModelSettings,

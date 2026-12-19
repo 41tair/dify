@@ -1,4 +1,3 @@
-import uuid
 from collections.abc import Callable
 from typing import Protocol, cast
 
@@ -8,7 +7,6 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from adapters.model_catalog.settings import ProviderCommands
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import model_providers
 from controllers.openapi._errors import CredentialNotFound
@@ -20,9 +18,7 @@ from controllers.openapi._models import (
     ModelRef,
 )
 from controllers.openapi._search import matches
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
+from controllers.openapi.auth.spec import spec_of
 from controllers.openapi.model_providers import (
     ModelCredentialsApi,
     ModelProviderApi,
@@ -31,7 +27,6 @@ from controllers.openapi.model_providers import (
     _provider_write_response,
     model_rows,
 )
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from enums.credentials import PermissionEnum
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -42,7 +37,9 @@ from graphon.model_runtime.entities.provider_entities import (
     FormType,
     ProviderCredentialSchema,
 )
+from machinery.context import RequestContext
 from models.provider import ProviderCredential
+from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from runtime_contracts.provider_entities import CredentialConfiguration, CustomModelConfiguration
 from services.credentials.query import ModelCredentialRecord
 from services.entities.model_provider_entities import (
@@ -53,7 +50,6 @@ from services.entities.model_provider_entities import (
     SystemConfigurationResponse,
 )
 from services.model_provider.settings import ModelSettingsService, replacement_configs
-from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 def _model(
@@ -66,7 +62,7 @@ def _model(
 ) -> ModelWithProviderEntity:
     data: dict[str, object] = {
         "model": name,
-        "label": {"en_US": name.upper()},
+        "label": {"en_US": name.upper(), "zh_Hans": "测试模型"},
         "model_type": model_type,
         "features": [],
         "fetch_from": FetchFrom.PREDEFINED_MODEL,
@@ -151,22 +147,10 @@ def _provider_response(
     )
 
 
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
+def _context(language: str = "en-US") -> RequestContext:
+    return RequestContext(
+        request_id="request", trace_id=None, account_id="caller", active_workspace_id="ws", interface_language=language
     )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
 
 
 def test_inactive_credential_hints_replace_active() -> None:
@@ -235,9 +219,7 @@ def test_nothing_active_reads_back_inactive_without_a_hint(provider: ProviderRes
     assert (response.active, response.hints) == (False, [])
 
 
-def test_creating_a_model_credential_never_switches_the_active_one(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_creating_a_model_credential_never_switches_the_active_one(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     writes: list[str] = []
 
     def create_model_credential(_self: ProviderCommands, **_kwargs: object) -> str:
@@ -259,9 +241,7 @@ def test_creating_a_model_credential_never_switches_the_active_one(
 
     api = ModelCredentialsApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/model-providers/x/models/credentials", method="POST"):
-        response, status = cast(_CreateView, api.post).__handler__(
-            api, _context(sqlite_session), "ws", _OLLAMA, body=body
-        )
+        response, status = cast(_CreateView, api.post).__handler__(api, _context(), "ws", _OLLAMA, body=body)
 
     assert status == 201
     assert not response.active
@@ -301,7 +281,6 @@ _ASK_SUMMARY = "Ask the user for these values, then save them"
 def test_describe_asks_for_credentials_only_while_the_provider_is_not_configured(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
     status: CustomConfigurationStatus,
     visible: list[CredentialConfiguration],
@@ -318,7 +297,7 @@ def test_describe_asks_for_credentials_only_while_the_provider_is_not_configured
 
     api = ModelProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}"):
-        response = cast(_DescribeView, api.get).__handler__(api, _context(sqlite_session), "ws", _OPENAI)
+        response = cast(_DescribeView, api.get).__handler__(api, _context(), "ws", _OPENAI)
 
     assert (_ASK_SUMMARY in [hint.summary for hint in response.hints]) is asks
     assert response.configured is (status == CustomConfigurationStatus.ACTIVE)
@@ -338,7 +317,6 @@ def _visible(*_args: object, **_kwargs: object) -> list[ModelCredentialRecord]:
 def test_delete_removes_a_visible_credential(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
 ) -> None:
     removed: list[tuple[str, str, str]] = []
@@ -354,7 +332,7 @@ def test_delete_removes_a_visible_credential(
     with app.test_request_context(
         f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/credentials/cred-1", method="DELETE"
     ):
-        result = _handler(api.delete)(api, _context(sqlite_session), "ws", _OPENAI, "cred-1")
+        result = _handler(api.delete)(api, _context(), "ws", _OPENAI, "cred-1")
 
     assert result == SimpleResultResponse(result="success")
     assert removed == [("ws", _OPENAI, "cred-1")]
@@ -363,7 +341,6 @@ def test_delete_removes_a_visible_credential(
 def test_delete_answers_404_for_a_credential_the_list_does_not_show(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
 ) -> None:
     removed: list[object] = []
@@ -382,7 +359,7 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
         ),
         pytest.raises(CredentialNotFound),
     ):
-        _handler(api.delete)(api, _context(sqlite_session), "ws", _OPENAI, "missing")
+        _handler(api.delete)(api, _context(), "ws", _OPENAI, "missing")
 
     assert removed == []
 
@@ -421,9 +398,7 @@ def _settings_query() -> ModelSettingsQuery:
     return ModelSettingsQuery(model="llama3", model_type=ModelType.LLM, config_from="custom-model")
 
 
-def test_model_credential_delete_removes_a_visible_credential(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_model_credential_delete_removes_a_visible_credential(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     removed: list[dict[str, str]] = []
     monkeypatch.setattr(ModelSettingsService, "custom_credentials", lambda *_a, **_k: _visible())
     monkeypatch.setattr(ProviderCommands, "remove_model_credential", lambda _self, **kwargs: removed.append(kwargs))
@@ -432,7 +407,7 @@ def test_model_credential_delete_removes_a_visible_credential(
     with app.test_request_context(
         f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/credentials/cred-1", method="DELETE"
     ):
-        result = _handler(api.delete)(api, _context(sqlite_session), "ws", _OPENAI, "cred-1", query=_ref_query())
+        result = _handler(api.delete)(api, _context(), "ws", _OPENAI, "cred-1", query=_ref_query())
 
     assert result == SimpleResultResponse(result="success")
     assert removed == [
@@ -446,9 +421,7 @@ def test_model_credential_delete_removes_a_visible_credential(
     ]
 
 
-def test_model_credential_delete_answers_404_for_an_unknown_id(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_model_credential_delete_answers_404_for_an_unknown_id(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ModelSettingsService, "custom_credentials", lambda *_a, **_k: [])
     monkeypatch.setattr(ProviderCommands, "remove_model_credential", lambda *_a, **_k: None)
 
@@ -459,7 +432,7 @@ def test_model_credential_delete_answers_404_for_an_unknown_id(
         ),
         pytest.raises(CredentialNotFound),
     ):
-        _handler(api.delete)(api, _context(sqlite_session), "ws", _OPENAI, "missing", query=_ref_query())
+        _handler(api.delete)(api, _context(), "ws", _OPENAI, "missing", query=_ref_query())
 
 
 def test_model_credential_delete_rejects_an_extra_query_parameter() -> None:
@@ -470,7 +443,6 @@ def test_model_credential_delete_rejects_an_extra_query_parameter() -> None:
 def test_provider_credential_activate_switches_a_visible_credential(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
 ) -> None:
     switched: list[dict[str, str]] = []
@@ -485,7 +457,7 @@ def test_provider_credential_activate_switches_a_visible_credential(
     with app.test_request_context(
         f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/credentials/cred-1:activate", method="POST"
     ):
-        response = _handler(api.post)(api, _context(sqlite_session), "ws", _OPENAI, "cred-1")
+        response = _handler(api.post)(api, _context(), "ws", _OPENAI, "cred-1")
 
     assert isinstance(response, CredentialWriteResponse)
     assert switched == [{"tenant_id": "ws", "provider": _OPENAI, "credential_id": "cred-1"}]
@@ -494,7 +466,6 @@ def test_provider_credential_activate_switches_a_visible_credential(
 def test_provider_credential_activate_answers_404_for_an_unknown_id(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
 ) -> None:
     monkeypatch.setattr(ModelSettingsService, "provider_credentials", lambda *_a, **_k: [])
@@ -507,12 +478,10 @@ def test_provider_credential_activate_answers_404_for_an_unknown_id(
         ),
         pytest.raises(CredentialNotFound),
     ):
-        _handler(api.post)(api, _context(sqlite_session), "ws", _OPENAI, "missing")
+        _handler(api.post)(api, _context(), "ws", _OPENAI, "missing")
 
 
-def test_model_credential_activate_switches_a_visible_credential(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_model_credential_activate_switches_a_visible_credential(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     switched: list[dict[str, str]] = []
     monkeypatch.setattr(ModelSettingsService, "custom_credentials", lambda *_a, **_k: _visible())
     monkeypatch.setattr(
@@ -526,7 +495,7 @@ def test_model_credential_activate_switches_a_visible_credential(
     with app.test_request_context(
         f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/credentials/cred-1:activate", method="POST"
     ):
-        response = _handler(api.post)(api, _context(sqlite_session), "ws", _OPENAI, "cred-1", body=_LLAMA)
+        response = _handler(api.post)(api, _context(), "ws", _OPENAI, "cred-1", body=_LLAMA)
 
     assert isinstance(response, CredentialWriteResponse)
     assert switched == [
@@ -540,9 +509,7 @@ def test_model_credential_activate_switches_a_visible_credential(
     ]
 
 
-def test_model_credential_activate_answers_404_for_an_unknown_id(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_model_credential_activate_answers_404_for_an_unknown_id(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ModelSettingsService, "custom_credentials", lambda *_a, **_k: [])
 
     api = ModelCredentialActivateApi()
@@ -553,26 +520,24 @@ def test_model_credential_activate_answers_404_for_an_unknown_id(
         ),
         pytest.raises(CredentialNotFound),
     ):
-        _handler(api.post)(api, _context(sqlite_session), "ws", _OPENAI, "missing", body=_LLAMA)
+        _handler(api.post)(api, _context(), "ws", _OPENAI, "missing", body=_LLAMA)
 
 
-def test_model_delete_removes_a_custom_model(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_model_delete_removes_a_custom_model(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     removed: list[dict[str, str]] = []
     monkeypatch.setattr(model_providers, "_provider", lambda *_a: _model_provider(_custom("cred-1")))
     monkeypatch.setattr(ProviderCommands, "remove_model", lambda _self, **kwargs: removed.append(kwargs))
 
     api = ProviderModelsApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OLLAMA}/models", method="DELETE"):
-        result = _handler(api.delete)(api, _context(sqlite_session), "ws", _OLLAMA, query=_ref_query())
+        result = _handler(api.delete)(api, _context(), "ws", _OLLAMA, query=_ref_query())
 
     assert result == SimpleResultResponse(result="success")
     assert removed == [{"tenant_id": "ws", "provider": _OLLAMA, "model_type": "llm", "model": "llama3"}]
 
 
 def test_model_delete_answers_404_for_a_model_the_provider_does_not_list(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(model_providers, "_provider", lambda *_a: _model_provider())
     monkeypatch.setattr(ProviderCommands, "remove_model", lambda *_a, **_k: None)
@@ -582,7 +547,7 @@ def test_model_delete_answers_404_for_a_model_the_provider_does_not_list(
         app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OLLAMA}/models", method="DELETE"),
         pytest.raises(ModelNotFound),
     ):
-        _handler(api.delete)(api, _context(sqlite_session), "ws", _OLLAMA, query=_ref_query())
+        _handler(api.delete)(api, _context(), "ws", _OLLAMA, query=_ref_query())
 
 
 def _default_entity() -> ServiceDefaultModelResponse:
@@ -600,7 +565,7 @@ def _default_entity() -> ServiceDefaultModelResponse:
 
 
 def test_default_model_describe_reads_the_saved_default(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> None:
     monkeypatch.setattr(model_providers, "application_services", lambda: application_service_graph)
     monkeypatch.setattr(
@@ -609,13 +574,13 @@ def test_default_model_describe_reads_the_saved_default(
 
     api = DefaultModelApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/default-models/llm"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", "llm")
+        response = _handler(api.get)(api, _context(), "ws", "llm")
 
     assert response == DefaultModelResponse(model_type="llm", provider=_OPENAI, model="gpt-4o")
 
 
 def test_default_model_describe_answers_nulls_while_unset(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> None:
     monkeypatch.setattr(model_providers, "application_services", lambda: application_service_graph)
     monkeypatch.setattr(
@@ -624,14 +589,12 @@ def test_default_model_describe_answers_nulls_while_unset(
 
     api = DefaultModelApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/default-models/llm"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", "llm")
+        response = _handler(api.get)(api, _context(), "ws", "llm")
 
     assert response == DefaultModelResponse(model_type="llm", provider=None, model=None)
 
 
-def test_default_model_set_updates_and_echoes_the_default(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_default_model_set_updates_and_echoes_the_default(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     updated: list[dict[str, str]] = []
     monkeypatch.setattr(ProviderCommands, "update_default_model_of_model_type", lambda _self, **k: updated.append(k))
 
@@ -639,7 +602,7 @@ def test_default_model_set_updates_and_echoes_the_default(
     with app.test_request_context("/openapi/v1/workspaces/ws/default-models/llm", method="PUT"):
         response = _handler(api.put)(
             api,
-            _context(sqlite_session),
+            _context(),
             "ws",
             "llm",
             body=model_providers.DefaultModelPayload(provider=_OPENAI, model="gpt-4o"),
@@ -649,7 +612,7 @@ def test_default_model_set_updates_and_echoes_the_default(
     assert updated == [{"tenant_id": "ws", "model_type": "llm", "provider": _OPENAI, "model": "gpt-4o"}]
 
 
-def test_an_unknown_default_model_type_answers_422(app: Flask, sqlite_session: Session) -> None:
+def test_an_unknown_default_model_type_answers_422(app: Flask) -> None:
     from werkzeug.exceptions import UnprocessableEntity
 
     api = DefaultModelApi()
@@ -657,7 +620,7 @@ def test_an_unknown_default_model_type_answers_422(app: Flask, sqlite_session: S
         app.test_request_context("/openapi/v1/workspaces/ws/default-models/video"),
         pytest.raises(UnprocessableEntity),
     ):
-        _handler(api.get)(api, _context(sqlite_session), "ws", "video")
+        _handler(api.get)(api, _context(), "ws", "video")
 
 
 _LB_ROWS: list[LoadBalancingConfigSummaryDict] = [
@@ -702,14 +665,14 @@ def _stub_balancing(
 
 
 def test_model_settings_describe_reports_enabled_and_never_credentials(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ProviderCommands, "model_enabled", lambda *_a: False)
     _stub_balancing(monkeypatch)
 
     api = ModelSettingsApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
+        response = _handler(api.get)(api, _context(), "ws", _OPENAI, query=_settings_query())
 
     assert isinstance(response, ModelSettingsResponse)
     assert response.enabled is False
@@ -721,21 +684,21 @@ def test_model_settings_describe_reports_enabled_and_never_credentials(
 
 
 def test_model_settings_describe_defaults_to_enabled_without_a_setting_row(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ProviderCommands, "model_enabled", lambda *_a: True)
     _stub_balancing(monkeypatch, rows=[])
 
     api = ModelSettingsApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", _OPENAI, query=_settings_query())
+        response = _handler(api.get)(api, _context(), "ws", _OPENAI, query=_settings_query())
 
     assert isinstance(response, ModelSettingsResponse)
     assert response.enabled is True
 
 
 def test_model_settings_describe_answers_404_for_an_unknown_provider(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def missing(*_a: object) -> object:
         raise ProviderNotFound()
@@ -747,7 +710,7 @@ def test_model_settings_describe_answers_404_for_an_unknown_provider(
         app.test_request_context("/openapi/v1/workspaces/ws/model-providers/none/models/settings"),
         pytest.raises(ProviderNotFound),
     ):
-        _handler(api.get)(api, _context(sqlite_session), "ws", "none", query=_settings_query())
+        _handler(api.get)(api, _context(), "ws", "none", query=_settings_query())
 
 
 def test_lb_config_dicts_reuse_existing_ids_and_the_inherit_row() -> None:
@@ -795,7 +758,7 @@ def test_model_settings_payload_rejects_duplicate_credentials() -> None:
 
 
 def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = _stub_balancing(monkeypatch)
     enabled_models: list[dict[str, object]] = []
@@ -819,7 +782,7 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
 
     api = ModelSettingsApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/model-providers/{_OPENAI}/models/settings", method="PUT"):
-        response = _handler(api.put)(api, _context(sqlite_session), "ws", _OPENAI, body=body)
+        response = _handler(api.put)(api, _context(), "ws", _OPENAI, body=body)
 
     assert isinstance(response, ModelSettingsResponse)
     # cred-2's row is absent from the desired list, so the service deletes it;
@@ -833,10 +796,10 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
 
 
 def test_provider_details_scope_saved_names_to_actor_and_workspace(
-    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ctx = _context(sqlite_session)
-    actor = ctx.account.id
+    ctx = _context()
+    actor = ctx.account_id
     for workspace, user, name in [("ws", actor, "mine"), ("ws", "other", "private"), ("other", actor, "outside")]:
         sqlite_session.add(
             ProviderCredential(
@@ -862,7 +825,7 @@ def test_provider_details_scope_saved_names_to_actor_and_workspace(
 
 
 def test_model_list_uses_workspace_filters_and_only_hints_for_visible_unready_models(
-    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def models(tenant_id: str, *, provider: str, model_type: ModelType) -> list[ModelWithProviderEntity]:
         assert (tenant_id, provider, model_type) == ("ws", _OPENAI, ModelType.LLM)
@@ -876,12 +839,38 @@ def test_model_list_uses_workspace_filters_and_only_hints_for_visible_unready_mo
     api = model_providers.ModelsApi()
     query = ModelListQuery.model_validate({"provider": _OPENAI, "model_type": "llm"})
     with app.test_request_context("/"):
-        response = _handler(api.get)(api, _context(sqlite_session), "ws", query=query)
+        response = _handler(api.get)(api, _context("zh-Hans"), "other-path", query=query)
     assert isinstance(response, model_providers.ModelListResponse)
-    assert [row.model for row in response.data] == ["current"]
+    assert [(row.model, row.label) for row in response.data] == [("current", "测试模型")]
     assert [hint.input for hint in response.hints] == [{"workspace_id": "ws", "provider": _OPENAI}]
 
 
 @pytest.fixture(autouse=True)
 def bind_settings(app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        model_providers.ModelProviderApi.get,
+        model_providers.ModelProviderCredentialsApi.post,
+        model_providers.ModelProviderCredentialApi.patch,
+        model_providers.ModelProviderCredentialApi.delete,
+        model_providers.ModelsApi.get,
+        model_providers.ModelCredentialsApi.post,
+        model_providers.ModelCredentialApi.patch,
+        model_providers.ModelCredentialApi.delete,
+        model_providers.ModelProviderCredentialActivateApi.post,
+        model_providers.ModelCredentialActivateApi.post,
+        model_providers.ProviderModelsApi.delete,
+        model_providers.DefaultModelApi.get,
+        model_providers.DefaultModelApi.put,
+        model_providers.ModelSettingsApi.get,
+        model_providers.ModelSettingsApi.put,
+    ],
+)
+def test_model_endpoints_use_workspace_admission(view: Callable[..., object]) -> None:
+    spec = spec_of(view)
+    assert spec is not None
+    assert spec.context == "workspace"

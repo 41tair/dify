@@ -9,7 +9,6 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy.orm import Session
 
-from core.entities.model_entities import ProviderModelWithStatusEntity
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.builtin_tool.providers.audio.audio import AudioToolProvider
@@ -36,6 +35,7 @@ from graphon.model_runtime.entities.common_entities import I18nObject as ModelI1
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.model_entities import ProviderModelWithStatusEntity
 from services.entities.model_provider_entities import CustomConfigurationStatus, ProviderWithModelsResponse
 
 

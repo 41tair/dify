@@ -1,3 +1,5 @@
+"""Shared model availability, provider identity and default model contracts."""
+
 from collections.abc import Sequence
 from enum import StrEnum, auto
 from typing import Any

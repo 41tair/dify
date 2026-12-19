@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from inspect import unwrap
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, create_autospec, patch
 
 import pytest
@@ -15,6 +14,7 @@ from werkzeug.exceptions import Forbidden
 from adapters.model_catalog.models import ProviderConfigurations
 from adapters.model_catalog.settings import ProviderCommands
 from controllers.common.fields import SimpleResultResponse
+from controllers.console.workspace.error import AccountNotInitializedError
 from controllers.console.workspace.models import (
     DefaultModelApi,
     LoadBalancingPayload,
@@ -42,6 +42,7 @@ from controllers.console.wraps import _is_setup_completed
 from core.entities.provider_configuration import ProviderConfiguration
 from core.provider_manager import ProviderManager
 from domain.rbac.permissions import RBACPermission
+from enums.account import AccountStatus
 from extensions import ext_redis
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_key_provider import key_provider_manager
@@ -57,7 +58,7 @@ from graphon.model_runtime.entities.provider_entities import (
 )
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from graphon.model_runtime.protocols.runtime import ModelRuntime
-from libs.login import AccountWithTenant
+from machinery.context import RequestContext
 from models import Account
 from models.account import Tenant, TenantAccountJoin, TenantAccountRole
 from models.engine import db
@@ -78,7 +79,11 @@ from runtime_contracts.provider_entities import (
     SystemConfiguration,
 )
 from tests.helpers.unit.config_override import config_overrides_context
-from tests.helpers.unit.model_factories import make_account
+from tests.helpers.unit.model_factories import make_account, make_tenant
+
+
+def _ctx(workspace_id: str, account_id: str = "account-1") -> RequestContext:
+    return RequestContext("request", None, account_id, workspace_id)
 
 
 def _account() -> Account:
@@ -242,7 +247,7 @@ class TestDefaultModelApi:
                 },
             }
 
-            result = method(api, ParserGetDefault(model_type=ModelType.LLM), "tenant1")
+            result = method(api, ParserGetDefault(model_type=ModelType.LLM), _ctx("tenant1"))
 
         assert "data" in result
 
@@ -264,7 +269,7 @@ class TestDefaultModelApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services") as service,
         ):
-            result = method(api, ParserPostDefault.model_validate(payload), "tenant1")
+            result = method(api, ParserPostDefault.model_validate(payload), _ctx("tenant1"))
 
         assert result["result"] == "success"
         service.return_value.model_settings.providers.update_default_models.assert_called_once_with(
@@ -323,7 +328,7 @@ class TestDefaultModelApi:
             patch("adapters.model_catalog.settings.create_plugin_provider_manager", return_value=manager),
             patch.object(manager, "get_configurations", return_value=configurations),
         ):
-            result = unwrap(api.post)(api, payload, "tenant1")
+            result = unwrap(api.post)(api, payload, _ctx("tenant1"))
 
         assert result["result"] == "success"
         sqlite_session.expire_all()
@@ -351,7 +356,7 @@ class TestDefaultModelApi:
             app.test_request_context("/"),
             patch("adapters.model_catalog.settings.create_plugin_provider_manager", return_value=manager),
         ):
-            result = unwrap(api.post)(api, ParserPostDefault(model_settings=[]), "tenant1")
+            result = unwrap(api.post)(api, ParserPostDefault(model_settings=[]), _ctx("tenant1"))
 
         assert result["result"] == "success"
         assert sqlite_session.scalar(select(TenantDefaultModel)) is None
@@ -366,7 +371,7 @@ class TestDefaultModelApi:
         ):
             service.return_value.model_catalog.get_default_model_of_model_type.return_value = None
 
-            result = method(api, ParserGetDefault(model_type=ModelType.LLM), "t1")
+            result = method(api, ParserGetDefault(model_type=ModelType.LLM), _ctx("t1"))
 
         assert "data" in result
 
@@ -382,7 +387,7 @@ class TestModelProviderModelApi:
         ):
             service_mock.return_value.model_catalog.models.by_provider.return_value = list[object]()
 
-            result = method(api, "tenant1", "openai")
+            result = method(api, _ctx("tenant1"), "openai")
 
         assert "data" in result
 
@@ -409,7 +414,7 @@ class TestModelProviderModelApi:
         )
 
         with lb_fixture.app.test_request_context("/"):
-            result, status = method(api, req_data, lb_fixture.tenant.id, "openai")
+            result, status = method(api, req_data, _ctx(lb_fixture.tenant.id), "openai")
 
         assert status == 200
         assert SimpleResultResponse.model_validate(result).result == "success"
@@ -437,7 +442,7 @@ class TestModelProviderModelApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result, status = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
+            result, status = method(api, ParserDeleteModels.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert status == 204
 
@@ -454,7 +459,7 @@ class TestModelProviderModelApi:
             app.test_request_context("/", method="DELETE", query_string=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result, status = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
+            result, status = method(api, ParserDeleteModels.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert status == 204
 
@@ -468,7 +473,7 @@ class TestModelProviderModelApi:
         ):
             service.return_value.model_catalog.models.by_provider.return_value = list[object]()
 
-            result = method(api, "t1", "openai")
+            result = method(api, _ctx("t1"), "openai")
 
         assert "data" in result
 
@@ -494,8 +499,7 @@ class TestModelProviderModelCredentialApi:
             result = method(
                 api,
                 ParserGetCredentials(model="gpt-4", model_type=ModelType.LLM),
-                lb_fixture.tenant.id,
-                lb_fixture.account.id,
+                _ctx(lb_fixture.tenant.id, lb_fixture.account.id),
                 "openai",
             )
 
@@ -518,7 +522,7 @@ class TestModelProviderModelCredentialApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result, status = method(api, ParserCreateCredential.model_validate(payload), "tenant1", "openai")
+            result, status = method(api, ParserCreateCredential.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert status == 201
 
@@ -530,8 +534,7 @@ class TestModelProviderModelCredentialApi:
             result = method(
                 api,
                 ParserGetCredentials(model="gpt", model_type=ModelType.LLM),
-                lb_fixture.tenant.id,
-                lb_fixture.account.id,
+                _ctx(lb_fixture.tenant.id, lb_fixture.account.id),
                 "openai",
             )
 
@@ -554,7 +557,7 @@ class TestModelProviderModelCredentialApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result, status = method(api, ParserDeleteCredential.model_validate(payload), "t1", "openai")
+            result, status = method(api, ParserDeleteCredential.model_validate(payload), _ctx("t1"), "openai")
 
         assert status == 204
 
@@ -572,7 +575,7 @@ class TestModelProviderModelCredentialApi:
             app.test_request_context("/", method="DELETE", query_string=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result, status = method(api, ParserDeleteCredential.model_validate(payload), "t1", "openai")
+            result, status = method(api, ParserDeleteCredential.model_validate(payload), _ctx("t1"), "openai")
 
         assert status == 204
 
@@ -592,7 +595,7 @@ class TestModelProviderModelCredentialSwitchApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result = method(api, ParserSwitch.model_validate(payload), "tenant1", "openai")
+            result = method(api, ParserSwitch.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert result["result"] == "success"
 
@@ -617,14 +620,11 @@ class TestModelConfigurationPermission:
     def test_writes_check_configure_models_permission(
         self, app: Flask, method: str, payload: dict[str, object], call: Callable[[], object]
     ) -> None:
-        account = make_account(role=TenantAccountRole.OWNER)
-        identity = AccountWithTenant(account, "workspace")
+        account = make_account(role=TenantAccountRole.OWNER, tenant=make_tenant(tenant_id="workspace"))
         with (
             app.test_request_context("/", method=method, json=payload),
             config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=True),
             patch("controllers.console.wraps._is_setup_completed", return_value=True),
-            patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
-            patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
             patch("services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=False) as access,
             patch("controllers.console.workspace.models.application_services") as service,
         ):
@@ -640,6 +640,46 @@ class TestModelConfigurationPermission:
             resource_type=None,
             resource_id=None,
         )
+
+
+@pytest.mark.parametrize(
+    ("call", "rbac", "error", "expected_checks"),
+    [
+        (lambda: ModelProviderModelApi().post(provider="provider"), True, Forbidden, 1),
+        (lambda: ModelProviderModelCredentialApi().get(provider="provider"), True, Forbidden, 1),
+        (lambda: ModelProviderModelEnableApi().patch(provider="provider"), True, AccountNotInitializedError, 0),
+        (lambda: ModelProviderModelDisableApi().patch(provider="provider"), True, AccountNotInitializedError, 0),
+        (lambda: ModelProviderModelEnableApi().patch(provider="provider"), False, Forbidden, 0),
+        (lambda: DefaultModelApi().post(), False, Forbidden, 0),
+    ],
+)
+def test_model_admission_rejects_in_route_order_before_parsing(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    call: Callable[[], object],
+    rbac: bool,
+    error: type[Exception],
+    expected_checks: int,
+) -> None:
+    """An uninitialized member with invalid input sees the first denied gate for that route."""
+    account = make_account(role=TenantAccountRole.NORMAL, tenant=make_tenant(), status=AccountStatus.UNINITIALIZED)
+    checks = 0
+
+    def deny(*_args: object, **_kwargs: object) -> bool:
+        nonlocal checks
+        checks += 1
+        return False
+
+    monkeypatch.setattr("controllers.console.wraps._is_setup_completed", lambda: True)
+    monkeypatch.setattr("services.enterprise.rbac_service.RBACService.CheckAccess.check", deny)
+    with (
+        app.test_request_context("/", method="POST", json={}),
+        config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=rbac),
+    ):
+        g._login_user = account
+        with pytest.raises(error):
+            call()
+    assert checks == expected_checks
 
 
 class TestModelEnableDisableApis:
@@ -671,15 +711,11 @@ class TestModelEnableDisableApis:
         role: TenantAccountRole,
         allowed: bool,
     ) -> None:
-        account = make_account(role=role)
-        identity = AccountWithTenant(account, "workspace")
+        account = make_account(role=role, tenant=make_tenant(tenant_id="workspace"))
         with (
             app.test_request_context("/", method="PATCH", json={"model": "custom-model", "model_type": "llm"}),
             config_overrides_context(LOGIN_DISABLED=True, RBAC_ENABLED=rbac_enabled),
             patch("controllers.console.wraps._is_setup_completed", return_value=True),
-            patch("controllers.console.wraps.current_account_with_tenant", return_value=identity),
-            patch("controllers.common.wraps.current_account_with_tenant", return_value=identity),
-            patch("libs.login.current_user", SimpleNamespace(_get_current_object=lambda: account)),
             patch("services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=allowed) as access,
             patch("controllers.console.workspace.models.application_services") as service,
         ):
@@ -718,7 +754,7 @@ class TestModelEnableDisableApis:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
+            result = method(api, ParserDeleteModels.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert result["result"] == "success"
 
@@ -735,7 +771,7 @@ class TestModelEnableDisableApis:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result = method(api, ParserDeleteModels.model_validate(payload), "tenant1", "openai")
+            result = method(api, ParserDeleteModels.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert result["result"] == "success"
 
@@ -755,7 +791,7 @@ class TestModelProviderModelValidateApi:
             app.test_request_context("/", json=payload),
             patch("controllers.console.workspace.models.application_services"),
         ):
-            result = method(api, ParserValidate.model_validate(payload), "tenant1", "openai")
+            result = method(api, ParserValidate.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert result["result"] == "success"
 
@@ -778,7 +814,7 @@ class TestModelProviderModelValidateApi:
                 CredentialsValidateFailedError("invalid")
             )
 
-            result = method(api, ParserValidate.model_validate(payload), "tenant1", "openai")
+            result = method(api, ParserValidate.model_validate(payload), _ctx("tenant1"), "openai")
 
         assert result["result"] == "error"
 
@@ -794,7 +830,7 @@ class TestParameterAndAvailableModels:
         ):
             service_mock.return_value.model_catalog.providers.get_model_parameter_rules.return_value = list[object]()
 
-            result = method(api, ParserParameter(model="gpt-4"), "tenant1", "openai")
+            result = method(api, ParserParameter(model="gpt-4"), _ctx("tenant1"), "openai")
 
         assert "data" in result
 
@@ -808,7 +844,7 @@ class TestParameterAndAvailableModels:
         ):
             service_mock.return_value.model_catalog.models.by_type.return_value = list[object]()
 
-            result = method(api, "tenant1", ModelType.LLM)
+            result = method(api, _ctx("tenant1"), ModelType.LLM)
 
         assert "data" in result
 
@@ -822,7 +858,7 @@ class TestParameterAndAvailableModels:
         ):
             service.return_value.model_catalog.providers.get_model_parameter_rules.return_value = list[object]()
 
-            result = method(api, ParserParameter(model="gpt"), "t1", "openai")
+            result = method(api, ParserParameter(model="gpt"), _ctx("t1"), "openai")
 
         assert result["data"] == []
 
@@ -836,7 +872,7 @@ class TestParameterAndAvailableModels:
         ):
             service.return_value.model_catalog.models.by_type.return_value = list[object]()
 
-            result = method(api, "t1", ModelType.LLM)
+            result = method(api, _ctx("t1"), ModelType.LLM)
 
         assert result["data"] == []
 

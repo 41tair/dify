@@ -17,7 +17,6 @@ import sqlalchemy as sa
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from extensions.ext_storage import storage
@@ -44,6 +43,7 @@ from models.knowledge_fs import (
 from models.model import App, AppMode, Tag, TagBinding, UploadFile
 from models.oauth import DatasourceProvider
 from models.provider_ids import ModelProviderID
+from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity
 from services.dataset_knowledge_fs_upgrade_file_lease import release_upgrade_file_lease
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.documents.contracts import (

@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
-    from core.entities.model_entities import ModelWithProviderEntity
     from core.model_manager import ModelInstance
+    from runtime_contracts.model_entities import ModelWithProviderEntity
 
 from graphon.model_runtime.entities.llm_entities import (
     LLMResult,

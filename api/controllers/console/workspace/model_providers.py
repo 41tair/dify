@@ -1,5 +1,5 @@
 import io
-from typing import Annotated, Any, Literal, Protocol
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from flask import send_file
@@ -7,37 +7,26 @@ from flask_restx import Resource
 from pydantic import BaseModel, BeforeValidator, Field, field_validator
 
 from controllers.common.fields import SimpleResultResponse, ValidationResultResponse
-from controllers.common.rbac import RBACCheck, Workspace
+from controllers.common.rbac import RBACCheck, RBACPermission, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.wraps import (
-    RBACPermission,
-    account_initialization_required,
-    is_admin_or_owner_required,
-    model_validate,
-    rbac_permission_required,
-    setup_required,
-    with_current_tenant_id,
-    with_current_user,
+from controllers.console.flask_admission import console_account_admission
+from controllers.console.workspace.model_admission import (
+    MODEL_ADMIN_ROLES,
+    checkout_email,
 )
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
 from libs.helper import dump_response, uuid_value
-from libs.login import login_required
+from machinery.context import RequestContext
 from services.entities.model_provider_entities import (
     ModelProviderPluginSummaryResponse,
     ModelProviderSummaryResponse,
     ProviderResponse,
 )
-
-
-class CheckoutActor(Protocol):
-    @property
-    def id(self) -> str: ...
-    @property
-    def email(self) -> str: ...
 
 
 class ParserModelList(BaseModel):
@@ -159,14 +148,11 @@ class ModelProviderListApi(Resource):
     @console_ns.response(
         200, "Model providers retrieved successfully", console_ns.models[ModelProviderListResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ParserModelList)
-    def get(self, args: ParserModelList, tenant_id: str):
+    def get(self, args: ParserModelList, request_context: RequestContext):
         provider_list = application_services().model_catalog.providers.get_provider_list(
-            tenant_id=tenant_id, model_type=args.model_type
+            tenant_id=request_context.active_workspace_id, model_type=args.model_type
         )
 
         return ModelProviderListResponse(data=provider_list).model_dump(mode="json")
@@ -179,12 +165,11 @@ class ModelProviderSummaryListApi(Resource):
         "Model provider summaries retrieved successfully",
         console_ns.models[ModelProviderSummaryListResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
-        providers, plugins = application_services().model_catalog.get_provider_summary_list(tenant_id=tenant_id)
+    @console_account_admission()
+    def get(self, request_context: RequestContext):
+        providers, plugins = application_services().model_catalog.get_provider_summary_list(
+            tenant_id=request_context.active_workspace_id
+        )
         return dump_response(
             ModelProviderSummaryListResponse,
             {"data": providers, "plugins": plugins},
@@ -196,12 +181,11 @@ class ModelProviderCreditsApi(Resource):
     @console_ns.response(
         200, "Model provider credits retrieved successfully", console_ns.models[ModelProviderCreditsResponse.__name__]
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str):
-        credit_pool = application_services().workspaces.management.get_effective_credit_pool(tenant_id)
+    @console_account_admission()
+    def get(self, request_context: RequestContext):
+        credit_pool = application_services().workspaces.management.get_effective_credit_pool(
+            request_context.active_workspace_id
+        )
         return dump_response(ModelProviderCreditsResponse, credit_pool)
 
 
@@ -213,37 +197,35 @@ class ModelProviderCredentialApi(Resource):
         "Provider credentials retrieved successfully",
         console_ns.models[ProviderCredentialsResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserCredentialId)
-    def get(self, args: ParserCredentialId, tenant_id: str, provider: str):
+    def get(self, args: ParserCredentialId, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         # if credential_id is not provided, return current used credential
         credentials = model_provider_service.get_provider_credential(
-            tenant_id=tenant_id, provider=provider, credential_id=args.credential_id
+            tenant_id=request_context.active_workspace_id, provider=provider, credential_id=args.credential_id
         )
 
         return ProviderCredentialsResponse(credentials=credentials).model_dump(mode="json")
 
     @console_ns.expect(console_ns.models[ParserCredentialCreate.__name__])
     @console_ns.response(201, "Credential created successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_CREATE, Workspace()),),
+    )
     @model_validate(ParserCredentialCreate)
-    def post(self, args: ParserCredentialCreate, current_tenant_id: str, provider: str):
+    def post(self, args: ParserCredentialCreate, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
 
         try:
             model_provider_service.create_provider_credential(
-                tenant_id=current_tenant_id,
+                tenant_id=request_context.active_workspace_id,
                 provider=provider,
                 credentials=args.credentials,
                 credential_name=args.name,
@@ -255,19 +237,18 @@ class ModelProviderCredentialApi(Resource):
 
     @console_ns.expect(console_ns.models[ParserCredentialUpdate.__name__])
     @console_ns.response(200, "Credential updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserCredentialUpdate)
-    def put(self, args: ParserCredentialUpdate, current_tenant_id: str, provider: str):
+    def put(self, args: ParserCredentialUpdate, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
 
         try:
             model_provider_service.update_provider_credential(
-                tenant_id=current_tenant_id,
+                tenant_id=request_context.active_workspace_id,
                 provider=provider,
                 credentials=args.credentials,
                 credential_id=args.credential_id,
@@ -280,17 +261,16 @@ class ModelProviderCredentialApi(Resource):
 
     @console_ns.expect(console_ns.models[ParserCredentialDelete.__name__])
     @console_ns.response(204, "Credential deleted successfully")
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_MANAGE, Workspace()),),
+    )
     @model_validate(ParserCredentialDelete)
-    def delete(self, args: ParserCredentialDelete, current_tenant_id: str, provider: str):
+    def delete(self, args: ParserCredentialDelete, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         model_provider_service.remove_provider_credential(
-            tenant_id=current_tenant_id, provider=provider, credential_id=args.credential_id
+            tenant_id=request_context.active_workspace_id, provider=provider, credential_id=args.credential_id
         )
 
         return "", 204
@@ -300,17 +280,16 @@ class ModelProviderCredentialApi(Resource):
 class ModelProviderCredentialSwitchApi(Resource):
     @console_ns.expect(console_ns.models[ParserCredentialSwitch.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()),),
+    )
     @model_validate(ParserCredentialSwitch)
-    def post(self, args: ParserCredentialSwitch, current_tenant_id: str, provider: str):
+    def post(self, args: ParserCredentialSwitch, request_context: RequestContext, provider: str):
         service = application_services().model_settings.providers
         service.switch_active_provider_credential(
-            tenant_id=current_tenant_id,
+            tenant_id=request_context.active_workspace_id,
             provider=provider,
             credential_id=args.credential_id,
         )
@@ -325,13 +304,9 @@ class ModelProviderValidateApi(Resource):
         "Provider credentials validated successfully",
         console_ns.models[ValidationResultResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission()
     @model_validate(ParserCredentialValidate)
-    def post(self, args: ParserCredentialValidate, current_tenant_id: str, provider: str):
-        tenant_id = current_tenant_id
+    def post(self, args: ParserCredentialValidate, request_context: RequestContext, provider: str):
 
         model_provider_service = application_services().model_settings.providers
 
@@ -340,7 +315,7 @@ class ModelProviderValidateApi(Resource):
 
         try:
             model_provider_service.validate_provider_credentials(
-                tenant_id=tenant_id, provider=provider, credentials=args.credentials
+                tenant_id=request_context.active_workspace_id, provider=provider, credentials=args.credentials
             )
         except CredentialsValidateFailedError as ex:
             result = False
@@ -381,17 +356,18 @@ class ModelProviderIconApi(Resource):
 class PreferredProviderTypeUpdateApi(Resource):
     @console_ns.expect(console_ns.models[ParserPreferredProviderType.__name__])
     @console_ns.response(200, "Success", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()))
-    @account_initialization_required
-    @with_current_tenant_id
+    @console_account_admission(
+        allowed_roles=MODEL_ADMIN_ROLES,
+        initialize_after="rbac",
+        rbac_checks=(RBACCheck(RBACPermission.CREDENTIAL_USE, Workspace()),),
+    )
     @model_validate(ParserPreferredProviderType)
-    def post(self, args: ParserPreferredProviderType, tenant_id: str, provider: str):
+    def post(self, args: ParserPreferredProviderType, request_context: RequestContext, provider: str):
         model_provider_service = application_services().model_settings.providers
         model_provider_service.switch_preferred_provider(
-            tenant_id=tenant_id, provider=provider, preferred_provider_type=args.preferred_provider_type
+            tenant_id=request_context.active_workspace_id,
+            provider=provider,
+            preferred_provider_type=args.preferred_provider_type,
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json")
@@ -405,14 +381,10 @@ class ModelProviderPaymentCheckoutUrlApi(Resource):
         "Model provider checkout URL retrieved successfully",
         console_ns.models[ModelProviderPaymentCheckoutUrlResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, current_tenant_id: str, current_user: CheckoutActor, provider: str):
+    @console_account_admission(allowed_roles=MODEL_ADMIN_ROLES, initialize_after="role")
+    @checkout_email
+    def get(self, request_context: RequestContext, email: str, provider: str):
         link = application_services().model_settings.checkout(
-            current_tenant_id, current_user.id, current_user.email, provider
+            request_context.active_workspace_id, request_context.account_id, email, provider
         )
         return dump_response(ModelProviderPaymentCheckoutUrlResponse, {"payment_link": link})
