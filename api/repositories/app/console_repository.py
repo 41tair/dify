@@ -19,12 +19,13 @@ from uuid import UUID
 import sqlalchemy as sa
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, select
-from sqlalchemy.engine import Row
+from sqlalchemy.engine import CursorResult, Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from domain.rbac.permissions import AppAgentBinding
+from events.app_event import app_model_config_was_updated
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import PaginatedResult, paginate_query
 from machinery.context import AppRequestContext, RequestContext
@@ -44,6 +45,7 @@ from models.model import (
     App,
     AppMode,
     AppModelConfig,
+    AppModelConfigDict,
     AppStar,
     Conversation,
     EndUser,
@@ -84,6 +86,7 @@ from services.app.audio.contracts import AudioAppRef, SpeechSource
 from services.app.console_admission import require_app_mode
 from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
 from services.app.draft_definition_contracts import DraftDefinitionApps
+from services.app.model_config_contracts import MODEL_CONFIG_MODES, ModelConfigSource
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
 from services.app_creation_records import create_installed_app_record, create_site_record
 from services.app_tracing_config_service import AppTraceSettings
@@ -232,6 +235,63 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         with self._session_factory() as session:
             app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
             return app.mode if app is not None else None
+
+    def model_config_source(self, app: AppRequestContext) -> ModelConfigSource:
+        """Read current settings through the owning workspace and App without exposing a live configuration."""
+        with self._session_factory() as session:
+            row = session.execute(
+                select(App.mode, App.app_model_config_id, AppModelConfig.id, AppModelConfig.agent_mode)
+                .outerjoin(
+                    AppModelConfig,
+                    sa.and_(AppModelConfig.app_id == App.id, AppModelConfig.id == App.app_model_config_id),
+                )
+                .where(App.id == app.app_id, App.tenant_id == app.tenant_id, App.status == AppStatus.NORMAL)
+            ).one_or_none()
+            if row is None:
+                raise ConsoleAppNotFoundError("App not found.")
+            mode, config_id, original_id, agent_mode = row
+            return ModelConfigSource(mode, config_id, (agent_mode or "{}") if original_id else None)
+
+    def promote_agent_mode(self, app: AppRequestContext, source: ModelConfigSource) -> None:
+        """Commit the original mode upgrade before provider work only while the same settings are still current."""
+        with self._session_factory.begin() as session:
+            result = session.execute(
+                sa.update(App)
+                .where(
+                    App.id == app.app_id,
+                    App.tenant_id == app.tenant_id,
+                    App.status == AppStatus.NORMAL,
+                    App.mode == source.mode,
+                    App.app_model_config_id == source.config_id,
+                )
+                .values(mode=AppMode.AGENT_CHAT)
+            )
+            if not isinstance(result, CursorResult) or result.rowcount != 1:
+                raise ConsoleAppNotFoundError("App not found.")
+
+    def save_model_config(self, app: AppRequestContext, *, actor_id: str, config: Mapping[str, Any]) -> None:
+        """Lock the visible App for publication and share its transaction with all configuration listeners."""
+        with self._session_factory.begin() as session:
+            target = session.scalar(
+                select(App)
+                .where(
+                    App.id == app.app_id,
+                    App.tenant_id == app.tenant_id,
+                    App.status == AppStatus.NORMAL,
+                    App.mode.in_(MODEL_CONFIG_MODES),
+                )
+                .with_for_update()
+            )
+            if target is None:
+                raise ConsoleAppNotFoundError("App not found.")
+            version = AppModelConfig(app_id=target.id, created_by=actor_id, updated_by=actor_id)
+            version.from_model_config_dict(cast(AppModelConfigDict, config))
+            session.add(version)
+            session.flush()
+            target.app_model_config_id = version.id
+            target.updated_by = actor_id
+            target.updated_at = naive_utc_now()
+            app_model_config_was_updated.send(target, app_model_config=version, session=session)
 
     def read_classic_log(
         self, app: AppRequestContext, *, account_id: str, conversation_id: str, message_id: str

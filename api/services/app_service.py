@@ -12,10 +12,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from adapters.tools.agent_parameters import mask_agent_tool_parameters
 from configs import dify_config
 from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from core.agent.tool_configuration import mask_agent_tool_parameters
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
 from enums import DeploymentEdition

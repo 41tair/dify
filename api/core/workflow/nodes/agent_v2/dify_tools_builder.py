@@ -19,19 +19,21 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.entities import AgentToolEntity
+from adapters.tools import agent_runtime
 from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
 from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import EmojiIconDict, ToolProviderType, emoji_icon_adapter
+from core.tools.entities.tool_entities import EmojiIconDict, emoji_icon_adapter
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+from enums.tool import ToolProviderType
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
 from models.tools import WorkflowToolProvider
+from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 
@@ -211,7 +213,7 @@ class WorkflowAgentDifyToolsBuilder:
         ``mcp_provider_id_resolver`` callables are used as given.
         """
         maker = session_maker or session_factory.get_session_maker()
-        self._tool_runtime_provider = tool_runtime_provider or ToolManager
+        self._tool_runtime_provider = tool_runtime_provider or agent_runtime
         self._provider_tools_lister = provider_tools_lister or partial(_list_provider_tool_names, session_maker=maker)
         self._mcp_provider_id_resolver = mcp_provider_id_resolver or partial(
             _resolve_mcp_provider_id, session_maker=maker

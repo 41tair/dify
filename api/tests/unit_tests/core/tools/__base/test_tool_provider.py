@@ -17,9 +17,9 @@ from core.tools.entities.tool_entities import (
     ToolInvokeMessage,
     ToolProviderEntity,
     ToolProviderIdentity,
-    ToolProviderType,
 )
 from core.tools.errors import ToolProviderCredentialValidationError
+from enums.tool import ToolProviderType
 
 
 class _DummyTool(Tool):

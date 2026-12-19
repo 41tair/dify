@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session
 
 import core.app.apps.completion.app_config_manager as module
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom
@@ -109,74 +108,6 @@ class TestCompletionAppConfigManager:
                 app_model_config=_config(),
                 annotation_reply=None,
             )
-
-    def test_config_validate_filters_related_keys(self, mocker: MockerFixture, unbound_session: Session) -> None:
-        config = {
-            "model": {"provider": "x"},
-            "variables": ["v"],
-            "file_upload": {"enabled": True},
-            "prompt": {"template": "t"},
-            "dataset": {"enabled": True},
-            "tts": {"enabled": True},
-            "more_like_this": {"enabled": True},
-            "moderation": {"enabled": True},
-            "extra": "drop",
-        }
-
-        mocker.patch.object(
-            module.ModelConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["model"]),
-        )
-        mocker.patch.object(
-            module.BasicVariablesConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["variables"]),
-        )
-        mocker.patch.object(
-            module.FileUploadConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["file_upload"]),
-        )
-        mocker.patch.object(
-            module.PromptTemplateConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["prompt"]),
-        )
-        mocker.patch.object(
-            module.DatasetConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["dataset"]),
-        )
-        mocker.patch.object(
-            module.TextToSpeechConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["tts"]),
-        )
-        mocker.patch.object(
-            module.MoreLikeThisConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["more_like_this"]),
-        )
-        mocker.patch.object(
-            module.SensitiveWordAvoidanceConfigManager,
-            "validate_and_set_defaults",
-            return_value=(config, ["moderation"]),
-        )
-
-        filtered = CompletionAppConfigManager.config_validate("tenant", config, unbound_session)
-
-        assert "extra" not in filtered
-        assert set(filtered.keys()) == {
-            "model",
-            "variables",
-            "file_upload",
-            "prompt",
-            "dataset",
-            "tts",
-            "more_like_this",
-            "moderation",
-        }
 
 
 @pytest.mark.parametrize("use_override", [False, True])

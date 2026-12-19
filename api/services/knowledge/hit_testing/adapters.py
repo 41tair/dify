@@ -20,9 +20,8 @@ from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import Document
-from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
-from enums.knowledge import KnowledgeProviderFailure
+from enums.knowledge import KnowledgeProviderFailure, RerankMode
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.context import RequestContext
 from repositories.knowledge.retrieval_source_repository import expand_attachment_document_filter

@@ -9,9 +9,10 @@ from clients.plugin.auth_entities import CredentialCheckResponse
 from clients.plugin.errors import PluginNotImplementedError
 from constants.end_user_connections import CredentialCheckStatus
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.tool_entities import ToolInvokeFrom, ToolProviderType
+from core.tools.entities.tool_entities import ToolInvokeFrom
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
+from enums.tool import ToolProviderType
 from models.provider_ids import ToolProviderID
 from runtime_contracts.generation import InvokeFrom
 from services.credentials.query import ToolCredentialRecord

@@ -8,7 +8,7 @@ from core.app.app_config.entities import (
     DatasetRetrieveConfigEntity,
     ModelConfig,
 )
-from core.entities.agent_entities import PlanningStrategy
+from enums.agent import PlanningStrategy
 from models.model import AppMode, AppModelConfigDict
 from repositories.knowledge.dataset_read_repository import get_dataset_for_tenant
 from services.knowledge.entities.metadata import MetadataFilteringCondition

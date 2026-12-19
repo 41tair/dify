@@ -4,7 +4,8 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolProviderType
+from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ToolProviderType
 from models.account import Account, Tenant
 from models.model import App, AppMode
 from models.tools import (

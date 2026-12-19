@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound, ServiceUnavailable
 
 import services
+from adapters.app.features.file_upload import FileUploadConfigManager
 from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
@@ -54,7 +55,6 @@ from controllers.console.wraps import (
     with_current_user,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError

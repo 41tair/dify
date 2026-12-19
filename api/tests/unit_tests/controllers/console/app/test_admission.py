@@ -1,4 +1,4 @@
-"""Exercise the actual Console account and App gates ahead of the Classic log and preflight handlers."""
+"""Exercise the actual Console account and App gates ahead of the Classic log, preflight and model config handlers."""
 
 from collections.abc import Callable
 from uuid import UUID
@@ -11,10 +11,11 @@ from werkzeug.exceptions import Forbidden, UnprocessableEntity
 from werkzeug.local import LocalProxy
 
 from controllers.common.rbac import locators
-from controllers.console.app import admission, agent, test_credentials
+from controllers.console.app import admission, agent, model_config, test_credentials
 from controllers.console.app.error import AppNotFoundError
+from controllers.console.workspace.error import AccountNotInitializedError
 from enums import DeploymentEdition
-from enums.account import TenantAccountRole
+from enums.account import AccountStatus, TenantAccountRole
 from enums.app import AppMode
 from extensions.ext_application_services import ApplicationServices
 from libs import login
@@ -47,7 +48,7 @@ def member(
     )
     monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
-    for module in (admission, agent, locators, test_credentials):
+    for module in (admission, agent, locators, model_config, test_credentials):
         monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
     return account
 
@@ -131,3 +132,45 @@ def test_legacy_viewer_cannot_preflight_a_draft(app: Flask, member: Account) -> 
     member.role = TenantAccountRole.NORMAL
     with app.test_request_context("/preflight", method="POST"), pytest.raises(Forbidden):
         test_credentials.TestCredentialPreflightApi().post(app_id=str(APP_ID))
+
+
+# spec: workspace-rbac/legacy-workspace-roles-govern-access-when-rbac-is-disabled
+def test_model_config_requires_edit_before_initialization(app: Flask, member: Account) -> None:
+    member.status = AccountStatus.UNINITIALIZED
+    member.role = TenantAccountRole.NORMAL
+    post: Callable[..., object] = model_config.ModelConfigResource().post
+    with app.test_request_context("/model-config", method="POST"), pytest.raises(Forbidden):
+        post(app_id=APP_ID)
+    member.role = TenantAccountRole.EDITOR
+    with app.test_request_context("/model-config", method="POST"), pytest.raises(AccountNotInitializedError):
+        post(app_id=APP_ID)
+
+
+# spec: workspace-rbac/ee-resource-owners-bypass-explicit-rbac-checks-while-other-members-require-permission
+def test_model_config_requires_layout_permission_before_initialization(
+    app: Flask, member: Account, rbac_domain: RBACDomain, config_overrides: Callable[..., None]
+) -> None:
+    member.status = AccountStatus.UNINITIALIZED
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    post: Callable[..., object] = model_config.ModelConfigResource().post
+    with app.test_request_context("/model-config", method="POST"), pytest.raises(Forbidden):
+        post(app_id=APP_ID)
+    assert [call.json for call in rbac_domain.transport.requests] == [
+        {
+            "account_id": CONTEXT.account_id,
+            "tenant_id": CONTEXT.active_workspace_id,
+            "scene": "app_view_layout",
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ]
+
+
+@pytest.mark.usefixtures("member")
+def test_model_config_rejects_workflow_before_payload_validation(app: Flask, sqlite_session: Session) -> None:
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    post: Callable[..., object] = model_config.ModelConfigResource().post
+    with app.test_request_context("/model-config", method="POST"), pytest.raises(AppNotFoundError):
+        post(app_id=APP_ID)

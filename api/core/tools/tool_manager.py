@@ -2,7 +2,7 @@ import logging
 from collections.abc import Generator, Mapping
 from os import listdir, path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
@@ -12,8 +12,9 @@ from typing_extensions import TypedDict
 from yarl import URL
 
 import contexts
+from adapters.tools.parameters import ToolParameterConfigurationManager
+from adapters.tools.runtime_parameters import convert_tool_parameters
 from configs import dify_config
-from core.agent.entities import AgentToolEntity
 from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.helper.position_helper import is_filtered
@@ -36,8 +37,6 @@ from core.tools.entities.tool_entities import (
     ApiProviderSchemaType,
     EmojiIconDict,
     ToolInvokeFrom,
-    ToolParameter,
-    ToolProviderType,
     emoji_icon_adapter,
 )
 from core.tools.errors import ToolProviderNotFoundError
@@ -46,14 +45,13 @@ from core.tools.mcp_tool.tool import MCPTool
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_label_manager import ToolLabelManager
-from core.tools.utils.configuration import ToolParameterConfigurationManager
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.uuid_utils import is_valid_uuid
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
+from enums.tool import ToolProviderType
 from extensions.ext_database import db
 from graphon.runtime import VariablePool
-from graphon.variables.template_resolution import convert_template
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from runtime_contracts.generation import InvokeFrom
@@ -364,60 +362,6 @@ class ToolManager:
                 raise ToolProviderNotFoundError(f"provider type {provider_type} not found")
 
     @classmethod
-    def get_agent_tool_runtime(
-        cls,
-        tenant_id: str,
-        app_id: str,
-        agent_tool: AgentToolEntity,
-        user_id: str | None = None,
-        invoke_from: InvokeFrom = InvokeFrom.DEBUGGER,
-        variable_pool: "VariablePool | None" = None,
-        allow_file_parameters: bool = False,
-        use_default_for_missing_form_parameters: bool = False,
-        execution_driver: "WorkflowRunDriver | None" = None,
-        knowledge_retrieval: "KnowledgeRetriever | None" = None,
-    ) -> Tool:
-        """
-        get the agent tool runtime
-        """
-        tool_entity = cls.get_tool_runtime(
-            provider_type=agent_tool.provider_type,
-            provider_id=agent_tool.provider_id,
-            tool_name=agent_tool.tool_name,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            invoke_from=invoke_from,
-            tool_invoke_from=ToolInvokeFrom.AGENT,
-            credential_id=agent_tool.credential_id,
-            execution_driver=execution_driver,
-            knowledge_retrieval=knowledge_retrieval,
-        )
-        runtime_parameters: dict[str, Any] = {}
-        parameters = tool_entity.get_merged_runtime_parameters()
-        runtime_parameters = cls._convert_tool_parameters_type(
-            parameters,
-            variable_pool,
-            agent_tool.tool_parameters,
-            typ="agent",
-            allow_file_parameters=allow_file_parameters,
-            use_default_for_missing_form_parameters=use_default_for_missing_form_parameters,
-        )
-        # decrypt runtime parameters
-        encryption_manager = ToolParameterConfigurationManager(
-            tenant_id=tenant_id,
-            tool_runtime=tool_entity,
-            provider_name=agent_tool.provider_id,
-            provider_type=agent_tool.provider_type,
-            identity_id=f"AGENT.{app_id}",
-        )
-        runtime_parameters = encryption_manager.decrypt_tool_parameters(runtime_parameters)
-        if tool_entity.runtime is None or tool_entity.runtime.runtime_parameters is None:
-            raise ValueError("runtime not found or runtime parameters not found")
-
-        tool_entity.runtime.runtime_parameters.update(runtime_parameters)
-        return tool_entity
-
-    @classmethod
     def get_workflow_tool_runtime(
         cls,
         tenant_id: str,
@@ -467,7 +411,7 @@ class ToolManager:
                 )
 
         parameters = tool_runtime.get_merged_runtime_parameters()
-        runtime_parameters = cls._convert_tool_parameters_type(
+        runtime_parameters = convert_tool_parameters(
             parameters, variable_pool, workflow_tool.tool_configurations, typ="workflow"
         )
         # decrypt runtime parameters
@@ -1035,120 +979,6 @@ class ToolManager:
                 raise ValueError(f"provider type {provider_type} not found")
             case _:
                 raise ValueError(f"provider type {provider_type} not found")
-
-    @classmethod
-    def _convert_tool_parameters_type(
-        cls,
-        parameters: list[ToolParameter],
-        variable_pool: "VariablePool | None",
-        tool_configurations: Mapping[str, Any],
-        typ: Literal["agent", "workflow", "tool"] = "workflow",
-        allow_file_parameters: bool = False,
-        use_default_for_missing_form_parameters: bool = False,
-    ) -> dict[str, Any]:
-        """
-        Convert tool parameters type
-        """
-        from graphon.nodes.tool.entities import ToolNodeData
-        from graphon.nodes.tool.exc import ToolParameterError
-
-        runtime_parameters: dict[str, Any] = {}
-        for parameter in parameters:
-            if (
-                parameter.type
-                in {
-                    ToolParameter.ToolParameterType.SYSTEM_FILES,
-                    ToolParameter.ToolParameterType.FILE,
-                    ToolParameter.ToolParameterType.FILES,
-                }
-                and parameter.required
-                and typ == "agent"
-                and not allow_file_parameters
-            ):
-                raise ValueError(f"file type parameter {parameter.name} not supported in agent")
-            # save tool parameter to tool entity memory
-            if parameter.form == ToolParameter.ToolParameterForm.FORM:
-                if variable_pool:
-                    config = tool_configurations.get(parameter.name, {})
-
-                    selector_value = cls._extract_runtime_selector_value(parameter, config)
-                    if selector_value is not None:
-                        # Selector parameters carry structured dictionaries, not scalar ToolInput values.
-                        runtime_parameters[parameter.name] = selector_value
-                        continue
-
-                    if not (config and isinstance(config, dict) and config.get("value") is not None):
-                        continue
-                    tool_input = ToolNodeData.ToolInput.model_validate(tool_configurations.get(parameter.name, {}))
-                    if tool_input.type == "variable":
-                        variable_selector = tool_input.value
-                        if not isinstance(variable_selector, list) or not all(
-                            isinstance(selector_part, str) for selector_part in variable_selector
-                        ):
-                            raise ToolParameterError("Variable tool input must be a variable selector")
-                        variable = variable_pool.get(variable_selector)
-                        if variable is None:
-                            raise ToolParameterError(f"Variable {tool_input.value} does not exist")
-                        parameter_value = variable.value
-                    elif tool_input.type == "constant":
-                        parameter_value = tool_input.value
-                    elif tool_input.type == "mixed":
-                        segment_group = convert_template(variable_pool, str(tool_input.value))
-                        parameter_value = segment_group.text
-                    else:
-                        raise ToolParameterError(f"Unknown tool input type '{tool_input.type}'")
-                    runtime_parameters[parameter.name] = parameter_value
-
-                else:
-                    parameter_value = tool_configurations.get(parameter.name)
-                    if use_default_for_missing_form_parameters and parameter_value is None:
-                        if parameter.default is not None:
-                            parameter_value = parameter.default
-                        elif (
-                            parameter.required
-                            and parameter.type == ToolParameter.ToolParameterType.SELECT
-                            and parameter.options
-                        ):
-                            parameter_value = parameter.options[0].value
-                        else:
-                            continue
-                    value = parameter.init_frontend_parameter(parameter_value)
-                    runtime_parameters[parameter.name] = value
-        return runtime_parameters
-
-    @classmethod
-    def _extract_runtime_selector_value(cls, parameter: ToolParameter, config: Any) -> dict[str, Any] | None:
-        if parameter.type not in {
-            ToolParameter.ToolParameterType.MODEL_SELECTOR,
-            ToolParameter.ToolParameterType.APP_SELECTOR,
-        }:
-            return None
-        if not isinstance(config, dict):
-            return None
-
-        input_value = config.get("value")
-        if isinstance(input_value, dict) and cls._is_selector_value(parameter, input_value):
-            return cast("dict[str, Any]", parameter.init_frontend_parameter(input_value))
-
-        if cls._is_selector_value(parameter, config):
-            selector_value = dict(config)
-            selector_value.pop("type", None)
-            selector_value.pop("value", None)
-            return cast("dict[str, Any]", parameter.init_frontend_parameter(selector_value))
-
-        return None
-
-    @classmethod
-    def _is_selector_value(cls, parameter: ToolParameter, value: Mapping[str, Any]) -> bool:
-        if parameter.type == ToolParameter.ToolParameterType.MODEL_SELECTOR:
-            return (
-                isinstance(value.get("provider"), str)
-                and isinstance(value.get("model"), str)
-                and isinstance(value.get("model_type"), str)
-            )
-        if parameter.type == ToolParameter.ToolParameterType.APP_SELECTOR:
-            return isinstance(value.get("app_id"), str)
-        return False
 
 
 ToolManager.load_hardcoded_providers_cache()

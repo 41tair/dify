@@ -13,8 +13,8 @@ from core.tools.entities.tool_entities import (
     ToolIdentity,
     ToolInvokeMessage,
     ToolParameter,
-    ToolProviderType,
 )
+from enums.tool import ToolProviderType
 
 
 class _RuntimeParameterEntity(ToolEntity):

@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from adapters.app.features.file_upload import FileUploadConfigManager
 from adapters.files.access import DatabaseFileAccessController
-from core.agent.entities import AgentEntity, AgentToolEntity
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
+from adapters.tools import agent_runtime
+from core.agent.entities import AgentEntity
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.base_app_runner import AppRunner
@@ -52,6 +53,7 @@ from models.model import (
     MessageFile,
     load_annotation_reply_config,
 )
+from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom, UserFrom
 
 if TYPE_CHECKING:
@@ -155,7 +157,7 @@ class BaseAgentRunner(AppRunner):
         """
         convert tool to prompt message tool
         """
-        tool_entity = ToolManager.get_agent_tool_runtime(
+        tool_entity = agent_runtime.get_agent_tool_runtime(
             execution_driver=self._execution_driver,
             tenant_id=self.tenant_id,
             app_id=self.app_config.app_id,

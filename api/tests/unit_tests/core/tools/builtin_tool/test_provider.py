@@ -20,9 +20,9 @@ from core.tools.entities.tool_entities import (
     ToolLabelEnum,
     ToolProviderEntity,
     ToolProviderIdentity,
-    ToolProviderType,
 )
 from core.tools.errors import ToolProviderNotFoundError
+from enums.tool import ToolProviderType
 from runtime_contracts.generation import InvokeFrom
 
 

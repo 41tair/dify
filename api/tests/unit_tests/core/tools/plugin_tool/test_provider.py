@@ -12,11 +12,11 @@ from core.tools.entities.tool_entities import (
     ToolIdentity,
     ToolProviderEntityWithPlugin,
     ToolProviderIdentity,
-    ToolProviderType,
 )
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
+from enums.tool import ToolProviderType
 
 
 def _build_controller() -> PluginToolProviderController:

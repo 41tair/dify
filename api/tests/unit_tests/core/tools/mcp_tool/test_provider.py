@@ -9,9 +9,9 @@ import pytest
 from sqlalchemy.orm import Session
 
 from core.entities.mcp_provider import MCPProviderEntity
-from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.mcp_tool.provider import MCPToolProviderController
 from core.tools.mcp_tool.tool import MCPTool
+from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
 
 

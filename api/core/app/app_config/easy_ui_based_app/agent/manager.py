@@ -1,8 +1,9 @@
 from typing import Any, cast
 
-from core.agent.entities import AgentEntity, AgentPromptEntity, AgentToolEntity
+from core.agent.entities import AgentEntity, AgentPromptEntity
 from core.agent.prompt.template import REACT_PROMPT_TEMPLATES
 from models.model import AppModelConfigDict
+from runtime_contracts.agent_tool import AgentToolEntity
 
 
 class AgentConfigManager:

@@ -15,11 +15,11 @@ from core.tools.entities.tool_entities import (
     ToolIdentity,
     ToolInvokeMessage,
     ToolParameter,
-    ToolProviderType,
 )
 from core.tools.utils.dataset_retriever.dataset_retriever_base_tool import DatasetRetrieverBaseTool
 from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool as DatasetQueryTool
 from enums.creator import CreatorUserRole
+from enums.tool import ToolProviderType
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 

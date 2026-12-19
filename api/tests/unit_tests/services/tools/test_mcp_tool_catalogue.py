@@ -471,8 +471,8 @@ def native_inventory(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_native_identity_collision_keeps_selected_mcp_binding_and_provider(native_inventory: Engine) -> None:
-    from core.tools.entities.tool_entities import ToolProviderType
     from core.tools.mcp_tool.tool import MCPTool
+    from enums.tool import ToolProviderType
     from services.dify_builder.agent.build import _installed_tool_refs, bind_resources
     from services.workflow_generation.runner import WorkflowGenerator, _find_planned_tool_entry
 
@@ -538,8 +538,8 @@ def test_colliding_untyped_lookup_refuses_and_routed_catalogue_retains_native_ty
 
 
 def test_valid_mcp_sibling_reaches_native_resolver_with_boolean_property_schema(native_inventory: Engine) -> None:
-    from core.tools.entities.tool_entities import ToolProviderType
     from core.tools.mcp_tool.tool import MCPTool
+    from enums.tool import ToolProviderType
     from services.dify_builder.agent.build import bind_resources
 
     add_provider(

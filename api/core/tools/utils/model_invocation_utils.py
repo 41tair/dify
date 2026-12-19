@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.credit_usage import CreditUsageCreatedBy
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelManager
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType

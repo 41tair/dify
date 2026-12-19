@@ -14,8 +14,8 @@ from core.tools.entities.tool_entities import (
     ToolParameter,
     ToolProviderEntity,
     ToolProviderIdentity,
-    ToolProviderType,
 )
+from enums.tool import ToolProviderType
 from models.tools import ApiToolProvider, WorkflowToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool

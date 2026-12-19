@@ -23,7 +23,7 @@ from core.tools.entities.api_entities import (
     ToolProviderApiEntity,
 )
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from services.tools.builtin_contracts import CredentialWriteError, ToolProviderCredentialApiEntity
 from tests.helpers.unit.model_factories import make_account, make_tenant

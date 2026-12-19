@@ -12,10 +12,10 @@ from contextlib import contextmanager
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.entities import AgentToolEntity
+from adapters.tools import agent_runtime
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
+from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage
 from core.tools.errors import (
     ToolInvokeError,
     ToolNotFoundError,
@@ -25,8 +25,9 @@ from core.tools.errors import (
     ToolProviderNotFoundError,
 )
 from core.tools.tool_engine import ToolEngine
-from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
+from enums.tool import ToolProviderType
+from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.credentials.refresh import CredentialRefreshUnavailableError
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
@@ -86,7 +87,7 @@ class AgentToolRuntimeGateway:
                 invoke_from=InvokeFrom.value_of(request.caller.invoke_from),
                 trace_session_id=request.caller.trace_session_id,
             )
-            tool_runtime = ToolManager.get_agent_tool_runtime(
+            tool_runtime = agent_runtime.get_agent_tool_runtime(
                 execution_driver=WorkflowRunAgg.run,
                 tenant_id=request.caller.tenant_id,
                 app_id=request.caller.app_id,

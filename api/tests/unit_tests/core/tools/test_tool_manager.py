@@ -31,14 +31,13 @@ from core.tools.entities.tool_entities import (
     ToolProviderEntity,
     ToolProviderEntityWithPlugin,
     ToolProviderIdentity,
-    ToolProviderType,
 )
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from graphon.runtime import VariablePool
+from enums.tool import ToolProviderType
 from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
 from runtime_contracts.generation import InvokeFrom
@@ -775,55 +774,6 @@ def test_get_tool_runtime_app_not_implemented():
         )
 
 
-def test_get_agent_runtime_apply_runtime_parameters():
-    parameter = ToolParameter.get_simple_instance(
-        name="query",
-        llm_description="query",
-        typ=ToolParameter.ToolParameterType.STRING,
-        required=False,
-    )
-    parameter.form = ToolParameter.ToolParameterForm.FORM
-
-    tool_runtime = SimpleNamespace(runtime=ToolRuntime(tenant_id="tenant-1", runtime_parameters={}))
-    tool_runtime.get_merged_runtime_parameters = Mock(return_value=[parameter])
-
-    with patch.object(ToolManager, "get_tool_runtime", return_value=tool_runtime) as mock_get_tool_runtime:
-        with patch.object(ToolManager, "_convert_tool_parameters_type", return_value={"query": "hello"}):
-            manager = Mock()
-            manager.decrypt_tool_parameters.return_value = {"query": "decrypted"}
-            with patch("core.tools.tool_manager.ToolParameterConfigurationManager", return_value=manager):
-                agent_tool = SimpleNamespace(
-                    provider_type=ToolProviderType.API,
-                    provider_id="api-1",
-                    tool_name="search",
-                    tool_parameters={"query": "hello"},
-                    credential_id=None,
-                )
-                result = ToolManager.get_agent_tool_runtime(
-                    tenant_id="tenant-1",
-                    app_id="app-1",
-                    agent_tool=agent_tool,
-                    user_id="user-1",
-                    invoke_from=InvokeFrom.DEBUGGER,
-                    variable_pool=None,
-                )
-
-    assert result is tool_runtime
-    assert tool_runtime.runtime.runtime_parameters["query"] == "decrypted"
-    mock_get_tool_runtime.assert_called_once_with(
-        provider_type=ToolProviderType.API,
-        provider_id="api-1",
-        tool_name="search",
-        tenant_id="tenant-1",
-        user_id="user-1",
-        invoke_from=InvokeFrom.DEBUGGER,
-        tool_invoke_from=ToolInvokeFrom.AGENT,
-        credential_id=None,
-        execution_driver=None,
-        knowledge_retrieval=None,
-    )
-
-
 def test_get_workflow_runtime_apply_runtime_parameters():
     parameter = ToolParameter.get_simple_instance(
         name="query",
@@ -844,7 +794,7 @@ def test_get_workflow_runtime_apply_runtime_parameters():
     tool_runtime2.get_merged_runtime_parameters = Mock(return_value=[parameter])
     knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
     with patch.object(ToolManager, "get_tool_runtime", return_value=tool_runtime2) as mock_get_tool_runtime:
-        with patch.object(ToolManager, "_convert_tool_parameters_type", return_value={"query": "workflow"}):
+        with patch("core.tools.tool_manager.convert_tool_parameters", return_value={"query": "workflow"}):
             manager = Mock()
             manager.decrypt_tool_parameters.return_value = {"query": "workflow-dec"}
             with patch("core.tools.tool_manager.ToolParameterConfigurationManager", return_value=manager):
@@ -873,26 +823,6 @@ def test_get_workflow_runtime_apply_runtime_parameters():
         execution_driver=None,
         knowledge_retrieval=knowledge_retrieval,
     )
-
-
-def test_get_agent_runtime_raises_when_runtime_missing():
-    tool_runtime = SimpleNamespace(runtime=None, get_merged_runtime_parameters=lambda: [])
-    agent_tool = SimpleNamespace(
-        provider_type=ToolProviderType.API,
-        provider_id="api-1",
-        tool_name="search",
-        tool_parameters={},
-        credential_id=None,
-    )
-    with patch.object(ToolManager, "get_tool_runtime", return_value=tool_runtime):
-        with patch.object(ToolManager, "_convert_tool_parameters_type", return_value={}):
-            with patch("core.tools.tool_manager.ToolParameterConfigurationManager", return_value=Mock()):
-                with pytest.raises(ValueError, match="runtime not found"):
-                    ToolManager.get_agent_tool_runtime(
-                        tenant_id="tenant-1",
-                        app_id="app-1",
-                        agent_tool=agent_tool,
-                    )
 
 
 def test_list_hardcoded_providers_cache_hit():
@@ -1318,151 +1248,3 @@ def test_get_tool_icon_plugin_error_returns_default():
 def test_get_tool_icon_invalid_provider_type_raises():
     with pytest.raises(ValueError, match="provider type"):
         ToolManager.get_tool_icon("tenant-1", "invalid", "x")  # type: ignore[arg-type]
-
-
-def test_convert_tool_parameters_type_agent_and_workflow_branches():
-    file_param = ToolParameter.get_simple_instance(
-        name="file",
-        llm_description="file",
-        typ=ToolParameter.ToolParameterType.FILE,
-        required=True,
-    )
-    file_param.form = ToolParameter.ToolParameterForm.FORM
-
-    with pytest.raises(ValueError, match="file type parameter file not supported in agent"):
-        ToolManager._convert_tool_parameters_type(
-            parameters=[file_param],
-            variable_pool=None,
-            tool_configurations={"file": "x"},
-            typ="agent",
-        )
-
-    text_param = ToolParameter.get_simple_instance(
-        name="text",
-        llm_description="text",
-        typ=ToolParameter.ToolParameterType.STRING,
-        required=False,
-    )
-    text_param.form = ToolParameter.ToolParameterForm.FORM
-    plain = ToolManager._convert_tool_parameters_type(
-        parameters=[text_param],
-        variable_pool=None,
-        tool_configurations={"text": "hello"},
-        typ="workflow",
-    )
-    assert plain == {"text": "hello"}
-
-    variable_pool = VariablePool()
-    variable_pool.add(["sys", "query"], "from-variable")
-
-    with patch("core.tools.tool_manager.convert_template", return_value=SimpleNamespace(text="from-template")):
-        mixed = ToolManager._convert_tool_parameters_type(
-            parameters=[text_param],
-            variable_pool=variable_pool,
-            tool_configurations={"text": {"type": "mixed", "value": "Hello {{name}}"}},
-            typ="workflow",
-        )
-    assert mixed == {"text": "from-template"}
-
-    variable = ToolManager._convert_tool_parameters_type(
-        parameters=[text_param],
-        variable_pool=variable_pool,
-        tool_configurations={"text": {"type": "variable", "value": ["sys", "query"]}},
-        typ="workflow",
-    )
-    assert variable == {"text": "from-variable"}
-
-
-def test_convert_tool_parameters_type_constant_branch():
-    text_param = ToolParameter.get_simple_instance(
-        name="text",
-        llm_description="text",
-        typ=ToolParameter.ToolParameterType.STRING,
-        required=False,
-    )
-    text_param.form = ToolParameter.ToolParameterForm.FORM
-    variable_pool = VariablePool()
-
-    constant = ToolManager._convert_tool_parameters_type(
-        parameters=[text_param],
-        variable_pool=variable_pool,
-        tool_configurations={"text": {"type": "constant", "value": "fixed"}},
-        typ="workflow",
-    )
-
-    assert constant == {"text": "fixed"}
-
-
-def test_convert_tool_parameters_type_model_selector_from_legacy_top_level_config():
-    model_param = ToolParameter.get_simple_instance(
-        name="vision_llm_model",
-        llm_description="vision model",
-        typ=ToolParameter.ToolParameterType.MODEL_SELECTOR,
-        required=True,
-    )
-    model_param.form = ToolParameter.ToolParameterForm.FORM
-    variable_pool = VariablePool()
-
-    runtime_parameters = ToolManager._convert_tool_parameters_type(
-        parameters=[model_param],
-        variable_pool=variable_pool,
-        tool_configurations={
-            "vision_llm_model": {
-                "type": "constant",
-                "value": "",
-                "provider": "langgenius/tongyi/tongyi",
-                "model": "qwen3-vl-plus",
-                "model_type": "llm",
-                "mode": "chat",
-            }
-        },
-        typ="workflow",
-    )
-
-    assert runtime_parameters == {
-        "vision_llm_model": {
-            "provider": "langgenius/tongyi/tongyi",
-            "model": "qwen3-vl-plus",
-            "model_type": "llm",
-            "mode": "chat",
-        }
-    }
-
-
-def test_convert_tool_parameters_type_model_selector_from_constant_value_config():
-    model_param = ToolParameter.get_simple_instance(
-        name="tts_model",
-        llm_description="tts model",
-        typ=ToolParameter.ToolParameterType.MODEL_SELECTOR,
-        required=True,
-    )
-    model_param.form = ToolParameter.ToolParameterForm.FORM
-    variable_pool = VariablePool()
-
-    runtime_parameters = ToolManager._convert_tool_parameters_type(
-        parameters=[model_param],
-        variable_pool=variable_pool,
-        tool_configurations={
-            "tts_model": {
-                "type": "constant",
-                "value": {
-                    "provider": "langgenius/tongyi/tongyi",
-                    "model": "qwen3-tts-flash",
-                    "model_type": "tts",
-                    "language": "Chinese",
-                    "voice": "Cherry",
-                },
-            }
-        },
-        typ="workflow",
-    )
-
-    assert runtime_parameters == {
-        "tts_model": {
-            "provider": "langgenius/tongyi/tongyi",
-            "model": "qwen3-tts-flash",
-            "model_type": "tts",
-            "language": "Chinese",
-            "voice": "Cherry",
-        }
-    }

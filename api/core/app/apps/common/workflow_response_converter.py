@@ -50,7 +50,6 @@ from core.app.entities.task_entities import (
     WorkflowStartStreamResponse,
 )
 from core.plugin.impl.datasource import PluginDatasourceManager
-from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
 from core.workflow.human_input_forms import (
     load_form_dispositions_by_form_id,
@@ -64,6 +63,7 @@ from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, ser
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from core.workflow.system_variables import SystemVariableKey, system_variables_to_mapping
+from enums.tool import ToolProviderType
 from extensions.ext_database import db
 from graphon.entities import WorkflowStartReason
 from graphon.enums import (

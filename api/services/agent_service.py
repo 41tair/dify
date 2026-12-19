@@ -6,8 +6,8 @@ from typing import cast
 
 import contexts
 from core.app.app_config.easy_ui_based_app.agent.manager import AgentConfigManager
-from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
+from enums.tool import ToolProviderType
 from models.model import AppModelConfigDict
 
 

@@ -18,13 +18,9 @@ from core.helper.trace_id_helper import (
 )
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import (
-    ToolEntity,
-    ToolInvokeMessage,
-    ToolParameter,
-    ToolProviderType,
-)
+from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolParameter
 from core.tools.errors import ToolInvokeError
+from enums.tool import ToolProviderType
 from factories.file_factory import build_from_mapping
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod

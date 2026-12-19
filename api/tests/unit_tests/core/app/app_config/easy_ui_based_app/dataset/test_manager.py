@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from core.app.app_config.easy_ui_based_app.dataset.manager import DatasetConfigManager
 from core.app.app_config.entities import MetadataFilteringCondition, ModelConfig
-from core.entities.agent_entities import PlanningStrategy
+from enums.agent import PlanningStrategy
 from models.dataset import Dataset
 from models.model import AppMode, AppModelConfigDict
 

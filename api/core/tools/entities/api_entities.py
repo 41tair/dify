@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 
 

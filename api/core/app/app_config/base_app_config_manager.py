@@ -1,16 +1,16 @@
 from collections.abc import Mapping
 from typing import Any
 
-from core.app.app_config.entities import AppAdditionalFeatures
-from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
-from core.app.app_config.features.more_like_this.manager import MoreLikeThisConfigManager
-from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
-from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
-from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.suggested_questions_after_answer.manager import (
+from adapters.app.features.file_upload import FileUploadConfigManager
+from adapters.app.features.more_like_this import MoreLikeThisConfigManager
+from adapters.app.features.opening_statement import OpeningStatementConfigManager
+from adapters.app.features.retrieval_resource import RetrievalResourceConfigManager
+from adapters.app.features.speech_to_text import SpeechToTextConfigManager
+from adapters.app.features.suggested_questions_after_answer import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
-from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
+from adapters.app.features.text_to_speech import TextToSpeechConfigManager
+from core.app.app_config.entities import AppAdditionalFeatures
 from models.model import AppMode
 
 

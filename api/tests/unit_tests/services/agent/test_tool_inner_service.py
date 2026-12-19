@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
+from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage
 from core.tools.errors import (
     ToolInvokeError,
     ToolParameterValidationError,
     ToolProviderCredentialValidationError,
     ToolProviderNotFoundError,
 )
+from enums.tool import ToolProviderType
 from extensions.application_services.agent import build_agent_tool_inner_service
 from graphon.file import File, FileTransferMethod, FileType
 from models import ToolFile
@@ -112,7 +113,7 @@ def _messages() -> Generator[ToolInvokeMessage]:
 def _invoke_observation(session: Session, messages: list[ToolInvokeMessage]) -> str:
     """Exercise the public service with the resolved tool's transformed messages."""
     with (
-        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=_FakeTool()),
+        patch("services.agent.tool_runtime_gateway.agent_runtime.get_agent_tool_runtime", return_value=_FakeTool()),
         patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", return_value=iter(messages)),
         patch(
             "services.agent.tool_runtime_gateway.ToolFileMessageTransformer.transform_tool_invoke_messages",
@@ -201,7 +202,7 @@ def test_media_tool_observations_read_tool_files_committed_in_separate_transacti
             yield blob_message
 
         with (
-            patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=_FakeTool()),
+            patch("services.agent.tool_runtime_gateway.agent_runtime.get_agent_tool_runtime", return_value=_FakeTool()),
             patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=execute_tool),
         ):
             response = service.invoke(_request())
@@ -348,7 +349,7 @@ def test_invoke_uses_agent_tool_runtime_and_returns_observation(
 
     with (
         patch(
-            "services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime",
+            "services.agent.tool_runtime_gateway.agent_runtime.get_agent_tool_runtime",
             return_value=fake_tool,
         ) as mock_get_runtime,
         patch("services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=execute_tool) as mock_invoke,
@@ -412,7 +413,7 @@ def test_invoke_maps_tool_runtime_app_not_found_value_error_to_specific_error_co
         raise ValueError("app not found")
 
     with (
-        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
+        patch("services.agent.tool_runtime_gateway.agent_runtime.get_agent_tool_runtime", return_value=fake_tool),
         patch(
             "services.agent.tool_runtime_gateway.ToolEngine.generic_invoke", side_effect=fail_after_intermediate_commit
         ),
@@ -430,7 +431,7 @@ def test_invoke_maps_tool_invoke_error_without_private_tool_engine_helper(sqlite
     _persist_app(sqlite_session)
 
     with (
-        patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", return_value=fake_tool),
+        patch("services.agent.tool_runtime_gateway.agent_runtime.get_agent_tool_runtime", return_value=fake_tool),
         patch(
             "services.agent.tool_runtime_gateway.ToolEngine.generic_invoke",
             side_effect=ToolInvokeError("workflow crashed"),
@@ -457,7 +458,7 @@ def test_invoke_maps_runtime_lookup_errors_to_domain_errors(
 ) -> None:
     _persist_app(sqlite_session)
 
-    with patch("services.agent.tool_runtime_gateway.ToolManager.get_agent_tool_runtime", side_effect=error):
+    with patch("services.agent.tool_runtime_gateway.agent_runtime.get_agent_tool_runtime", side_effect=error):
         with pytest.raises(expected_error) as exc_info:
             _service(sqlite_session).invoke(_request())
 

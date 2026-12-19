@@ -24,10 +24,11 @@ from core.mcp.types import (
 )
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from core.tools.mcp_tool.tool import MCPTool
 from enums import DeploymentEdition
+from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from runtime_contracts.generation import InvokeFrom
 from services.tools.tools_transform_service import ToolTransformService

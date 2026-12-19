@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from core.tools.custom_tool.provider import ApiToolProviderController
 from core.tools.custom_tool.tool import ApiTool
 from core.tools.entities.tool_bundle import ApiToolBundle
-from core.tools.entities.tool_entities import ApiProviderAuthType, ApiProviderSchemaType, ToolProviderType
+from core.tools.entities.tool_entities import ApiProviderAuthType, ApiProviderSchemaType
+from enums.tool import ToolProviderType
 from models.tools import ApiToolProvider
 
 

@@ -47,12 +47,12 @@ from core.app.apps.agent_app.runtime_request_builder import (
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.llm.model_access import ModelRuntimeProfile
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
 from core.workflow.nodes.agent_v2.dify_tools_builder import (
     WorkflowAgentDifyToolLayersBuilder,
     WorkflowAgentDifyToolsBuilder,
     WorkflowAgentToolLayers,
 )
+from enums.tool import ToolProviderType
 from extensions.tracing import bind_tracing
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent

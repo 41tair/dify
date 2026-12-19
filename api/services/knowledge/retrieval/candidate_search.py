@@ -18,8 +18,8 @@ from core.rag.datasource.retrieval_service import DefaultRetrievalModelDict
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.constant.query_type import QueryType
 from core.rag.models.document import Document
-from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from enums.knowledge import RerankMode
 from extensions.otel import propagate_context, trace_span
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessageTool

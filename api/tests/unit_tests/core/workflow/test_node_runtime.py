@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.tools.parameters import ToolParameterConfigurationManager
 from context.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import DifyCredentialsProvider, DifyModelFactory
@@ -34,11 +35,9 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
 from core.tools.entities.common_entities import I18nObject as CoreI18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
-from core.tools.entities.tool_entities import ToolProviderType as CoreToolProviderType
 from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
-from core.tools.utils.configuration import ToolParameterConfigurationManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from core.workflow import node_runtime
 from core.workflow.human_input_adapter import (
@@ -67,6 +66,7 @@ from core.workflow.node_runtime import (
 )
 from core.workflow.nodes.human_input.entities import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from core.workflow.system_variables import build_system_variables
+from enums.tool import ToolProviderType as CoreToolProviderType
 from extensions.ext_database import db
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType

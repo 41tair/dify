@@ -23,3 +23,8 @@ class KnowledgeProviderFailure(StrEnum):
     UNINITIALIZED = "uninitialized"
     QUOTA = "quota"
     UNSUPPORTED = "unsupported"
+
+
+class RerankMode(StrEnum):
+    RERANKING_MODEL = "reranking_model"
+    WEIGHTED_SCORE = "weighted_score"

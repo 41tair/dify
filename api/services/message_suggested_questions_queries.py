@@ -11,7 +11,7 @@ from types import MappingProxyType
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.app_config.features.suggested_questions_after_answer.manager import (
+from adapters.app.features.suggested_questions_after_answer import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
 from core.memory.token_buffer_memory import PreparedHistory

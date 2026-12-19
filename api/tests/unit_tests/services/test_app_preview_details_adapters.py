@@ -14,9 +14,8 @@ from sqlalchemy import Connection, Engine, ExecutionContext, delete, event, sele
 from sqlalchemy.orm import Session, SessionTransaction, UOWTransaction, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-import core.agent.tool_configuration as tool_configuration_module
-import core.helper.tool_parameter_cache as cache_module
-from core.agent.entities import AgentToolEntity
+import adapters.tools.agent_parameters as tool_configuration_module
+import adapters.tools.parameter_cache as cache_module
 from core.helper import encrypter
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
@@ -32,6 +31,7 @@ from models.provider_ids import GenericProviderID
 from models.tools import ApiToolProvider
 from models.workflow import Workflow, WorkflowType
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
+from runtime_contracts.agent_tool import AgentToolEntity
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
@@ -622,7 +622,7 @@ def test_agent_tool_masking_returns_a_copy_without_dirtying_or_flushing_models(
             raise RuntimeError("Credential provider unavailable")
         return "secret-value"
 
-    monkeypatch.setattr(tool_configuration_module.ToolManager, "get_agent_tool_runtime", runtime)
+    monkeypatch.setattr(tool_configuration_module.agent_runtime, "get_agent_tool_runtime", runtime)
     monkeypatch.setattr(cache_module, "redis_client", _EmptyCache())
     monkeypatch.setattr(encrypter, "decrypt_token", decrypt)
     original_agent_mode = json.dumps(agent_mode)

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallationSource
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from fields.base import ResponseModel
 from services.entities.model_provider_entities import ProviderEntityResponse
 from services.plugin.catalog_contracts import LatestPluginCache

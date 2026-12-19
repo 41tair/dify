@@ -8,7 +8,7 @@ This test suite covers:
 
 from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 
 
 class TestToolProviderApiEntityWorkflowAppId:
