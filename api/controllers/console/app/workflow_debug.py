@@ -296,7 +296,9 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
     @model_validate(IterationNodeRunPayload)
     @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Run only validated inputs in the admitted draft container."""
+        """
+        Run draft workflow iteration node
+        """
         return _run_container(
             context, app, AppMode.ADVANCED_CHAT, ContainerRun(ContainerKind.ITERATION, node_id, payload.inputs)
         )
@@ -322,7 +324,9 @@ class WorkflowDraftRunIterationNodeApi(Resource):
     @model_validate(IterationNodeRunPayload)
     @test_credential_errors
     def post(self, payload: IterationNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Run only validated inputs in the admitted draft container."""
+        """
+        Run draft workflow iteration node
+        """
         return _run_container(
             context, app, AppMode.WORKFLOW, ContainerRun(ContainerKind.ITERATION, node_id, payload.inputs)
         )
@@ -344,7 +348,9 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
     @model_validate(LoopNodeRunPayload)
     @test_credential_errors
     def post(self, payload: LoopNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Run only validated inputs in the admitted draft container."""
+        """
+        Run draft workflow loop node
+        """
         return _run_container(
             context, app, AppMode.ADVANCED_CHAT, ContainerRun(ContainerKind.LOOP, node_id, payload.inputs)
         )
@@ -370,7 +376,9 @@ class WorkflowDraftRunLoopNodeApi(Resource):
     @model_validate(LoopNodeRunPayload)
     @test_credential_errors
     def post(self, payload: LoopNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Run only validated inputs in the admitted draft container."""
+        """
+        Run draft workflow loop node
+        """
         return _run_container(context, app, AppMode.WORKFLOW, ContainerRun(ContainerKind.LOOP, node_id, payload.inputs))
 
 
@@ -387,7 +395,9 @@ class AdvancedChatDraftHumanInputFormPreviewApi(Resource):
     @rbac_permission_required(_VIEW)
     @model_validate(HumanInputFormPreviewPayload)
     def post(self, args: HumanInputFormPreviewPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Preview the form with upstream inputs from this editor."""
+        """
+        Preview human input form content and placeholders
+        """
         preview = application_services().workflow_debug.form(context, app, node_id, args.inputs)
         return dump_response(HumanInputFormPreviewResponse, preview)
 
@@ -411,7 +421,9 @@ class AdvancedChatDraftHumanInputFormRunApi(Resource):
     def post(
         self, args: HumanInputFormPreviewSubmitPayload, context: RequestContext, app: AppRequestContext, node_id: str
     ):
-        """Validate the selected action before saving the editor's draft outputs."""
+        """
+        Submit human input form preview
+        """
         result = application_services().workflow_debug.form(
             context, app, node_id, args.inputs, FormSubmission(args.action, args.form_inputs)
         )
@@ -431,7 +443,9 @@ class WorkflowDraftHumanInputFormPreviewApi(Resource):
     @rbac_permission_required(_VIEW)
     @model_validate(HumanInputFormPreviewPayload)
     def post(self, args: HumanInputFormPreviewPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Preview the form with upstream inputs from this editor."""
+        """
+        Preview human input form content and placeholders
+        """
         preview = application_services().workflow_debug.form(context, app, node_id, args.inputs)
         return dump_response(HumanInputFormPreviewResponse, preview)
 
@@ -455,7 +469,9 @@ class WorkflowDraftHumanInputFormRunApi(Resource):
     def post(
         self, args: HumanInputFormPreviewSubmitPayload, context: RequestContext, app: AppRequestContext, node_id: str
     ):
-        """Validate the selected action before saving the editor's draft outputs."""
+        """
+        Submit human input form preview
+        """
         result = application_services().workflow_debug.form(
             context, app, node_id, args.inputs, FormSubmission(args.action, args.form_inputs)
         )
@@ -475,7 +491,9 @@ class WorkflowDraftHumanInputDeliveryTestApi(Resource):
     @rbac_permission_required(_TEST)
     @model_validate(HumanInputDeliveryTestPayload)
     def post(self, args: HumanInputDeliveryTestPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Send the selected delivery method using the admitted editor's inputs."""
+        """
+        Test human input delivery
+        """
         application_services().workflow_debug.form(
             context, app, node_id, args.inputs, DeliveryTest(args.delivery_method_id)
         )
@@ -531,7 +549,9 @@ class WorkflowTaskStopApi(Resource):
     @edit_permission_required
     @rbac_permission_required(_TEST)
     def post(self, context: RequestContext, app_id: UUID, task_id: str):
-        """Stop the task only for a visible workflow or chatflow."""
+        """
+        Stop workflow task
+        """
         try:
             application_services().workflow_debug.stop(context, str(app_id), task_id)
         except ConsoleAppNotFoundError as error:
@@ -559,7 +579,9 @@ class DraftWorkflowNodeRunApi(Resource):
     @model_validate(DraftWorkflowNodeRunPayload)
     @test_credential_errors
     def post(self, payload: DraftWorkflowNodeRunPayload, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Execute the admitted node with the validated file mappings and inputs."""
+        """
+        Run draft workflow node
+        """
         execution = application_services().workflow_debug.node(
             context, app, node_id, inputs=payload.inputs, query=payload.query, files=payload.files
         )
@@ -582,7 +604,6 @@ class DraftWorkflowNodeLastRunApi(Resource):
     @rbac_permission_required(_VIEW)
     @console_app_admission(modes=_MODES)
     def get(self, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Read the last execution, distinguishing a missing draft from a missing execution."""
         try:
             execution = application_services().workflow_debug.last_run(app, node_id)
         except DebugRunMissingError as error:
@@ -616,7 +637,9 @@ class DraftWorkflowTriggerRunApi(Resource):
     @console_app_admission(modes=(AppMode.WORKFLOW,))
     @model_validate(DraftWorkflowTriggerRunPayload)
     def post(self, args: DraftWorkflowTriggerRunPayload, context: RequestContext, app: AppRequestContext):
-        """Wait for a matching event or start generation at the first ready trigger."""
+        """
+        Poll for trigger events and execute full workflow when event arrives
+        """
         return _trigger_response(lambda: application_services().workflow_debug.trigger(context, app, args.node_id))
 
 
@@ -643,7 +666,9 @@ class DraftWorkflowTriggerNodeApi(Resource):
     @console_app_admission(modes=(AppMode.WORKFLOW,))
     @edit_permission_required
     def post(self, context: RequestContext, app: AppRequestContext, node_id: str):
-        """Return the trigger node execution or a polling response."""
+        """
+        Poll for trigger events and execute single node when event arrives
+        """
         return _trigger_response(
             lambda: application_services().workflow_debug.trigger_node(context, app, node_id), node_only=True
         )
@@ -671,5 +696,7 @@ class DraftWorkflowTriggerRunAllApi(Resource):
     @console_app_admission(modes=(AppMode.WORKFLOW,))
     @model_validate(DraftWorkflowTriggerRunAllPayload)
     def post(self, args: DraftWorkflowTriggerRunAllPayload, context: RequestContext, app: AppRequestContext):
-        """Wait for a matching event or start generation at the first ready trigger."""
+        """
+        Full workflow debug when the start node is a trigger
+        """
         return _trigger_response(lambda: application_services().workflow_debug.trigger(context, app, args.node_ids))
