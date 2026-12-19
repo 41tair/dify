@@ -1031,7 +1031,7 @@ def test_deleting_credentials_only_removes_balancers_for_the_same_workspace_prov
     }
 
 
-def test_legacy_model_type_is_readable_and_counted_but_not_switchable(sqlite_session: Session) -> None:
+def test_unmigrated_model_type_is_readable_and_deletable_but_not_switchable(sqlite_session: Session) -> None:
     """A legacy sibling keeps the model alive when the canonical credential is removed."""
     credential_id = _model_credential(sqlite_session).id
     # The model's enum binder disallows legacy values on new writes.
@@ -1055,3 +1055,20 @@ def test_legacy_model_type_is_readable_and_counted_but_not_switchable(sqlite_ses
     model = sqlite_session.get(ProviderModel, model_id)
     assert model is not None
     assert model.credential_id is None
+    with _mock_cache_boundaries():
+        settings.delete_custom_model_credential(ModelType.LLM, "gpt-4o", credential_id)
+    sqlite_session.expire_all()
+    assert sqlite_session.get(ProviderModelCredential, credential_id) is None
+    assert sqlite_session.get(ProviderModel, model_id) is None
+
+
+@pytest.mark.parametrize(("model_type", "model"), [(ModelType.LLM, "other-model"), (ModelType.RERANK, "gpt-4o")])
+def test_deletion_requires_the_credential_to_belong_to_the_model(
+    sqlite_session: Session, model_type: ModelType, model: str
+) -> None:
+    credential_id = _model_credential(sqlite_session).id
+    settings = ProviderSettingsRepository(_build_provider_configuration(), get_session_maker())
+    with pytest.raises(ValueError, match="Credential record not found"):
+        settings.delete_custom_model_credential(model_type, model, credential_id)
+    sqlite_session.expire_all()
+    assert sqlite_session.get(ProviderModelCredential, credential_id) is not None

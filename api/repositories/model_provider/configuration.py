@@ -12,7 +12,7 @@ from json import JSONDecodeError
 from typing import Any
 
 from sqlalchemy import Select, String, func, literal, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, load_only, sessionmaker
 from sqlalchemy.sql.elements import BindParameter
 
 from constants import HIDDEN_VALUE
@@ -912,20 +912,15 @@ class ProviderSettingsRepository:
         :return:
         """
         with self._write() as (session, invalidations):
-            stmt = self._model_credentials(model_type, model, include_legacy=True).where(
-                ProviderModelCredential.id == credential_id
+            # Loading the enum column would reject pre-migration model type spellings.
+            stmt = (
+                self._model_credentials(model_type, model, include_legacy=True)
+                .where(ProviderModelCredential.id == credential_id)
+                .options(load_only(ProviderModelCredential.id))
             )
             credential_record = session.execute(stmt).scalar_one_or_none()
-            if not credential_record:
-                fallback_stmt = model_credentials(
-                    self.tenant_id, configured_provider_names(self.provider.provider)
-                ).where(ProviderModelCredential.id == credential_id)
-                credential_record = session.execute(fallback_stmt).scalar_one_or_none()
-                if not credential_record:
-                    raise ValueError("Credential record not found.")
-
-                model = credential_record.model_name
-                model_type = ModelType(credential_record.model_type)
+            if credential_record is None:
+                raise ValueError("Credential record not found.")
 
             load_balancing_configs_changed = self._delete_credential_configs(
                 session, credential_id, CredentialSourceType.CUSTOM_MODEL, invalidations
