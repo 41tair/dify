@@ -30,8 +30,8 @@ class ServiceApiQuery(Protocol):
         credential: ServiceApiCredential | None = None,
     ) -> ServiceApiAppRecord | None: ...
 
-    def get_service_api_owner_id(self, tenant_id: str, *, require_unique: bool) -> str | None:
-        """Read an active owner ID or None. When required, fail on multiple matching identities."""
+    def get_service_api_owner_id(self, tenant_id: str) -> str | None:
+        """Return the unique workspace owner ID, or None for missing or ambiguous ownership."""
         ...
 
 
@@ -120,9 +120,9 @@ class ServiceApiAdmission:
             return app._replace(workflow_graph=None)
         return app
 
-    def require_owner(self, tenant_id: str, *, for_login: bool = False) -> str:
-        """Resolve the active owner of an admitted workspace. Login also requires an unambiguous identity."""
-        owner = self._apps.get_service_api_owner_id(tenant_id, require_unique=for_login)
+    def require_owner(self, tenant_id: str) -> str:
+        """Require a unique owner for login and account attribution or reject the admitted workspace."""
+        owner = self._apps.get_service_api_owner_id(tenant_id)
         if owner is None:
             raise WorkspaceOwnerNotFoundError("Tenant owner account not found or tenant is not active.")
         return owner

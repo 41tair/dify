@@ -45,6 +45,7 @@ from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
 from services.app_tracing_config_service import AppTracingConfigService
+from services.auth.api_key_contracts import ServiceApiCredential
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
@@ -59,7 +60,7 @@ from services.workflow.dsl_import import DslImportService
 @dataclass(frozen=True, slots=True)
 class ServiceApiServices:
     admission: ServiceApiAdmission
-    load_app_identity: Callable[[str | None, str | None], tuple[App, ServiceApiAppRecord]]
+    load_app_identity: Callable[[str | None, str | None, ServiceApiCredential], tuple[App, ServiceApiAppRecord]]
 
 
 def build_service_api_services(

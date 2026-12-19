@@ -5,7 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from sqlalchemy import Connection, Engine, event, select
-from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
@@ -1369,7 +1369,7 @@ def test_test_preflight_graph_uses_saved_draft_and_scopes_both_owners(
 def test_service_api_login_rejects_ambiguous_owners(
     sqlite_session_factory: sessionmaker[Session], service_api_repository: AppDefinitionQueryRepository
 ) -> None:
-    """Multiple owners must never result in an arbitrary login. Attribution retains first-row behavior."""
+    """Ambiguous ownership cannot authorize login or account attribution."""
     tenant = Tenant(name="Workspace")
     owners = [Account(name="Owner", email=f"owner-{index}@example.org") for index in range(2)]
     with sqlite_session_factory.begin() as session:
@@ -1380,6 +1380,4 @@ def test_service_api_login_rejects_ambiguous_owners(
                 for owner in owners
             ]
         )
-    with pytest.raises(MultipleResultsFound):
-        service_api_repository.get_service_api_owner_id(tenant.id, require_unique=True)
-    assert service_api_repository.get_service_api_owner_id(tenant.id) in {owner.id for owner in owners}
+    assert service_api_repository.get_service_api_owner_id(tenant.id) is None

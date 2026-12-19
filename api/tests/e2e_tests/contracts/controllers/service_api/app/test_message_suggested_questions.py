@@ -593,6 +593,12 @@ def test_admission_injects_immutable_scope_and_provisions_request_user(
         @service_api_end_user_admission(fetch_user_arg=FetchUserArg(fetch_from=fetch_from, required=True))
         def get(self, context: ServiceApiEndUserContext) -> dict[str, str]:
             assert isinstance(context, ServiceApiEndUserContext)
+            assert not harness.scoped_sessions
+            assert not db.session().in_transaction()
+            assert harness.admissions
+            assert all(
+                not admission.in_transaction() and not admission.identity_map for admission in harness.admissions
+            )
             harness.assert_closed()
             assert current_user.id == context.end_user_id
             payload = asdict(context)
