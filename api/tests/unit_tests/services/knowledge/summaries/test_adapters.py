@@ -13,9 +13,9 @@ from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.knowledge.summaries.adapters as summary_module
-from core.app.apps.exc import ModerationInvocationError
 from core.model_manager import ModelManager
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
+from domain.app.errors import ModerationInvocationError
 from models.dataset import Dataset, Document, DocumentSegment, DocumentSegmentSummary
 from models.enums import DataSourceType, DocumentCreatedFrom, IndexingStatus, SegmentStatus, SummaryStatus
 from services.knowledge.documents.adapters import SQLAlchemyDocumentOperations

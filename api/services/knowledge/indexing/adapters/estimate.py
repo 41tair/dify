@@ -8,7 +8,6 @@ from typing import cast
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.app.apps.exc import ModerationInvocationError
 from core.credit_usage import CreditUsageCreatedBy
 from core.entities.knowledge_entities import IndexingEstimate, PreviewDetail, QAPreviewDetail
 from core.model_context import with_credit_usage_created_by
@@ -16,6 +15,7 @@ from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.index_processor import IndexProcessorFactory
 from core.rag.index_processor.index_processor_base import SummaryIndexSettingDict
+from domain.app.errors import ModerationInvocationError
 from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from enums import DeploymentEdition
 from extensions.ext_storage import storage

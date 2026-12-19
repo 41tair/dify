@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from core.app.apps.exc import ModerationInvocationError
+from domain.app.errors import ModerationInvocationError
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessageTool
 from services.knowledge.retrieval.multi_dataset_function_call_router import FunctionCallMultiDatasetRouter

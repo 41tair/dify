@@ -5,7 +5,7 @@ errors so legacy task handling and HTTP/SSE transports preserve the same public
 classification without importing concrete moderation gateways.
 """
 
-from core.app.apps.exc import ModerationInvocationError
+from domain.app.errors import ModerationInvocationError
 from services.moderation_service import ModerationError, ModerationRejectedError
 
 

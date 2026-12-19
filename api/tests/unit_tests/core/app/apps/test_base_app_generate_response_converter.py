@@ -4,7 +4,7 @@ from collections.abc import Generator
 from typing import ClassVar
 
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
-from core.app.apps.exc import AppGenerateError
+from domain.app.errors import AppGenerateError
 from graphon.enums import WorkflowExecutionStatus
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.generation_events import (

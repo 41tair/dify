@@ -7,42 +7,14 @@ from dify_agent.protocol import RunFailureType
 from pydantic import JsonValue
 
 from clients.agent_backend.errors import AgentBackendError, AgentBackendRunFailedError
-from core.app.apps.exc import ModerationInvocationError
+from domain.app.errors import ModerationInvocationError
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
-from libs.exception import BaseHTTPException
 from runtime_contracts.generation import InvokeFrom
 from runtime_contracts.generation_events import AppBlockingResponse, AppStreamResponse
+from runtime_contracts.moderation import moderation_error_response
 
 logger = logging.getLogger(__name__)
-
-
-class ModerationRejectedHTTPError(BaseHTTPException):
-    """Represent an unhandled rejection on a transport, never an app's successful preset reply."""
-
-    error_code = "moderation_rejected"
-    code = 400
-    description = "The content was rejected by moderation."
-
-
-class ModerationUnavailableHTTPError(BaseHTTPException):
-    """Expose a safe retryable transport error without provider diagnostics."""
-
-    error_code = "moderation_unavailable"
-    code = 503
-    description = "This message can’t be processed right now. Please try again later."
-
-
-def moderation_http_exception(
-    error: ModerationInvocationError,
-) -> ModerationRejectedHTTPError | ModerationUnavailableHTTPError:
-    """Convert a classified invocation failure only after app replacement handling; share HTTP/SSE semantics."""
-    error_type = (
-        ModerationUnavailableHTTPError
-        if error.error_code == ModerationUnavailableHTTPError.error_code
-        else ModerationRejectedHTTPError
-    )
-    return error_type(description=str(error))
 
 
 class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
@@ -160,12 +132,8 @@ class AppGenerateResponseConverter[TBlockingResponse: AppBlockingResponse](ABC):
             }
 
         if isinstance(e, ModerationInvocationError):
-            http_error = moderation_http_exception(e)
-            return {
-                "code": http_error.error_code,
-                "status": http_error.code,
-                "message": http_error.description,
-            }
+            body, _ = moderation_error_response(e)
+            return body
 
         error_responses: dict[type[Exception], dict[str, JsonValue]] = {
             ValueError: {"code": "invalid_param", "status": 400},

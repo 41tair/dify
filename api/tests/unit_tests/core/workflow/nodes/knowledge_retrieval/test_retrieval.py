@@ -10,8 +10,8 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode, get_current_span
 
-from core.app.apps.exc import ModerationInvocationError
 from core.rag.models.document import Document
+from domain.app.errors import ModerationInvocationError
 from graphon.nodes.llm.entities import ModelConfig
 from libs.datetime_utils import Timing
 from services.knowledge.admission.application import DatasetAdmissionLimits

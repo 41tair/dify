@@ -17,7 +17,6 @@ from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.common.graph_runtime_state_support import GraphRuntimeStateSupport
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
-from core.app.apps.exc import AppGenerateError
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, get_credit_usage_app_type
 from core.app.entities.queue_entities import (
     MessageQueueMessage,
@@ -57,6 +56,7 @@ from core.base.tts import AppGeneratorTTSPublisher
 from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
+from domain.app.errors import AppGenerateError
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FileTransferMethod

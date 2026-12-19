@@ -11,13 +11,13 @@ from flask import Flask, g
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
 from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.index_processor.processor.qa_index_processor import QAIndexProcessor
 from core.rag.models.document import AttachmentDocument, Document
+from domain.app.errors import ModerationInvocationError
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.helper import generate_text_hash
 from models.dataset import Dataset, DocumentSegment

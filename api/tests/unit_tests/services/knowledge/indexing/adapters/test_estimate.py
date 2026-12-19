@@ -7,10 +7,10 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import IndexingEstimate
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from core.rag.models.document import ChildDocument, Document
+from domain.app.errors import ModerationInvocationError
 from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.message_entities import UserPromptMessage

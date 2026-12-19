@@ -8,7 +8,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 from werkzeug.serving import make_server
 
-from core.app.apps.exc import AppGenerateError
+from domain.app.errors import AppGenerateError
 from extensions.application_services.moderation import build_llm_moderation_guard, build_moderation_service
 from extensions.ext_code_based_extension import code_based_extension
 from graphon.file import File, FileTransferMethod, FileType

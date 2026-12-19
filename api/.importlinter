@@ -108,7 +108,11 @@ type = forbidden
 source_modules =
     services.moderation_service
     services.hosted_moderation_service
+    services.moderation_invocation_errors
+    domain.app.errors
 forbidden_modules =
+    runtime_contracts.moderation
+    libs.exception
     celery
     configs
     controllers
@@ -120,6 +124,43 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:moderation-response-boundary]
+name = Moderation wire data is independent of the kernel, application services and HTTP exceptions
+type = forbidden
+source_modules =
+    runtime_contracts.moderation
+forbidden_modules =
+    adapters
+    controllers
+    core
+    extensions
+    flask
+    libs.exception
+    services
+    werkzeug
+
+[importlinter:contract:moderation-error-handlers]
+name = Common API errors do not depend on app generation implementations
+type = forbidden
+source_modules =
+    controllers.common.errors
+forbidden_modules =
+    core
+    adapters.app
+allow_indirect_imports = True
+
+[importlinter:contract:generation-converter-transport]
+name = App stream conversion does not construct web exceptions
+type = forbidden
+source_modules =
+    core.app.apps.base_app_generate_response_converter
+forbidden_modules =
+    controllers
+    flask
+    libs.exception
+    werkzeug
+allow_indirect_imports = True
 
 [importlinter:contract:model-moderation-runtime-boundary]
 name = Model assembly and invocation receive moderation through injection rather than application or persistence imports

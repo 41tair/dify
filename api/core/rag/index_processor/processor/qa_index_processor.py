@@ -12,7 +12,6 @@ from flask.globals import app_ctx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
 from core.llm_generator.llm_generator import LLMGenerator
 from core.model_manager import ModelInstance
@@ -24,6 +23,7 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
 from core.rag.models.document import AttachmentDocument, Document, QAStructureChunk
 from core.tools.utils.text_processing_utils import remove_leading_symbols
+from domain.app.errors import ModerationInvocationError
 from domain.rag_pipeline.processing import Rule
 from libs import helper
 from models.account import Account

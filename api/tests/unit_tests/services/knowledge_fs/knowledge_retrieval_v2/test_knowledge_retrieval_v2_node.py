@@ -14,9 +14,9 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from adapters.workflow.node_registry import resolve_workflow_node_class
-from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.system_variables import build_system_variables
+from domain.app.errors import ModerationInvocationError
 from graphon.engine_events.node import NodeRunFailedEvent
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType

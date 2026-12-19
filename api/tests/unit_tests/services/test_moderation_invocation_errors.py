@@ -1,6 +1,6 @@
 import pytest
 
-from core.app.apps.exc import AppGenerateError
+from domain.app.errors import AppGenerateError
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,

@@ -7,11 +7,11 @@ from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from core.app.apps.exc import ModerationInvocationError
 from core.model_manager import ModelInstance, ModelManager
 from core.prompt.advanced_prompt_transform import AdvancedPromptTransform
 from core.prompt.entities.advanced_prompt_entities import ChatModelMessage, CompletionModelPromptTemplate
 from core.prompt.simple_prompt_transform import ModelMode
+from domain.app.errors import ModerationInvocationError
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMUsage
 from graphon.model_runtime.entities.message_entities import PromptMessage, PromptMessageRole
 from graphon.model_runtime.entities.model_entities import ModelType

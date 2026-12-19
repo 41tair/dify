@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol, override
 
 from pydantic import ValidationError
 
-from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
 from core.app.llm.model_access import build_dify_model_access
 from core.model_manager import ModelInstance, ModelManager
+from domain.app.errors import ModerationInvocationError
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File
