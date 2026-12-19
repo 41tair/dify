@@ -26,6 +26,7 @@ from controllers.openapi._errors import refuse_invalid_request
 from controllers.openapi._transfer import let_go_of_transfer_inputs
 from controllers.openapi.auth.context import prepare_stream_job
 from controllers.openapi.auth.spec import AdmissionContext
+from libs.stream import close_stream
 from services.run_job import JobStartFields
 
 SSE_MIMETYPE: Final = "text/event-stream"
@@ -91,7 +92,11 @@ def stream_response(frames: Iterable[str]) -> Response:
     Postcondition: a 200 ``text/event-stream`` response with ``STREAM_HEADERS`` that sends the frames as they come,
     inside this request's context.
     """
-    return Response(stream_with_context(iter(frames)), mimetype=SSE_MIMETYPE, headers=dict(STREAM_HEADERS))
+    response = Response(stream_with_context(iter(frames)), mimetype=SSE_MIMETYPE, headers=dict(STREAM_HEADERS))
+    # Flask only delegates cleanup after the first read. The provider and hint
+    # generators support idempotent close, including before the first frame.
+    response.call_on_close(lambda: close_stream(frames))
+    return response
 
 
 def job_start_fields() -> JobStartFields:
@@ -133,8 +138,12 @@ def answers_stream_or_job(op: str) -> Callable[[Callable[..., Any]], Callable[..
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if request.headers.get(HEADER_NAME_STREAM_RESULT) != StreamResult.JOB:
                 frames = view(*args, **kwargs)
-                let_go_of_transfer_inputs()
-                return stream_response(frames)
+                try:
+                    let_go_of_transfer_inputs()
+                    return stream_response(frames)
+                except BaseException:
+                    close_stream(frames)
+                    raise
             fields = job_start_fields()
             # `jobs` imports `_contract`, which imports this module.
             from controllers.openapi.jobs import start_job
