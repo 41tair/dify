@@ -99,7 +99,7 @@ def test_app_stream_ignores_untrusted_payload_user(
         assert "session" not in kwargs
         return nullcontext({"answer": "ok"})
 
-    monkeypatch.setattr(application_service_graph.plugin_apps, "invoke_app", invoke)
+    monkeypatch.setattr(application_service_graph.plugin_bridge.apps, "invoke_app", invoke)
     payload = RequestInvokeApp(app_id="app-id", query="hi", inputs={}, response_mode="streaming", user="other")
     with app.test_request_context("/invoke/app"):
         result = inspect.unwrap(PluginInvokeAppApi.post)(

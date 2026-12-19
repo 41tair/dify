@@ -3000,14 +3000,14 @@ forbidden_modules =
     models
     repositories
     services.file_request_service
-    services.plugin.app_invocation
+    adapters.plugin.app_invocation
     services.plugin.datasource_backwards_invocation
     services.plugin.encryption_gateway
     services.plugin.file_requests
-    services.plugin.model_gateway
+    adapters.plugin.model_gateway
     services.plugin.model_invocation
     services.plugin.node_invocation
-    services.plugin.tool_invocation
+    adapters.plugin.tool_invocation
     adapters.files.signature
     sqlalchemy
     tasks
@@ -3033,7 +3033,7 @@ forbidden_modules =
     models
     repositories
     services.plugin.encryption_gateway
-    services.plugin.model_gateway
+    adapters.plugin
     adapters.files.signature
     sqlalchemy
     tasks
@@ -3044,12 +3044,12 @@ allow_indirect_imports = True
 name = Plugin callback runtimes do not depend on request globals or application composition
 type = forbidden
 source_modules =
-    services.plugin.app_invocation
+    adapters.plugin.app_invocation
     services.plugin.datasource_backwards_invocation
     services.plugin.encryption_gateway
-    services.plugin.model_gateway
+    adapters.plugin.model_gateway
     services.plugin.node_invocation
-    services.plugin.tool_invocation
+    adapters.plugin.tool_invocation
     adapters.files.signature
 forbidden_modules =
     controllers

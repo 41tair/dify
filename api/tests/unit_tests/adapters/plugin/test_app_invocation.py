@@ -6,6 +6,7 @@ from pytest_mock import MockerFixture
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.plugin.app_invocation import PluginAppInvocationService
 from adapters.webapp.parameters import app_parameter_limits
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from models import Account, Tenant, TenantAccountJoin
@@ -13,7 +14,6 @@ from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.plugin.app_invocation import PluginAppInvocationService
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_app, make_end_user, make_workflow
 
@@ -233,10 +233,10 @@ class TestPluginAppInvocationService:
         [
             (
                 AppMode.AGENT_CHAT,
-                "services.plugin.app_invocation.AgentChatAppGenerator",
+                "adapters.plugin.app_invocation.AgentChatAppGenerator",
                 {"execution_driver": WorkflowRunAgg.run},
             ),
-            (AppMode.CHAT, "services.plugin.app_invocation.ChatAppGenerator", {}),
+            (AppMode.CHAT, "adapters.plugin.app_invocation.ChatAppGenerator", {}),
         ],
     )
     def test_invoke_chat_app_agent_and_chat(
@@ -275,7 +275,7 @@ class TestPluginAppInvocationService:
         app = _app(mode=AppMode.ADVANCED_CHAT)
         mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
 
-        generator = mocker.patch("services.plugin.app_invocation.AdvancedChatAppGenerator")
+        generator = mocker.patch("adapters.plugin.app_invocation.AdvancedChatAppGenerator")
         generator.return_value.generate.return_value = {"result": "ok"}
         session = self.session
 
@@ -338,7 +338,7 @@ class TestPluginAppInvocationService:
 
         app = _app(mode=AppMode.WORKFLOW)
 
-        generator = mocker.patch("services.plugin.app_invocation.WorkflowAppGenerator")
+        generator = mocker.patch("adapters.plugin.app_invocation.WorkflowAppGenerator")
         generator.return_value.generate.return_value = {"result": "ok"}
 
         result = self.service.invoke_workflow_app(
@@ -380,7 +380,7 @@ class TestPluginAppInvocationService:
                 pytest.fail("invalid invocation must not produce a response")
 
     def test_invoke_completion_app(self, mocker: MockerFixture) -> None:
-        generator = mocker.patch("services.plugin.app_invocation.CompletionAppGenerator")
+        generator = mocker.patch("adapters.plugin.app_invocation.CompletionAppGenerator")
         generator.return_value.generate.return_value = {"ok": 1}
         app = _app(mode=AppMode.COMPLETION)
 
@@ -598,7 +598,7 @@ class TestPluginAppInvocationService:
         self.session.add(app_model_config)
         self.session.commit()
         load_annotation_reply_config = mocker.patch(
-            "services.plugin.app_invocation.load_annotation_reply_config",
+            "adapters.plugin.app_invocation.load_annotation_reply_config",
             return_value=annotation_reply,
         )
         app = _app(app_model_config_id="config-1")

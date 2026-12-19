@@ -142,7 +142,7 @@ class TriggerEndpointService:
             return validation_failure
 
     def _append_log(self, endpoint_id: str, request: TriggerEndpointRequest, response: TriggerEndpointResponse) -> None:
-        """Append one UTF-8 validation exchange, keeping the first value of repeated headers."""
+        """Log text with replacement for binary bytes, leaving the provider exchange untouched."""
         headers: dict[str, str] = {}
         for name, value in response.headers:
             headers.setdefault(name, value)
@@ -154,12 +154,12 @@ class TriggerEndpointService:
                     "method": request.method,
                     "url": request.url,
                     "headers": dict(request.headers),
-                    "data": request.body.decode(),
+                    "data": request.body.decode(errors="replace"),
                 },
                 response={
                     "status_code": response.status_code,
                     "headers": headers,
-                    "data": response.body.decode(),
+                    "data": response.body.decode(errors="replace"),
                 },
                 created_at=datetime.now(),
             )

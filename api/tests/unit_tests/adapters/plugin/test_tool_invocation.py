@@ -70,7 +70,7 @@ def test_tool_transaction_ends_before_stream(
         return tool
 
     monkeypatch.setattr(ToolManager, "get_tool_runtime", runtime)
-    invocation = application_service_graph.plugin_tools.invoke_tool(
+    invocation = application_service_graph.plugin_bridge.tools.invoke_tool(
         tenant_id="tenant-1",
         user_id="end-user",
         tool_type="builtin",

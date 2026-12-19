@@ -17,7 +17,6 @@ from adapters.mcp_providers import MCPRemote
 from adapters.openapi_runs import OpenApiGenerationRuntime, emit_app_run
 from adapters.snippet.generation import SnippetGenerateService
 from adapters.trigger.client import PluginTriggerClient
-from adapters.webapp.parameters import app_parameter_limits
 from clients.mcp.provider import MCPProviderEntity
 from configs import dify_config
 from core.schemas.schema_manager import SchemaManager
@@ -331,10 +330,7 @@ from services.oauth_server_service import OAUTH_ACCESS_TOKEN_EXPIRES_IN, OAuthSe
 from services.openapi.admission import OpenApiAdmission
 from services.openapi.authentication import OpenApiAuthentication
 from services.personal_access_token_service import PersonalAccessTokenService
-from services.plugin.app_invocation import PluginAppInvocationService
 from services.plugin.catalog_service import PluginCatalogService
-from services.plugin.node_invocation import PluginNodeInvocationService
-from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_service import PluginFileUploadService
 from services.recommended_app_catalog_gateway import (
     BuiltinRecommendedAppCatalogGateway,
@@ -399,7 +395,6 @@ from services.workflow.versions import WorkflowVersions
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_collaboration_service import WorkflowCollaborationService
-from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
 from services.workflow_service import WorkflowService
 from services.workflow_test_credentials import WorkflowTestCredentialService
@@ -438,9 +433,6 @@ class ApplicationServices:
     plugin_bridge: PluginBridge
     plugin_catalog: PluginCatalogService
     plugins: PluginManagement
-    plugin_apps: PluginAppInvocationService
-    plugin_nodes: PluginNodeInvocationService
-    plugin_tools: PluginToolInvocationService
     snippet_console: SnippetApplication
     snippets: SnippetRepository
     draft_variables: DraftVariableServices
@@ -1029,26 +1021,13 @@ def build_application_services(
             database_client=database_client,
             admission=inner_api.admission,
             files=inner_api.files,
+            end_users=app_scoped_end_users.commands,
+            workflow=workflow_service,
+            knowledge_retrieval=knowledge.retrieval,
             providers=data_sources.providers,
         ),
         plugin_catalog=plugin_catalog,
         plugins=build_plugin_management(database_client, plugin_catalog, model_queries),
-        plugin_apps=PluginAppInvocationService(
-            parameter_limits=app_parameter_limits,
-            session_factory=database_client,
-            execution_driver=WorkflowRunAgg.run,
-            end_users=app_scoped_end_users.commands,
-            knowledge_retrieval=knowledge.retrieval,
-        ),
-        plugin_nodes=PluginNodeInvocationService(
-            workflow=workflow_service,
-            knowledge_retrieval=knowledge.retrieval,
-        ),
-        plugin_tools=PluginToolInvocationService(
-            session_factory=database_client,
-            execution_driver=WorkflowRunAgg.run,
-            knowledge_retrieval=knowledge.retrieval,
-        ),
         snippet_console=snippet_console,
         snippets=snippets,
         snippet_generation=snippet_generation,

@@ -96,6 +96,10 @@ class PluginModelRuntime(Protocol):
     def invoke_system_model(self, user_id: str, tenant_id: str, prompt_messages: list[PromptMessage]) -> LLMResult: ...
 
 
+class SummaryBudgetError(ValueError):
+    """The model cannot produce a shorter summary within its available context."""
+
+
 class PluginModelInvocationService:
     """Keep model selection, usage attribution and streaming scoped to the admitted caller."""
 
@@ -337,7 +341,7 @@ class PluginModelInvocationService:
         }
 
     def invoke_summary(self, user_id: str, tenant_id: str, payload: RequestInvokeSummary) -> str:
-        """Return short text unchanged or recursively summarize within the same caller's model budget."""
+        """Return short text unchanged. Require each over-budget summary to shrink or raise SummaryBudgetError."""
         max_tokens = self._runtime.get_system_model_max_tokens(tenant_id=tenant_id, user_id=user_id)
         content = payload.text
 
@@ -353,14 +357,14 @@ Here is the extra instruction you need to follow:
 </extra_instruction>
 """
 
-        if (
-            self._runtime.get_prompt_tokens(
-                tenant_id=tenant_id,
-                prompt_messages=[UserPromptMessage(content=content)],
-                user_id=user_id,
+        def text_tokens(text: str) -> int:
+            """Count text without the summary instruction to compare successive results."""
+            return self._runtime.get_prompt_tokens(
+                tenant_id=tenant_id, prompt_messages=[UserPromptMessage(content=text)], user_id=user_id
             )
-            < max_tokens * 0.6
-        ):
+
+        tokens = text_tokens(content)
+        if tokens < max_tokens * 0.6:
             return content
 
         def get_prompt_tokens(content: str) -> int:
@@ -386,45 +390,28 @@ Here is the extra instruction you need to follow:
             assert isinstance(summary.message.content, str)
             return summary.message.content
 
-        new_lines: list[str] = []
-        for line in (part for part in content.split("\n") if part.strip()):
-            if len(line) < max_tokens * 0.5:
-                new_lines.append(line)
-            elif get_prompt_tokens(line) > max_tokens * 0.7:
-                while get_prompt_tokens(line) > max_tokens * 0.7:
-                    new_lines.append(line[: int(max_tokens * 0.5)])
-                    line = line[int(max_tokens * 0.5) :]
-                new_lines.append(line)
-            else:
-                new_lines.append(line)
+        def messages(text: str) -> Generator[str]:
+            """Check bounded spans, shrinking until they fit. Prefer splitting at a line boundary."""
+            start = 0
+            while start < len(text):
+                size = min(len(text) - start, max_tokens // 2)
+                while size and get_prompt_tokens(text[start : start + size]) > max_tokens * 0.7:
+                    size //= 2
+                if not size:
+                    raise SummaryBudgetError("Summary instruction leaves no room for text")
+                end = start + size
+                if end < len(text):
+                    newline = text.rfind("\n", start + size // 2, end)
+                    if newline >= start and get_prompt_tokens(text[start : newline + 1]) <= max_tokens * 0.7:
+                        end = newline + 1
+                yield text[start:end]
+                start = end
 
-        # merge lines into messages with max tokens
-        messages: list[str] = []
-        for line in new_lines:
-            if len(messages) == 0:
-                messages.append(line)
-            else:
-                if len(messages[-1]) + len(line) < max_tokens * 0.5:
-                    messages[-1] += line
-                elif get_prompt_tokens(messages[-1] + line) > max_tokens * 0.7:
-                    messages.append(line)
-                else:
-                    messages[-1] += line
-
-        result = "\n".join(summarize(message) for message in messages)
-
-        if (
-            self._runtime.get_prompt_tokens(
-                tenant_id=tenant_id,
-                prompt_messages=[UserPromptMessage(content=result)],
-                user_id=user_id,
-            )
-            > max_tokens * 0.7
-        ):
-            return self.invoke_summary(
-                user_id=user_id,
-                tenant_id=tenant_id,
-                payload=RequestInvokeSummary(text=result, instruction=payload.instruction),
-            )
-
-        return result
+        while True:
+            result = "\n".join(summarize(message) for message in messages(content))
+            result_tokens = text_tokens(result)
+            if result_tokens <= max_tokens * 0.7:
+                return result
+            if result_tokens >= tokens:
+                raise SummaryBudgetError("Summary did not reduce the token count")
+            content, tokens = result, result_tokens
