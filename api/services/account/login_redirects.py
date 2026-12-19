@@ -1,7 +1,7 @@
 """Trusted Console and WebApp destinations for Account login."""
 
 from dataclasses import dataclass
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import unquote_plus, urlencode, urlsplit, urlunsplit
 
 from services.entities.account_login_entities import LoginMode
 from services.entities.account_oauth_entities import OAuthCallbackResult, OAuthInvitationResult
@@ -12,11 +12,12 @@ from services.web_login_redirect import (
 )
 
 
-def _append_query(url: str, **params: str) -> str:
-    """Preserve an existing encoded handoff and fragment when adding OAuth results."""
+def _with_oauth_result(url: str, **params: str) -> str:
+    """Replace stale result keys without re-encoding the handoff or fragment."""
     parsed = urlsplit(url)
-    query = f"{parsed.query}&" if parsed.query else ""
-    return urlunsplit(parsed._replace(query=query + urlencode(params)))
+    fields = [item for item in parsed.query.split("&") if item and unquote_plus(item.partition("=")[0]) not in params]
+    fields.append(urlencode(params))
+    return urlunsplit(parsed._replace(query="&".join(fields)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,12 +38,12 @@ class OAuthReturn:
         if isinstance(result, OAuthInvitationResult):
             query = urlencode({"invite_token": result.invite_token})
             return f"{self.console_url.rstrip('/')}/signin/invite-settings?{query}"
-        return _append_query(self.target, oauth_new_user=str(result.oauth_new_user).lower())
+        return _with_oauth_result(self.target, oauth_new_user=str(result.oauth_new_user).lower())
 
     def retry(self, message: str, **params: str) -> str:
         """Keep retries on Console while retaining the validated App or portal context."""
         if self.resume_signin:
-            return _append_query(self.target, message=message)
+            return _with_oauth_result(self.target, message=message)
         if self.mode == LoginMode.END_USER:
             params = {"is_end_user": "1", "redirect_url": self.target}
         elif self.explicit_redirect:

@@ -223,6 +223,10 @@ def test_callback_passes_stable_values_and_serializes_session_cookies(
     ("redirect_url", "expected"),
     [
         ("https://console.example.com/apps", "https://console.example.com/apps?oauth_new_user=false"),
+        (
+            "/apps?oauth_new_user=true&tab=one%20two&oauth%5Fnew_user=true#recent",
+            f"{CONSOLE_WEB_URL}/apps?tab=one%20two&oauth_new_user=false#recent",
+        ),
         ("https://console.example.com.malicious.example/apps", f"{CONSOLE_WEB_URL}?oauth_new_user=false"),
         ("//malicious.example.com/apps", f"{CONSOLE_WEB_URL}?oauth_new_user=false"),
         ("///malicious.example.com/apps", f"{CONSOLE_WEB_URL}?oauth_new_user=false"),
