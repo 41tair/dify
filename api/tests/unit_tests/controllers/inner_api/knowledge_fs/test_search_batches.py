@@ -13,6 +13,7 @@ from controllers.inner_api import inner_api_ns
 from controllers.inner_api.knowledge_fs.texts import KnowledgeFSTextApi
 from controllers.inner_api.knowledge_fs.vectors import KnowledgeFSVectorApi
 from libs.external_api import ExternalApi
+from tests.helpers.unit.knowledge_fs_inner import bind_inner
 
 HEADERS = {"X-Inner-Api-Key": "trusted-key"}
 IDS = [UUID(int=i) for i in range(8193)]
@@ -26,6 +27,7 @@ def packed(ids: list[UUID]) -> str:
 def bridge(config_overrides: Callable[..., None]) -> FlaskClient:
     config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
     app = Flask(__name__)
+    bind_inner(app)
     api = ExternalApi(app)
     api.models.update(inner_api_ns.models)
     api.add_resource(KnowledgeFSTextApi, "/texts")
@@ -53,7 +55,7 @@ def search(kind: str, ids: object) -> dict[str, object]:
 
 @pytest.mark.parametrize("kind", ["text", "vector"])
 def test_packed_search_reuses_client_and_keeps_exact_provider_windows(bridge: FlaskClient, kind: str) -> None:
-    base = f"controllers.inner_api.knowledge_fs.{kind}s"
+    base = "services.knowledge_fs.index_gateway"
     with (
         patch(f"{base}.configured_{kind}_client") as configure,
         patch(f"services.knowledge_fs.{kind}_store._execute_window") as execute,
@@ -73,7 +75,7 @@ def test_packed_search_reuses_client_and_keeps_exact_provider_windows(bridge: Fl
 
 @pytest.mark.parametrize("kind", ["text", "vector"])
 def test_invalid_packed_authorization_fails_before_backend(bridge: FlaskClient, kind: str) -> None:
-    base = f"controllers.inner_api.knowledge_fs.{kind}s"
+    base = "services.knowledge_fs.index_gateway"
     with patch(f"{base}.configured_{kind}_client") as configure:
         for ids in (
             "!",
@@ -96,7 +98,7 @@ def test_invalid_packed_authorization_fails_before_backend(bridge: FlaskClient, 
 
 @pytest.mark.parametrize("kind", ["text", "vector"])
 def test_batch_failure_never_returns_partial_search(bridge: FlaskClient, kind: str) -> None:
-    base = f"controllers.inner_api.knowledge_fs.{kind}s"
+    base = "services.knowledge_fs.index_gateway"
     with (
         patch(f"{base}.configured_{kind}_client"),
         patch(
@@ -111,7 +113,7 @@ def test_batch_failure_never_returns_partial_search(bridge: FlaskClient, kind: s
 
 @pytest.mark.parametrize(("header", "expected"), [("bad", 400), ("1", 503)])
 def test_expired_or_invalid_vector_budget_stops_before_client(bridge: FlaskClient, header: str, expected: int) -> None:
-    with patch("controllers.inner_api.knowledge_fs.vectors.configured_vector_client") as configure:
+    with patch("services.knowledge_fs.index_gateway.configured_vector_client") as configure:
         response = bridge.post(
             "/vectors",
             headers={**HEADERS, "X-Knowledge-FS-Deadline-Ms": header},
@@ -123,7 +125,7 @@ def test_expired_or_invalid_vector_budget_stops_before_client(bridge: FlaskClien
 
 @pytest.mark.parametrize("kind", ["text", "vector"])
 def test_blocking_provider_consuming_deadline_prevents_later_windows(bridge: FlaskClient, kind: str) -> None:
-    base = f"controllers.inner_api.knowledge_fs.{kind}s"
+    base = "services.knowledge_fs.index_gateway"
     with (
         patch(f"{base}.configured_{kind}_client"),
         patch("services.knowledge_fs.search_deadline.time.monotonic", return_value=10) as clock,

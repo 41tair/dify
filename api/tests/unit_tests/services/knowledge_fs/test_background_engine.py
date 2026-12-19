@@ -8,6 +8,7 @@ from billiard.exceptions import SoftTimeLimitExceeded
 from pydantic import ValidationError
 
 from enums import DeploymentEdition
+from extensions.application_services.knowledge_fs import build_background_publication
 from services.knowledge_fs.background_contract import (
     DELIVERY_TASK,
     DISPATCH_QUEUE,
@@ -24,7 +25,6 @@ from services.knowledge_fs.background_engine import (
     KnowledgeFSBackgroundEngineError,
     engine_environment,
 )
-from services.knowledge_fs.background_publisher import check_background_publisher_ready, publish_background_job
 
 JOB = {
     "id": "018f0d60-7a49-7cc2-9c1b-5b36f18f8a01",
@@ -55,7 +55,7 @@ def test_locator_rejects_untrusted_execution_parameters(override: dict[str, obje
 def test_publisher_uses_the_shared_broker_and_preserves_delivery_id(config_overrides: Callable[..., None]) -> None:
     config_overrides(KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=True)
     with patch("services.knowledge_fs.background_publisher.current_app") as celery:
-        publish_background_job(BackgroundJobPayload.model_validate(JOB))
+        build_background_publication().publish(BackgroundJobPayload.model_validate(JOB))
     kwargs = celery.send_task.call_args.kwargs
     assert celery.send_task.call_args.args == (DELIVERY_TASK,)
     assert kwargs["queue"] == DOCUMENT_QUEUE
@@ -77,7 +77,7 @@ def test_publisher_routes_only_cloud_paid_compilations_to_the_priority_queue(
 ) -> None:
     config_overrides(KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=True, DEPLOYMENT_EDITION=edition)
     with patch("services.knowledge_fs.background_publisher.current_app") as celery:
-        publish_background_job(BackgroundJobPayload.model_validate({**JOB, "priority": priority}))
+        build_background_publication().publish(BackgroundJobPayload.model_validate({**JOB, "priority": priority}))
     kwargs = celery.send_task.call_args.kwargs
     assert kwargs["queue"] == queue
     assert kwargs["kwargs"]["delivery"] == JOB
@@ -92,7 +92,7 @@ def test_quality_jobs_keep_the_maintenance_queue_even_with_priority(config_overr
         "priority": "high",
     }
     with patch("services.knowledge_fs.background_publisher.current_app") as celery:
-        publish_background_job(BackgroundJobPayload.model_validate(job))
+        build_background_publication().publish(BackgroundJobPayload.model_validate(job))
     assert celery.send_task.call_args.kwargs["queue"] == MAINTENANCE_QUEUE
     assert "priority" not in celery.send_task.call_args.kwargs["kwargs"]["delivery"]
 
@@ -101,7 +101,7 @@ def test_disabled_publisher_does_not_silently_accept_work(config_overrides: Call
     config_overrides(KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=False)
     with patch("services.knowledge_fs.background_publisher.current_app") as celery:
         with pytest.raises(RuntimeError, match="not enabled"):
-            publish_background_job(BackgroundJobPayload.model_validate(JOB))
+            build_background_publication().publish(BackgroundJobPayload.model_validate(JOB))
         celery.send_task.assert_not_called()
 
 
@@ -216,7 +216,7 @@ def test_publisher_readiness_checks_broker_without_publish_retry(config_override
     config_overrides(KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=True)
     with patch("services.knowledge_fs.background_publisher.current_app") as celery:
         celery.conf.broker_transport_options = {"global_keyprefix": "test:"}
-        check_background_publisher_ready()
+        build_background_publication().check_ready()
         connection = celery.connection_for_write.return_value.__enter__.return_value
         connection.ensure_connection.assert_called_once_with(max_retries=0, timeout=3)
         celery.send_task.assert_not_called()

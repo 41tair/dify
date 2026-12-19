@@ -8,7 +8,7 @@ import requests
 from gevent.event import Event
 
 from core.logging.structured_formatter import StructuredJSONFormatter
-from services.knowledge_fs.text_store import TextPayload
+from services.knowledge_fs.index_contracts import TextPayload
 from services.knowledge_fs.text_store_diagnostics import text_backend_diagnostics, text_backend_stage
 
 

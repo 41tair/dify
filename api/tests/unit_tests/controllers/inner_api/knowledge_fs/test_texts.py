@@ -20,9 +20,9 @@ from controllers.inner_api.knowledge_fs.texts import KnowledgeFSTextApi
 from libs.external_api import ExternalApi
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
-from services.knowledge_fs.text_store import TextIndexPendingError
-from services.knowledge_fs.vector_store import VectorResult
+from services.knowledge_fs.index_contracts import TextIndexPendingError, VectorResult
 from services.tidb_binding_service import TidbBindingPendingError
+from tests.helpers.unit.knowledge_fs_inner import bind_inner
 
 """Exercise provider failures through the real HTTP bridge and TiDB store."""
 
@@ -49,6 +49,7 @@ class TestTextDiagnosticsCases:
             VECTOR_STORE="tidb_on_qdrant", PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key"
         )
         app = Flask(__name__)
+        bind_inner(app)
         api = ExternalApi(app)
         api.models.update(inner_api_ns.models)
         api.add_resource(KnowledgeFSTextApi, "/texts")
@@ -155,7 +156,7 @@ class TestTextDiagnosticsCases:
         http_client: FlaskClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         with patch(
-            "controllers.inner_api.knowledge_fs.texts.configured_text_client",
+            "services.knowledge_fs.index_gateway.configured_text_client",
             side_effect=TextIndexPendingError("private-pending-message"),
         ):
             response = http_client.post("/texts", json=_TEXT_DIAGNOSTICS_PAYLOAD, headers=HEADERS)
@@ -175,9 +176,9 @@ class TestTextDiagnosticsCases:
         if request_id is not None:
             headers["X-Knowledge-FS-Request-Id"] = request_id
         with (
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client"),
+            patch("services.knowledge_fs.index_gateway.configured_text_client"),
             patch(
-                "controllers.inner_api.knowledge_fs.texts.execute_text_request",
+                "services.knowledge_fs.index_gateway.execute_text_request",
                 return_value={"points": [], "matches": []},
             ),
         ):
@@ -212,7 +213,7 @@ class TestTextsCases:
                 json={**_TEXTS_PAYLOAD, "operation": "search", "query": "refund"},
                 headers={"X-Knowledge-FS-Deadline-Ms": deadline},
             ),
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client") as client,
+            patch("services.knowledge_fs.index_gateway.configured_text_client") as client,
         ):
             with pytest.raises(BadRequest):
                 inspect.unwrap(handler.post)(handler)
@@ -226,7 +227,7 @@ class TestTextsCases:
                 json={**_TEXTS_PAYLOAD, "operation": "search", "query": "refund"},
                 headers={"X-Knowledge-FS-Deadline-Ms": str(int(time.time() * 1000) - 1)},
             ),
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client") as client,
+            patch("services.knowledge_fs.index_gateway.configured_text_client") as client,
         ):
             with pytest.raises(ServiceUnavailable):
                 inspect.unwrap(handler.post)(handler)
@@ -237,9 +238,9 @@ class TestTextsCases:
         handler = KnowledgeFSTextApi()
         with (
             app.test_request_context(json={**_TEXTS_PAYLOAD, "operation": "search", "query": "refund"}),
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client") as client,
+            patch("services.knowledge_fs.index_gateway.configured_text_client") as client,
             patch(
-                "controllers.inner_api.knowledge_fs.texts.execute_text_request",
+                "services.knowledge_fs.index_gateway.execute_text_request",
                 return_value={"points": [], "matches": []},
             ),
         ):
@@ -272,8 +273,8 @@ class TestTextsCases:
                 json={**_TEXTS_PAYLOAD, "operation": "search", "query": "refund"},
                 headers={"X-Knowledge-FS-Deadline-Ms": str(int(time.time() * 1000) + 50)},
             ),
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client", stalled_client),
-            patch("controllers.inner_api.knowledge_fs.texts.execute_text_request", execute),
+            patch("services.knowledge_fs.index_gateway.configured_text_client", stalled_client),
+            patch("services.knowledge_fs.index_gateway.execute_text_request", execute),
         ):
             with pytest.raises(ServiceUnavailable):
                 inspect.unwrap(handler.post)(handler)
@@ -291,7 +292,7 @@ class TestTextsCases:
         handler = KnowledgeFSTextApi()
         with (
             app.test_request_context(json={**_TEXTS_PAYLOAD, "endpoint": "http://untrusted"}),
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client") as client,
+            patch("services.knowledge_fs.index_gateway.configured_text_client") as client,
         ):
             with pytest.raises(BadRequest):
                 inspect.unwrap(handler.post)(handler)
@@ -303,7 +304,7 @@ class TestTextsCases:
         with (
             app.test_request_context(json=_TEXTS_PAYLOAD),
             patch(
-                "controllers.inner_api.knowledge_fs.texts.configured_text_client",
+                "services.knowledge_fs.index_gateway.configured_text_client",
                 side_effect=RuntimeError("private-api-key"),
             ),
         ):
@@ -321,8 +322,8 @@ class TestTextsCases:
         }
         with (
             app.test_request_context(json=_TEXTS_PAYLOAD),
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client"),
-            patch("controllers.inner_api.knowledge_fs.texts.execute_text_request", return_value=result),
+            patch("services.knowledge_fs.index_gateway.configured_text_client"),
+            patch("services.knowledge_fs.index_gateway.execute_text_request", return_value=result),
         ):
             assert inspect.unwrap(handler.post)(handler) == result
 
@@ -332,9 +333,9 @@ class TestTextsCases:
     ) -> None:
         config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
         with (
-            patch("controllers.inner_api.knowledge_fs.texts.configured_text_client") as client,
+            patch("services.knowledge_fs.index_gateway.configured_text_client") as client,
             patch(
-                "controllers.inner_api.knowledge_fs.texts.execute_text_request",
+                "services.knowledge_fs.index_gateway.execute_text_request",
                 return_value={"points": [], "matches": []},
             ),
         ):
@@ -353,7 +354,7 @@ class TestTextsCases:
         with (
             app.test_request_context(json=_TEXTS_PAYLOAD),
             patch(
-                "controllers.inner_api.knowledge_fs.texts.configured_text_client",
+                "services.knowledge_fs.index_gateway.configured_text_client",
                 side_effect=TextIndexPendingError("secret"),
             ),
         ):
@@ -369,11 +370,12 @@ class TestTextsCases:
     ) -> None:
         config_overrides(PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key")
         http_app = Flask(__name__)
+        bind_inner(http_app)
         api = ExternalApi(http_app)
         api.models.update(inner_api_ns.models)
         api.add_resource(KnowledgeFSTextApi, "/texts")
         with patch(
-            "controllers.inner_api.knowledge_fs.texts.configured_text_client",
+            "services.knowledge_fs.index_gateway.configured_text_client",
             side_effect=pending_error("private endpoint"),
         ):
             response = http_app.test_client().post(
@@ -397,6 +399,7 @@ class TestTextsCases:
             VECTOR_STORE="tidb_on_qdrant", PLUGIN_DAEMON_KEY="enabled", INNER_API_KEY_FOR_PLUGIN="trusted-key"
         )
         http_app = Flask(__name__)
+        bind_inner(http_app)
         api = ExternalApi(http_app)
         api.models.update(inner_api_ns.models)
         api.add_resource(KnowledgeFSTextApi, "/texts")
@@ -474,7 +477,7 @@ def test_text_response_omits_absent_scores_without_affecting_vector_contract() -
     from controllers.inner_api.knowledge_fs.texts import TextMatchResponse, TextResponse
     from controllers.inner_api.knowledge_fs.vectors import VectorResponse
     from libs.helper import dump_response
-    from services.knowledge_fs.text_store import TextPayload, TextResult
+    from services.knowledge_fs.index_contracts import TextPayload, TextResult
 
     assert TextMatchResponse.model_json_schema(mode="serialization")["properties"]["score"]["type"] == "number"
     assert TextPayload.model_json_schema()["properties"]["text_format"]["const"] == "raw"

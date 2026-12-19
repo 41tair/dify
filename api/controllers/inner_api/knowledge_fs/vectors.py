@@ -1,7 +1,6 @@
 """Authenticated vector bridge; only the server's configured backend is reachable."""
 
 import re
-from contextlib import nullcontext
 
 from flask import request
 from flask_restx import Resource
@@ -11,20 +10,18 @@ from werkzeug.exceptions import BadRequest, ServiceUnavailable
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 from libs.helper import dump_response
-from services.knowledge_fs.search_deadline import SearchDeadline
-from services.knowledge_fs.vector_store import (
-    VectorCollectionPendingError,
+from services.knowledge_fs.index_contracts import (
+    IndexPendingError,
+    IndexQuotaExceededError,
+    IndexQuotaUnavailableError,
+    IndexUnavailableError,
     VectorPoint,
     VectorRequest,
-    admit_vector_request,
-    configured_vector_client,
-    execute_vector_request,
 )
-from services.tidb_binding_service import TidbBindingPendingError
-from services.vector_space_admission_service import VectorSpaceAdmissionError, VectorSpaceAdmissionUnavailableError
 
 
 class KnowledgeFSVectorQuotaExceededError(BaseHTTPException):
@@ -72,20 +69,14 @@ class KnowledgeFSVectorApi(Resource):
                     raise BadRequest("Invalid KnowledgeFS vector deadline")
                 deadline_ms = int(header)
         try:
-            admit_vector_request(payload)
-            deadline = SearchDeadline.from_epoch_ms(deadline_ms) if payload.operation == "search" else None
-            with deadline.enforce() if deadline else nullcontext():
-                with configured_vector_client(
-                    payload.scope.tenant_id, allow_create=payload.operation == "upsert"
-                ) as client:
-                    result = execute_vector_request(client, payload, check_admission=False, deadline=deadline)
-        except (TidbBindingPendingError, VectorCollectionPendingError):
+            result = application_services().knowledge_fs.inner.vector(payload, deadline_ms)
+        except IndexPendingError:
             raise ServiceUnavailable("KnowledgeFS vector backend is being provisioned", retry_after=5) from None
-        except VectorSpaceAdmissionUnavailableError as error:
+        except IndexQuotaUnavailableError as error:
             raise KnowledgeFSVectorQuotaUnavailableError(str(error)) from None
-        except VectorSpaceAdmissionError as error:
+        except IndexQuotaExceededError as error:
             raise KnowledgeFSVectorQuotaExceededError(str(error)) from None
-        except Exception:
+        except IndexUnavailableError:
             # Native SDK exceptions can contain endpoint credentials or vectors.
             raise ServiceUnavailable("KnowledgeFS vector backend is unavailable") from None
         return dump_response(VectorResponse, result)

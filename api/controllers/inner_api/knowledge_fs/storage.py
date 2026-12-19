@@ -14,9 +14,11 @@ from pydantic.alias_generators import to_camel
 from controllers.common.schema import query_params_from_model, register_response_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
 from libs.helper import dump_response
+from services.knowledge_fs.errors import KnowledgeFSQueryImageError, KnowledgeFSRemoteImageError
 from services.knowledge_fs.object_storage import (
     KNOWLEDGE_FS_OBJECT_MAX_BYTES,
     KnowledgeFSObjectList,
@@ -25,14 +27,8 @@ from services.knowledge_fs.object_storage import (
     KnowledgeFSObjectStorageCorruptError,
     KnowledgeFSObjectStorageError,
     KnowledgeFSObjectStorageInvalidInputError,
-    KnowledgeFSObjectStorageService,
     KnowledgeFSObjectStorageTooLargeError,
     KnowledgeFSObjectStorageUnavailableError,
-)
-from services.knowledge_fs.query_images import KnowledgeFSQueryImageError, load_query_image
-from services.knowledge_fs.remote_images import (
-    KnowledgeFSRemoteImageError,
-    load_remote_image,
 )
 
 _METADATA_HEADER = "X-Knowledge-FS-Metadata"
@@ -124,13 +120,9 @@ class KnowledgeFSQueryImageApi(Resource):
         try:
             query = KnowledgeFSQueryImageQuery.model_validate(request.args.to_dict(flat=True))
             access_grant = request.headers.get("X-Knowledge-FS-Query-Image-Grant")
-            if access_grant is not None and (not access_grant or len(access_grant) > 2_048):
-                raise KnowledgeFSQueryImageError("QUERY_IMAGE_GRANT_INVALID", "Workflow query image grant is invalid")
-            account_id = None if access_grant else _query_image_account_id(query.subject_id)
-            image = load_query_image(
+            image = application_services().knowledge_fs.inner.images.load(
                 tenant_id=query.tenant_id,
                 subject_id=query.subject_id,
-                account_id=account_id,
                 access_grant=access_grant,
                 upload_file_id=query.upload_file_id,
             )
@@ -167,7 +159,7 @@ class KnowledgeFSRemoteImageApi(Resource):
     def get(self) -> Response:
         try:
             query = KnowledgeFSRemoteImageQuery.model_validate(request.args.to_dict(flat=True))
-            image = load_remote_image(query.url)
+            image = application_services().knowledge_fs.inner.remote_image(query.url)
         except ValidationError as exc:
             raise _invalid_request_error() from exc
         except KnowledgeFSRemoteImageError as exc:
@@ -197,7 +189,7 @@ class KnowledgeFSObjectApi(Resource):
             body = request.stream.read(KNOWLEDGE_FS_OBJECT_MAX_BYTES + 1)
             if len(body) > KNOWLEDGE_FS_OBJECT_MAX_BYTES:
                 raise KnowledgeFSObjectStorageTooLargeError(f"object exceeds max bytes {KNOWLEDGE_FS_OBJECT_MAX_BYTES}")
-            result = KnowledgeFSObjectStorageService().put_object(
+            result = application_services().knowledge_fs.inner.objects.put_object(
                 body=body,
                 checksum_sha256_base64=request.headers.get(_CHECKSUM_HEADER),
                 content_type=request.headers.get(_CONTENT_TYPE_HEADER),
@@ -216,13 +208,10 @@ class KnowledgeFSObjectApi(Resource):
     def get(self) -> Response:
         try:
             query = KnowledgeFSObjectQuery.model_validate(request.args.to_dict(flat=True))
-            service = KnowledgeFSObjectStorageService()
-            metadata = service.head_object(key=query.key)
-            if metadata is None:
+            result = application_services().knowledge_fs.inner.objects.open_object(key=query.key)
+            if result is None:
                 raise _not_found_error()
-            body = service.load_stream(key=query.key)
-            if body is None:
-                raise _not_found_error()
+            metadata, body = result
         except ValidationError as exc:
             raise _invalid_request_error() from exc
         except KnowledgeFSObjectStorageError as exc:
@@ -242,7 +231,7 @@ class KnowledgeFSObjectApi(Resource):
     def delete(self) -> tuple[str, int]:
         try:
             query = KnowledgeFSObjectQuery.model_validate(request.args.to_dict(flat=True))
-            KnowledgeFSObjectStorageService().delete_object(key=query.key)
+            application_services().knowledge_fs.inner.objects.delete_object(key=query.key)
         except ValidationError as exc:
             raise _invalid_request_error() from exc
         except KnowledgeFSObjectStorageError as exc:
@@ -264,7 +253,7 @@ class KnowledgeFSObjectMetadataApi(Resource):
     def get(self) -> dict[str, object]:
         try:
             query = KnowledgeFSObjectQuery.model_validate(request.args.to_dict(flat=True))
-            result = KnowledgeFSObjectStorageService().head_object(key=query.key)
+            result = application_services().knowledge_fs.inner.objects.head_object(key=query.key)
             if result is None:
                 raise _not_found_error()
         except ValidationError as exc:
@@ -288,7 +277,7 @@ class KnowledgeFSObjectListApi(Resource):
     def get(self) -> dict[str, object]:
         try:
             query = KnowledgeFSObjectListQuery.model_validate(request.args.to_dict(flat=True))
-            result = KnowledgeFSObjectStorageService().list_objects(
+            result = application_services().knowledge_fs.inner.objects.list_objects(
                 cursor=query.cursor,
                 limit=query.limit,
                 prefix=query.prefix,
@@ -312,7 +301,7 @@ class KnowledgeFSObjectHealthApi(Resource):
     @inner_api_ns.response(HTTPStatus.SERVICE_UNAVAILABLE, "Storage unavailable")
     @knowledge_fs_inner_api_only
     def get(self) -> dict[str, bool] | tuple[dict[str, bool], int]:
-        if KnowledgeFSObjectStorageService().health():
+        if application_services().knowledge_fs.inner.objects.health():
             return {"ok": True}
         return {"ok": False}, HTTPStatus.SERVICE_UNAVAILABLE
 
@@ -328,14 +317,6 @@ def _decode_metadata_header(value: str | None) -> dict[str, str]:
         return _metadata_adapter.validate_json(decoded)
     except (BinasciiError, UnicodeEncodeError, ValidationError, json.JSONDecodeError) as exc:
         raise KnowledgeFSObjectStorageInvalidInputError("object metadata header is invalid") from exc
-
-
-def _query_image_account_id(subject_id: str) -> str:
-    prefix = "dify-account:"
-    account_id = subject_id[len(prefix) :].strip() if subject_id.startswith(prefix) else subject_id.strip()
-    if not account_id:
-        raise KnowledgeFSQueryImageError("QUERY_IMAGE_SUBJECT_INVALID", "Query image subject is invalid")
-    return account_id
 
 
 def _metadata_response(metadata: KnowledgeFSObjectMetadata) -> dict[str, object]:

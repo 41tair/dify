@@ -9,9 +9,9 @@ import pytest
 
 from core.helper.ssrf_proxy import MaxRetriesExceededError, ResponseTooLargeError, UnsupportedResponseEncodingError
 from core.tools.errors import ToolSSRFError
+from services.knowledge_fs.errors import KnowledgeFSRemoteImageError
 from services.knowledge_fs.remote_images import (
     KNOWLEDGE_FS_REMOTE_IMAGE_MAX_BYTES,
-    KnowledgeFSRemoteImageError,
     load_remote_image,
 )
 

@@ -1,9 +1,12 @@
-"""Composition root for the Agent Knowledge Base (KnowledgeFS) console use cases."""
+"""Composition root for the Agent Knowledge Base (KnowledgeFS) console and inner use cases."""
 
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from configs import dify_config
 from extensions.ext_storage import storage
 from libs.datetime_utils import utc_now
 from repositories.knowledge_fs.query_image_file_repository import SQLAlchemyQueryImageFileRepository
@@ -16,6 +19,8 @@ from services.file_scan import FileScanService
 from services.file_service import UploadFileCreator
 from services.knowledge_fs.app_bindings.adapters import ManagedAppBindings
 from services.knowledge_fs.app_bindings.contracts import AppBindingRecords
+from services.knowledge_fs.background_publisher import check_background_publisher_ready, publish_background_job
+from services.knowledge_fs.background_service import BackgroundPublicationService
 from services.knowledge_fs.buffered_upload_admission import DEFAULT_KNOWLEDGE_FS_BUFFERED_UPLOAD_ADMISSION
 from services.knowledge_fs.capability_keys.adapters import ConfiguredPublicKeySource
 from services.knowledge_fs.capability_keys.contracts import PublicKeySource
@@ -25,13 +30,23 @@ from services.knowledge_fs.document_detail.application import DocumentDetailServ
 from services.knowledge_fs.documents.adapters import RemoteDocumentsGateway, StorageDocumentFileStore
 from services.knowledge_fs.documents.application import DocumentsService
 from services.knowledge_fs.download_service import KnowledgeFSDownloadService
+from services.knowledge_fs.image_contracts import KnowledgeFSResolvedRemoteImage
+from services.knowledge_fs.index_contracts import TextPayload, TextResult, VectorRequest, VectorResult
+from services.knowledge_fs.index_gateway import run_text, run_vector
 from services.knowledge_fs.initial_source_preview import KnowledgeFSInitialSourcePreviewService
 from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.quality.adapters import RemoteQualityGateway
 from services.knowledge_fs.quality.application import QualityService
 from services.knowledge_fs.query_image_previews.adapters import UploadedQueryImagePreviews
+from services.knowledge_fs.query_image_service import QueryImageService
+from services.knowledge_fs.query_images import (
+    QUERY_IMAGE_MAX_BYTES,
+    _detect_image_mime_type,
+    decode_workflow_query_image_grant,
+)
 from services.knowledge_fs.remote_calls import KnowledgeFSFileRemoteCalls, KnowledgeFSRemoteCalls
+from services.knowledge_fs.remote_images import load_remote_image
 from services.knowledge_fs.retrieval.adapters import (
     RemoteRetrievalGateway,
     RemoteRetrievalStreams,
@@ -64,6 +79,7 @@ from services.knowledge_fs.spaces.adapters import (
     RemoteSpaceMetadataGateway,
 )
 from services.knowledge_fs.spaces.application import SpacesService
+from services.knowledge_fs.tidb_binding import lookup_binding
 from services.knowledge_fs.tidy.adapters import RemoteTidyGateway
 from services.knowledge_fs.tidy.application import TidyService
 from services.knowledge_fs.uploads.adapters import (
@@ -76,10 +92,55 @@ from services.knowledge_fs.uploads.adapters import (
 )
 from services.knowledge_fs.uploads.application import UploadsService
 from services.knowledge_fs_capability import create_configured_knowledge_fs_capability_issuer
+from services.system_feature_service import SystemFeatureService
+
+
+@dataclass(frozen=True, slots=True)
+class KnowledgeFSInnerServices:
+    objects: KnowledgeFSObjectStorageService
+    images: QueryImageService
+    remote_image: Callable[[str], KnowledgeFSResolvedRemoteImage]
+    text: Callable[[TextPayload, str, int | None], TextResult]
+    vector: Callable[[VectorRequest, int | None], VectorResult]
+    binding: Callable[[Callable[[], tuple[bytes, str]]], str]
+    background: BackgroundPublicationService
+
+
+def build_background_publication() -> BackgroundPublicationService:
+    """Bind live rollout settings and Celery operations without opening a broker connection."""
+    return BackgroundPublicationService(
+        enabled=lambda: dify_config.KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED,
+        uses_priority=SystemFeatureService.uses_subscription_task_queues,
+        now=time.time,
+        send=publish_background_job,
+        probe=check_background_publisher_ready,
+    )
+
+
+def build_inner_services(
+    *, objects: KnowledgeFSObjectStorageService, files: SQLAlchemyQueryImageFileRepository
+) -> KnowledgeFSInnerServices:
+    """Share console storage and file readers without opening a provider or broker at startup."""
+    return KnowledgeFSInnerServices(
+        objects=objects,
+        images=QueryImageService(
+            files=files,
+            open_stream=storage.load_stream,
+            verify_grant=decode_workflow_query_image_grant,
+            detect_mime=_detect_image_mime_type,
+            max_bytes=QUERY_IMAGE_MAX_BYTES,
+        ),
+        remote_image=load_remote_image,
+        text=run_text,
+        vector=run_vector,
+        binding=lookup_binding,
+        background=build_background_publication(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class KnowledgeFSServices:
+    inner: KnowledgeFSInnerServices
     app_bindings: AppBindingRecords
     capability_keys: PublicKeySource
     document_detail: DocumentDetailService
@@ -113,7 +174,7 @@ def build_knowledge_fs_services(
     query_image_files = SQLAlchemyQueryImageFileRepository(session_maker=database_client)
     remote = KnowledgeFSRemoteCalls(load_remote=lambda: load_runtime().remote)
     file_remote = KnowledgeFSFileRemoteCalls(load_remote=lambda: load_runtime().remote)
-    object_storage = KnowledgeFSObjectStorageService()
+    object_storage = KnowledgeFSObjectStorageService(backend=storage)
     policy_revisions = RemoteSyncPolicyRevisions(remote=remote)
     source_imports = SourceImportsService(
         space_access=space_access,
@@ -122,6 +183,7 @@ def build_knowledge_fs_services(
         finisher=CeleryImportFinisher(),
     )
     return KnowledgeFSServices(
+        inner=build_inner_services(objects=object_storage, files=query_image_files),
         capability_keys=ConfiguredPublicKeySource(
             load_issuer=lambda: create_configured_knowledge_fs_capability_issuer(
                 audit=SQLAlchemyKnowledgeFSCapabilityIssuanceAuditor(database_client)

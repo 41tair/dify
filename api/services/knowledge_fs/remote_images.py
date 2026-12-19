@@ -5,35 +5,19 @@ from __future__ import annotations
 import hashlib
 import socket
 import urllib.parse
-from dataclasses import dataclass
 
 import httpx
 
 from adapters.files import remote_fetcher
 from core.helper import ssrf_proxy
 from core.tools.errors import ToolSSRFError
+from services.knowledge_fs.errors import KnowledgeFSRemoteImageError
+from services.knowledge_fs.image_contracts import KnowledgeFSResolvedRemoteImage
 
 KNOWLEDGE_FS_REMOTE_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 KNOWLEDGE_FS_REMOTE_IMAGE_MAX_URL_CHARS = 8_192
 _REMOTE_IMAGE_ACCEPT = "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1"
 _PERMANENT_DNS_ERROR_CODES = frozenset((socket.EAI_NONAME, socket.EAI_NODATA, socket.EAI_FAIL))
-
-
-class KnowledgeFSRemoteImageError(ValueError):
-    """Safe, classified failure returned across the trusted KnowledgeFS bridge."""
-
-    def __init__(self, code: str, message: str, *, retryable: bool) -> None:
-        super().__init__(message)
-        self.code = code
-        self.retryable = retryable
-
-
-@dataclass(frozen=True)
-class KnowledgeFSResolvedRemoteImage:
-    byte_size: int
-    mime_type: str
-    body: bytes
-    sha256: str
 
 
 def load_remote_image(url: str) -> KnowledgeFSResolvedRemoteImage:

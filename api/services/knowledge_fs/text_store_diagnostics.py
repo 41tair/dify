@@ -23,7 +23,7 @@ import requests
 from machinery.logging_context import get_request_id
 
 if TYPE_CHECKING:
-    from services.knowledge_fs.text_store import TextPayload
+    from services.knowledge_fs.index_contracts import TextPayload
 
 logger = logging.getLogger(__name__)
 

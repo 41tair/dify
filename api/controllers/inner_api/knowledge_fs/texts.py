@@ -1,7 +1,6 @@
 """Authenticated full-text bridge; provider configuration never comes from callers."""
 
 import re
-from contextlib import nullcontext
 from uuid import uuid4
 
 from flask import Response, after_this_request, request
@@ -10,22 +9,13 @@ from pydantic import Field, FiniteFloat, ValidationError
 from pydantic.json_schema import SkipJsonSchema
 from werkzeug.exceptions import BadRequest, ServiceUnavailable
 
-from configs import dify_config
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.inner_api import inner_api_ns
 from controllers.inner_api.wraps import knowledge_fs_inner_api_only
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
-from services.knowledge_fs.text_search_deadline import TextSearchDeadline
-from services.knowledge_fs.text_store import (
-    TextIndexPendingError,
-    TextPayload,
-    TextPoint,
-    configured_text_client,
-    execute_text_request,
-)
-from services.knowledge_fs.text_store_diagnostics import text_backend_diagnostics, text_backend_stage
-from services.tidb_binding_service import TidbBindingPendingError
+from services.knowledge_fs.index_contracts import IndexPendingError, IndexUnavailableError, TextPayload, TextPoint
 
 
 class TextMatchResponse(ResponseModel):
@@ -72,24 +62,10 @@ class KnowledgeFSTextApi(Resource):
             response.headers["X-Knowledge-FS-Request-Id"] = request_id
             return response
 
-        with text_backend_diagnostics(request_id, payload, dify_config.VECTOR_STORE or "unconfigured") as diagnostics:
-            try:
-                with text_backend_stage("deadline"):
-                    deadline = TextSearchDeadline.from_epoch_ms(deadline_ms) if payload.operation == "search" else None
-                with deadline.enforce() if deadline else nullcontext():
-                    with (
-                        text_backend_stage("configure"),
-                        configured_text_client(
-                            payload.scope.tenant_id,
-                            allow_create=payload.operation == "upsert",
-                            **({"deadline": deadline} if deadline else {}),
-                        ) as client,
-                    ):
-                        result = execute_text_request(client, payload, deadline)
-            except (TidbBindingPendingError, TextIndexPendingError) as error:
-                diagnostics.log_failure(error, outcome="pending")
-                raise ServiceUnavailable("KnowledgeFS full-text index is being initialized", retry_after=5) from None
-            except Exception as error:
-                diagnostics.log_failure(error, outcome="failed")
-                raise ServiceUnavailable("KnowledgeFS full-text backend is unavailable") from None
+        try:
+            result = application_services().knowledge_fs.inner.text(payload, request_id, deadline_ms)
+        except IndexPendingError:
+            raise ServiceUnavailable("KnowledgeFS full-text index is being initialized", retry_after=5) from None
+        except IndexUnavailableError:
+            raise ServiceUnavailable("KnowledgeFS full-text backend is unavailable") from None
         return dump_response(TextResponse, result)

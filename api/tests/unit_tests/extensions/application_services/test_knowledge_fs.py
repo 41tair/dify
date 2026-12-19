@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.application_services.knowledge_fs import (
+    KnowledgeFSInnerServices,
     KnowledgeFSServices,
     build_knowledge_fs_services,
 )
@@ -32,6 +33,7 @@ from tests.helpers.unit.knowledge_fs_console import RecordingStorage
 from tests.unit_tests.controllers.console.knowledge_fs.uploads_cases import RecordingFileCreator
 
 _SERVICE_TYPES: dict[str, type] = {
+    "inner": KnowledgeFSInnerServices,
     "app_bindings": ManagedAppBindings,
     "capability_keys": ConfiguredPublicKeySource,
     "document_detail": DocumentDetailService,
@@ -64,6 +66,7 @@ def test_services_are_built_without_a_configured_deployment_and_fail_only_when_u
 
     assert isinstance(services, KnowledgeFSServices)
     wired: dict[str, object] = {
+        "inner": services.inner,
         "app_bindings": services.app_bindings,
         "capability_keys": services.capability_keys,
         "document_detail": services.document_detail,

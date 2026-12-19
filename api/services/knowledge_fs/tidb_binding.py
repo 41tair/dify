@@ -10,51 +10,36 @@ import json
 import re
 import secrets
 import time
-from typing import Self
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ValidationError
 
 from configs import dify_config
 from extensions.ext_redis import redis_client
+from services.knowledge_fs.binding_contracts import (
+    BindingAuthorizationUnavailableError,
+    BindingDisabledError,
+    BindingPendingError,
+    BindingUnavailableError,
+    InvalidBindingSignatureError,
+    TidbBindingRequest,
+)
+from services.knowledge_fs.index_contracts import IndexQuotaExceededError, IndexQuotaUnavailableError
 from services.knowledge_fs.text_store_tidb import resolve_tidb_sql_endpoint as _sql_endpoint
-from services.tidb_binding_service import TidbBindingUnavailableError, resolve_tidb_auth_binding
-from services.vector_space_admission_service import VectorSpaceAdmissionService
+from services.tidb_binding_service import (
+    TidbBindingPendingError,
+    TidbBindingUnavailableError,
+    resolve_tidb_auth_binding,
+)
+from services.vector_space_admission_service import (
+    VectorSpaceAdmissionError,
+    VectorSpaceAdmissionService,
+    VectorSpaceAdmissionUnavailableError,
+)
 
 _CLOCK_SKEW = 60
-
-
-class InvalidBindingSignatureError(Exception):
-    """Reject stale, unsigned or replayed requests without performing any cluster operations."""
-
-
-class TidbVectorAdmission(BaseModel):
-    """A deterministic batch fingerprint keeps existing quota reservations idempotent."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    batch_id: str = Field(pattern=r"^[a-f0-9]{64}$")
-    point_count: int = Field(ge=1, le=64)
-    dimension: int = Field(ge=1, le=16384)
-
-
-class TidbBindingRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    tenant_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-    allow_create: bool
-    issued_at: int
-    nonce: str = Field(pattern=r"^[0-9a-f]{32}$")
-    admission: TidbVectorAdmission | None = None
-    admission_only: bool = False
-
-    @model_validator(mode="after")
-    def validate_operation(self) -> Self:
-        """Only vector writes can request admission. A cache hit must still describe the batch."""
-        if self.admission is not None and not self.allow_create:
-            raise ValueError("Only writes can request admission")
-        if self.admission_only and self.admission is None:
-            raise ValueError("Admission requires a batch")
-        return self
 
 
 def binding_key() -> bytes | None:
@@ -139,3 +124,31 @@ def sealed_lookup(key: bytes, payload: TidbBindingRequest) -> str:
     plaintext = json.dumps(_resolve(payload), separators=(",", ":")).encode()
     response_key = hmac.digest(key, b"kfs-tidb-response-key-v1", "sha256")
     return base64.b64encode(iv + AESGCM(response_key).encrypt(iv, plaintext, aad)).decode("ascii")
+
+
+def lookup_binding(read: Callable[[], tuple[bytes, str]]) -> str:
+    """Check server availability before reading signed bytes, then authenticate before allocation.
+
+    Request size errors propagate unchanged. Only a complete sealed result leaves
+    this boundary. Preserve retry eligibility without exposing binding details.
+    """
+    key = binding_key()
+    if key is None:
+        raise BindingDisabledError
+    raw, signature = read()
+    try:
+        payload = authenticate_lookup(key, raw, signature)
+    except (InvalidBindingSignatureError, ValidationError):
+        raise
+    except Exception:
+        raise BindingAuthorizationUnavailableError from None
+    try:
+        return sealed_lookup(key, payload)
+    except TidbBindingPendingError:
+        raise BindingPendingError(allow_create=payload.allow_create) from None
+    except VectorSpaceAdmissionUnavailableError:
+        raise IndexQuotaUnavailableError from None
+    except VectorSpaceAdmissionError:
+        raise IndexQuotaExceededError from None
+    except Exception:
+        raise BindingUnavailableError from None

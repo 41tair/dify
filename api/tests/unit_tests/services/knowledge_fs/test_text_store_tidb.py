@@ -10,9 +10,9 @@ import pytest
 
 from models.dataset import TidbAuthBinding
 from models.enums import TidbAuthBindingStatus
-from services.knowledge_fs.text_store import TextIndexPendingError, configured_text_client, execute_text_request
+from services.knowledge_fs.index_contracts import TextIndexPendingError, VectorStoreUnavailableError
+from services.knowledge_fs.text_store import configured_text_client, execute_text_request
 from services.knowledge_fs.text_store_tidb import TidbTextStore, _sql_endpoint
-from services.knowledge_fs.vector_store import VectorStoreUnavailableError
 from tests.unit_tests.services.knowledge_fs.test_text_store import GENERATION, A, point, request
 
 

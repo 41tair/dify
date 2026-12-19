@@ -4,31 +4,12 @@ SQL in KnowledgeFS supplies the exact authorized published IDs. This bridge
 owns indexing and bounded recall. No provider may broaden that supplied scope.
 """
 
-import hashlib
-import json
 from contextlib import contextmanager, suppress
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic.json_schema import SkipJsonSchema
-
-from services.knowledge_fs.search_ids import NATIVE_WINDOW, AuthorizedIds, Identifier, search_windows
+from services.knowledge_fs.index_contracts import TextPayload, TextPoint, TextResult, VectorStoreUnavailableError
+from services.knowledge_fs.search_ids import NATIVE_WINDOW, search_windows
 from services.knowledge_fs.text_store_diagnostics import text_backend_stage
-from services.knowledge_fs.vector_store import VectorStoreUnavailableError
-
-
-class TextMatch(TypedDict):
-    """Unscored native text filters return only the authorized ID."""
-
-    id: str
-    score: NotRequired[float]
-
-
-class TextResult(TypedDict):
-    points: list[dict[str, Any]]
-    matches: list[TextMatch]
-    match_batches: NotRequired[list[list[TextMatch]]]
-
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -40,87 +21,10 @@ if TYPE_CHECKING:
         def execute(self, payload: "TextPayload") -> TextResult: ...
 
 
-class TextScope(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    tenant_id: Identifier
-    knowledge_space_id: Identifier
-    index_version: str = Field(min_length=1, max_length=256)
-
-    @property
-    def collection_name(self) -> str:
-        identity = json.dumps(self.model_dump(), sort_keys=True, separators=(",", ":"))
-        return "knowledgefs_v1_fts_" + hashlib.sha256(identity.encode()).hexdigest()[:32]
-
-
-class TextPoint(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: Identifier
-    generation_id: Identifier
-    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
-    text: str = Field(min_length=1, max_length=1024 * 1024)
-
-    @model_validator(mode="after")
-    def validate_content(self) -> "TextPoint":
-        if not self.text.strip() or len(self.text.encode()) > 1024 * 1024:
-            raise ValueError("Invalid full-text content")
-        if hashlib.sha256(self.text.encode()).hexdigest() != self.content_hash:
-            raise ValueError("Full-text checksum mismatch")
-        return self
-
-
-class TextPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    operation: Literal["upsert", "get", "search", "delete"]
-    scope: TextScope
-    # An old Dify bridge rejects this additional key before it can create a v2 index
-    # with whitespace tokenization. Legacy indexes keep the original wire format.
-    text_format: Literal["raw"] | SkipJsonSchema[None] = Field(
-        default_factory=lambda: None,
-        exclude_if=lambda value: value is None,
-        description="Required for database-fts@2 and omitted for legacy indexes.",
-    )
-    points: list[TextPoint] = Field(default_factory=list, max_length=64)
-    ids: AuthorizedIds = Field(default_factory=list)
-    query: str = Field(
-        default="",
-        max_length=32_000,
-        description="Up to 16,000 raw characters or 32,000 characters after legacy separator expansion.",
-    )
-    limit: int = Field(default=10, ge=1, le=256)
-
-    @model_validator(mode="after")
-    def validate_operation(self) -> "TextPayload":
-        """Admit only bounded operations with a format matching the immutable index version."""
-        if self.scope.index_version == "database-fts@2":
-            if self.text_format != "raw":
-                raise ValueError("Native text indexes require the raw text format")
-            if len(self.query) > 16_000:
-                raise ValueError("Native text search exceeds the query length limit")
-        elif "text_format" in self.model_fields_set:
-            raise ValueError("Legacy text indexes do not accept a text format")
-        if self.operation == "upsert":
-            if not self.points or self.ids or self.query or len({p.id for p in self.points}) != len(self.points):
-                raise ValueError("Upsert requires unique text points only")
-        else:
-            if not self.ids or self.points or len(set(self.ids)) != len(self.ids):
-                raise ValueError("A bounded set of unique authorized IDs is required")
-            if self.operation == "search":
-                if not self.query.strip():
-                    raise ValueError("A search query is required")
-            elif self.query or (self.operation == "get" and len(self.ids) > 64):
-                raise ValueError("Invalid full-text read or delete")
-        return self
-
-
-class TextIndexPendingError(Exception):
-    """The native index is being initialized; a bounded retry is safe."""
-
-
 @contextmanager
 def configured_text_client(
     tenant_id: str, *, allow_create: bool = False, deadline: "TextSearchDeadline | None" = None
 ) -> "Generator[TextClient]":
-
     from configs import dify_config
     from services.knowledge_fs.text_store_native import ElasticsearchTextStore, QdrantTextStore, WeaviateTextStore
     from services.knowledge_fs.vector_store import configured_vector_client

@@ -2,11 +2,12 @@
 
 import inspect
 import json
-from base64 import urlsafe_b64encode
-from unittest.mock import MagicMock, patch
+from base64 import b64encode, urlsafe_b64encode
+from dataclasses import replace
+from hashlib import sha256
 
 import pytest
-from flask import Flask, Response
+from flask import Flask
 
 from controllers.inner_api.knowledge_fs.storage import (
     KnowledgeFSObjectApi,
@@ -17,43 +18,39 @@ from controllers.inner_api.knowledge_fs.storage import (
     KnowledgeFSQueryImageApi,
     KnowledgeFSRemoteImageApi,
 )
-from services.knowledge_fs.object_storage import (
-    KnowledgeFSObjectList,
-    KnowledgeFSObjectMetadata,
-    KnowledgeFSObjectStorageChecksumError,
-    KnowledgeFSObjectStorageUnavailableError,
+from extensions.application_services.knowledge_fs import KnowledgeFSInnerServices
+from services.knowledge_fs.errors import KnowledgeFSRemoteImageError
+from services.knowledge_fs.image_contracts import (
+    KnowledgeFSResolvedRemoteImage,
+    QueryImageRecord,
+    WorkflowQueryImageGrant,
 )
-from services.knowledge_fs.query_images import KnowledgeFSResolvedQueryImage
-from services.knowledge_fs.remote_images import KnowledgeFSRemoteImageError, KnowledgeFSResolvedRemoteImage
-
-
-@pytest.fixture
-def object_metadata() -> KnowledgeFSObjectMetadata:
-    return KnowledgeFSObjectMetadata(
-        checksum_sha256_base64="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-        content_type="text/plain",
-        key="tenant-1/spaces/space-1/file.txt",
-        metadata={"tenantId": "tenant-1"},
-        size_bytes=4,
-    )
+from services.knowledge_fs.object_storage import KnowledgeFSObjectStorageService
+from tests.helpers.unit.knowledge_fs_inner import bind_inner
+from tests.helpers.unit.knowledge_fs_storage import FakeStorage
 
 
 def _metadata_header(metadata: dict[str, str]) -> str:
     return urlsafe_b64encode(json.dumps(metadata).encode()).decode().rstrip("=")
 
 
-@patch("controllers.inner_api.knowledge_fs.storage.load_remote_image")
 def test_remote_image_endpoint_returns_only_sniffed_bounded_image_bytes(
-    load_remote_image: MagicMock,
+    inner: KnowledgeFSInnerServices,
     app: Flask,
 ) -> None:
     body = b"\x89PNG\r\n\x1a\nremote"
-    load_remote_image.return_value = KnowledgeFSResolvedRemoteImage(
+    image = KnowledgeFSResolvedRemoteImage(
         byte_size=len(body),
         mime_type="image/png",
         body=body,
         sha256="a" * 64,
     )
+
+    def resolve(url: str) -> KnowledgeFSResolvedRemoteImage:
+        assert url == "https://cdn.example.test/image.png"
+        return image
+
+    bind_inner(app, replace(inner, remote_image=resolve))
     handler = KnowledgeFSRemoteImageApi()
 
     with app.test_request_context("/?url=https%3A%2F%2Fcdn.example.test%2Fimage.png"):
@@ -62,7 +59,6 @@ def test_remote_image_endpoint_returns_only_sniffed_bounded_image_bytes(
     assert result.get_data() == body
     assert result.content_type == "image/png"
     assert result.headers["X-Knowledge-FS-Remote-Image-Sha256"] == "a" * 64
-    load_remote_image.assert_called_once_with("https://cdn.example.test/image.png")
 
 
 @pytest.mark.parametrize(
@@ -80,14 +76,16 @@ def test_remote_image_endpoint_returns_only_sniffed_bounded_image_bytes(
         (KnowledgeFSRemoteImageError("REMOTE_IMAGE_UPSTREAM_UNAVAILABLE", "offline", retryable=True), 502),
     ],
 )
-@patch("controllers.inner_api.knowledge_fs.storage.load_remote_image")
 def test_remote_image_endpoint_maps_safe_failure_statuses(
-    load_remote_image: MagicMock,
+    inner: KnowledgeFSInnerServices,
     error: KnowledgeFSRemoteImageError,
     expected_status: int,
     app: Flask,
 ) -> None:
-    load_remote_image.side_effect = error
+    def fail(_url: str) -> KnowledgeFSResolvedRemoteImage:
+        raise error
+
+    bind_inner(app, replace(inner, remote_image=fail))
     handler = KnowledgeFSRemoteImageApi()
 
     with app.test_request_context("/?url=https%3A%2F%2Fcdn.example.test%2Fimage.png"):
@@ -97,204 +95,131 @@ def test_remote_image_endpoint_maps_safe_failure_statuses(
     assert exc_info.value.code == expected_status
 
 
-@patch("controllers.inner_api.knowledge_fs.storage.load_query_image")
-def test_query_image_endpoint_returns_only_actor_owned_bounded_bytes(
-    load_query_image: MagicMock,
+@pytest.mark.parametrize(
+    ("subject", "grant"), [("dify-account:account-1", None), ("dify-app:app-1", "short-lived-grant")]
+)
+def test_query_image_resolves_account_or_verified_grant(
     app: Flask,
+    inner: KnowledgeFSInnerServices,
+    subject: str,
+    grant: str | None,
 ) -> None:
-    upload_file_id = "00000000-0000-4000-8000-000000000001"
     body = b"\x89PNG\r\n\x1a\nquery"
-    load_query_image.return_value = KnowledgeFSResolvedQueryImage(
-        upload_file_id=upload_file_id,
-        byte_size=len(body),
-        mime_type="image/png",
-        body=body,
-        sha256="a" * 64,
-    )
+    verified = WorkflowQueryImageGrant(100, "upload", "upload_file", subject, "tenant")
+
+    class Files:
+        def image_record(
+            self, *, tenant_id: str, file_id: str, owner: str | WorkflowQueryImageGrant
+        ) -> QueryImageRecord:
+            assert (tenant_id, file_id) == ("tenant", "upload")
+            assert owner == (verified if grant else "account-1")
+            return QueryImageRecord("private-key", "image/png", len(body))
+
+    def verify(
+        value: str, *, expected_file_id: str, expected_subject_id: str, expected_tenant_id: str
+    ) -> WorkflowQueryImageGrant:
+        assert (value, expected_file_id, expected_subject_id, expected_tenant_id) == (
+            grant,
+            "upload",
+            subject,
+            "tenant",
+        )
+        return verified
+
+    storage = FakeStorage()
+    storage.save("private-key", body)
+    images = replace(inner.images, files=Files(), open_stream=storage.load_stream, verify_grant=verify)
+    bind_inner(app, replace(inner, images=images))
     handler = KnowledgeFSQueryImageApi()
-
-    with app.test_request_context(
-        f"/?uploadFileId={upload_file_id}&tenantId=tenant-1&subjectId=dify-account:account-1"
-    ):
+    headers = {"X-Knowledge-FS-Query-Image-Grant": grant} if grant else {}
+    with app.test_request_context(f"/?uploadFileId=upload&tenantId=tenant&subjectId={subject}", headers=headers):
         result = inspect.unwrap(handler.get)(handler)
-
     assert result.get_data() == body
+    assert result.content_length == len(body)
     assert result.content_type == "image/png"
-    assert result.headers["X-Query-Image-Sha256"] == "a" * 64
-    assert result.headers["X-Query-Image-Upload-File-Id"] == upload_file_id
-    load_query_image.assert_called_once_with(
-        tenant_id="tenant-1",
-        account_id="account-1",
-        access_grant=None,
-        subject_id="dify-account:account-1",
-        upload_file_id=upload_file_id,
-    )
+    assert result.headers["X-Query-Image-Sha256"] == sha256(body).hexdigest()
+    assert result.headers["X-Query-Image-Upload-File-Id"] == "upload"
 
 
-@patch("controllers.inner_api.knowledge_fs.storage.load_query_image")
-def test_query_image_endpoint_forwards_workflow_grant_without_requiring_an_account_subject(
-    load_query_image: MagicMock,
-    app: Flask,
-) -> None:
-    upload_file_id = "00000000-0000-4000-8000-000000000001"
-    body = b"\x89PNG\r\n\x1a\nquery"
-    load_query_image.return_value = KnowledgeFSResolvedQueryImage(
-        upload_file_id=upload_file_id,
-        byte_size=len(body),
-        mime_type="image/png",
-        body=body,
-        sha256="a" * 64,
-    )
+@pytest.mark.parametrize("grant", ["", "x" * 2049, "invalid"])
+def test_invalid_grant_never_falls_back_to_account(app: Flask, grant: str) -> None:
     handler = KnowledgeFSQueryImageApi()
-
-    with app.test_request_context(
-        f"/?uploadFileId={upload_file_id}&tenantId=tenant-1&subjectId=dify-app:app-1",
-        headers={"X-Knowledge-FS-Query-Image-Grant": "short-lived-grant"},
+    with (
+        app.test_request_context(
+            "/?uploadFileId=upload&tenantId=tenant&subjectId=dify-account:account-1",
+            headers={"X-Knowledge-FS-Query-Image-Grant": grant},
+        ),
+        pytest.raises(KnowledgeFSObjectStorageHttpError) as error,
     ):
-        result = inspect.unwrap(handler.get)(handler)
-
-    assert result.get_data() == body
-    load_query_image.assert_called_once_with(
-        tenant_id="tenant-1",
-        account_id=None,
-        access_grant="short-lived-grant",
-        subject_id="dify-app:app-1",
-        upload_file_id=upload_file_id,
-    )
+        inspect.unwrap(handler.get)(handler)
+    assert error.value.code == 400
+    assert error.value.error_code == "query_image_grant_invalid"
 
 
-@patch("controllers.inner_api.knowledge_fs.storage.KnowledgeFSObjectStorageService")
-def test_put_decodes_portable_metadata_and_returns_camel_case(
-    service_cls: MagicMock,
-    app: Flask,
-    object_metadata: KnowledgeFSObjectMetadata,
-) -> None:
-    service_cls.return_value.put_object.return_value = object_metadata
+def test_storage_round_trip_returns_portable_metadata_stream_cursor_and_idempotent_delete(app: Flask) -> None:
     handler = KnowledgeFSObjectApi()
-
-    with app.test_request_context(
-        f"/?key={object_metadata.key}",
-        method="PUT",
-        data=b"data",
-        headers={
-            "Content-Type": "application/octet-stream",
-            "X-Knowledge-FS-Checksum-Sha256": object_metadata.checksum_sha256_base64,
-            "X-Knowledge-FS-Content-Type": "text/plain",
-            "X-Knowledge-FS-Metadata": _metadata_header({"tenantId": "tenant-1"}),
-        },
-    ):
-        result = inspect.unwrap(handler.put)(handler)
-
-    assert result == {
-        "checksumSha256Base64": object_metadata.checksum_sha256_base64,
-        "contentType": "text/plain",
-        "key": object_metadata.key,
-        "metadata": {"tenantId": "tenant-1"},
-        "sizeBytes": 4,
+    metadata = KnowledgeFSObjectMetadataApi()
+    listing = KnowledgeFSObjectListApi()
+    health = KnowledgeFSObjectHealthApi()
+    checksum = b64encode(sha256(b"data").digest()).decode()
+    headers = {
+        "X-Knowledge-FS-Metadata": _metadata_header({"tenantId": "tenant"}),
+        "X-Knowledge-FS-Checksum-Sha256": checksum,
+        "X-Knowledge-FS-Content-Type": "text/plain",
     }
-    service_cls.return_value.put_object.assert_called_once_with(
-        body=b"data",
-        checksum_sha256_base64=object_metadata.checksum_sha256_base64,
-        content_type="text/plain",
-        key=object_metadata.key,
-        metadata={"tenantId": "tenant-1"},
-    )
-
-
-@patch("controllers.inner_api.knowledge_fs.storage.KnowledgeFSObjectStorageService")
-def test_get_streams_object_with_portable_headers(
-    service_cls: MagicMock,
-    app: Flask,
-    object_metadata: KnowledgeFSObjectMetadata,
-) -> None:
-    service_cls.return_value.head_object.return_value = object_metadata
-    service_cls.return_value.load_stream.return_value = iter((b"da", b"ta"))
-    handler = KnowledgeFSObjectApi()
-
-    with app.test_request_context(f"/?key={object_metadata.key}"):
-        result = inspect.unwrap(handler.get)(handler)
-        assert isinstance(result, Response)
-        assert result.get_data() == b"data"
-
-    assert result.content_length == 4
-    assert result.content_type == "text/plain"
-    assert result.headers["X-Knowledge-FS-Checksum-Sha256"] == object_metadata.checksum_sha256_base64
-
-
-@patch("controllers.inner_api.knowledge_fs.storage.KnowledgeFSObjectStorageService")
-def test_head_list_delete_and_health_handlers(
-    service_cls: MagicMock,
-    app: Flask,
-    object_metadata: KnowledgeFSObjectMetadata,
-) -> None:
-    service = service_cls.return_value
-    service.head_object.return_value = object_metadata
-    service.list_objects.return_value = KnowledgeFSObjectList(
-        objects=(object_metadata,),
-        next_cursor=object_metadata.key,
-    )
-    service.health.return_value = True
-
-    with app.test_request_context(f"/?key={object_metadata.key}"):
-        metadata_result = inspect.unwrap(KnowledgeFSObjectMetadataApi().get)(KnowledgeFSObjectMetadataApi())
-    with app.test_request_context(f"/?prefix=tenant-1/spaces/&cursor={object_metadata.key}&limit=1"):
-        list_result = inspect.unwrap(KnowledgeFSObjectListApi().get)(KnowledgeFSObjectListApi())
-    with app.test_request_context(f"/?key={object_metadata.key}", method="DELETE"):
-        delete_result = inspect.unwrap(KnowledgeFSObjectApi().delete)(KnowledgeFSObjectApi())
-    with app.test_request_context():
-        health_result = inspect.unwrap(KnowledgeFSObjectHealthApi().get)(KnowledgeFSObjectHealthApi())
-
-    assert metadata_result["key"] == object_metadata.key
-    assert list_result == {
-        "nextCursor": object_metadata.key,
-        "objects": [metadata_result],
-    }
-    assert delete_result == ("", 204)
-    assert health_result == {"ok": True}
-    service.delete_object.assert_called_once_with(key=object_metadata.key)
-    service.list_objects.assert_called_once_with(
-        cursor=object_metadata.key,
-        limit=1,
-        prefix="tenant-1/spaces/",
-    )
-
-
-@patch("controllers.inner_api.knowledge_fs.storage.KnowledgeFSObjectStorageService")
-def test_missing_object_returns_404(service_cls: MagicMock, app: Flask) -> None:
-    service_cls.return_value.head_object.return_value = None
-    handler = KnowledgeFSObjectMetadataApi()
-
-    with app.test_request_context("/?key=tenant-1/missing"):
-        with pytest.raises(KnowledgeFSObjectStorageHttpError) as exc_info:
-            inspect.unwrap(handler.get)(handler)
-
-    assert exc_info.value.code == 404
+    for key in ["tenant/a", "tenant/b"]:
+        with app.test_request_context(f"/?key={key}", method="PUT", data=b"data", headers=headers):
+            stored = inspect.unwrap(handler.put)(handler)
+        assert stored == {
+            "checksumSha256Base64": checksum,
+            "contentType": "text/plain",
+            "key": key,
+            "metadata": {"tenantId": "tenant"},
+            "sizeBytes": 4,
+        }
+        with app.test_request_context(f"/?key={key}"):
+            assert inspect.unwrap(metadata.get)(metadata) == stored
+            response = inspect.unwrap(handler.get)(handler)
+            assert response.is_streamed
+            assert response.get_data() == b"data"
+            assert response.content_length == 4
+            assert response.content_type == "text/plain"
+            assert response.headers["X-Knowledge-FS-Checksum-Sha256"] == checksum
+    with app.test_request_context("/?prefix=tenant/&limit=1"):
+        page = inspect.unwrap(listing.get)(listing)
+        assert page["nextCursor"] == "tenant/a"
+    with app.test_request_context("/?prefix=tenant/&limit=1&cursor=tenant/a"):
+        assert inspect.unwrap(listing.get)(listing)["objects"] == [stored]
+    with app.test_request_context("/?key=tenant/a", method="DELETE"):
+        assert inspect.unwrap(handler.delete)(handler) == ("", 204)
+        assert inspect.unwrap(handler.delete)(handler) == ("", 204)
+    with app.test_request_context("/?key=tenant/a"):
+        for resource in (handler, metadata):
+            with pytest.raises(KnowledgeFSObjectStorageHttpError) as missing:
+                inspect.unwrap(resource.get)(resource)
+            assert missing.value.code == 404
+        assert inspect.unwrap(health.get)(health) == {"ok": True}
 
 
 @pytest.mark.parametrize(
-    ("error", "expected_status"),
-    [
-        (KnowledgeFSObjectStorageChecksumError("mismatch"), 422),
-        (KnowledgeFSObjectStorageUnavailableError("unavailable"), 503),
-    ],
+    ("headers", "status"),
+    [({"X-Knowledge-FS-Metadata": "!"}, 400), ({"X-Knowledge-FS-Checksum-Sha256": b64encode(bytes(32)).decode()}, 422)],
 )
-@patch("controllers.inner_api.knowledge_fs.storage.KnowledgeFSObjectStorageService")
-def test_storage_errors_are_mapped_to_safe_http_statuses(
-    service_cls: MagicMock,
-    error: Exception,
-    expected_status: int,
-    app: Flask,
-) -> None:
-    service_cls.return_value.put_object.side_effect = error
+def test_invalid_headers_rejected(app: Flask, headers: dict[str, str], status: int) -> None:
     handler = KnowledgeFSObjectApi()
-
-    with app.test_request_context(
-        "/?key=tenant-1/file.txt",
-        method="PUT",
-        data=b"data",
-        headers={"X-Knowledge-FS-Metadata": _metadata_header({})},
+    with (
+        app.test_request_context("/?key=tenant/file", method="PUT", data=b"data", headers=headers),
+        pytest.raises(KnowledgeFSObjectStorageHttpError) as error,
     ):
-        with pytest.raises(KnowledgeFSObjectStorageHttpError) as exc_info:
-            inspect.unwrap(handler.put)(handler)
+        inspect.unwrap(handler.put)(handler)
+    assert error.value.code == status
 
-    assert exc_info.value.code == expected_status
+
+def test_backend_without_scan_reports_unavailable(app: Flask, inner: KnowledgeFSInnerServices) -> None:
+    bind_inner(app, replace(inner, objects=KnowledgeFSObjectStorageService(backend=FakeStorage(scan_supported=False))))
+    health = KnowledgeFSObjectHealthApi()
+    listing = KnowledgeFSObjectListApi()
+    assert inspect.unwrap(health.get)(health) == ({"ok": False}, 503)
+    with app.test_request_context("/"), pytest.raises(KnowledgeFSObjectStorageHttpError) as error:
+        inspect.unwrap(listing.get)(listing)
+    assert error.value.code == 503

@@ -12,9 +12,14 @@ from typing import TYPE_CHECKING, Any
 
 from cachetools.func import ttl_cache
 
-from services.knowledge_fs.text_store import TextIndexPendingError, TextPayload, TextPoint, TextResult
+from services.knowledge_fs.index_contracts import (
+    TextIndexPendingError,
+    TextPayload,
+    TextPoint,
+    TextResult,
+    VectorStoreUnavailableError,
+)
 from services.knowledge_fs.text_store_diagnostics import text_backend_stage
-from services.knowledge_fs.vector_store import VectorStoreUnavailableError
 
 if TYPE_CHECKING:
     import pymysql
