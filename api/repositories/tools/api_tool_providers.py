@@ -70,8 +70,8 @@ class ApiToolProviderRepository:
         with self._sessions() as session:
             return _records(session, tenant_id, None)
 
-    def save(self, provider: ApiProviderRecord, *, original: str | None) -> None:
-        """Create or lock the original provider by tenant and ID. Commit its settings and labels together."""
+    def save(self, provider: ApiProviderRecord, *, original: ApiProviderRecord | None) -> None:
+        """Lock updates by tenant and ID. Reject stale credentials before committing settings and labels together."""
         try:
             with self._sessions.begin() as session:
                 if original is None:
@@ -96,12 +96,14 @@ class ApiToolProviderRepository:
                         .where(
                             ApiToolProvider.tenant_id == provider.tenant_id,
                             ApiToolProvider.id == provider.id,
-                            ApiToolProvider.name == original,
+                            ApiToolProvider.name == original.name,
                         )
                         .with_for_update()
                     )
                     if row is None:
-                        raise ApiToolProviderNotFoundError(original, provider.tenant_id)
+                        raise ApiToolProviderNotFoundError(original.name, provider.tenant_id)
+                    if row.credentials_str != original.credentials_str:
+                        raise ValueError("API provider credentials changed. Reload and try again.")
                     row.name = provider.name
                     row.icon = provider.icon
                     row.schema = provider.schema
@@ -114,12 +116,14 @@ class ApiToolProviderRepository:
                 session.flush()
                 replace_tool_labels(session, provider.id, ToolProviderType.API, list(provider.labels))
         except IntegrityError as error:
-            if original is None and self.get(provider.tenant_id, provider.name) is not None:
+            if self.get(provider.tenant_id, provider.name) is not None and (
+                original is None or original.name != provider.name
+            ):
                 raise ValueError(f"provider {provider.name} already exists") from error
             raise
 
     def delete(self, tenant_id: str, name: str) -> bool:
-        """Delete only the exact workspace provider and return whether it existed."""
+        """Delete the scoped provider and its labels atomically, returning False when absent."""
         with self._sessions.begin() as session:
             row = session.scalar(
                 select(ApiToolProvider)
@@ -128,5 +132,6 @@ class ApiToolProviderRepository:
             )
             if row is None:
                 return False
+            replace_tool_labels(session, row.id, ToolProviderType.API, [])
             session.delete(row)
             return True

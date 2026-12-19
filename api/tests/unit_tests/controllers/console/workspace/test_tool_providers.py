@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import builtins
 import importlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import ExitStack, contextmanager
 from functools import partial
 from inspect import unwrap
@@ -1138,7 +1138,7 @@ def _invoke_oauth_callback(
 
 
 @contextmanager
-def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch):
+def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch, *, empty: bool = False) -> Generator[MagicMock]:
     """Mock everything ToolOAuthCallback.get calls out to and capture the
     add_builtin_tool_provider kwargs so tests can assert visibility."""
     monkeypatch.setattr(
@@ -1157,7 +1157,9 @@ def _mock_oauth_callback_deps(monkeypatch: pytest.MonkeyPatch):
         patch.object(
             OAuthHandler,
             "get_credentials_from_raw_request",
-            return_value=PluginOAuthCredentialsResponse(credentials={"access_token": "tok"}, expires_at=-1),
+            return_value=PluginOAuthCredentialsResponse(
+                credentials={} if empty else {"access_token": "tok"}, expires_at=-1
+            ),
         ),
     ):
         yield add_provider
@@ -1742,6 +1744,16 @@ class TestToolProvidersCases:
             "visibility": "only_me",
             "plugin_unique_identifier": "langgenius/github:1.0.0@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         }
+
+    @staticmethod
+    def test_tool_oauth_callback_denies_empty_grant(
+        app: Flask, controller_module: ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An empty grant must not create a connection or return a successful redirect."""
+        with _mock_oauth_callback_deps(monkeypatch, empty=True) as add_provider:
+            with pytest.raises(Forbidden, match="no OAuth credentials"):
+                _invoke_oauth_callback(controller_module, app, stored_visibility="only_me")
+            add_provider.assert_not_called()
 
     @staticmethod
     def test_tool_oauth_callback_rejects_replaced_package_before_dispatch(

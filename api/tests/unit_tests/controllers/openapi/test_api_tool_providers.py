@@ -178,7 +178,7 @@ def test_create_calls_the_service_and_answers_201(
 
     api = ApiToolProvidersApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/api-tool-providers", method="POST"):
-        created_result = _handler(api.post)(api, _context(sqlite_session), "ws", body=_payload())
+        created_result = _handler(api.post)(api, _context(sqlite_session), "ws", body=_payload(" weather "))
 
     assert isinstance(created_result, tuple)
     response, status = created_result
@@ -187,6 +187,7 @@ def test_create_calls_the_service_and_answers_201(
     (_user_id, tenant_id, name, *_rest) = created[0]
     assert (tenant_id, name) == ("ws", _NAME)
     assert isinstance(response, ApiToolProviderResponse)
+    assert response.name == _NAME
 
 
 def test_set_renames_through_the_path_name(
@@ -198,7 +199,7 @@ def test_set_renames_through_the_path_name(
 
     api = ApiToolProviderApi()
     with app.test_request_context(f"/openapi/v1/workspaces/ws/api-tool-providers/{_NAME}", method="PUT"):
-        response = _handler(api.put)(api, _context(sqlite_session), "ws", _NAME, body=_payload("weather-v2"))
+        response = _handler(api.put)(api, _context(sqlite_session), "ws", _NAME, body=_payload(" weather-v2 "))
 
     (_user_id, tenant_id, new_name, original, *_rest) = updated[0]
     assert (tenant_id, new_name, original) == ("ws", "weather-v2", _NAME)

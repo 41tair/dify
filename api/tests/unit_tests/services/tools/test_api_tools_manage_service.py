@@ -1,4 +1,5 @@
 import json
+from typing import override
 from unittest.mock import Mock, patch
 
 import pytest
@@ -10,7 +11,7 @@ from adapters.tools.api_tool import ApiTool
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from extensions.application_services.tools import build_api_tools
-from models.tools import ApiToolProvider
+from models.tools import ApiToolProvider, ToolLabelBinding
 from services.tools.api_contracts import ApiToolProviderNotFoundError
 from services.tools.api_tools_manage_service import ApiProviderMissingError
 from tests.helpers.unit.model_factories import make_account
@@ -69,6 +70,18 @@ def test_provider_lifecycle_scopes_reads_restores_secrets_and_releases_sessions(
     with factory.begin() as session:
         session.add(make_account(account_id="author", name="Alice"))
     active: set[Session] = set()
+    evicted: list[str] = []
+
+    class Cache(NoOpProviderCredentialCache):
+        def __init__(self, *, provider_identity: str, **_kwargs: object) -> None:
+            self.name = provider_identity
+
+        @override
+        def delete(self) -> None:
+            assert not active
+            evicted.append(self.name)
+
+    monkeypatch.setattr("adapters.tools.api_runtime.SingletonProviderCredentialsCache", Cache)
 
     @event.listens_for(factory, "after_begin")
     def begin(session: Session, *_args: object) -> None:
@@ -143,6 +156,7 @@ def test_provider_lifecycle_scopes_reads_restores_secrets_and_releases_sessions(
     assert tools.delete_api_tool_provider("reader", "team", "new") == {"result": "success"}
     assert tools.list_api_tools("team") == []
     assert not active
+    assert evicted == ["weather", "new"]
 
 
 def test_label_write_failure_rolls_back_provider(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -192,3 +206,95 @@ def test_stored_api_controller_accepts_legacy_credentials(
     controller = ApiToolRuntime(sqlite_session_factory, None).stored_controller(provider)
     assert controller.entity.identity.author == "Alice"
     assert [field.name for field in controller.entity.credentials_schema] == ["auth_type", *fields]
+
+
+def test_preview_never_caches_request_credentials(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Preview uses explicit values or the stored key for the same operation, never a submitted cache entry."""
+
+    class Cache(NoOpProviderCredentialCache):
+        @override
+        def set(self, config: dict[str, object]) -> None:
+            assert config
+            raise AssertionError("Preview must not write credentials to a shared cache")
+
+    monkeypatch.setattr("core.tools.utils.encryption.SingletonProviderCredentialsCache", lambda **_kwargs: Cache())
+    monkeypatch.setattr("core.helper.encrypter.encrypt_token", lambda _tenant, value: "sealed-" + value)
+    monkeypatch.setattr("core.helper.encrypter.decrypt_token", lambda _tenant, value: value.removeprefix("sealed-"))
+    observed = []
+
+    def preview(_self: ApiTool, credentials: dict[str, object], _parameters: object) -> str:
+        observed.append(credentials["api_key_value"])
+        return "ok"
+
+    monkeypatch.setattr(ApiTool, "validate_credentials", preview)
+    tools = build_api_tools(sqlite_session_factory)
+    stored = {"auth_type": "api_key_header", "api_key_value": "secret"}
+    supplied = {**stored, "api_key_value": "manual"}
+    masked = {**stored, "api_key_value": "******"}
+    kind = ApiProviderSchemaType.OPENAPI
+    tools.create_api_tool_provider("user", "team", "weather", _ICON, stored, kind, _SCHEMA, "", "", [])
+    for name, values in [("", supplied), ("weather", supplied), ("weather", masked)]:
+        assert tools.test_api_tool_preview("team", name, "lookup", values, {}, kind, _SCHEMA) == {"result": "ok"}
+    changed = _SCHEMA.replace("https://dev.example.org", "https://other.example.org")
+    assert "error" in tools.test_api_tool_preview("team", "weather", "lookup", masked, {}, kind, changed)
+    assert observed == ["manual", "manual", "secret"]
+    assert masked["api_key_value"] == "******"
+
+
+def test_delete_removes_scoped_tool_labels(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A committed delete must remove label bindings belonging to the removed API provider only."""
+    tools = build_api_tools(sqlite_session_factory)
+    monkeypatch.setattr(
+        "adapters.tools.api_runtime.SingletonProviderCredentialsCache", lambda **_kw: NoOpProviderCredentialCache()
+    )
+    for tenant in ("team", "other"):
+        tools.create_api_tool_provider(
+            "user",
+            tenant,
+            "weather",
+            _ICON,
+            {"auth_type": "none"},
+            ApiProviderSchemaType.OPENAPI,
+            _SCHEMA,
+            "",
+            "",
+            ["search"],
+        )
+    tools.delete_api_tool_provider("user", "team", "weather")
+    with sqlite_session_factory() as session:
+        retained = session.scalars(select(ApiToolProvider)).one()
+        assert retained.tenant_id == "other"
+        assert session.scalars(select(ToolLabelBinding.tool_id)).all() == [retained.id]
+
+
+def test_stale_provider_update_does_not_revert_rotation(sqlite_session_factory: sessionmaker[Session]) -> None:
+    """A later rotation invalidates an update prepared with the old row, including its label changes."""
+    from dataclasses import replace
+
+    from repositories.tools.api_tool_providers import ApiToolProviderRepository
+
+    tools = build_api_tools(sqlite_session_factory)
+    tools.create_api_tool_provider(
+        "user",
+        "team",
+        "weather",
+        _ICON,
+        {"auth_type": "none"},
+        ApiProviderSchemaType.OPENAPI,
+        _SCHEMA,
+        "",
+        "",
+        ["search"],
+    )
+    repo = ApiToolProviderRepository(sqlite_session_factory)
+    initial = repo.get("team", "weather")
+    assert initial is not None
+    rotated = replace(initial, credentials_str=json.dumps({"auth_type": "api_key_header", "api_key_value": "rotated"}))
+    repo.save(rotated, original=initial)
+    with pytest.raises(ValueError, match="credentials changed"):
+        repo.save(replace(initial, labels=()), original=initial)
+    assert repo.get("team", "weather") == rotated

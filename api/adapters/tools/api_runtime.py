@@ -13,6 +13,8 @@ from adapters.tools.api_parser import ApiBasedToolSchemaParser
 from adapters.tools.api_provider import ApiToolProviderController
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
+from core.helper.provider_cache import NoOpProviderCredentialCache, SingletonProviderCredentialsCache
+from core.helper.provider_encryption import ProviderConfigEncrypter
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
@@ -20,6 +22,7 @@ from core.tools.entities.tool_entities import (
     ApiProviderAuthType,
     ApiProviderSchemaType,
     EmojiIconDict,
+    ToolProviderType,
     emoji_icon_adapter,
 )
 from core.tools.utils.encryption import create_tool_provider_encrypter
@@ -167,6 +170,32 @@ class ApiToolRuntime:
 
         return {"schema": schema}
 
+    @staticmethod
+    def evict(tenant_id: str, name: str) -> None:
+        """Drop a removed name after commit so a replacement cannot inherit the previous provider's credentials."""
+        SingletonProviderCredentialsCache(
+            tenant_id=tenant_id, provider_type=ToolProviderType.API.value, provider_identity=name
+        ).delete()
+
+    @staticmethod
+    def _restore_key(
+        provider: ApiProviderRecord, controller: ApiToolProviderController, values: dict[str, Any]
+    ) -> bool:
+        """Restore only an echoed API key from this row, without reading or writing the name-based execution cache."""
+        submitted = values.get("api_key_value")
+        if not isinstance(submitted, str) or "*" not in submitted:
+            return False
+        encrypter = ProviderConfigEncrypter(
+            tenant_id=provider.tenant_id,
+            config=[field.to_basic_provider_config() for field in controller.get_credentials_schema()],
+            provider_config_cache=NoOpProviderCredentialCache(),
+        )
+        original = encrypter.decrypt(_credentials(provider))
+        if submitted != encrypter.mask_plugin_credentials(original).get("api_key_value"):
+            return False
+        values["api_key_value"] = original["api_key_value"]
+        return True
+
     def encrypt(
         self, provider: ApiProviderRecord, credentials: dict[str, Any], *, updating: bool
     ) -> tuple[str, Callable[[], None] | None]:
@@ -178,12 +207,7 @@ class ApiToolRuntime:
         encrypter, cache = create_tool_provider_encrypter(tenant_id=provider.tenant_id, controller=controller)
         values = dict(credentials)
         if updating:
-            original = encrypter.decrypt(json.loads(provider.credentials_str))
-            masked = encrypter.mask_plugin_credentials(original)
-            values = {
-                name: original[name] if name in masked and value == masked[name] else value
-                for name, value in credentials.items()
-            }
+            self._restore_key(provider, controller, values)
         return json.dumps(dict(encrypter.encrypt(values))), cache.delete if updating else None
 
     def detail(self, provider: ApiProviderRecord, *, mask: bool) -> ApiToolProviderDetail:
@@ -270,7 +294,7 @@ class ApiToolRuntime:
         credentials: dict[str, Any],
         parameters: dict[str, Any],
     ) -> ApiToolPreviewResult:
-        """Validate the selected operation using the admitted workspace after releasing the provider query."""
+        """Preview after releasing the query. A stored key may only be reused for the same saved operation."""
         if "auth_type" not in credentials:
             raise ValueError("auth_type is required")
 
@@ -282,18 +306,15 @@ class ApiToolRuntime:
         # load tools into provider entity
         provider_controller.load_bundled_tools(tool_bundles)
 
-        # decrypt credentials
-        if provider.id:
-            encrypter, _ = create_tool_provider_encrypter(
-                tenant_id=tenant_id,
-                controller=provider_controller,
-            )
-            decrypted_credentials = encrypter.decrypt(credentials)
-            # check if the credential has changed, save the original credential
-            masked_credentials = encrypter.mask_plugin_credentials(decrypted_credentials)
-            for name, value in credentials.items():
-                if name in masked_credentials and value == masked_credentials[name]:
-                    credentials[name] = decrypted_credentials[name]
+        if provider.id and self._restore_key(provider, provider_controller, credentials):
+            operation = next(bundle for bundle in tool_bundles if bundle.operation_id == tool_name)
+            if not any(
+                stored.operation_id == tool_name
+                and stored.method == operation.method
+                and stored.server_url == operation.server_url
+                for stored in provider.tools
+            ):
+                return {"error": "Provide a new API key to preview a changed operation."}
 
         try:
             provider_controller.validate_credentials_format(credentials)

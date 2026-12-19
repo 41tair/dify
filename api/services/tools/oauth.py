@@ -116,7 +116,7 @@ class ToolOAuthService:
         return context_id, url
 
     def complete(self, context_id: str, provider: str, raw_request: bytes) -> str:
-        """Consume one context and verify the installed package before exchanging or persisting credentials."""
+        """Consume one context, verify the installed package and reject empty grants before persisting credentials."""
         context = self._contexts.use_proxy_context(context_id)
         if context is None:
             raise ToolOAuthDeniedError("Invalid context_id")
@@ -143,7 +143,7 @@ class ToolOAuthService:
             raw_request=raw_request,
         )
         if not result.credentials:
-            raise Exception("the plugin credentials failed")
+            raise ToolOAuthDeniedError("The plugin returned no OAuth credentials")
         connection = self._credentials.add_builtin_tool_provider(
             user_id=user_id,
             tenant_id=tenant_id,
