@@ -841,15 +841,14 @@ class TestAdvancedChatGenerateTaskPipeline:
 
     def test_handle_node_succeeded_event_records_files(self):
         pipeline = _make_pipeline()
-        pipeline._workflow_response_converter.fetch_files_from_node_outputs = lambda outputs: [
-            {"type": "file", "transfer_method": "local"}
-        ]
+        from graphon.file import FILE_MODEL_IDENTITY
+
         pipeline._workflow_response_converter.workflow_node_finish_to_stream_response = lambda **kwargs: "done"
         pipeline._save_output_for_event = lambda event, node_execution_id: None
 
         event = SimpleNamespace(
             node_type=BuiltinNodeTypes.ANSWER,
-            outputs={"k": "v"},
+            outputs={"k": {"dify_model_identity": FILE_MODEL_IDENTITY, "id": "file-1"}},
             node_execution_id="exec",
             node_id="node",
         )
@@ -861,7 +860,6 @@ class TestAdvancedChatGenerateTaskPipeline:
 
     def test_handle_node_succeeded_event_records_llm_reasoning(self):
         pipeline = _make_pipeline()
-        pipeline._workflow_response_converter.fetch_files_from_node_outputs = lambda outputs: []
         pipeline._workflow_response_converter.workflow_node_finish_to_stream_response = lambda **kwargs: "done"
         pipeline._save_output_for_event = lambda event, node_execution_id: None
 
@@ -878,7 +876,6 @@ class TestAdvancedChatGenerateTaskPipeline:
 
     def test_handle_node_succeeded_event_accumulates_reasoning_across_passes(self):
         pipeline = _make_pipeline()
-        pipeline._workflow_response_converter.fetch_files_from_node_outputs = lambda outputs: []
         pipeline._workflow_response_converter.workflow_node_finish_to_stream_response = lambda **kwargs: "done"
         pipeline._save_output_for_event = lambda event, node_execution_id: None
 

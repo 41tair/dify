@@ -1681,6 +1681,7 @@ def test_reentry_does_not_retry_failed_notifications(context: Context, providers
 def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_token(
     context: Context, monkeypatch: pytest.MonkeyPatch, recipient: Initiator | OnetimeEmail
 ) -> None:
+    from adapters import workflow_replay
     from core.app.entities.queue_entities import QueueWorkflowPausedEvent
     from core.app.entities.task_entities import (
         HumanInputRequiredPauseReasonPayload,
@@ -1695,7 +1696,6 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as FormV1
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-    from services import workflow_event_snapshot_service
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.runtime import DifyHumanInputRuntime
     from tests.unit_tests.core.app.apps.common.test_workflow_response_converter import (
@@ -1736,7 +1736,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
     with context.sessions() as session:
         run = session.get_one(WorkflowRun, _RUN)
     assert run is not None
-    events = workflow_event_snapshot_service._build_paused_snapshot_events(
+    events = workflow_replay._build_paused_snapshot_events(
         workflow_run=run,
         node_snapshots=[],
         node_executions={},

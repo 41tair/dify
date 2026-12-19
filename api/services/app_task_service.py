@@ -39,6 +39,7 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.generation import InvokeFrom
 from services.entities.web_migration import GuestMigrationSource
 from services.file_adapters import build_file_service
+from services.workflow.run_queries import WorkflowRunSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +147,7 @@ class AppTaskService:
     @staticmethod
     def index_workflow_pause_task(
         *,
-        workflow_run: WorkflowRun,
+        workflow_run: WorkflowRun | WorkflowRunSnapshot,
         pause_entity: WorkflowPauseEntity,
         resumption_context: WorkflowResumptionContext,
         workflow_run_repo: APIWorkflowRunRepository,

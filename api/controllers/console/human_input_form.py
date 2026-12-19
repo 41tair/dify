@@ -14,6 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from werkzeug.exceptions import Forbidden, NotFound
 
+from adapters.workflow_payloads import workflow_finish_response
+from adapters.workflow_replay import build_workflow_event_stream
+from adapters.workflow_topics import WorkflowTopics
 from controllers.common.errors import InvalidArgumentError, NotFoundError
 from controllers.common.fields import EventStreamResponse
 from controllers.common.human_input import HumanInputFormSubmitPayload
@@ -31,8 +34,6 @@ from controllers.console.wraps import (
 )
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-from core.app.apps.message_generator import MessageGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.db.session_factory import session_factory
 from domain.human_input.recipients import HumanInputSurface
@@ -52,7 +53,6 @@ from services.human_input_service import (
 )
 from services.human_input_v2.form_contracts import ForeignConsoleFormError, FormDefinitionV1, FormSurfaceMismatchError
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormError
-from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,7 @@ class ConsoleWorkflowEventsApi(Resource):
 
         if workflow_run.finished_at is not None:
             # TODO(QuantumGhost): should we modify the handling for finished workflow run here?
-            response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+            response = workflow_finish_response(
                 task_id=workflow_run.id,
                 workflow_run=workflow_run,
                 creator_user=user,
@@ -197,7 +197,7 @@ class ConsoleWorkflowEventsApi(Resource):
             event_generator = _generate_finished_events
 
         else:
-            msg_generator = MessageGenerator()
+            msg_generator = WorkflowTopics()
             generator: type[BaseAppGenerator]
             match app.mode:
                 case AppMode.ADVANCED_CHAT:

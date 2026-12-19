@@ -10,6 +10,7 @@ from typing import Final
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow_replay import build_workflow_event_stream
 from core.app.entities.task_entities import HumanInputRequiredResponse
 from domain.human_input.recipients import HumanInputSurface
 from factories.file_url_factory import re_sign_file_urls
@@ -19,7 +20,6 @@ from models.enums import MessageStatus
 from models.model import AppMode, Message
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.run_job import RUN_STATUS_TO_JOB_STATUS, JobStatus, MessageResult, RunResult, pending_form
-from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 PENDING_FORM_IDLE_TIMEOUT_SECONDS: Final = 2
 

@@ -20,7 +20,6 @@ from controllers.console.human_input_form import (
     ConsoleHumanInputFormApi,
     ConsoleWorkflowEventsApi,
     WorkflowRepositoryFactory,
-    WorkflowResponseConverter,
     _jsonify_form_definition,
 )
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
@@ -352,8 +351,7 @@ def test_workflow_events_finished(app: Flask, monkeypatch: pytest.MonkeyPatch) -
         lambda *_args, **_kwargs: app_model,
     )
     monkeypatch.setattr(
-        WorkflowResponseConverter,
-        "workflow_run_result_to_finish_response",
+        "controllers.console.human_input_form.workflow_finish_response",
         lambda **_kwargs: response_obj,
     )
 

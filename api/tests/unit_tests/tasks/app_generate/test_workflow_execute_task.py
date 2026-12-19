@@ -23,6 +23,7 @@ from redis import exceptions as redis_errors
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow_topics import STREAM_COMPLETE_SIGNAL
 from constants import UUID_NIL
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
@@ -35,7 +36,6 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueTextChunkEvent, QueueWorkflowPausedEvent, QueueWorkflowStartedEvent
@@ -1153,7 +1153,7 @@ def test_publish_streaming_response_publishes_failed_terminal_without_duplicate_
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.ERROR, logger="tasks.app_generate.workflow_execute_task")
-    response_stream = iter(
+    response_stream: Iterator[Mapping[str, object]] = iter(
         [
             {
                 "event": "workflow_started",
@@ -1243,7 +1243,7 @@ def test_publish_streaming_response_publishes_failed_terminal_on_exhaustion_with
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.WARNING, logger="tasks.app_generate.workflow_execute_task")
-    response_stream = iter(
+    response_stream: Iterator[Mapping[str, object]] = iter(
         [
             {
                 "event": "workflow_started",
@@ -1307,7 +1307,7 @@ def test_publish_streaming_response_uses_error_message_for_failed_terminal(mock_
 def test_publish_streaming_response_does_not_publish_synthetic_failure_after_terminal_event(
     mock_topic: MagicMock,
 ) -> None:
-    response_stream = iter(
+    response_stream: Iterator[Mapping[str, object]] = iter(
         [
             {
                 "event": "workflow_started",
@@ -1388,7 +1388,7 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
     response_publisher: _ResponsePublisher,
     events: list[Mapping[str, object]],
     app_mode: AppMode,
-):
+) -> None:
     def response_stream() -> Generator[Mapping[str, object]]:
         yield from events
 
@@ -1416,7 +1416,7 @@ def test_publish_streaming_response_preserves_failure_for_incomplete_or_failed_c
 
 def test_publish_streaming_response_does_not_complete_chat_after_event_encoding_failure(
     response_publisher: _ResponsePublisher,
-):
+) -> None:
     unencodable_event: dict[str, object] = {"event": "workflow_started"}
     unencodable_event["data"] = unencodable_event
 
@@ -1440,7 +1440,7 @@ def test_publish_streaming_response_does_not_complete_chat_after_event_encoding_
 
 def test_publish_streaming_response_preserves_failure_when_iteration_raises_after_message_end(
     response_publisher: _ResponsePublisher,
-):
+) -> None:
     def response_stream() -> Generator[Mapping[str, object]]:
         yield {"event": "message_end"}
         raise RuntimeError("stream exploded")

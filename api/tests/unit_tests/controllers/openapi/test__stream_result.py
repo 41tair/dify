@@ -20,7 +20,7 @@ from werkzeug.test import TestResponse
 
 from configs import dify_config
 from constants import HEADER_NAME_IDEMPOTENCY_KEY, HEADER_NAME_JOB_WAIT_SECONDS, HEADER_NAME_STREAM_RESULT
-from controllers.openapi import app_run, jobs
+from controllers.openapi import app_run, jobs, workflow_events
 from controllers.openapi._catalog import iter_handlers
 from controllers.openapi._contract import Kind, endpoint, op_of
 from controllers.openapi._errors import OpenApiErrorCode
@@ -244,6 +244,7 @@ def _world(
     service = polling_service(store=store, results=results, tasks=tasks)
     services = dataclasses.replace(account_application_services, run_jobs=service)
     monkeypatch.setattr(jobs, "application_services", lambda: services)
+    monkeypatch.setattr(workflow_events, "application_services", lambda: services)
     generator = Generator()
     generation = _GenerationServices(app_generation=generator)
     monkeypatch.setattr(app_run, "application_services", lambda: generation)
@@ -526,13 +527,14 @@ class Refused:
 @pytest.mark.parametrize(
     "case",
     [
+        Refused(_stream_handler, "'orm' context", context="app_caller"),
         Refused(_stream_handler, "'orm' context", context="workspace"),
         Refused(_stream_handler, "'orm' context", context=None),
         Refused(_no_app_handler, "'app_id'"),
         Refused(_stream_handler, "job start field names", body=_WithWaitSeconds),
         Refused(_stream_handler, "job start field names", query=_WithWaitSeconds),
     ],
-    ids=["workspace context", "no context", "no app", "body field", "query field"],
+    ids=["launch with detached caller", "workspace context", "no context", "no app", "body field", "query field"],
 )
 def test_a_stream_op_that_cannot_run_as_a_job_fails_at_import(case: Refused) -> None:
     declare = endpoint(

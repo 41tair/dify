@@ -17,11 +17,11 @@ from typing import override
 
 import pytest
 
+from adapters.workflow_topics import stream_topic_events
 from configs import dify_config
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.apps.streaming_utils import stream_topic_events
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.task_entities import (
     AppBlockingResponse,

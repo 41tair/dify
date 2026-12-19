@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 from pydantic import SecretStr, TypeAdapter
@@ -314,14 +314,11 @@ def test_actual_graph_queue_response_path_preserves_order_and_fields(form: Form,
 
 @pytest.mark.parametrize("token", ["initiator-token", None])
 def test_dify_projection_serializes_the_runtime_token_without_a_graph_reason(form: Form, token: str | None) -> None:
-    from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
+    from adapters.workflow_payloads import human_input_v2_required_data
     from core.app.entities.task_entities import HumanInputRequiredPauseReasonPayload
 
     prepared = PreparedForm(form, SecretStr(token) if token else None)
-    with patch(
-        "core.app.apps.common.workflow_response_converter.Session", side_effect=AssertionError("unexpected lookup")
-    ):
-        data = WorkflowResponseConverter.human_input_v2_required_data(prepared, node_id="node-1")
+    data = human_input_v2_required_data(prepared, node_id="node-1")
     assert data.form_token == token
     assert data.node_execution_id == form.node_execution_id
     assert data.form_content == form.resolved_form.legacy_form_content
@@ -448,12 +445,12 @@ def test_filled_rendering_skips_missing_and_null_inputs_and_preserves_select_tex
 
 
 def test_waiting_projection_freezes_select_options_and_deduplicates_slots(form: Form) -> None:
-    from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
+    from adapters.workflow_payloads import human_input_v2_required_data
 
     option = SelectInput(output_variable_name="choice", options=("old-a", "old-b"), resolved_default_value="old-b")
     form = replace(form, resolved_form=form.resolved_form.model_copy(update={"parts": (option, option)}))
     prepared = PreparedForm(form, SecretStr("secret-token"))
-    data = WorkflowResponseConverter.human_input_v2_required_data(prepared, node_id="node-1")
+    data = human_input_v2_required_data(prepared, node_id="node-1")
     assert len(data.inputs) == 1
     assert isinstance(data.inputs[0], SelectInputConfig)
     assert data.inputs[0].option_source.value == ["old-a", "old-b"]

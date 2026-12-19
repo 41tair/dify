@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final, Self, override
 
+from adapters.workflow_topics import stream_topic_events
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.apps.streaming_utils import stream_topic_events
 from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowFinishStreamResponse
 from core.app.features.rate_limiting.rate_limit import RateLimit
 from graphon.enums import WorkflowExecutionStatus

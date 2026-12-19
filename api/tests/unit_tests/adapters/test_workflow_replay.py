@@ -1,18 +1,31 @@
 import json
 import queue
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from itertools import cycle
 from threading import Event
 from types import SimpleNamespace
-from typing import Any, cast, override
+from typing import TypedDict, cast, override
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters import workflow_replay as replay
+from adapters.workflow_replay import (
+    BufferState,
+    MessageContext,
+    _build_snapshot_events,
+    _is_terminal_event,
+    _resolve_task_id,
+    build_workflow_event_stream,
+)
+from adapters.workflow_replay import (
+    _build_paused_snapshot_events as _build_checkpoint_snapshot_events,
+)
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.task_entities import StreamEvent
@@ -52,21 +65,10 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.workflow import event_replay
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services import workflow_event_snapshot_service as service_module
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
-from services.workflow_event_snapshot_service import (
-    BufferState,
-    MessageContext,
-    _build_snapshot_events,
-    _is_terminal_event,
-    _resolve_task_id,
-    build_workflow_event_stream,
-)
-from services.workflow_event_snapshot_service import (
-    _build_paused_snapshot_events as _build_checkpoint_snapshot_events,
-)
 
 
 @dataclass(frozen=True)
@@ -400,28 +402,17 @@ def _persist_human_input_form(
     return expiration_time
 
 
-class _SubscriptionContext:
-    def __init__(self, subscription: Any) -> None:
-        self._subscription = subscription
-
-    def __enter__(self) -> Any:
-        return self._subscription
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
-        return False
+class _StaticSubscription:
+    def receive(self, timeout: int = 1) -> None:
+        assert timeout > 0
 
 
 class _Topic:
-    def __init__(self, subscription: Any) -> None:
+    def __init__(self, subscription: _StaticSubscription) -> None:
         self._subscription = subscription
 
-    def subscribe(self) -> _SubscriptionContext:
-        return _SubscriptionContext(self._subscription)
-
-
-class _StaticSubscription:
-    def receive(self, timeout: int = 1) -> None:
-        return None
+    def subscribe(self) -> nullcontext[_StaticSubscription]:
+        return nullcontext(self._subscription)
 
 
 @dataclass(frozen=True)
@@ -457,8 +448,9 @@ def test_get_message_context_by_conversation_should_return_none_when_no_message(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     # Act
-    result = service_module._get_message_context_by_conversation(
+    result = event_replay.message_context_for_run(
         sqlite_session_factory,
+        app_id="app-1",
         conversation_id="conv-1",
         workflow_run_id="run-1",
     )
@@ -478,8 +470,13 @@ def test_get_message_context_by_conversation_should_scope_and_bound_message_look
     )
     _persist_message(
         sqlite_session_factory,
-        message_id="newest-match",
+        message_id="foreign-app",
         app_id="other-app",
+        created_at=datetime(2024, 1, 5),
+    )
+    _persist_message(
+        sqlite_session_factory,
+        message_id="newest-match",
         answer="newest answer",
         created_at=datetime(2024, 1, 2),
     )
@@ -497,8 +494,9 @@ def test_get_message_context_by_conversation_should_scope_and_bound_message_look
     )
 
     # Act
-    result = service_module._get_message_context_by_conversation(
+    result = event_replay.message_context_for_run(
         sqlite_session_factory,
+        app_id="app-1",
         conversation_id="conv-1",
         workflow_run_id="run-1",
     )
@@ -540,8 +538,9 @@ def test_get_message_context_by_app_should_scope_and_bound_compatibility_lookup(
     )
 
     # Act
-    result = service_module._get_message_context_by_app(
+    result = event_replay.message_context_for_run(
         sqlite_session_factory,
+        conversation_id=None,
         app_id="app-1",
         workflow_run_id="run-1",
     )
@@ -560,8 +559,8 @@ def test_get_message_context_by_conversation_should_default_created_at_to_zero_w
     message.created_at = None  # pyrefly: ignore[bad-argument-type]
     session_maker.return_value.__enter__.return_value.scalar.return_value = message
 
-    result = service_module._get_message_context_by_conversation(
-        session_maker, conversation_id="conv-1", workflow_run_id="run-1"
+    result = event_replay.message_context_for_run(
+        session_maker, app_id="app-1", conversation_id="conv-1", workflow_run_id="run-1"
     )
 
     assert result == MessageContext(conversation_id="conv-1", message_id="msg-1", created_at=0, answer="answer")
@@ -571,7 +570,7 @@ def test_load_resumption_context_should_return_none_when_pause_entity_missing() 
     # Arrange
 
     # Act
-    result = service_module._load_resumption_context(None)
+    result = replay._load_resumption_context(None)
 
     # Assert
     assert result is None
@@ -582,7 +581,7 @@ def test_load_resumption_context_should_return_none_when_pause_entity_state_is_i
     pause_entity = _PauseEntity(state=b"not-a-valid-state")
 
     # Act
-    result = service_module._load_resumption_context(pause_entity)
+    result = replay._load_resumption_context(pause_entity)
 
     # Assert
     assert result is None
@@ -594,7 +593,7 @@ def test_load_resumption_context_should_parse_valid_state_into_context() -> None
     pause_entity = _PauseEntity(state=context.dumps().encode())
 
     # Act
-    result = service_module._load_resumption_context(pause_entity)
+    result = replay._load_resumption_context(pause_entity)
 
     # Assert
     assert result is not None
@@ -605,7 +604,7 @@ def test_resolve_task_id_should_return_workflow_run_id_when_buffer_state_is_miss
     # Arrange
 
     # Act
-    result = service_module._resolve_task_id(
+    result = replay._resolve_task_id(
         resumption_context=None,
         buffer_state=None,
         workflow_run_id="run-1",
@@ -625,12 +624,12 @@ def test_resolve_task_id_should_return_workflow_run_id_when_buffer_state_is_miss
 )
 def test_parse_event_message_should_parse_only_json_object(
     payload: bytes,
-    expected: dict[str, Any] | None,
+    expected: dict[str, object] | None,
 ) -> None:
     # Arrange
 
     # Act
-    result = service_module._parse_event_message(payload)
+    result = replay._parse_event_message(payload)
 
     # Assert
     assert result == expected
@@ -642,24 +641,24 @@ def test_is_terminal_event_should_recognize_finished_and_optional_paused_events(
     paused_event = {"event": StreamEvent.WORKFLOW_PAUSED}
 
     # Act
-    is_finished = service_module._is_terminal_event(finished_event, close_on_pause=False)
-    paused_without_flag = service_module._is_terminal_event(paused_event, close_on_pause=False)
-    paused_with_flag = service_module._is_terminal_event(paused_event, close_on_pause=True)
+    is_finished = replay._is_terminal_event(finished_event, close_on_pause=False)
+    paused_without_flag = replay._is_terminal_event(paused_event, close_on_pause=False)
+    paused_with_flag = replay._is_terminal_event(paused_event, close_on_pause=True)
 
     # Assert
     assert is_finished is True
     assert paused_without_flag is False
     assert paused_with_flag is True
-    assert service_module._is_terminal_event(StreamEvent.PING, close_on_pause=True) is False
+    assert replay._is_terminal_event(StreamEvent.PING, close_on_pause=True) is False
 
 
 def test_apply_message_context_should_update_payload_when_context_exists() -> None:
     # Arrange
-    payload: dict[str, Any] = {"event": "workflow_started"}
+    payload: dict[str, object] = {"event": "workflow_started"}
     context = MessageContext(conversation_id="conv-1", message_id="msg-1", created_at=1700000000)
 
     # Act
-    service_module._apply_message_context(payload, context)
+    replay._apply_message_context(payload, context)
 
     # Assert
     assert payload["conversation_id"] == "conv-1"
@@ -674,6 +673,7 @@ def test_start_buffering_should_capture_task_id_and_enqueue_event() -> None:
             self._calls = 0
 
         def receive(self, timeout: int = 1) -> bytes | None:
+            assert timeout > 0
             self._calls += 1
             if self._calls == 1:
                 return b'{"event":"node_started","task_id":"task-1"}'
@@ -682,7 +682,7 @@ def test_start_buffering_should_capture_task_id_and_enqueue_event() -> None:
     subscription = Subscription()
 
     # Act
-    buffer_state = service_module._start_buffering(subscription)
+    buffer_state = replay._start_buffering(subscription)
     ready = buffer_state.task_id_ready.wait(timeout=1)
     event = buffer_state.queue.get(timeout=1)
     buffer_state.stop_event.set()
@@ -702,15 +702,15 @@ def test_start_buffering_should_drop_old_event_when_queue_is_full(
     class QueueWithSingleFull:
         def __init__(self) -> None:
             self._first_put = True
-            self.items: list[dict[str, Any]] = [{"event": "old"}]
+            self.items: list[dict[str, object]] = [{"event": "old"}]
 
-        def put_nowait(self, item: dict[str, Any]) -> None:
+        def put_nowait(self, item: dict[str, object]) -> None:
             if self._first_put:
                 self._first_put = False
                 raise queue.Full
             self.items.append(item)
 
-        def get_nowait(self) -> dict[str, Any]:
+        def get_nowait(self) -> dict[str, object]:
             if not self.items:
                 raise queue.Empty
             return self.items.pop(0)
@@ -719,13 +719,14 @@ def test_start_buffering_should_drop_old_event_when_queue_is_full(
             return len(self.items) == 0
 
     fake_queue = QueueWithSingleFull()
-    monkeypatch.setattr(service_module.queue, "Queue", lambda maxsize=2048: fake_queue)
+    monkeypatch.setattr(replay.queue, "Queue", lambda **_kwargs: fake_queue)
 
     class Subscription:
         def __init__(self) -> None:
             self._calls = 0
 
         def receive(self, timeout: int = 1) -> bytes | None:
+            assert timeout > 0
             self._calls += 1
             if self._calls == 1:
                 return b'{"event":"node_started","task_id":"task-2"}'
@@ -734,7 +735,7 @@ def test_start_buffering_should_drop_old_event_when_queue_is_full(
     subscription = Subscription()
 
     # Act
-    buffer_state = service_module._start_buffering(subscription)
+    buffer_state = replay._start_buffering(subscription)
     ready = buffer_state.task_id_ready.wait(timeout=1)
     buffer_state.stop_event.set()
     finished = buffer_state.done_event.wait(timeout=1)
@@ -749,12 +750,13 @@ def test_start_buffering_should_set_done_event_when_subscription_raises() -> Non
     # Arrange
     class Subscription:
         def receive(self, timeout: int = 1) -> bytes | None:
+            assert timeout > 0
             raise RuntimeError("subscription failure")
 
     subscription = Subscription()
 
     # Act
-    buffer_state = service_module._start_buffering(subscription)
+    buffer_state = replay._start_buffering(subscription)
     finished = buffer_state.done_event.wait(timeout=1)
 
     # Assert
@@ -764,9 +766,10 @@ def test_start_buffering_should_set_done_event_when_subscription_raises() -> Non
 def test_start_buffering_should_treat_closed_subscription_as_done(caplog: pytest.LogCaptureFixture) -> None:
     class Subscription:
         def receive(self, timeout: int = 1) -> bytes | None:
+            assert timeout > 0
             raise SubscriptionClosedError("closed")
 
-    buffer_state = service_module._start_buffering(Subscription())
+    buffer_state = replay._start_buffering(Subscription())
 
     assert buffer_state.done_event.wait(timeout=1) is True
     assert "Failed while buffering workflow events" not in caplog.text
@@ -818,14 +821,12 @@ def test_console_snapshot_replays_node_details_without_exposing_them_by_default(
 
     monkeypatch.setattr(node_repo, "get_executions_by_workflow_run", get_executions)
     monkeypatch.setattr(
-        service_module.WorkflowRepositoryFactory, "create_api_workflow_node_execution_repository", lambda _: node_repo
+        replay.WorkflowRepositoryFactory, "create_api_workflow_node_execution_repository", lambda _: node_repo
     )
-    monkeypatch.setattr(
-        service_module.MessageGenerator, "get_response_topic", lambda *_args: _Topic(_StaticSubscription())
-    )
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", lambda *_args: _Topic(_StaticSubscription()))
     buffer_state = BufferState(queue.Queue(), Event(), Event(), Event(), task_id_hint="task-1")
     buffer_state.done_event.set()
-    monkeypatch.setattr(service_module, "_start_buffering", lambda _sub: buffer_state)
+    monkeypatch.setattr(replay, "_start_buffering", lambda _sub: buffer_state)
 
     events = list(
         build_workflow_event_stream(
@@ -875,18 +876,16 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", MagicMock(return_value=topic))
     message_context_lookup = MagicMock(side_effect=lambda *_args, **_kwargs: call_order.append("message") or None)
-    app_lookup = MagicMock(return_value=None)
     monkeypatch.setattr(
-        service_module,
-        "_get_message_context_by_conversation",
+        replay,
+        "message_context_for_run",
         message_context_lookup,
     )
-    monkeypatch.setattr(service_module, "_get_message_context_by_app", app_lookup)
     monkeypatch.setattr(
-        service_module,
+        replay,
         "_load_resumption_context",
         MagicMock(side_effect=lambda _pause_entity: call_order.append("state") or resumption_context),
     )
@@ -897,10 +896,10 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
         task_id_ready=Event(),
         task_id_hint="task-1",
     )
-    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
-    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
+    monkeypatch.setattr(replay, "_start_buffering", MagicMock(return_value=buffer_state))
+    monkeypatch.setattr(replay, "_resolve_task_id", MagicMock(return_value="task-1"))
     monkeypatch.setattr(
-        service_module,
+        replay,
         "_build_snapshot_events",
         MagicMock(return_value=[{"event": StreamEvent.WORKFLOW_FINISHED, "task_id": "task-1"}]),
     )
@@ -920,7 +919,7 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
 
     # Assert
     assert events[0] == StreamEvent.PING
-    finished_event = cast(Mapping[str, Any], events[1])
+    finished_event = cast(Mapping[str, object], events[1])
     assert finished_event["event"] == StreamEvent.WORKFLOW_FINISHED
     assert buffer_state.stop_event.is_set() is True
     node_repo.get_execution_snapshots_by_workflow_run.assert_called_once()
@@ -929,10 +928,10 @@ def test_build_workflow_event_stream_should_emit_ping_and_terminal_snapshot_even
     assert call_order == ["pause", "state", "message"]
     message_context_lookup.assert_called_once_with(
         session_maker,
+        app_id="app-1",
         conversation_id="conv-1",
         workflow_run_id="run-1",
     )
-    app_lookup.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -971,16 +970,14 @@ def test_build_advanced_chat_snapshot_requires_conversation_context(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=resumption_context))
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(replay, "_load_resumption_context", MagicMock(return_value=resumption_context))
     conversation_lookup = MagicMock(return_value=None)
-    app_lookup = MagicMock(return_value=None)
     monkeypatch.setattr(
-        service_module,
-        "_get_message_context_by_conversation",
+        replay,
+        "message_context_for_run",
         conversation_lookup,
     )
-    monkeypatch.setattr(service_module, "_get_message_context_by_app", app_lookup)
 
     # Act / Assert
     with pytest.raises(AssertionError, match=expected_error):
@@ -993,7 +990,6 @@ def test_build_advanced_chat_snapshot_requires_conversation_context(
             human_input_surface=HumanInputSurface.CONSOLE,
         )
     conversation_lookup.assert_not_called()
-    app_lookup.assert_not_called()
 
 
 def test_build_non_suspended_advanced_chat_snapshot_uses_app_scoped_fallback(
@@ -1002,23 +998,14 @@ def test_build_non_suspended_advanced_chat_snapshot_uses_app_scoped_fallback(
 ) -> None:
     # Arrange
     workflow_run = _build_workflow_run_additional(status=WorkflowExecutionStatus.RUNNING)
-    workflow_run_repo = SimpleNamespace(get_workflow_pause=MagicMock())
     node_repo = SimpleNamespace(get_execution_snapshots_by_workflow_run=MagicMock(return_value=[]))
     factory = SimpleNamespace(
-        create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
+        create_api_workflow_run_repository=MagicMock(),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    load_resumption_context = MagicMock(return_value=None)
-    monkeypatch.setattr(service_module, "_load_resumption_context", load_resumption_context)
-    conversation_lookup = MagicMock(return_value=None)
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
     app_lookup = MagicMock(return_value=MessageContext("conv-1", "msg-1", 1700000000))
-    monkeypatch.setattr(
-        service_module,
-        "_get_message_context_by_conversation",
-        conversation_lookup,
-    )
-    monkeypatch.setattr(service_module, "_get_message_context_by_app", app_lookup)
+    monkeypatch.setattr(replay, "message_context_for_run", app_lookup)
     session_maker = unbound_session_factory
 
     # Act
@@ -1033,11 +1020,10 @@ def test_build_non_suspended_advanced_chat_snapshot_uses_app_scoped_fallback(
 
     # Assert
     assert event_stream is not None
-    workflow_run_repo.get_workflow_pause.assert_not_called()
-    load_resumption_context.assert_called_once_with(None)
-    conversation_lookup.assert_not_called()
+    factory.create_api_workflow_run_repository.assert_not_called()
     app_lookup.assert_called_once_with(
         session_maker,
+        conversation_id=None,
         app_id="app-1",
         workflow_run_id="run-1",
     )
@@ -1056,17 +1042,18 @@ def test_build_workflow_event_stream_should_emit_periodic_ping_and_stop_after_id
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
-    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
-    monkeypatch.setattr(service_module, "_build_snapshot_events", MagicMock(return_value=[]))
-    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(replay, "_load_resumption_context", MagicMock(return_value=None))
+    monkeypatch.setattr(replay, "_build_snapshot_events", MagicMock(return_value=[]))
+    monkeypatch.setattr(replay, "_resolve_task_id", MagicMock(return_value="task-1"))
 
     class AlwaysEmptyQueue:
         def empty(self) -> bool:
             return False
 
         def get(self, timeout: int = 1) -> None:
+            assert timeout > 0
             raise queue.Empty
 
     buffer_state = BufferState(
@@ -1076,9 +1063,9 @@ def test_build_workflow_event_stream_should_emit_periodic_ping_and_stop_after_id
         task_id_ready=Event(),
         task_id_hint="task-1",
     )
-    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
+    monkeypatch.setattr(replay, "_start_buffering", MagicMock(return_value=buffer_state))
     time_values = cycle([0.0, 6.0, 21.0, 26.0])
-    monkeypatch.setattr(service_module.time, "time", lambda: next(time_values))
+    monkeypatch.setattr(replay.time, "time", lambda: next(time_values))
 
     # Act
     events = list(
@@ -1112,11 +1099,11 @@ def test_build_workflow_event_stream_should_exit_when_buffer_done_and_empty(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
-    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
-    monkeypatch.setattr(service_module, "_build_snapshot_events", MagicMock(return_value=[]))
-    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(replay, "_load_resumption_context", MagicMock(return_value=None))
+    monkeypatch.setattr(replay, "_build_snapshot_events", MagicMock(return_value=[]))
+    monkeypatch.setattr(replay, "_resolve_task_id", MagicMock(return_value="task-1"))
     buffer_state = BufferState(
         queue=queue.Queue(),
         stop_event=Event(),
@@ -1125,7 +1112,7 @@ def test_build_workflow_event_stream_should_exit_when_buffer_done_and_empty(
         task_id_hint="task-1",
     )
     buffer_state.done_event.set()
-    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
+    monkeypatch.setattr(replay, "_start_buffering", MagicMock(return_value=buffer_state))
 
     # Act
     events = list(
@@ -1157,12 +1144,12 @@ def test_build_workflow_event_stream_should_continue_when_pause_loading_fails(
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
-    monkeypatch.setattr(service_module, "_load_resumption_context", MagicMock(return_value=None))
-    monkeypatch.setattr(service_module, "_resolve_task_id", MagicMock(return_value="task-1"))
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(replay, "_load_resumption_context", MagicMock(return_value=None))
+    monkeypatch.setattr(replay, "_resolve_task_id", MagicMock(return_value="task-1"))
     snapshot_builder = MagicMock(return_value=[{"event": StreamEvent.WORKFLOW_FINISHED}])
-    monkeypatch.setattr(service_module, "_build_snapshot_events", snapshot_builder)
+    monkeypatch.setattr(replay, "_build_snapshot_events", snapshot_builder)
     buffer_state = BufferState(
         queue=queue.Queue(),
         stop_event=Event(),
@@ -1170,7 +1157,7 @@ def test_build_workflow_event_stream_should_continue_when_pause_loading_fails(
         task_id_ready=Event(),
         task_id_hint="task-1",
     )
-    monkeypatch.setattr(service_module, "_start_buffering", MagicMock(return_value=buffer_state))
+    monkeypatch.setattr(replay, "_start_buffering", MagicMock(return_value=buffer_state))
 
     # Act
     events = list(
@@ -1207,11 +1194,9 @@ def test_build_snapshot_events_preserves_public_form_token(
     snapshot = _build_snapshot(WorkflowNodeExecutionStatus.PAUSED)
     resumption_context = _build_resumption_context("task-ctx")
     monkeypatch.setattr(
-        service_module,
+        event_replay,
         "load_form_dispositions_by_form_id",
-        lambda form_ids, session=None, surface=None: {
-            "form-1": FormDisposition(form_token="wtok", approval_channels=[])
-        },
+        lambda *_args, **_kwargs: {"form-1": FormDisposition(form_token="wtok", approval_channels=[])},
     )
     expiration_time = _persist_human_input_form(sqlite_session_factory)
     pause_entity = _FakePauseEntity(
@@ -1242,12 +1227,25 @@ def test_build_snapshot_events_preserves_public_form_token(
     assert pause_data["reasons"][0]["expiration_time"] == to_utc_timestamp(expiration_time)
 
 
+class _FormData(TypedDict, total=False):
+    form_token: str | None
+    form_id: str
+    approval_channels: list[str]
+    reasons: list[Mapping[str, object]]
+    paused_nodes: list[str]
+
+
+class _ReplayEvent(TypedDict):
+    event: str
+    data: _FormData
+
+
 def _build_recipient_snapshot_events(
     session_maker: sessionmaker[Session],
     recipients: Sequence[HumanInputFormRecipient],
     *,
     surface: HumanInputSurface,
-) -> list[Mapping[str, Any]]:
+) -> list[_ReplayEvent]:
     """Replay a Web App run through the requested response surface.
 
     Persisting the recipients lets the real disposition query derive the same token
@@ -1263,16 +1261,19 @@ def _build_recipient_snapshot_events(
         paused_at_value=expiration_time,
     )
 
-    return _build_checkpoint_snapshot_events(
-        workflow_run=workflow_run,
-        node_snapshots=[snapshot],
-        task_id="task-ctx",
-        message_context=None,
-        pause_entity=pause_entity,
-        resumption_context=resumption_context,
-        session_maker=session_maker,
-        human_input_surface=surface,
-        node_executions={},
+    return cast(
+        list[_ReplayEvent],
+        _build_checkpoint_snapshot_events(
+            workflow_run=workflow_run,
+            node_snapshots=[snapshot],
+            task_id="task-ctx",
+            message_context=None,
+            pause_entity=pause_entity,
+            resumption_context=resumption_context,
+            session_maker=session_maker,
+            human_input_surface=surface,
+            node_executions={},
+        ),
     )
 
 
@@ -1400,11 +1401,9 @@ def test_build_snapshot_events_resolves_pause_reason_select_options(
     snapshot = _build_snapshot(WorkflowNodeExecutionStatus.PAUSED)
     resumption_context = _build_resumption_context("task-ctx", select_options=["approve", "reject"])
     monkeypatch.setattr(
-        service_module,
+        event_replay,
         "load_form_dispositions_by_form_id",
-        lambda form_ids, session=None, surface=None: {
-            "form-1": FormDisposition(form_token="wtok", approval_channels=[])
-        },
+        lambda *_args, **_kwargs: {"form-1": FormDisposition(form_token="wtok", approval_channels=[])},
     )
     _persist_human_input_form(
         sqlite_session_factory,
@@ -1461,17 +1460,13 @@ def test_build_workflow_event_stream_loads_pause_tokens_without_flask_app_contex
         create_api_workflow_run_repository=MagicMock(return_value=workflow_run_repo),
         create_api_workflow_node_execution_repository=MagicMock(return_value=node_repo),
     )
-    monkeypatch.setattr(service_module, "WorkflowRepositoryFactory", factory)
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(replay, "WorkflowRepositoryFactory", factory)
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", MagicMock(return_value=topic))
+    monkeypatch.setattr(replay, "_load_resumption_context", MagicMock(return_value=_build_resumption_context("task-1")))
     monkeypatch.setattr(
-        service_module, "_load_resumption_context", MagicMock(return_value=_build_resumption_context("task-1"))
-    )
-    monkeypatch.setattr(
-        service_module,
+        event_replay,
         "load_form_dispositions_by_form_id",
-        lambda form_ids, session=None, surface=None: {
-            "form-1": FormDisposition(form_token="wtok", approval_channels=[])
-        },
+        lambda *_args, **_kwargs: {"form-1": FormDisposition(form_token="wtok", approval_channels=[])},
     )
 
     expiration_time = _persist_human_input_form(sqlite_session_factory)
@@ -1487,7 +1482,7 @@ def test_build_workflow_event_stream_loads_pause_tokens_without_flask_app_contex
         )
     )
 
-    pause_event = cast(Mapping[str, Any], events[-1])
+    pause_event = cast(_ReplayEvent, events[-1])
     assert pause_event["event"] == StreamEvent.WORKFLOW_PAUSED
     assert pause_event["data"]["reasons"][0]["form_token"] == "wtok"
     assert pause_event["data"]["reasons"][0]["expiration_time"] == to_utc_timestamp(expiration_time)
@@ -1507,7 +1502,7 @@ def _build_paused_snapshot_events(
     forms: Mapping[str, HumanInputFormStatus],
     *,
     pause_reason_form_ids: Sequence[str] | None = None,
-) -> list[Mapping[str, Any]]:
+) -> list[_ReplayEvent]:
     for form_id, status in forms.items():
         _persist_human_input_form(session_maker, form_id=form_id, node_id=f"node-{form_id}", status=status)
     reason_form_ids = list(forms) if pause_reason_form_ids is None else pause_reason_form_ids
@@ -1517,16 +1512,19 @@ def _build_paused_snapshot_events(
         paused_at_value=datetime(2024, 1, 1, tzinfo=UTC),
         pause_reasons=[_human_input_reason(form_id) for form_id in reason_form_ids],
     )
-    return _build_checkpoint_snapshot_events(
-        workflow_run=_build_workflow_run(WorkflowExecutionStatus.PAUSED),
-        node_snapshots=[_build_snapshot(WorkflowNodeExecutionStatus.PAUSED)],
-        task_id="task-ctx",
-        message_context=None,
-        pause_entity=pause_entity,
-        resumption_context=_build_resumption_context("task-ctx", pause_reasons=pause_entity.pause_reasons),
-        session_maker=session_maker,
-        human_input_surface=HumanInputSurface.CONSOLE,
-        node_executions={},
+    return cast(
+        list[_ReplayEvent],
+        _build_checkpoint_snapshot_events(
+            workflow_run=_build_workflow_run(WorkflowExecutionStatus.PAUSED),
+            node_snapshots=[_build_snapshot(WorkflowNodeExecutionStatus.PAUSED)],
+            task_id="task-ctx",
+            message_context=None,
+            pause_entity=pause_entity,
+            resumption_context=_build_resumption_context("task-ctx", pause_reasons=pause_entity.pause_reasons),
+            session_maker=session_maker,
+            human_input_surface=HumanInputSurface.CONSOLE,
+            node_executions={},
+        ),
     )
 
 
@@ -1580,7 +1578,7 @@ class _EmptyNodeRepo:
         return []
 
 
-def _event_types(events: Sequence[Mapping[str, Any]]) -> list[str]:
+def _event_types(events: Sequence[_ReplayEvent]) -> list[str]:
     return [event["event"] for event in events]
 
 
@@ -1602,6 +1600,27 @@ def test_snapshot_omits_pause_when_form_row_is_missing(sqlite_session_factory: s
     events = _build_paused_snapshot_events(sqlite_session_factory, {}, pause_reason_form_ids=["form-unknown"])
 
     assert _event_types(events) == ["workflow_started", "node_started", "node_finished"]
+
+
+@pytest.mark.parametrize(
+    ("tenant_id", "app_id", "run_id"),
+    [("other", "app-1", "run-1"), ("tenant-1", "other", "run-1"), ("tenant-1", "app-1", "other")],
+)
+def test_snapshot_excludes_foreign_waiting_forms(
+    sqlite_session_factory: sessionmaker[Session], tenant_id: str, app_id: str, run_id: str
+) -> None:
+    _persist_human_input_form(sqlite_session_factory)
+    snapshot = replay.waiting_forms(
+        sqlite_session_factory,
+        tenant_id=tenant_id,
+        app_id=app_id,
+        run_id=run_id,
+        form_ids=["form-1"],
+        surface=HumanInputSurface.WEB_APP,
+    )
+    assert not snapshot.expiration_times_by_form_id
+    assert not snapshot.display_in_ui_by_form_id
+    assert not snapshot.dispositions_by_form_id
 
 
 def test_snapshot_replays_waiting_form_and_pause(sqlite_session_factory: sessionmaker[Session]) -> None:
@@ -1637,13 +1656,13 @@ def test_stream_continues_with_live_events_when_all_forms_submitted(
         paused_at_value=datetime(2024, 1, 1, tzinfo=UTC),
         pause_reasons=[_human_input_reason("form-1")],
     )
-    factory = service_module.WorkflowRepositoryFactory
+    factory = replay.WorkflowRepositoryFactory
     monkeypatch.setattr(factory, "create_api_workflow_run_repository", lambda _sm: _PausedRunRepo(pause_entity))
     monkeypatch.setattr(factory, "create_api_workflow_node_execution_repository", lambda _sm: _EmptyNodeRepo())
     topic = _Topic(_StaticSubscription())
-    monkeypatch.setattr(service_module.MessageGenerator, "get_response_topic", lambda *_args: topic)
+    monkeypatch.setattr(replay.WorkflowTopics, "get_response_topic", lambda *_args: topic)
     resumption_context = _build_resumption_context("task-1")
-    monkeypatch.setattr(service_module, "_load_resumption_context", lambda _pause_entity: resumption_context)
+    monkeypatch.setattr(replay, "_load_resumption_context", lambda _pause_entity: resumption_context)
     live_finished = {"event": StreamEvent.WORKFLOW_FINISHED.value, "task_id": "task-1"}
     buffer_state = BufferState(
         queue=queue.Queue(),
@@ -1653,7 +1672,7 @@ def test_stream_continues_with_live_events_when_all_forms_submitted(
         task_id_hint="task-1",
     )
     buffer_state.queue.put(live_finished)
-    monkeypatch.setattr(service_module, "_start_buffering", lambda _subscription: buffer_state)
+    monkeypatch.setattr(replay, "_start_buffering", lambda _subscription: buffer_state)
     _persist_human_input_form(sqlite_session_factory, status=HumanInputFormStatus.SUBMITTED)
 
     events = list(
@@ -1704,13 +1723,11 @@ def test_authorized_snapshot_indexes_legacy_pause_for_stop(
         generate_entity.workflow_run_id = saved_run_id
     else:
         generate_entity.workflow_execution_id = saved_run_id
-    monkeypatch.setattr(service_module, "_load_resumption_context", lambda _: context)
-    monkeypatch.setattr(
-        service_module.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda _: repository
-    )
+    monkeypatch.setattr(replay, "_load_resumption_context", lambda _: context)
+    monkeypatch.setattr(replay.WorkflowRepositoryFactory, "create_api_workflow_run_repository", lambda _: repository)
     node_repository = DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory)
     monkeypatch.setattr(
-        service_module.WorkflowRepositoryFactory,
+        replay.WorkflowRepositoryFactory,
         "create_api_workflow_node_execution_repository",
         lambda _: node_repository,
     )

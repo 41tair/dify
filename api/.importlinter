@@ -5616,6 +5616,7 @@ type = forbidden
 source_modules =
     services.workflow_run_service
     services.workflow.run_queries
+    services.workflow.events
     services.workflow.node_output_inspector_service
 forbidden_modules =
     adapters
@@ -5631,12 +5632,16 @@ forbidden_modules =
     werkzeug
 
 [importlinter:contract:workflow-run-controller-boundary]
-name = Console run and inspector routes only access admitted application services
+name = Workflow run, event and inspector routes only access admitted application services
 type = forbidden
 source_modules =
     controllers.console.app.workflow_run
     controllers.console.app.workflow_run_admission
     controllers.console.app.workflow_node_output_inspector
+    controllers.web.workflow_events
+    controllers.openapi.workflow_events
+    controllers.service_api.app.workflow_events
+    controllers.common.workflow_events
 forbidden_modules =
     adapters
     configs

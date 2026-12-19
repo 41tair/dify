@@ -17,12 +17,12 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.human_input_v2.submissions import grant_submitted_file_access
+from adapters.workflow_payloads import workflow_finish_response
+from adapters.workflow_topics import STREAM_COMPLETE_SIGNAL
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
-from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.execution_coordinator import clear_app_task_cancellation_signals
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
@@ -781,7 +781,7 @@ def _resume_app_execution(
                 error=str(exc),
             )
             if failed_run is not None:
-                response = WorkflowResponseConverter.workflow_run_result_to_finish_response(
+                response = workflow_finish_response(
                     task_id=generate_entity.task_id, workflow_run=failed_run, creator_user=user
                 )
                 app_mode = (
