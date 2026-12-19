@@ -29,11 +29,11 @@ from repositories.workflow_agent_composer_queries import (
     read_workflow_composer_state,
     stage_workflow_node_job,
 )
+from services.agent.workflow_composer import render_workflow_composer_state
 from services.agent.workflow_composer_store import (
     WorkflowComposerBindingChangedError,
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
-    render_workflow_composer_state,
 )
 from services.app_service import AppService
 from services.entities.agent_entities import (

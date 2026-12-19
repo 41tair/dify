@@ -14,7 +14,7 @@ does not re-check the shape.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import TypedDict
 
 from pydantic import (
@@ -160,37 +160,24 @@ class WorkflowGraphTopology:
     def has_node(self, node_id: str) -> bool:
         return node_id in self._node_ids
 
-    def is_upstream(self, *, source_node_id: str, target_node_id: str) -> bool:
-        if source_node_id == target_node_id:
-            return False
-        visited: set[str] = set()
-        queue: deque[str] = deque(self._incoming.get(target_node_id, ()))
+    def _ancestors(self, target_node_id: str) -> Iterator[str]:
+        """Follow incoming edges once per ID, traversing missing nodes but never yielding the target itself."""
+        visited = {target_node_id}
+        queue = deque(self._incoming.get(target_node_id, ()))
         while queue:
             candidate = queue.popleft()
-            if candidate == source_node_id:
-                return True
-            if candidate in visited:
-                continue
-            visited.add(candidate)
-            queue.extend(self._incoming.get(candidate, ()))
-        return False
+            if candidate not in visited:
+                visited.add(candidate)
+                yield candidate
+                queue.extend(self._incoming.get(candidate, ()))
+
+    def is_upstream(self, *, source_node_id: str, target_node_id: str) -> bool:
+        """Check reachability by edge ID, including sources removed from a partially edited graph."""
+        return source_node_id in self._ancestors(target_node_id)
 
     def upstream_node_ids(self, target_node_id: str) -> set[str]:
-        """All graph nodes reachable upstream of ``target_node_id`` (excluding it).
-
-        Edges may reference ids missing from ``nodes`` (half-deleted graphs);
-        only real nodes are returned.
-        """
-        visited: set[str] = set()
-        queue: deque[str] = deque(self._incoming.get(target_node_id, ()))
-        while queue:
-            candidate = queue.popleft()
-            if candidate in visited:
-                continue
-            visited.add(candidate)
-            queue.extend(self._incoming.get(candidate, ()))
-        visited.discard(target_node_id)
-        return visited & self._node_ids
+        """Return only existing upstream nodes suitable for Composer output candidates."""
+        return self._node_ids.intersection(self._ancestors(target_node_id))
 
     @staticmethod
     def _node_ids_from_graph(graph: WorkflowGraph) -> set[str]:

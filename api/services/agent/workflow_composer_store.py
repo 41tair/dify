@@ -1,13 +1,13 @@
 """Persistence contracts for the Workflow and Snippet Composer."""
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple, Protocol, TypedDict
 
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from services.agent.app_composer_store import AgentComposerDatasetLabel, AgentComposerIdentity, AgentComposerSnapshot
-from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
+from services.entities.agent_entities import ComposerSavePayload
 from services.entities.app_entities import AppCreationSettings, CreateAppParams
 
 
@@ -226,50 +226,3 @@ class WorkflowComposerStore(Protocol):
     ) -> WorkflowComposerRosterSaved:
         """Commit roster creation and node replacement together after rechecking the prepared source."""
         ...
-
-
-def render_workflow_composer_state(state: WorkflowComposerState) -> dict[str, object]:
-    """Render the shared GET, save and copy fields from detached state."""
-    save_options = [ComposerSaveStrategy.NODE_JOB_ONLY.value]
-    if state.locked:
-        save_options.extend(
-            [
-                ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
-                ComposerSaveStrategy.SAVE_AS_NEW_VERSION.value,
-                ComposerSaveStrategy.SAVE_AS_NEW_AGENT.value,
-            ]
-        )
-    else:
-        save_options.append(ComposerSaveStrategy.SAVE_TO_ROSTER.value)
-    if state.binding is None:
-        lock_reason = "workflow_only_empty"
-    else:
-        lock_reason = "roster_agent_shared_version" if state.locked else "workflow_only_agent"
-
-    snapshot = state.active_config_snapshot
-    response: dict[str, object] = {
-        "variant": ComposerVariant.WORKFLOW.value,
-        "agent": asdict(state.agent) if state.agent is not None else None,
-        "active_config_snapshot": asdict(snapshot) if snapshot is not None else None,
-        "binding": asdict(state.binding) if state.binding is not None else None,
-        "soul_lock": {"locked": state.locked, "can_unlock": state.locked, "reason": lock_reason},
-        "agent_soul": state.agent_soul,
-        "node_job": state.node_job,
-        "effective_declared_outputs": state.effective_declared_outputs,
-        "save_options": save_options,
-        "impact_summary": state.impact_summary,
-        "app_id": state.app_id,
-        "workflow_id": state.workflow_id,
-        "node_id": state.node_id,
-    }
-    if state.binding is not None:
-        agent = state.agent
-        response.update(
-            backing_app_id=state.backing_app_id,
-            hidden_app_backed=agent.hidden_app_backed if agent is not None else False,
-            chat_endpoint=f"/console/api/agent/{agent.id}/chat-messages" if agent is not None else None,
-            debug_conversation_id=state.debug_conversation_id,
-            debug_conversation_has_messages=state.debug_conversation_message_count > 0,
-            debug_conversation_message_count=state.debug_conversation_message_count,
-        )
-    return response

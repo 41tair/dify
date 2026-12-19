@@ -2,10 +2,14 @@
 
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
+from extensions.application_services.agent import build_workflow_composer
+from extensions.application_services.agent_retirement import build_workflow_agent_retirement_service
+from machinery.context import RequestContext
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -22,10 +26,16 @@ from models.agent import (
 from models.agent_config_entities import AgentSoulConfig, WorkflowNodeJobConfig
 from models.model import App, AppMode, Conversation
 from models.workflow import Workflow
+from repositories.agent.agent_workspace_repository import AgentResourceCollectionRepository
 from repositories.workflow_agent_composer_queries import WorkflowComposerRepository, read_workflow_composer_state
 from services.agent.composer_service import AgentComposerService
-from services.agent.workflow_composer_store import WorkflowComposerTarget, WorkflowComposerTargetKind
-from services.entities.agent_entities import ComposerSavePayload
+from services.agent.workflow_composer_store import (
+    WorkflowComposerAppMissingError,
+    WorkflowComposerSourceSnapshotChangedError,
+    WorkflowComposerTarget,
+    WorkflowComposerTargetKind,
+)
+from services.entities.agent_entities import ComposerSavePayload, WorkflowComposerCopyFromRosterPayload
 from tests.helpers.unit.model_factories import make_account, make_app, make_workflow
 
 
@@ -66,6 +76,52 @@ def _create_composer_target(session: Session) -> tuple[Workflow, WorkflowAgentNo
     session.add_all([make_account(), make_app(mode=AppMode.ADVANCED_CHAT), workflow, agent, snapshot, binding])
     session.commit()
     return workflow, binding
+
+
+# spec: agent-v2-composer/the-expected-source-snapshot-is-stale
+def test_roster_copy_checks_workspace_and_snapshot_then_reuses_inline_agent_on_retry(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Exercise the admitted editor's read, impact and copy against one persisted workflow."""
+    _create_composer_target(sqlite_session)
+    composer = build_workflow_composer(
+        database_client=sqlite_session_factory,
+        retirement=build_workflow_agent_retirement_service(
+            store=AgentResourceCollectionRepository(session_factory=sqlite_session_factory)
+        ),
+    )
+    target = WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, "app-1")
+    editor = RequestContext(request_id="request", trace_id=None, account_id="account-1", active_workspace_id="tenant-1")
+    outsider = RequestContext(
+        request_id="request", trace_id=None, account_id="account-1", active_workspace_id="tenant-2"
+    )
+    payload = ComposerSavePayload.model_validate(
+        {
+            "variant": "workflow",
+            "save_strategy": "save_as_new_version",
+            "binding": {"binding_type": "roster_agent", "current_snapshot_id": "snapshot-1"},
+        }
+    )
+    with pytest.raises(WorkflowComposerAppMissingError):
+        composer.impact(outsider, target, payload=payload)
+    impact = composer.impact(editor, target, payload=payload)
+    assert impact["current_snapshot_id"] == "snapshot-1"
+    assert impact["workflow_node_count"] == 1
+
+    copy = WorkflowComposerCopyFromRosterPayload(
+        source_agent_id="agent-1", source_snapshot_id="snapshot-1", idempotency_key="retry"
+    )
+    with pytest.raises(WorkflowComposerSourceSnapshotChangedError):
+        composer.copy_from_roster(
+            editor, target, node_id="node-1", payload=copy.model_copy(update={"source_snapshot_id": "stale"})
+        )
+    original = composer.get(editor, target, node_id="node-1", snapshot_id="snapshot-1")
+    copied = composer.copy_from_roster(editor, target, node_id="node-1", payload=copy)
+    retried = composer.copy_from_roster(editor, target, node_id="node-1", payload=copy)
+    assert original["binding"] != copied["binding"]
+    assert copied["binding"] == retried["binding"]
+    assert copied["debug_conversation_id"]
+    assert copied["debug_conversation_id"] == retried["debug_conversation_id"]
 
 
 def _save_job(repository: WorkflowComposerRepository, node_job: dict[str, object]) -> WorkflowNodeJobConfig:

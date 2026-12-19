@@ -11,6 +11,10 @@ from services.agent.build_session_store import AgentDraftSummary
 from services.entities.agent_entities import ComposerSaveStrategy, ComposerVariant
 
 
+class AgentComposerConfigRejectedError(Exception):
+    """The requested save strategy or configuration is unavailable for this Agent."""
+
+
 class AgentComposerAgentMissingError(Exception):
     """The admitted workspace has no Agent with the requested ID."""
 

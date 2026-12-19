@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.agent_node import is_dify_agent_node_data
+from domain.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from models.agent import (
     Agent,
     AgentConfigDraftType,

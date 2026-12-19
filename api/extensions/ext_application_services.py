@@ -23,7 +23,6 @@ from extensions.application_services.agent import (
     build_agent_app_repository,
     build_agent_app_services,
     build_agent_difyctl_pat_service,
-    build_agent_invite_options_service,
     build_agent_llm_inner_service,
     build_agent_observability,
     build_agent_resource_collection_service,
@@ -173,7 +172,6 @@ from services.agent.agent_tracing_config_service import AgentTracingConfigServic
 from services.agent.app_composer import redact_published_agent_composer
 from services.agent.difyctl_pat_service import AgentDifyctlPatService
 from services.agent.file_request_service import AgentFileRequestService
-from services.agent.invite_options import AgentInviteOptionsService
 from services.agent.llm_inner_service import AgentLLMInnerService
 from services.agent.log_command_service import AgentLogCommandService
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
@@ -184,7 +182,6 @@ from services.agent.runtime_usage_service import SandboxUsageService
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
-from services.agent.workflow_composer_store import WorkflowComposerStore
 from services.annotation_command_service import AnnotationCommandService
 from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
 from services.annotation_query import AnnotationQuery
@@ -402,11 +399,9 @@ class ApplicationServices:
     draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
     app_generation: AppGenerateService
-    workflow_composer_store: WorkflowComposerStore
     workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
     agent_difyctl_pat: AgentDifyctlPatService
-    agent_invite_options: AgentInviteOptionsService
     agent_observability: AgentObservability
     agent_log_commands: AgentLogCommandService
     agent_log_exports: LogExportTaskService[AgentLogExportFilters]
@@ -857,9 +852,7 @@ def build_application_services(
     external_agents = build_external_agent_services(
         sessions=database_client, workspaces=workspace_repository, rbac=rbac, tracing=tracing, files=file_service
     )
-    workflow_composer_store, workflow_composer = build_workflow_composer(
-        database_client=database_client, retirement=workflow_agent_retirement
-    )
+    workflow_composer = build_workflow_composer(database_client=database_client, retirement=workflow_agent_retirement)
 
     return ApplicationServices(
         consumer=build_consumer_service(
@@ -959,7 +952,6 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         app_generation=app_generation,
-        workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
         runtime_credentials=build_runtime_credentials(credential_queries),
         workflow_test_credentials=WorkflowTestCredentialService(
@@ -985,6 +977,7 @@ def build_application_services(
             database_client=database_client,
             rbac_members=rbac.members,
             apps=agent_app_repository,
+            roster=agent_roster_repository,
             app_generation=app_generation,
             config_files=file_grant_repository,
             workspace_skills=workspace_skills,
@@ -995,9 +988,6 @@ def build_application_services(
         agent_difyctl_pat=build_agent_difyctl_pat_service(
             database_client=database_client,
             personal_access_tokens=personal_access_tokens,
-        ),
-        agent_invite_options=build_agent_invite_options_service(
-            store=agent_roster_repository, rbac_members=rbac.members
         ),
         agent_observability=agent_observability,
         agent_log_commands=agent_log_commands,

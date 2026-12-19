@@ -10,8 +10,8 @@ from core.agent.workflow_references import (
     extract_workflow_node_output_selectors,
     workflow_previous_node_output_refs_from_selectors,
 )
-from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from domain.workflow.agent_node import iter_agent_v2_nodes
+from domain.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
 from models.agent import (
     Agent,
@@ -106,7 +106,7 @@ class WorkflowAgentNodeValidator:
         validate_previous_node_topology: bool,
     ) -> None:
         graph = parse_workflow_graph(workflow.graph_dict)
-        topology = _WorkflowGraphTopology.from_graph(graph) if validate_previous_node_topology else None
+        topology = WorkflowGraphTopology.from_graph(graph) if validate_previous_node_topology else None
         cls._validate_external_nodes(
             session=session, workflow=workflow, require_binding=require_binding, topology=topology
         )
@@ -146,7 +146,7 @@ class WorkflowAgentNodeValidator:
 
     @classmethod
     def _validate_external_nodes(
-        cls, *, session: Session, workflow: Workflow, require_binding: bool, topology: _WorkflowGraphTopology | None
+        cls, *, session: Session, workflow: Workflow, require_binding: bool, topology: WorkflowGraphTopology | None
     ) -> None:
         from adapters.external_agents.workflow_node import ExternalAgentNodeData
 
@@ -215,7 +215,7 @@ class WorkflowAgentNodeValidator:
         *,
         session: Session,
         binding: WorkflowAgentNodeBinding,
-        topology: _WorkflowGraphTopology | None = None,
+        topology: WorkflowGraphTopology | None = None,
         require_agent_model: bool = True,
     ) -> None:
         """Validate binding ownership, publication state, Agent Soul, and node-job references."""
@@ -285,7 +285,7 @@ class WorkflowAgentNodeValidator:
         session: Session,
         binding: WorkflowAgentNodeBinding,
         node_job: WorkflowNodeJobConfig,
-        topology: _WorkflowGraphTopology | None = None,
+        topology: WorkflowGraphTopology | None = None,
     ) -> None:
         cls._validate_locked_agent_soul_not_overridden(binding=binding, node_job=node_job)
 
@@ -713,8 +713,3 @@ class WorkflowAgentNodeValidator:
             )
             .limit(1)
         )
-
-
-# Extracted to core/workflow/graph_topology.py (shared with the agent-composer
-# candidates endpoint, ENG-615); kept as a private alias for existing call sites.
-_WorkflowGraphTopology = WorkflowGraphTopology

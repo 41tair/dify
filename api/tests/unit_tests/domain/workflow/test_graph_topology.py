@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.workflow.graph_topology import (
+from domain.workflow.graph_topology import (
     WorkflowGraph,
     WorkflowGraphTopology,
     parse_workflow_graph,
@@ -44,6 +44,7 @@ def test_is_upstream_kept_for_publish_validation() -> None:
     topology = WorkflowGraphTopology.from_graph(_GRAPH)
     assert topology.is_upstream(source_node_id="start", target_node_id="end")
     assert not topology.is_upstream(source_node_id="end", target_node_id="start")
+    assert topology.is_upstream(source_node_id="ghost", target_node_id="agent")
 
 
 def test_cycle_safe() -> None:
@@ -53,6 +54,7 @@ def test_cycle_safe() -> None:
     }
     topology = WorkflowGraphTopology.from_graph(graph)
     assert topology.upstream_node_ids("a") == {"b"}
+    assert not topology.is_upstream(source_node_id="a", target_node_id="a")
 
 
 def test_parse_workflow_graph_drops_entries_that_are_not_nodes_or_edges() -> None:

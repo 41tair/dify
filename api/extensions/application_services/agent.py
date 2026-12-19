@@ -13,6 +13,7 @@ from configs import dify_config
 from core.helper.encrypter import encrypt_token
 from core.tools.tool_engine import ToolEngine
 from enums import CloudPlan, DeploymentEdition
+from extensions.application_services.rbac import rbac_admission
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
@@ -71,7 +72,7 @@ from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.tool_runtime_gateway import AgentToolRuntimeGateway
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
-from services.agent.workflow_composer_store import WorkflowComposerCreatedApp, WorkflowComposerStore
+from services.agent.workflow_composer_store import WorkflowComposerCreatedApp
 from services.agent.workspace_skills import WorkspaceSkillReader
 from services.app.console_gateway import (
     AgentAppDetailPresentationGateway,
@@ -82,6 +83,7 @@ from services.app.console_gateway import (
 )
 from services.app_generate_service import AppGenerateService
 from services.app_service import AppService
+from services.enterprise.rbac_service import RBACService
 from services.entities.app_entities import AppEvent
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
@@ -91,7 +93,7 @@ from services.knowledge_fs.app_binding_management import KnowledgeFSAppBindingMa
 from services.knowledge_fs.product_authorization import DifyKnowledgeFSProductRBACPort
 from services.knowledge_fs.runtime import get_knowledge_fs_runtime
 from services.model_provider.service import ModelProviderService
-from services.rbac.agent_list_gateway import AgentListVisibilityGateway
+from services.rbac.agent_list_visibility import AgentAccess
 from services.rbac.members import MemberService
 from services.skill_management_service import SkillManagementService
 from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
@@ -104,6 +106,7 @@ class AgentAppServices:
     lifecycle: AgentAppDeletionService
     detail: AgentAppDetailService
     collection: AgentAppCollectionService
+    invite_options: AgentInviteOptionsService
     features: AgentAppFeatureConfigService
     sandbox: AgentAppSandboxService
     build_session: AgentBuildSessionService
@@ -163,7 +166,7 @@ def build_agent_knowledge_authorization(
 
 def build_workflow_composer(
     *, database_client: sessionmaker[Session], retirement: WorkflowAgentRetirementService
-) -> tuple[WorkflowComposerStore, WorkflowComposer]:
+) -> WorkflowComposer:
     """Share one Composer store across detached reads and saves, with post-commit App and Agent effects."""
 
     def load_binding_manager() -> KnowledgeFSAppBindingManagementService:
@@ -199,7 +202,7 @@ def build_workflow_composer(
     knowledge = build_agent_knowledge_authorization(
         database_client=database_client, store=AgentKnowledgeRepository(session_factory=database_client)
     )
-    return store, WorkflowComposer(
+    return WorkflowComposer(
         store=store,
         workspace_tools=list_workspace_dify_tools,
         authorize_knowledge=knowledge.authorize,
@@ -228,6 +231,7 @@ def build_agent_app_services(
     *,
     database_client: sessionmaker[Session],
     rbac_members: MemberService,
+    roster: AgentInviteOptionsStore,
     apps: AgentAppRepository,
     app_generation: AppGenerateService,
     config_files: AgentConfigFileReader,
@@ -240,9 +244,13 @@ def build_agent_app_services(
         database_client=database_client, store=knowledge_store
     )
     deletion_service = AgentAppDeletionService(store=apps, notify_deleted=notify_app_deleted)
+    access = AgentAccess(
+        members=rbac_members, settings=rbac_admission.settings, whitelist=RBACService.AgentAccess.whitelist_resources
+    )
     detail = AgentAppDetailService(
         store=apps,
-        presentation=AgentAppDetailPresentationGateway(members=rbac_members),
+        presentation=AgentAppDetailPresentationGateway(),
+        permission_keys=access.permission_keys,
         notify_updated=notify_agent_app_updated,
     )
     return AgentAppServices(
@@ -250,9 +258,10 @@ def build_agent_app_services(
         api_access=AgentApiAccessService(store=apps, notify_updated=notify_agent_app_updated),
         lifecycle=deletion_service,
         detail=detail,
+        invite_options=AgentInviteOptionsService(store=roster, visibility=access),
         collection=AgentAppCollectionService(
             store=apps,
-            access=AgentListVisibilityGateway(members=rbac_members),
+            access=access,
             prepare_creation=AppService.prepare_creation,
             resolve_default_model=partial(
                 ModelProviderService().resolve_default_model_selection,
@@ -356,16 +365,6 @@ def build_agent_version_service(*, database_client: sessionmaker[Session]) -> Ag
         restore_allowed=lambda tenant_id: _can_restore_version(
             tenant_id, edition=dify_config.DEPLOYMENT_EDITION, get_plan=FeatureService.get_workspace_plan
         ),
-    )
-
-
-def build_agent_invite_options_service(
-    *, store: AgentInviteOptionsStore, rbac_members: MemberService
-) -> AgentInviteOptionsService:
-    """Wire the Agent directory query and its shared workspace visibility rules."""
-    return AgentInviteOptionsService(
-        store=store,
-        visibility=AgentListVisibilityGateway(members=rbac_members),
     )
 
 

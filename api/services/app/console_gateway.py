@@ -676,11 +676,8 @@ class AppLifecycleGateway(AppLifecycle):
 class AgentAppDetailPresentationGateway:
     """Resolve Agent detail metadata without holding the App persistence session."""
 
-    def __init__(self, *, members: MemberService) -> None:
-        self._members = members
-
     def present(self, context: RequestContext, detail: AgentAppDetail) -> AgentAppDetail:
-        """Enrich a detached App record with access mode, permissions and tool availability."""
+        """Enrich a detached App record with its access mode and masked tool availability."""
         access_mode = (
             EnterpriseService.WebAppAuth.get_app_access_mode_by_id(app_id=detail.app.id).access_mode
             if SystemFeatureService.is_webapp_auth_enabled()
@@ -698,8 +695,4 @@ class AgentAppDetailPresentationGateway:
             if detail.should_mask_agent_mode
             else AppResponseGateway.mask_record(context, app)
         )
-        permissions = self._members.permissions(
-            context.active_workspace_id, context.account_id, agent_id=detail.agent_id
-        )
-        keys = permissions.agent.permission_keys_by_resource_ids([detail.agent_id]).get(detail.agent_id, [])
-        return replace(detail, app=replace(app, permission_keys=keys))
+        return replace(detail, app=app)

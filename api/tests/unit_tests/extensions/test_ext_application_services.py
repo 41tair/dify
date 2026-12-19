@@ -490,7 +490,8 @@ def test_build_application_services_preserves_composed_boundaries(
     transfers = services.apps.console._transfers
     assert isinstance(transfers, AppTransferGateway)
     assert services.recommended_app_packages._exporter is transfers._agent_packages
-    assert services.agent_invite_options._store is transfers._agent_packages._store
+    assert services.agent_apps.invite_options._store is transfers._agent_packages._store
+    assert services.agent_apps.invite_options._visibility is services.agent_apps.collection._access
     assert isinstance(services.agent_difyctl_pat, AgentDifyctlPatService)
     assert isinstance(services.agent_difyctl_pat._store, AgentDifyctlPatRepository)
     assert services.agent_difyctl_pat._store._sessions is sqlite_session_factory

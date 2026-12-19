@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from services.rbac.agent_list_visibility import AGENT_LIST_PERMISSION_KEYS, has_agent_list_permission, visible_agent_ids
+from dataclasses import dataclass, field
+
+from machinery.context import RequestContext
+from services.rbac.agent_list_visibility import (
+    AGENT_LIST_PERMISSION_KEYS,
+    AgentAccess,
+    has_agent_list_permission,
+    visible_agent_ids,
+)
 from services.rbac.contracts import (
     MyPermissionsResponse,
     ResourcePermissionKeys,
@@ -50,3 +58,52 @@ def test_visible_agent_ids_preserves_preview_and_whitelist_rules() -> None:
     assert visible_agent_ids(overrides, unrestricted) == {"visible"}
     restricted = ResourceWhitelistResources(unrestricted=False, resource_ids=["whitelisted"])
     assert visible_agent_ids(overrides, restricted) == {"whitelisted"}
+
+
+@dataclass
+class _AccessQueries:
+    enabled: bool
+    billing_enabled: bool = False
+    dataset_operator_enabled: bool = False
+    calls: list[tuple[str, str, str, str | None]] = field(default_factory=list)
+
+    def permissions(self, workspace_id: str, account_id: str, *, agent_id: str | None = None) -> MyPermissionsResponse:
+        self.calls.append(("permissions", workspace_id, account_id, agent_id))
+        return _permissions(
+            agent_default_keys=["agent.acl.preview"],
+            agent_overrides=[ResourcePermissionKeys(resource_id="source", permission_keys=["agent.acl.edit"])],
+        )
+
+    def whitelist(self, workspace_id: str, account_id: str) -> ResourceWhitelistResources:
+        self.calls.append(("whitelist", workspace_id, account_id, None))
+        return ResourceWhitelistResources(unrestricted=False, resource_ids=["listed"])
+
+
+# spec: workspace-rbac/legacy-workspace-roles-govern-access-when-rbac-is-disabled
+def test_disabled_invites_skip_reads_while_roster_retains_builtin_keys() -> None:
+    queries = _AccessQueries(enabled=False)
+    access = AgentAccess(members=queries, settings=queries, whitelist=queries.whitelist)
+    context = RequestContext("request", None, "member", "tenant")
+    assert access.visible_ids(context) is None
+    assert queries.calls == []
+    ids, snapshot = access.permissions(context)
+    assert ids is None
+    assert snapshot.default_permission_keys == ["agent.acl.preview"]
+    assert queries.calls == [("permissions", "tenant", "member", None)]
+
+
+# spec: workspace-rbac/ee-list-visibility-enforces-per-resource-member-access-lists-and-preview-permissions
+def test_invites_and_roster_share_scope_but_detail_uses_its_own_agent_keys() -> None:
+    queries = _AccessQueries(enabled=True)
+    access = AgentAccess(members=queries, settings=queries, whitelist=queries.whitelist)
+    context = RequestContext("request", None, "member", "tenant")
+    assert access.visible_ids(context) == {"listed"}
+    assert access.permissions(context)[0] == {"listed"}
+    assert access.permission_keys(context, "source") == ["agent.acl.edit"]
+    assert queries.calls == [
+        ("permissions", "tenant", "member", None),
+        ("whitelist", "tenant", "member", None),
+        ("permissions", "tenant", "member", None),
+        ("whitelist", "tenant", "member", None),
+        ("permissions", "tenant", "member", "source"),
+    ]
