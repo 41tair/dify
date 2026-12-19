@@ -18,6 +18,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
+from configs import dify_config
 from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType
 from controllers.console import bp as console_bp
 from controllers.console import wraps as console_wraps
@@ -212,7 +213,8 @@ def harness(
             passports=passports,
             tokens=tokens,
             identities=identity,
-            tasks=AppTaskControlService(redis_client=redis_transport[0]),
+            stop_guest_task=AppTaskControlService(redis_client=redis_transport[0]).stop_guest_task,
+            account_passports_enabled=lambda: dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
         ),
         web_login_handoff=WebLoginHandoffService(
             passports=passports,
@@ -476,7 +478,7 @@ def test_guest_check_cannot_write_credentials_after_claim(harness: ClaimHarness)
     selected = base.service.create_api_key(base.context, base.command())
 
     def claim_during_check() -> None:
-        harness.services.web_migration.claim([harness.guest_passport], access_token=harness.proof)
+        harness.services.web_migration.claim([harness.guest_passport], login_proof=lambda: harness.proof)
 
     base.auth.on_check = claim_during_check
     with pytest.raises(ConnectionConflictError):
@@ -1068,6 +1070,10 @@ def test_claim_rejects_disabled_capability_before_any_transfer(
     selected = base.service.create_api_key(base.context, base.command())
     config_overrides(WEBAPP_ACCOUNT_PASSPORT_ENABLED=False)
     assert harness.claim().status_code == 403
+    response = harness.client.post(
+        "/api/migration/claim", json={"passports": [harness.guest_passport]}, headers={"Authorization": "Bearer "}
+    )
+    assert response.status_code == 403
     assert base.service.get_connection(base.context, selected.id).id == selected.id
 
 
@@ -1537,9 +1543,9 @@ def test_chatbot_admission_preserves_trusted_app_default_file_grants(harness: Cl
     from core.app.apps.chat.app_generator import ChatAppGenerator
     from graphon.file import File, FileTransferMethod, FileType
     from models.enums import CreatorUserRole
-    from repositories.entities.web_execution import WebExecutionResourcesChangedError
     from runtime_contracts.file_reference import build_file_reference
     from runtime_contracts.generation import UserFrom
+    from runtime_contracts.web_execution import WebExecutionResourcesChangedError
     from tests.helpers.unit.model_factories import make_upload_file
 
     base = harness.oauth.base
@@ -2025,7 +2031,6 @@ def test_history_write_locks_are_skipped_without_account_login(
     from sqlalchemy.dialects import postgresql
     from sqlalchemy.orm import ORMExecuteState
 
-    from configs import dify_config
     from models.enums import FeedbackRating
     from repositories.conversation_repository import ConversationRepository
     from repositories.message_repository import MessageRepository
@@ -2497,7 +2502,7 @@ def test_transfer_rejects_run_started_after_readiness(harness: ClaimHarness) -> 
     from graphon.enums import WorkflowExecutionStatus
     from models.model import UploadFile
     from models.workflow import WorkflowRun
-    from services.web_migration_service import GuestMigrationNotReadyError
+    from services.entities.web_migration import GuestMigrationNotReadyError
 
     base = harness.oauth.base
     conversation_id, _, run_id, file_id = persist_migration_history(harness, base.context)

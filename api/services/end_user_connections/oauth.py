@@ -1,20 +1,25 @@
 """Personal OAuth grants with one-use attempts and revision-conditional reauthorization."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from hashlib import sha256
 from hmac import compare_digest
-from typing import Any, Protocol
+from typing import Protocol
 from urllib.parse import parse_qs, urlsplit
 
 from constants.end_user_connections import ConnectionCredentialType, OAuthClientSource
 from services.end_user_connections.contracts import (
+    ConnectionOAuthAttempt,
+    ConnectionOAuthCompletion,
+    ConnectionOAuthGrant,
     ConnectionOAuthStart,
     ConnectionSummary,
     ConnectionTargetInput,
     ConnectionTargetResolver,
+    ResolvedOAuthClient,
     StartConnectionOAuthInput,
+    StoredConnection,
 )
 from services.end_user_connections.entities import ConnectionMutationGuard, ConnectionOAuthClient, WebConnectionContext
 from services.end_user_connections.errors import (
@@ -25,7 +30,7 @@ from services.end_user_connections.errors import (
     ConnectionReauthorizationRequiredError,
     ConnectionRevisionChangedError,
 )
-from services.end_user_connections.management import ConnectionCipher, StoredConnection
+from services.end_user_connections.management import ConnectionCipher
 from services.end_user_connections.policy import (
     connection_mutation_guard,
     require_creation_target,
@@ -39,51 +44,12 @@ from services.end_user_connections.revision import (
 )
 
 
-@dataclass(frozen=True)
-class StoredOAuthClientConfiguration:
-    source: OAuthClientSource
-    configuration_id: str
-    encrypted_parameters: str = field(repr=False)
-
-    @property
-    def fingerprint(self) -> str:
-        return sha256(self.encrypted_parameters.encode()).hexdigest()
-
-
-@dataclass(frozen=True)
-class ResolvedOAuthClient:
-    snapshot: ConnectionOAuthClient
-    parameters: Mapping[str, Any] = field(repr=False)
-    plugin_is_trusted: bool = False
-
-
-@dataclass(frozen=True)
-class ConnectionOAuthAttempt:
-    """Continue the authenticated owner context without binding to a Site code."""
-
-    context: WebConnectionContext
-    callback_url: str
-    provider: str
-    client: ConnectionOAuthClient
-    state_digest: str = field(repr=False)
-    # Creation captures a published target; reauthorization captures a CAS guard.
-    target: ConnectionTargetInput | None
-    target_workflow_id: str | None
-    # None generates a name on creation and preserves the name on reauthorization.
-    name: str | None
-    guard: ConnectionMutationGuard | None
-    connection_revision: str
-
-
-@dataclass(frozen=True)
-class ConnectionOAuthGrant:
-    credentials: Mapping[str, Any] = field(repr=False)
-    expires_at: datetime | None
-    # Original allowlisted identity; arbitrary provider metadata is never persisted.
-    account_label: str | None
-
-
 class ConnectionOAuthAttempts(Protocol):
+    @property
+    def max_age(self) -> int:
+        """Return the lifetime in seconds of a stored continuation and its browser cookie."""
+        ...
+
     def save(self, attempt: ConnectionOAuthAttempt) -> str: ...
 
     def consume(self, context_id: str) -> ConnectionOAuthAttempt: ...
@@ -127,24 +93,29 @@ class OAuthConnectionService:
     def __init__(
         self,
         *,
+        allow_anonymous: Callable[[], bool],
         store: ConnectionOAuthStore,
         targets: ConnectionTargetResolver,
         gateway: ConnectionOAuthGateway,
         attempts: ConnectionOAuthAttempts,
+        app_web_url: Callable[[], str],
         cipher: ConnectionCipher,
         revisions: ConnectionProviderRevisions,
     ) -> None:
+        """Bind dependencies without I/O. Recheck the current Guest policy at each protected operation."""
+        self._allow_anonymous = allow_anonymous
         self._store = store
         self._targets = targets
         self._gateway = gateway
         self._attempts = attempts
+        self._app_web_url = app_web_url
         self._cipher = cipher
         self._revisions = revisions
 
     def start_oauth(
         self, context: WebConnectionContext, command: StartConnectionOAuthInput, *, callback_url: str
     ) -> ConnectionOAuthStart:
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         target = self._targets.resolve(context, command)
         if target.oauth_client_source is None:
             raise ConnectionConfigurationError()
@@ -234,20 +205,22 @@ class OAuthConnectionService:
             guard=guard,
             connection_revision=connection_revision,
         )
-        return ConnectionOAuthStart(authorization_url=url, context_id=self._attempts.save(attempt))
+        return ConnectionOAuthStart(
+            authorization_url=url, context_id=self._attempts.save(attempt), context_max_age=self._attempts.max_age
+        )
 
     def callback_url(self, state: str, provider: str) -> str | None:
         return self._attempts.callback_url(state, provider)
 
-    def consume_attempt(self, context_id: str, *, provider: str) -> ConnectionOAuthAttempt:
+    def complete_oauth(self, context_id: str, *, provider: str, query_string: bytes) -> ConnectionOAuthCompletion:
+        """Consume the one-use browser continuation before validating the provider and state.
+
+        A denied, invalid or replayed callback cannot exchange a code. Reconfirm ownership and the
+        current authorization contract around external I/O. Return the saved connection only after commit.
+        """
         attempt = self._attempts.consume(context_id)
         if attempt.provider != provider:
             raise ConnectionOAuthError()
-        return attempt
-
-    def complete_oauth(self, attempt: ConnectionOAuthAttempt, *, query_string: bytes) -> ConnectionSummary:
-        # The one-use cookie/state continues the authenticated start request.
-        # Every repository read/write reconstructs authority from persisted identity.
         context = attempt.context
         try:
             query = parse_qs(query_string.decode("utf-8"), keep_blank_values=True)
@@ -260,7 +233,7 @@ class OAuthConnectionService:
             or not compare_digest(sha256(states[0].encode()).hexdigest(), attempt.state_digest)
         ):
             raise ConnectionOAuthError()
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         self._store.validate_oauth_context(attempt)
         if attempt.guard is not None:
             record = self._load(context, attempt.guard.connection_id)
@@ -302,16 +275,17 @@ class OAuthConnectionService:
             target = self._targets.resolve(context, attempt.target)
             attempt = replace(attempt, target_workflow_id=target.workflow_id)
         encrypted = self._cipher.encrypt(context.tenant_id, grant.credentials)
-        return self._store.save_oauth(
+        connection = self._store.save_oauth(
             attempt,
             encrypted_credentials=encrypted,
             expires_at=grant.expires_at,
             account_label=grant.account_label,
             revision_acceptance=self._revisions.acceptance(context, attempt.provider, revision, admitted),
         )
+        return ConnectionOAuthCompletion(connection=connection, app_web_url=self._app_web_url())
 
     def _load(self, context: WebConnectionContext, connection_id: str) -> StoredConnection:
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         record = self._store.find(context, connection_id)
         if record is None or record.access.id != connection_id:
             raise ConnectionNotFoundError()

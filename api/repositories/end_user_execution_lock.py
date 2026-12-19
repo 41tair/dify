@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from models.model import EndUser
-from repositories.entities.web_execution import EndUserBusyError
+from runtime_contracts.web_execution import EndUserBusyError
 
 
 @contextmanager

@@ -7,20 +7,21 @@ from copy import deepcopy
 from typing import Any, Protocol
 
 import httpx
+from pydantic import JsonValue
 
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult
 from clients.plugin.errors import PluginNotImplementedError
 from constants.end_user_connections import ConnectionCredentialType, CredentialCheckStatus
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
+from core.entities.provider_entities import ProviderConfigType
 from core.helper.encrypter import decrypt_token, encrypt_token
-from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonError, PluginDaemonNotFoundError, PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
 from core.plugin.plugin_service import PluginService
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
+from enums.credentials import CredentialType
 from models.provider_ids import ToolProviderID
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.contracts import ConnectionTargetInput
@@ -115,22 +116,24 @@ class PluginApiKeyCredentialGateway:
     def is_plugin_trusted(self, tenant_id: str, identifier: str) -> bool:
         return PluginService.is_plugin_verified(tenant_id, identifier)
 
-    def get_schema(self, tenant_id: str, provider: str, *, plugin_unique_identifier: str) -> tuple[ProviderConfig, ...]:
+    def get_schema(
+        self, tenant_id: str, provider: str, *, plugin_unique_identifier: str
+    ) -> tuple[Mapping[str, JsonValue], ...]:
+        """Return detached public form fields only for a supported schema on the admitted plugin version."""
         controller = self.provider(tenant_id, provider)
         if controller.plugin_unique_identifier != plugin_unique_identifier:
             raise ConnectionRevisionChangedError()
         schema = controller.get_credentials_schema_by_type(CredentialType.API_KEY)
         if not schema:
             raise ConnectionConfigurationError()
-        fields: list[ProviderConfig] = []
+        fields: list[dict[str, JsonValue]] = []
         for config in schema:
             if config.type not in {"secret-input", "text-input", "select", "boolean"} or config.multiple:
                 raise ConnectionConfigurationError()
-            fields.append(
-                config.model_copy(
-                    deep=True, update={"default": None} if config.type == ProviderConfigType.SECRET_INPUT else None
-                )
-            )
+            field = config.model_dump(mode="json")
+            if config.type == ProviderConfigType.SECRET_INPUT:
+                field["default"] = None
+            fields.append(field)
         return tuple(fields)
 
     def validate_format(

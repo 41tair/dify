@@ -7,7 +7,6 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field
 
-from configs import dify_config
 from controllers.common.end_user_connections import ConnectionConflictHTTPError, ConnectionLoginRequiredError
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.common.web_login import web_login_errors
@@ -20,9 +19,9 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from libs.token import extract_webapp_access_token
-from repositories.entities.web_execution import EndUserBusyError
+from runtime_contracts.web_execution import EndUserBusyError
 from services.end_user_connections.errors import ConnectionConflictError, ConnectionIdentityError
-from services.web_migration_service import (
+from services.entities.web_migration import (
     ConnectionClaimFailure,
     ConnectionClaimPreflightError,
     ConnectionClaimUnavailableError,
@@ -30,7 +29,6 @@ from services.web_migration_service import (
 )
 from services.web_passport_service import (
     WebPassportAccessDeniedError,
-    WebPassportAccountExchangeDisabledError,
     WebPassportAuthenticationRequiredError,
     WebPassportNotFoundError,
     WebPassportUnauthorizedError,
@@ -199,12 +197,12 @@ class ConnectionClaimApi(Resource):
     )
     @model_validate(ConnectionClaimPayload)
     def post(self, payload: ConnectionClaimPayload):
+        """Submit validated Guest candidates and login proof. Return indexed outcomes or a preflight error."""
         with web_login_errors():
-            if not dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED:
-                raise WebPassportAccountExchangeDisabledError()
-            login_token = extract_webapp_access_token(request) or ""
             try:
-                results = application_services().web_migration.claim(payload.passports, access_token=login_token)
+                results = application_services().web_migration.claim(
+                    payload.passports, login_proof=lambda: extract_webapp_access_token(request) or ""
+                )
             except ConnectionClaimPreflightError as exc:
                 error = ConnectionClaimPreflightHTTPError()
                 assert error.data is not None
@@ -290,9 +288,8 @@ class ClaimablePassportsApi(Resource):
     @web_ns.response(200, "Claimable browser Passports", web_ns.models[ClaimablePassportsResponse.__name__])
     @model_validate(ClaimablePassportsPayload)
     def post(self, payload: ClaimablePassportsPayload):
+        """Inspect validated Guest candidates without requiring an Account or changing ownership."""
         with web_login_errors():
-            if not dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED:
-                raise WebPassportAccountExchangeDisabledError()
             candidates = application_services().web_migration.claimable_passports(payload.passports)
         return (
             dump_response(

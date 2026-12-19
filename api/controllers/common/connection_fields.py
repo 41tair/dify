@@ -2,8 +2,9 @@
 
 from datetime import datetime
 
-from pydantic import Field, field_serializer
+from pydantic import Field, RootModel, field_serializer
 
+from core.entities.provider_entities import ProviderConfig
 from fields.base import ResponseModel
 from libs.datetime_utils import to_utc_timestamp
 from services.end_user_connection_labels import mask_account_label
@@ -51,3 +52,7 @@ class EndUserConnectionListResponse(ResponseModel):
     data: list[EndUserConnectionResponse]
     has_more: bool
     next_cursor: str | None
+
+
+class ConnectionCredentialSchemaResponse(RootModel[list[ProviderConfig]]):
+    pass

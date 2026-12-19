@@ -1,6 +1,7 @@
 """Deployment admission, ownership and applicability rules for personal Connections."""
 
-from configs import dify_config
+from collections.abc import Callable
+
 from constants.end_user_connections import ConnectionCredentialType
 from services.end_user_connections.entities import (
     ConnectionAccessRecord,
@@ -18,8 +19,11 @@ from services.end_user_connections.errors import (
 )
 
 
-def require_personal_connection_access(context: ConnectionManagementContext) -> None:
-    if context.account_id is None and not dify_config.END_USER_AUTH_ALLOW_ANONYMOUS:
+def require_personal_connection_access(
+    context: ConnectionManagementContext, *, allow_anonymous: Callable[[], bool]
+) -> None:
+    """Require an Account unless the current deployment policy admits the Guest at this operation."""
+    if context.account_id is None and not allow_anonymous():
         raise ConnectionAccountRequiredError()
 
 

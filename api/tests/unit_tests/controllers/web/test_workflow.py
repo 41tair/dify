@@ -140,7 +140,7 @@ def test_workflow_admission_failures_return_retryable_conflicts(
     app: Flask, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
     from libs.exception import BaseHTTPException
-    from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
+    from runtime_contracts.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
 
     error = EndUserBusyError() if failure == "busy" else WebExecutionResourcesChangedError()
 

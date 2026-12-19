@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from clients.plugin.auth import PluginCredentialAuthClient
 from context.connection_execution import ConnectionExecutionContext, WorkspaceConnectionScope
 from core.db.session_factory import get_session_maker
+from extensions.application_services.connection_store import build_connection_store
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
 from repositories.end_user_connection_repository import EndUserConnectionRepository
@@ -52,7 +53,7 @@ def prepare_web_connection_execution(
         raise ValueError("Invalid connection execution payload.") from None
     if not required:
         if command.connection_revision is not None:
-            repository = EndUserConnectionRepository(session_factory=get_session_maker())
+            repository = build_connection_store(session_factory=get_session_maker())
             PluginConnectionRevisions(
                 providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()), snapshots=repository
             ).require(app.tenant_id, app.id, workflow.graph_dict, command.connection_revision)

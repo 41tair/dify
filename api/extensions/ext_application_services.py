@@ -108,7 +108,7 @@ from extensions.application_services.tools import BuiltinTools, build_builtin_to
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
-from extensions.application_services.web_admission import build_web_admission, build_webapp_access
+from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
 from extensions.application_services.workspace import (
     WorkspaceServices,
@@ -160,7 +160,6 @@ from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourSt
 from repositories.tag_repository import TagRepository
 from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
-from repositories.web_migration_repository import WebMigrationRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
@@ -1237,13 +1236,7 @@ def build_application_services(
         end_user_connection_runtime=build_end_user_connection_runtime(
             database_client=database_client, connections=end_user_connections
         ),
-        web_migration=WebMigrationService(
-            store=WebMigrationRepository(session_factory=database_client),
-            passports=admission.passports,
-            tokens=admission.tokens,
-            identities=admission.identities,
-            tasks=AppTaskControlService(redis_client=redis),
-        ),
+        web_migration=build_web_migration(database_client=database_client, admission=admission, tasks=app_tasks),
         end_user_connections=end_user_connections,
         end_user_connection_preflight=end_user_connection_preflight,
         end_user_connection_oauth=end_user_connection_oauth,

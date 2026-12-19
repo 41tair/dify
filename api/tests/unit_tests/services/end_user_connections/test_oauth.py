@@ -100,21 +100,26 @@ def test_unnamed_authorizations_generate_names_when_callbacks_complete(harness: 
 )
 def test_state_and_denial_fail_before_exchange(harness: OAuthHarness, query: bytes) -> None:
     started = harness.start()
-    attempt = harness.service.consume_attempt(started.context_id, provider=PROVIDER)
     with pytest.raises(ConnectionOAuthError):
-        harness.service.complete_oauth(attempt, query_string=query)
+        harness.service.complete_oauth(started.context_id, provider=PROVIDER, query_string=query)
+    with pytest.raises(ConnectionOAuthError):
+        harness.finish(started)
     assert harness.handler.exchanges == 0
     with harness.base.sessions() as session:
         assert session.scalar(sa.select(sa.func.count()).select_from(EndUserConnectionRevisionAcceptance)) == 0
 
 
-def test_wrong_provider_cannot_route_or_consume_attempt(harness: OAuthHarness) -> None:
+def test_wrong_provider_cannot_route_and_burns_the_attempt_before_exchange(harness: OAuthHarness) -> None:
     started = harness.start()
     state = parse_qs(urlsplit(started.authorization_url).query)["state"][0]
     with pytest.raises(ConnectionOAuthError):
         harness.service.callback_url(state, "vendor/other/other")
     with pytest.raises(ConnectionOAuthError):
-        harness.service.consume_attempt(started.context_id, provider="vendor/other/other")
+        harness.service.complete_oauth(
+            started.context_id, provider="vendor/other/other", query_string=harness.query(started)
+        )
+    with pytest.raises(ConnectionOAuthError):
+        harness.finish(started)
     assert harness.handler.exchanges == 0
 
 
@@ -461,10 +466,11 @@ def test_expired_context_cannot_complete_even_with_matching_state(harness: OAuth
 
 def test_denial_with_valid_state_does_not_create_connection(harness: OAuthHarness) -> None:
     started = harness.start()
-    attempt = harness.service.consume_attempt(started.context_id, provider=PROVIDER)
     with pytest.raises(ConnectionOAuthError):
         harness.service.complete_oauth(
-            attempt, query_string=harness.query(started) + b"&error=access_denied&error_description=secret"
+            started.context_id,
+            provider=PROVIDER,
+            query_string=harness.query(started) + b"&error=access_denied&error_description=secret",
         )
     assert harness.handler.exchanges == 0
 

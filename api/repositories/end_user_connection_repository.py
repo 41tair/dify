@@ -1,7 +1,8 @@
 """Owner-scoped Connection storage; external I/O never runs in these transactions."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
+from enum import Enum, auto
 from hashlib import sha256
 from typing import Any
 from uuid import UUID
@@ -11,16 +12,15 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only, sessionmaker
 
-from configs import dify_config
 from constants.end_user_connections import (
     ConnectionCredentialStatus,
     ConnectionCredentialType,
     OAuthClientSource,
 )
 from context.connection_execution import ConnectionExecutionContext
-from core.helper.name_generator import generate_incremental_name
-from core.plugin.entities.plugin_daemon import CredentialType
+from enums.credentials import CredentialType
 from libs.datetime_utils import naive_utc_now
+from libs.name_generator import generate_incremental_name
 from models.account import Account, AccountStatus
 from models.end_user_connection import (
     AppConnection,
@@ -36,14 +36,25 @@ from models.tools import ToolOAuthSystemClient, ToolOAuthTenantClient
 from models.types import StringUUID
 from models.workflow import Workflow
 from repositories.end_user_execution_lock import lock_end_user
-from repositories.entities.web_execution import EndUserBusyError
+from runtime_contracts.web_execution import EndUserBusyError
 from services.consumer_service import (
     ConsumerConnectionGroup,
     ConsumerConnectionKey,
     ConsumerConnectionProviderGroup,
     ConsumerIdentity,
 )
-from services.end_user_connections.contracts import ConnectionPage, ConnectionSummary, ListConnectionsInput
+from services.end_user_connections.contracts import (
+    ConnectionChanges,
+    ConnectionOAuthAttempt,
+    ConnectionOAuthGrant,
+    ConnectionPage,
+    ConnectionSummary,
+    GuestExpiryCandidate,
+    ListConnectionsInput,
+    SavedConnectionSelection,
+    StoredConnection,
+    StoredOAuthClientConfiguration,
+)
 from services.end_user_connections.entities import (
     AccountConnectionContext,
     ConnectionAccessRecord,
@@ -61,19 +72,11 @@ from services.end_user_connections.errors import (
     ConnectionReauthorizationRequiredError,
     ConnectionRevisionChangedError,
 )
-from services.end_user_connections.guest_expiry import GuestExpiryCandidate
-from services.end_user_connections.management import ConnectionChanges, StoredConnection
-from services.end_user_connections.oauth import (
-    ConnectionOAuthAttempt,
-    ConnectionOAuthGrant,
-    StoredOAuthClientConfiguration,
-)
 from services.end_user_connections.revision import (
     ConnectionContractSnapshot,
     ConnectionRevisionAcceptance,
     OAuthClientContractSnapshot,
 )
-from services.end_user_connections.selections import SavedConnectionSelection
 from services.errors.conversation import ConversationNotExistsError
 from services.workflow.tool_credentials import (
     get_tool_authorization_requirements,
@@ -105,9 +108,26 @@ def _activity_at_least(now: datetime) -> sa.ColumnElement[datetime]:
     return sa.case((activity < now, now), else_=activity)
 
 
+class _ContextLock(Enum):
+    """Guest migration uses identity locks. Other deployments retain the original row lock."""
+
+    READ = auto()
+    ROW = auto()
+    SHARED = auto()
+    EXCLUSIVE = auto()
+
+
 class EndUserConnectionRepository:
-    def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
+    def __init__(self, *, session_factory: sessionmaker[Session], migration_enabled: Callable[[], bool]) -> None:
+        """Bind the session factory and live migration policy without opening a transaction."""
         self._sessions = session_factory
+        self._migration_enabled = migration_enabled
+
+    def _write_lock(self, *, shared: bool) -> _ContextLock:
+        """Choose the identity lock at write time, retaining a row lock when migration is disabled."""
+        if not self._migration_enabled():
+            return _ContextLock.ROW
+        return _ContextLock.SHARED if shared else _ContextLock.EXCLUSIVE
 
     def delete_app_selections_batch(self, *, tenant_id: str, app_id: str, batch_size: int) -> int:
         """Remove a deleted App's choices, preserving credentials and consent.
@@ -482,12 +502,14 @@ class EndUserConnectionRepository:
                 associations.setdefault(connection_id, []).append(app_id)
             return {key: tuple(ids) for key, ids in associations.items()}
 
-    @classmethod
     def _require_management_context(
-        cls, session: Session, context: ConnectionManagementContext, *, lock: bool
+        self, session: Session, context: ConnectionManagementContext, *, lock: bool
     ) -> App | None:
+        """Verify an admitted Web or Account owner and optionally lock it before a management write."""
         if isinstance(context, WebConnectionContext):
-            return cls._require_context(session, context, lock=lock)
+            return self._require_context(
+                session, context, lock=self._write_lock(shared=False) if lock else _ContextLock.READ
+            )
         account = sa.select(Account.id).where(
             Account.id == context.account_id,
             Account.status.in_((AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)),
@@ -499,7 +521,7 @@ class EndUserConnectionRepository:
         connection = sa.select(EndUserConnection.id).where(
             EndUserConnection.id == context.connection_id,
             EndUserConnection.tenant_id == context.tenant_id,
-            *cls._owner(context.owner),
+            *self._owner(context.owner),
         )
         if lock:
             connection = connection.with_for_update()
@@ -553,7 +575,7 @@ class EndUserConnectionRepository:
     ) -> None:
         """Continue a validated execution's consent without consulting a newer publication."""
         with self._sessions.begin() as session:
-            self._require_context(session, context, lock=True, shared=True)
+            self._require_context(session, context, lock=self._write_lock(shared=True))
             self._record_revision_acceptance(session, context, acceptance)
 
     @staticmethod
@@ -687,7 +709,10 @@ class EndUserConnectionRepository:
         return generate_incremental_name(names, CredentialType(credential_type.value).get_name())
 
     @staticmethod
-    def _require_context(session: Session, context: WebConnectionContext, *, lock: bool, shared: bool = False) -> App:
+    def _require_context(
+        session: Session, context: WebConnectionContext, *, lock: _ContextLock = _ContextLock.READ
+    ) -> App:
+        """Read the live app and browser owner in the caller's transaction. Reject a stale or busy identity."""
         stmt = (
             sa.select(App)
             .join(EndUser, sa.and_(EndUser.app_id == App.id, EndUser.tenant_id == App.tenant_id))
@@ -704,8 +729,8 @@ class EndUserConnectionRepository:
                 else EndUser.account_id.is_(None),
             )
         )
-        coordinated = lock and dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED
-        if coordinated:
+        shared = lock is _ContextLock.SHARED
+        if lock in {_ContextLock.SHARED, _ContextLock.EXCLUSIVE}:
             try:
                 actor = lock_end_user(
                     session,
@@ -720,7 +745,7 @@ class EndUserConnectionRepository:
                 raise ConnectionIdentityError()
             if not shared:
                 stmt = stmt.with_for_update()
-        elif lock:
+        elif lock is _ContextLock.ROW:
             stmt = stmt.with_for_update()
         app = session.scalar(stmt)
         if app is None:
@@ -730,8 +755,8 @@ class EndUserConnectionRepository:
                 Account.id == context.account_id,
                 Account.status.in_((AccountStatus.ACTIVE, AccountStatus.UNINITIALIZED)),
             )
-            if lock:
-                account = account.with_for_update(read=coordinated and shared)
+            if lock is not _ContextLock.READ:
+                account = account.with_for_update(read=shared)
             if session.scalar(account) is None:
                 raise ConnectionIdentityError()
         return app
@@ -839,7 +864,7 @@ class EndUserConnectionRepository:
         self, context: WebConnectionContext, workflow_id: str | None, conversation_id: str | None
     ) -> tuple[str, Mapping[str, Any]]:
         with self._sessions() as session:
-            app = self._require_context(session, context, lock=False)
+            app = self._require_context(session, context)
             if workflow_id is None:
                 workflow_id = app.workflow_id
             if workflow_id is None:
@@ -860,14 +885,18 @@ class EndUserConnectionRepository:
     ) -> None:
         """Revalidate final identity and persist validated-contract acceptance atomically."""
         with self._sessions.begin() as session:
-            app = self._require_context(session, context, lock=revision_acceptance is not None, shared=True)
+            app = self._require_context(
+                session,
+                context,
+                lock=self._write_lock(shared=True) if revision_acceptance is not None else _ContextLock.READ,
+            )
             self._require_workflow_scope(session, context, app, workflow_id, conversation_id)
             if revision_acceptance is not None:
                 self._record_revision_acceptance(session, context, revision_acceptance)
 
     def validate_execution_identity(self, context: WebConnectionContext, conversation_id: str | None) -> None:
         with self._sessions() as session:
-            app = self._require_context(session, context, lock=False)
+            app = self._require_context(session, context)
             if conversation_id is not None:
                 self._require_conversation(session, context, app, conversation_id, lock=False)
 
@@ -875,7 +904,7 @@ class EndUserConnectionRepository:
         self, context: WebConnectionContext, connection_ids: frozenset[str]
     ) -> Mapping[str, ConnectionAccessRecord]:
         with self._sessions() as session:
-            self._require_context(session, context, lock=False)
+            self._require_context(session, context)
             return self._access_records(session, context, connection_ids, lock=False)
 
     @classmethod
@@ -942,7 +971,7 @@ class EndUserConnectionRepository:
         self, context: WebConnectionContext, conversation_id: str | None
     ) -> tuple[SavedConnectionSelection, ...]:
         with self._sessions() as session:
-            app = self._require_context(session, context, lock=False)
+            app = self._require_context(session, context)
             if conversation_id is None:
                 rows = session.scalars(
                     sa.select(AppConnection).where(*self._app_selection_scope(context)).order_by(AppConnection.node_id)
@@ -960,7 +989,7 @@ class EndUserConnectionRepository:
 
     def accepted_contracts(self, context: WebConnectionContext) -> tuple[ConnectionContractSnapshot, ...]:
         with self._sessions() as session:
-            self._require_context(session, context, lock=False)
+            self._require_context(session, context)
             payloads = session.scalars(
                 sa.select(EndUserConnectionRevision.snapshot)
                 .join(
@@ -990,7 +1019,7 @@ class EndUserConnectionRepository:
         acceptance: ConnectionRevisionAcceptance,
     ) -> None:
         with self._sessions.begin() as session:
-            app = self._require_context(session, context, lock=True)
+            app = self._require_context(session, context, lock=self._write_lock(shared=False))
             workflow = self._require_workflow_scope(session, context, app, workflow_id, conversation_id)
             if conversation_id is not None:
                 self._require_conversation(session, context, app, conversation_id, lock=True)
@@ -1057,7 +1086,12 @@ class EndUserConnectionRepository:
 
     @classmethod
     def initialize_conversation_selections(
-        cls, session: Session, execution: ConnectionExecutionContext, conversation: Conversation
+        cls,
+        session: Session,
+        execution: ConnectionExecutionContext,
+        conversation: Conversation,
+        *,
+        migration_enabled: bool,
     ) -> None:
         """Persist choices with the just-created row, using the accepted Workflow."""
         if (
@@ -1068,23 +1102,26 @@ class EndUserConnectionRepository:
             or conversation.mode != AppMode.ADVANCED_CHAT
         ):
             raise ConnectionIdentityError()
-        context, _, selections = cls._execution_selections(session, execution)
+        context, _, selections = cls._execution_selections(session, execution, migration_enabled=migration_enabled)
         cls._insert_conversation_selections(session, context, conversation.id, selections)
 
     @classmethod
     def _execution_selections(
-        cls, session: Session, execution: ConnectionExecutionContext
+        cls, session: Session, execution: ConnectionExecutionContext, *, migration_enabled: bool
     ) -> tuple[WebConnectionContext, App, tuple[SavedConnectionSelection, ...]]:
+        """Read a verified execution snapshot under the same lock policy for both owner and selections."""
         context = WebConnectionContext(
             execution.tenant_id, execution.app_id, execution.end_user_id, execution.account_id
         )
-        app = cls._require_context(session, context, lock=True, shared=True)
+        app = cls._require_context(
+            session, context, lock=_ContextLock.SHARED if migration_enabled else _ContextLock.ROW
+        )
         records = cls._access_records(
             session,
             context,
             frozenset(item.connection_id for item in execution.selections if item.connection_id is not None),
             lock=True,
-            shared_lock=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
+            shared_lock=migration_enabled,
         )
         selections = []
         for item in execution.selections:
@@ -1147,7 +1184,7 @@ class EndUserConnectionRepository:
         self, context: WebConnectionContext, connection_ids: frozenset[str]
     ) -> Mapping[str, ConnectionSummary]:
         with self._sessions() as session:
-            self._require_context(session, context, lock=False)
+            self._require_context(session, context)
             if not connection_ids:
                 return {}
             rows = session.scalars(self._summary_query(context).where(EndUserConnection.id.in_(connection_ids)))
@@ -1155,7 +1192,7 @@ class EndUserConnectionRepository:
 
     def list(self, context: WebConnectionContext, query: ListConnectionsInput, after_id: str | None) -> ConnectionPage:
         with self._sessions() as session:
-            self._require_context(session, context, lock=False)
+            self._require_context(session, context)
             stmt = self._summary_query(context)
             if query.provider is not None:
                 stmt = stmt.where(EndUserConnection.provider == query.provider)
@@ -1190,7 +1227,7 @@ class EndUserConnectionRepository:
         revision_acceptance: ConnectionRevisionAcceptance,
     ) -> ConnectionSummary:
         with self._sessions.begin() as session:
-            app = self._require_context(session, context, lock=True)
+            app = self._require_context(session, context, lock=self._write_lock(shared=False))
             self._require_workflow_scope(session, context, app, workflow_id, None)
             owner = context.owner
             if not name:
@@ -1219,7 +1256,7 @@ class EndUserConnectionRepository:
     ) -> StoredConnection:
         """Apply changes only to the checked owner/revision; checks may leave activity untouched."""
         with self._sessions.begin() as session:
-            self._require_context(session, context, lock=True, shared=True)
+            self._require_context(session, context, lock=self._write_lock(shared=True))
             predicates = self._guard(context, guard)
             values: dict[str, Any] = {}
             if changes.name is not None:
@@ -1255,7 +1292,7 @@ class EndUserConnectionRepository:
         if context.account_id is not None:
             raise ConnectionIdentityError()
         with self._sessions.begin() as session:
-            self._require_context(session, context, lock=True, shared=True)
+            self._require_context(session, context, lock=self._write_lock(shared=True))
             response = session.execute(
                 sa.update(EndUserConnection)
                 .where(*self._guard(context, guard))
@@ -1329,7 +1366,7 @@ class EndUserConnectionRepository:
         ciphertext: str | None,
     ) -> StoredConnection:
         with self._sessions.begin() as session:
-            self._require_context(session, context, lock=True, shared=True)
+            self._require_context(session, context, lock=self._write_lock(shared=True))
             provider = session.scalar(
                 sa.select(EndUserConnection.provider).where(
                     *self._guard(context, guard),
@@ -1376,7 +1413,7 @@ class EndUserConnectionRepository:
 
     def validate_oauth_context(self, attempt: ConnectionOAuthAttempt) -> None:
         with self._sessions() as session:
-            self._require_context(session, attempt.context, lock=False)
+            self._require_context(session, attempt.context)
 
     @staticmethod
     def _oauth_client_configuration(
@@ -1417,7 +1454,7 @@ class EndUserConnectionRepository:
     ) -> ConnectionSummary:
         context = attempt.context
         with self._sessions.begin() as session:
-            app = self._require_context(session, context, lock=True)
+            app = self._require_context(session, context, lock=self._write_lock(shared=False))
             client = attempt.client
             current = self._oauth_client_configuration(
                 session, context.tenant_id, attempt.provider, client.source, lock=True

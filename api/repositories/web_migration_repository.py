@@ -25,7 +25,7 @@ from repositories.end_user_connection_repository import EndUserConnectionReposit
 from repositories.end_user_execution_lock import lock_end_user, translate_end_user_lock_errors
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionIdentityError
-from services.web_migration_service import GuestMigrationNotReadyError, GuestMigrationSource, MigrationCounts
+from services.entities.web_migration import GuestMigrationNotReadyError, GuestMigrationSource, MigrationCounts
 
 _MIGRATION_APP_MODES = (AppMode.WORKFLOW, AppMode.ADVANCED_CHAT, AppMode.CHAT)
 
@@ -133,7 +133,7 @@ class WebMigrationRepository:
                 sa.select(sa.func.count()).select_from(Conversation).where(*guest_chat_conversations(guest))
             )
             return GuestMigrationSource(
-                guest, app_code, identity.name, connections or 0, conversations or 0, AppMode(identity.mode)
+                guest, app_code, identity.name, connections or 0, conversations or 0, identity.mode.value
             )
 
     def active_task_ids(self, source: GuestMigrationSource) -> tuple[str | None, ...]:

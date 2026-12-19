@@ -1,7 +1,7 @@
 """Check explicit selections for a published graph without saving usage relations."""
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Annotated, Protocol
 from uuid import UUID
 
@@ -107,10 +107,13 @@ class ConnectionPreflightService:
     def __init__(
         self,
         *,
+        allow_anonymous: Callable[[], bool],
         requirements: PreflightRequirements,
         connections: PreflightConnections,
         checks: ConnectionCredentialChecks,
     ) -> None:
+        """Bind dependencies without I/O. Recheck the current Guest policy at each protected operation."""
+        self._allow_anonymous = allow_anonymous
         self._requirements = requirements
         self._connections = connections
         self._checks = checks
@@ -129,7 +132,7 @@ class ConnectionPreflightService:
         selections = {key: str(value) if value is not None else None for key, value in command.connections.items()}
         ids = frozenset(value for value in selections.values() if value is not None)
         if ids:
-            require_personal_connection_access(context)
+            require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         records = self._connections.access_records(context, ids)
         oauth_providers = frozenset(
             record.provider for record in records.values() if record.credential_type == ConnectionCredentialType.OAUTH2
@@ -142,7 +145,7 @@ class ConnectionPreflightService:
             connection_revision=command.connection_revision,
         )
         if requirements:
-            require_personal_connection_access(context)
+            require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         if command.connections.keys() - {target.node_id for target in requirements}:
             raise ConnectionConfigurationError()
         snapshots: dict[str, ConnectionCheckSnapshot] = {}

@@ -22,10 +22,9 @@ from models.model import EndUser
 from models.workflow import WorkflowRun, WorkflowType
 from repositories.web_migration_repository import WebMigrationRepository
 from services.end_user_connection_oauth_adapters import RedisOAuthRefreshSingleFlight
-from services.end_user_connections.contracts import ListConnectionsInput, UpdateConnectionInput
+from services.end_user_connections.contracts import ListConnectionsInput, StoredConnection, UpdateConnectionInput
 from services.end_user_connections.entities import ConnectionManagementContext, WebConnectionContext
 from services.end_user_connections.guest_expiry import GuestConnectionExpiryService
-from services.end_user_connections.management import StoredConnection
 from services.end_user_connections.oauth_lifecycle import OAuthConnectionLifecycleService
 from tests.helpers.end_user_api_key import PROVIDER
 from tests.helpers.end_user_connection_contract import new_connection

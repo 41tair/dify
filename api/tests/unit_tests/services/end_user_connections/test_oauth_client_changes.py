@@ -21,8 +21,8 @@ from models.end_user_connection import (
 from models.tools import ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services import end_user_connection_oauth_adapters
+from services.end_user_connections.contracts import ResolvedOAuthClient
 from services.end_user_connections.errors import ConnectionReauthorizationRequiredError, ConnectionRevisionChangedError
-from services.end_user_connections.oauth import ResolvedOAuthClient
 from services.tools import builtin_tools_manage_service
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 from tests.helpers.end_user_api_key import PROVIDER

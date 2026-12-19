@@ -34,7 +34,6 @@ from services.end_user_connections.contracts import (
 )
 from services.end_user_connections.errors import ConnectionError
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
-from services.plugin.oauth_service import OAuthProxyService
 
 
 class EndUserConnectionOAuthPayload(StartConnectionOAuthInput):
@@ -54,6 +53,7 @@ register_response_schema_models(web_ns, EndUserConnectionOAuthResponse)
 
 
 def _authorization_response(result: ConnectionOAuthStart) -> Response:
+    """Set a cookie matching the saved attempt lifetime and return only the authorization URL."""
     response = make_response(dump_response(EndUserConnectionOAuthResponse, result))
     response.set_cookie(
         "context_id",
@@ -61,7 +61,7 @@ def _authorization_response(result: ConnectionOAuthStart) -> Response:
         httponly=True,
         samesite="Lax",
         secure=request.is_secure,
-        max_age=OAuthProxyService.__MAX_AGE__,
+        max_age=result.context_max_age,
     )
     response.headers["Cache-Control"] = "no-store"
     return response

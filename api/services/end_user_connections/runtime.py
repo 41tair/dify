@@ -1,11 +1,11 @@
 """Load current credentials for one fixed execution selection."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from constants.end_user_connections import ConnectionCredentialStatus, NodeConnectionStatus
-from services.end_user_connections.contracts import ConnectionCredentialChecks
+from services.end_user_connections.contracts import ConnectionChanges, ConnectionCredentialChecks
 from services.end_user_connections.entities import (
     ConnectionAccessRecord,
     ConnectionCheckSnapshot,
@@ -20,7 +20,7 @@ from services.end_user_connections.errors import (
     ConnectionInvalidCredentialsError,
     ConnectionReauthorizationRequiredError,
 )
-from services.end_user_connections.management import ConnectionChanges, ConnectionCipher, ConnectionStore
+from services.end_user_connections.management import ConnectionCipher, ConnectionStore
 from services.end_user_connections.policy import (
     connection_mutation_guard,
     require_applicable_connection,
@@ -47,8 +47,15 @@ class ConnectionRuntimeStore(ConnectionStore, Protocol):
 
 class ConnectionRuntimeService:
     def __init__(
-        self, *, store: ConnectionRuntimeStore, checks: ConnectionCredentialChecks, cipher: ConnectionCipher
+        self,
+        *,
+        allow_anonymous: Callable[[], bool],
+        store: ConnectionRuntimeStore,
+        checks: ConnectionCredentialChecks,
+        cipher: ConnectionCipher,
     ) -> None:
+        """Bind dependencies without I/O. Recheck the current Guest policy at each protected operation."""
+        self._allow_anonymous = allow_anonymous
         self._store = store
         self._checks = checks
         self._cipher = cipher
@@ -67,7 +74,7 @@ class ConnectionRuntimeService:
         credentials only after the final owner/revision guard succeeds; propagate
         invalidity, reauthorization and concurrent mutation without changing selections.
         """
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         connection_id = connection.id
         access = require_applicable_connection(
             context,
@@ -122,5 +129,5 @@ class ConnectionRuntimeService:
         """
         if context.account_id is not None:
             raise ConnectionIdentityError()
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         self._store.record_guest_use(context, connection_mutation_guard(context, connection))

@@ -1,14 +1,13 @@
 """Explicitly authorized App defaults and Conversation choices, separate from Run snapshots."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from constants.end_user_connections import ConnectionCredentialType
-from services.end_user_connections.contracts import ConnectionSummary
+from services.end_user_connections.contracts import ConnectionSummary, SavedConnectionSelection
 from services.end_user_connections.entities import ConnectionAccessRecord, WebConnectionContext
 from services.end_user_connections.errors import (
     ConnectionConfigurationError,
@@ -27,14 +26,6 @@ from services.end_user_connections.revision import (
     ConnectionRevisionAcceptance,
     ConnectionSelectionRevisions,
 )
-
-
-@dataclass(frozen=True)
-class SavedConnectionSelection:
-    workflow_id: str
-    node_id: str
-    provider: str
-    connection_id: str
 
 
 class SaveConnectionConfigurationInput(ConnectionPreflightInput):
@@ -97,10 +88,13 @@ class ConnectionSelectionService:
     def __init__(
         self,
         *,
+        allow_anonymous: Callable[[], bool],
         store: ConnectionSelections,
         requirements: PreflightRequirements,
         revisions: ConnectionSelectionRevisions,
     ) -> None:
+        """Bind dependencies without I/O. Recheck the current Guest policy at each protected operation."""
+        self._allow_anonymous = allow_anonymous
         self._store = store
         self._requirements = requirements
         self._revisions = revisions
@@ -135,7 +129,7 @@ class ConnectionSelectionService:
         conversation_id = str(command.conversation_id) if command.conversation_id is not None else None
         ids = frozenset(str(value) for value in command.connections.values() if value is not None)
         if ids:
-            require_personal_connection_access(context)
+            require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         records = self._store.access_records(context, ids)
         oauth_providers = frozenset(
             record.provider for record in records.values() if record.credential_type == ConnectionCredentialType.OAUTH2
@@ -148,7 +142,7 @@ class ConnectionSelectionService:
             connection_revision=command.connection_revision,
         )
         if requirements:
-            require_personal_connection_access(context)
+            require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         if command.connections.keys() - {target.node_id for target in requirements}:
             raise ConnectionConfigurationError()
         selections = []

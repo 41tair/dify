@@ -19,10 +19,10 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Si
 from models.tools import ToolFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
 from repositories.end_user_execution_lock import lock_end_user
-from repositories.entities.web_execution import EndUserBusyError
 from repositories.web_migration_repository import WebMigrationRepository
-from services.end_user_connections.management import StoredConnection
-from services.web_migration_service import MigrationCounts
+from runtime_contracts.web_execution import EndUserBusyError
+from services.end_user_connections.contracts import StoredConnection
+from services.entities.web_migration import MigrationCounts
 from tests.helpers.end_user_api_key import PROVIDER, make_harness
 from tests.helpers.unit.model_factories import make_upload_file
 

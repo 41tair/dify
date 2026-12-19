@@ -13,6 +13,7 @@ from adapters.webapp.parameters import app_parameter_limits, web_login_settings
 from clients.plugin.auth_entities import CredentialCheckResult
 from controllers.web import app as app_controller
 from controllers.web import bp, connection_preflight, wraps
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_application_services import ApplicationServices
 from models.model import App, AppMode, EndUser, Site
 from models.workflow import Workflow
@@ -44,6 +45,7 @@ def client(
             return web_passport_identity(app, user, app_code="code")
 
     service = ConnectionPreflightService(
+        allow_anonymous=allow_anonymous_connections,
         connections=harness.base.repository,
         checks=harness.base.service,
         requirements=PublishedPreflightRequirements(

@@ -9,9 +9,10 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.tools.entities.common_entities import I18nObject
+from extensions.application_services.connection_store import build_connection_store
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from models.end_user_connection import EndUserConnection
 from models.workflow import Workflow
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.errors import ConnectionRevisionChangedError
@@ -66,7 +67,7 @@ def test_revision_tracks_only_involved_plugins_and_ignores_node_order_and_duplic
     identifiers = {calendar: "vendor/calendar:1.0@first", mail: "vendor/mail:1.0@second"}
     installed = InstalledPlugins(identifiers)
     revisions = PluginConnectionRevisions(
-        providers=installed, snapshots=EndUserConnectionRepository(session_factory=sqlite_session_factory)
+        providers=installed, snapshots=build_connection_store(session_factory=sqlite_session_factory)
     )
     app_id = str(uuid4())
     graph = {"nodes": [tool("one", calendar), tool("two", mail), tool("three", calendar)]}
@@ -90,6 +91,7 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 
 def preflight(harness: OAuthHarness) -> ConnectionPreflightService:
     return ConnectionPreflightService(
+        allow_anonymous=allow_anonymous_connections,
         connections=harness.base.repository,
         checks=harness.base.service,
         requirements=PublishedPreflightRequirements(
@@ -220,7 +222,7 @@ def test_revision_tracks_authentication_content_and_ignores_presentation_changes
     installed = InstalledPlugins({provider: "vendor/calendar:1.0@first"})
     revisions = PluginConnectionRevisions(
         providers=installed,
-        snapshots=EndUserConnectionRepository(session_factory=sqlite_session_factory),
+        snapshots=build_connection_store(session_factory=sqlite_session_factory),
     )
     graph = {"nodes": [tool("root", provider)]}
     before, _ = revisions.resolve("tenant", "app", graph)

@@ -1,14 +1,15 @@
 """Personal Connection management with owner-scoped persistence and bounded writes."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 from uuid import UUID
 
+from pydantic import JsonValue
+
 from clients.plugin.auth_entities import CredentialCheckResult
 from constants.end_user_connections import ConnectionCredentialStatus, ConnectionCredentialType
-from core.entities.provider_entities import ProviderConfig
 from services.end_user_connections.contracts import (
+    ConnectionChanges,
     ConnectionCheckOutcome,
     ConnectionCheckView,
     ConnectionPage,
@@ -18,10 +19,10 @@ from services.end_user_connections.contracts import (
     ConnectionTargetResolver,
     CreateApiKeyConnectionInput,
     ListConnectionsInput,
+    StoredConnection,
     UpdateConnectionInput,
 )
 from services.end_user_connections.entities import (
-    ConnectionAccessRecord,
     ConnectionManagementContext,
     ConnectionMutationGuard,
     WebConnectionContext,
@@ -39,23 +40,6 @@ from services.end_user_connections.policy import (
     require_personal_connection_access,
 )
 from services.end_user_connections.revision import ConnectionProviderRevisions, ConnectionRevisionAcceptance
-
-
-@dataclass(frozen=True, slots=True)
-class StoredConnection:
-    access: ConnectionAccessRecord
-    summary: ConnectionSummary
-    encrypted_credentials: str = field(repr=False)
-
-
-@dataclass(frozen=True, slots=True)
-class ConnectionChanges:
-    # None preserves each stored field; an API key cannot be replaced with null.
-    name: str | None
-    encrypted_credentials: str | None = field(repr=False)
-    credential_status: ConnectionCredentialStatus | None
-    touch_activity: bool
-    revision_acceptance: ConnectionRevisionAcceptance | None = None
 
 
 class ConnectionStore(Protocol):
@@ -96,7 +80,7 @@ class ConnectionCipher(Protocol):
 class ApiKeyCredentialGateway(Protocol):
     def get_schema(
         self, tenant_id: str, provider: str, *, plugin_unique_identifier: str
-    ) -> tuple[ProviderConfig, ...]: ...
+    ) -> tuple[Mapping[str, JsonValue], ...]: ...
 
     def validate_format(
         self,
@@ -138,6 +122,7 @@ class ConnectionService:
     def __init__(
         self,
         *,
+        allow_anonymous: Callable[[], bool],
         store: ConnectionStore,
         targets: ConnectionTargetResolver,
         credentials: ApiKeyCredentialGateway,
@@ -145,6 +130,8 @@ class ConnectionService:
         oauth: OAuthConnectionLifecycle,
         revisions: ConnectionProviderRevisions,
     ) -> None:
+        """Bind dependencies without I/O. Recheck the current Guest policy at each protected operation."""
+        self._allow_anonymous = allow_anonymous
         self._store = store
         self._targets = targets
         self._credentials = credentials
@@ -153,7 +140,7 @@ class ConnectionService:
         self._revisions = revisions
 
     def list_connections(self, context: WebConnectionContext, query: ListConnectionsInput) -> ConnectionPage:
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         try:
             after_id = str(UUID(query.cursor)) if query.cursor is not None else None
         except ValueError:
@@ -175,7 +162,7 @@ class ConnectionService:
         )
 
     def create_api_key(self, context: WebConnectionContext, command: CreateApiKeyConnectionInput) -> ConnectionSummary:
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         target = self._targets.resolve(context, command)
         require_creation_target(
             context,
@@ -212,8 +199,9 @@ class ConnectionService:
 
     def get_api_key_schema(
         self, context: WebConnectionContext, reference: ConnectionTargetInput
-    ) -> tuple[ProviderConfig, ...]:
-        require_personal_connection_access(context)
+    ) -> tuple[Mapping[str, JsonValue], ...]:
+        """Read public fields for an admitted published node and provider revision, without secret defaults."""
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         target = self._targets.resolve(context, reference)
         require_creation_target(
             context,
@@ -337,7 +325,7 @@ class ConnectionService:
         )
 
     def _load(self, context: ConnectionManagementContext, connection_id: str) -> StoredConnection:
-        require_personal_connection_access(context)
+        require_personal_connection_access(context, allow_anonymous=self._allow_anonymous)
         record = self._store.find(context, connection_id)
         if record is None or record.access.id != connection_id:
             raise ConnectionNotFoundError()

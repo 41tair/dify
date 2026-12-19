@@ -8,16 +8,16 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from constants.end_user_connections import ConnectionCredentialType
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.db import session_factory
-from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.oauth import OAuthHandler
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom
 from core.tools.tool_manager import ToolManager, WorkflowToolRuntimeSpec
+from enums.credentials import CredentialType
+from extensions.application_services.connection_store import build_connection_store
 from graphon.nodes.tool.exc import ToolNodeError, ToolRuntimeResolutionError
 from graphon.runtime import VariablePool
 from models.provider_ids import ToolProviderID
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway, validate_provider_authentication
 from services.end_user_connection_oauth_adapters import PluginConnectionOAuthGateway
@@ -148,7 +148,7 @@ def get_tool_runtime(
             ):
                 raise ConnectionIdentityError()
             identity = WebConnectionContext(context.tenant_id, context.app_id, context.end_user_id, context.account_id)
-            repository = EndUserConnectionRepository(session_factory=session_factory.get_session_maker())
+            repository = build_connection_store(session_factory=session_factory.get_session_maker())
             selections = [selection for selection in context.selections if selection.node_id == root_id]
             if len(selections) != 1 or selections[0].connection_id is None:
                 raise ConnectionRequiredError()

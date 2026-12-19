@@ -1,15 +1,38 @@
 """Adapt the existing authenticated Web Passport result to Connection authority."""
 
-from models.enums import EndUserType
-from models.model import App, AppMode, EndUser
+from typing import Protocol
+
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionConfigurationError, ConnectionIdentityError
-from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 
 
-def connection_context_from_web_passport(
-    *, app: App | WebPassportApp, end_user: EndUser | WebPassportEndUser
-) -> WebConnectionContext:
+class ConnectionApp(Protocol):
+    """Only these verified app facts are shared by Web Passport and generation callers."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def tenant_id(self) -> str: ...
+    @property
+    def mode(self) -> str: ...
+
+
+class ConnectionActor(Protocol):
+    """Persisted actor ownership. Session and external identifiers never establish Account access."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def tenant_id(self) -> str: ...
+    @property
+    def app_id(self) -> str | None: ...
+    @property
+    def type(self) -> str: ...
+    @property
+    def account_id(self) -> str | None: ...
+
+
+def connection_context_from_web_passport(*, app: ConnectionApp, end_user: ConnectionActor) -> WebConnectionContext:
     """Call only with a verified Web actor or the corresponding generation runtime models.
 
     This does not verify JWTs or replace Web App entry admission. Personal
@@ -23,11 +46,11 @@ def connection_context_from_web_passport(
         or not end_user.id
         or end_user.tenant_id != app.tenant_id
         or end_user.app_id != app.id
-        or end_user.type != EndUserType.BROWSER
+        or end_user.type != "browser"
         or end_user.account_id == ""
     ):
         raise ConnectionIdentityError()
-    if app.mode not in (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW):
+    if app.mode not in ("advanced-chat", "workflow"):
         raise ConnectionConfigurationError()
     return WebConnectionContext(
         tenant_id=app.tenant_id,

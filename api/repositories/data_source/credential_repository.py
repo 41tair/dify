@@ -11,10 +11,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
-from core.helper.name_generator import generate_incremental_name
 from enums.credentials import CredentialType as ProviderCredentialType
 from enums.credentials import PermissionEnum
 from libs.datetime_utils import naive_utc_now
+from libs.name_generator import generate_incremental_name
 from libs.uuid_utils import normalize_uuid
 from models.account import Tenant
 from models.dataset import Dataset, Document

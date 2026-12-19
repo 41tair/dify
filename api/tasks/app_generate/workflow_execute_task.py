@@ -28,6 +28,7 @@ from core.app.entities.task_entities import WorkflowFinishStreamResponse, Workfl
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
 from enums.creator import CreatorUserRole
+from extensions.application_services.connection_store import build_connection_store
 from extensions.ext_database import db
 from graphon.engine.filter import ResponseStreamFilter
 from graphon.engine.layer import Layer
@@ -41,7 +42,6 @@ from models.account import Account
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import App, AppMode, Conversation, EndUser, Message
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -280,7 +280,7 @@ class _AppRunner:
                 user=user,
                 workflow=workflow,
                 conversation_id=exec_params.args.get("conversation_id"),
-                repository=EndUserConnectionRepository(session_factory=self._session_factory),
+                repository=build_connection_store(session_factory=self._session_factory),
             )
         if exec_params.app_mode == AppMode.ADVANCED_CHAT:
             return AdvancedChatAppGenerator(
@@ -770,7 +770,7 @@ def _resume_app_execution(
                     if isinstance(generate_entity, AdvancedChatAppGenerateEntity)
                     else None
                 ),
-                repository=EndUserConnectionRepository(session_factory=session_factory),
+                repository=build_connection_store(session_factory=session_factory),
             )
         except (ConnectionError, ServiceApiEndUserAuthError) as exc:
             failed_run = workflow_run_repo.fail_workflow_pause(

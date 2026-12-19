@@ -11,6 +11,7 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.plugin.plugin_service import PluginService
 from enums import DeploymentEdition
+from extensions.application_services.connection_store import build_connection_store
 from extensions.application_services.rbac import rbac_admission
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
@@ -26,7 +27,6 @@ from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.message_repository import MessageRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
@@ -257,7 +257,7 @@ def build_app_definitions(
         plugin_asset=content.extract_asset,
         connection_revisions=PluginConnectionRevisions(
             providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
-            snapshots=EndUserConnectionRepository(session_factory=database_client),
+            snapshots=build_connection_store(session_factory=database_client),
         ),
         builtin_icon_url_prefix=(
             dify_config.CONSOLE_API_URL + "/console/api/workspaces/current/tool-provider/builtin/"

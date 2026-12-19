@@ -6,7 +6,7 @@ from contextlib import AbstractContextManager
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.helper.name_generator import generate_incremental_name
+from libs.name_generator import generate_incremental_name
 from models.tools import BuiltinToolProvider
 from services.credentials.query import ToolRuntimeCredential
 from services.tools.builtin_contracts import NewToolCredential

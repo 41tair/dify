@@ -8,9 +8,9 @@ from sqlalchemy import and_, delete, exists, literal, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from core.helper.name_generator import generate_incremental_name
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import naive_utc_now
+from libs.name_generator import generate_incremental_name
 from models.account import TenantAccountJoin
 from models.dataset import (
     AppDatasetJoin,

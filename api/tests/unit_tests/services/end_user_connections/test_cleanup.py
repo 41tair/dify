@@ -11,6 +11,7 @@ from constants.end_user_connections import (
     ConnectionRevisionAcceptanceReason,
     OAuthClientSource,
 )
+from extensions.application_services.connection_store import build_connection_store
 from models.end_user_connection import (
     AppConnection,
     EndUserConnection,
@@ -18,7 +19,6 @@ from models.end_user_connection import (
     EndUserConnectionRevisionAcceptance,
     SessionConnection,
 )
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from services.end_user_connections.cleanup import ConnectionCleanupService
 from services.end_user_connections.revision import ConnectionContractSnapshot
 from tests.helpers.end_user_connection_contract import new_app_selection, new_connection, new_session_selection
@@ -59,7 +59,7 @@ def test_cleanup_preserves_unreferenced_credentials_and_consent(
             source_revision_id=None,
         )
         session.add_all([app_selection, session_selection, acceptance])
-    service = ConnectionCleanupService(store=EndUserConnectionRepository(session_factory=sqlite_session_factory))
+    service = ConnectionCleanupService(store=build_connection_store(session_factory=sqlite_session_factory))
 
     assert service.delete_app_connections(tenant_id=connection.tenant_id, app_id=app_selection.app_id) == 2
     assert service.delete_app_connections(tenant_id=connection.tenant_id, app_id=app_selection.app_id) == 0
@@ -87,7 +87,7 @@ def test_cleanup_drains_multiple_batches(
         session.add(connection)
         session.flush()
         session.add_all(selections)
-    service = ConnectionCleanupService(store=EndUserConnectionRepository(session_factory=sqlite_session_factory))
+    service = ConnectionCleanupService(store=build_connection_store(session_factory=sqlite_session_factory))
 
     if interrupt:
         with sqlite_session_factory.begin() as session:

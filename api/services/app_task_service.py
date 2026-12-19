@@ -37,6 +37,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.generation import InvokeFrom
+from services.entities.web_migration import GuestMigrationSource
 from services.file_adapters import build_file_service
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,16 @@ class AppTaskControlService:
         """
         set_app_task_stop_flag(task_id, redis=self._redis_client)
         send_abort_command(task_id, redis=self._redis_client)
+
+    def stop_guest_task(self, source: GuestMigrationSource, task_id: str) -> bool:
+        """Request a durable stop for a verified Guest run only under the original app and EndUser owner."""
+        return self.stop_workflow_task(
+            tenant_id=source.context.tenant_id,
+            app_id=source.context.app_id,
+            task_id=task_id,
+            app_mode=AppMode(source.app_mode),
+            owner=(CreatorUserRole.END_USER, source.context.end_user_id),
+        )
 
     def stop_workflow_task(
         self,

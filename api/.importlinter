@@ -340,14 +340,91 @@ forbidden_modules =
     libs.rsa
 allow_indirect_imports = True
 
+[importlinter:contract:web-connection-controllers]
+name = Web Connection and Guest migration endpoints use admitted identities and application contracts
+type = forbidden
+source_modules =
+    controllers.web.connections
+    controllers.web.connection_oauth
+    controllers.web.connection_preflight
+    controllers.web.migration
+    controllers.common.end_user_connection_oauth
+    controllers.common.end_user_connections
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    models
+    repositories
+    services.app_task_service
+    services.end_user_connection_adapters
+    services.end_user_connection_oauth_adapters
+    services.end_user_connection_preflight_adapters
+    services.plugin.oauth_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:web-connection-stores]
+name = Connection and migration stores share records without importing use-case implementations
+type = forbidden
+source_modules =
+    repositories.web_migration_repository
+    repositories.end_user_connection_repository
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    services.end_user_connections.guest_expiry
+    services.end_user_connections.management
+    services.end_user_connections.oauth
+    services.end_user_connections.selections
+    services.web_migration_service
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:web-guest-migration]
+name = Guest migration orchestration uses Web admission and scoped transfer and cancellation ports
+type = forbidden
+source_modules =
+    services.web_migration_service
+    services.entities.web_migration
+    runtime_contracts.web_execution
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.app_task_service
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:end-user-connection-policy-boundary]
 name = EndUser Connection contracts and policies are framework and persistence neutral
 type = forbidden
 source_modules =
+    services.end_user_connection_identity
     services.end_user_connections
     services.workflow.tool_credentials
 forbidden_modules =
+    adapters
+    celery
+    configs
     controllers
+    core
+    tasks
     extensions
     repositories
     models

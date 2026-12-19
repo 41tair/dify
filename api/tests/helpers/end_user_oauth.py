@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug import Request
 
+from configs import dify_config
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
@@ -19,6 +20,7 @@ from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlRespon
 from core.plugin.impl.oauth import OAuthHandler
 from core.plugin.impl.plugin import PluginInstaller
 from core.tools.entities.common_entities import I18nObject
+from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_redis import redis_client
 from libs.uuid_utils import uuidv7
 from models.enums import CustomizeTokenStrategy
@@ -160,8 +162,9 @@ class OAuthHarness:
         return f"state={state}&code=authorization-code".encode()
 
     def finish(self, start: ConnectionOAuthStart) -> ConnectionSummary:
-        attempt = self.service.consume_attempt(start.context_id, provider=PROVIDER)
-        return self.service.complete_oauth(attempt, query_string=self.query(start))
+        return self.service.complete_oauth(
+            start.context_id, provider=PROVIDER, query_string=self.query(start)
+        ).connection
 
 
 def make_oauth_harness(sessions: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch) -> OAuthHarness:
@@ -273,6 +276,7 @@ def make_oauth_harness(sessions: sessionmaker[Session], monkeypatch: pytest.Monk
     )
     attempts = RedisConnectionOAuthAttempts()
     service = OAuthConnectionService(
+        allow_anonymous=allow_anonymous_connections,
         revisions=PluginConnectionProviderRevisions(providers=providers, snapshots=base.repository),
         store=base.repository,
         targets=PublishedConnectionTargetResolver(
@@ -280,9 +284,11 @@ def make_oauth_harness(sessions: sessionmaker[Session], monkeypatch: pytest.Monk
         ),
         gateway=gateway,
         attempts=attempts,
+        app_web_url=lambda: dify_config.APP_WEB_URL,
         cipher=base.cipher,
     )
     base.service = ConnectionService(
+        allow_anonymous=allow_anonymous_connections,
         revisions=PluginConnectionProviderRevisions(providers=providers, snapshots=base.repository),
         store=base.repository,
         targets=PublishedConnectionTargetResolver(

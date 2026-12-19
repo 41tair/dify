@@ -7,15 +7,19 @@ from uuid import uuid4
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.application_services.connection_store import guest_migration_enabled
 from extensions.ext_redis import RedisClientWrapper
 from libs.passport import PassportService
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.web_migration_repository import WebMigrationRepository
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from services.app_task_service import AppTaskControlService
 from services.enterprise.enterprise_service import EnterpriseService
 from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService
 from services.web_login_handoff_adapters import RedisWebLoginGrantStore
+from services.web_migration_service import WebMigrationService
 from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService, WebPassportTokenGateway
 from services.webapp_access_adapters import (
@@ -86,4 +90,18 @@ def build_web_admission(
             console_web_url=dify_config.CONSOLE_WEB_URL,
             now=lambda: datetime.now(UTC),
         ),
+    )
+
+
+def build_web_migration(
+    *, database_client: sessionmaker[Session], admission: WebAdmissionServices, tasks: AppTaskControlService
+) -> WebMigrationService:
+    """Share the admitted Web identity and run-stop transport without opening a session or authenticating a user."""
+    return WebMigrationService(
+        store=WebMigrationRepository(session_factory=database_client),
+        passports=admission.passports,
+        tokens=admission.tokens,
+        identities=admission.identities,
+        stop_guest_task=tasks.stop_guest_task,
+        account_passports_enabled=guest_migration_enabled,
     )
