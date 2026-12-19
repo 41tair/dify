@@ -7,17 +7,18 @@ from uuid import uuid4
 
 import pytest
 
-from core.plugin.entities.plugin_daemon import CredentialType
+from adapters.trigger.client import PluginTriggerClient
 from core.plugin.impl.oauth import OAuthHandler
-from core.plugin.impl.trigger import PluginTriggerClient
+from enums.credentials import CredentialType
 from extensions.ext_application_services import application_services
+from extensions.ext_redis import redis_client
 from models.trigger import TriggerSubscription
+from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
-from services.trigger.credential_encryption import delete_cache_for_subscription
 from services.trigger.oauth_gateway import PluginTriggerOAuthGateway
 from services.trigger.provider_loader import PluginTriggerProviderLoader
-from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
-from services.trigger.subscription_gateway import PluginTriggerSubscriptionGateway, invalidate_subscription_properties
+from services.trigger.subscription_codec import CachedTriggerSubscriptionCodec, ProviderTriggerSubscriptionCodec
+from services.trigger.subscription_gateway import PluginTriggerSubscriptionGateway
 from services.trigger.subscription_renewal_service import TriggerSubscriptionRenewalService
 from services.trigger.subscription_service import TriggerSubscriptionLeaseLostError, TriggerSubscriptionService
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client, test_trigger_subscription_builder
@@ -34,7 +35,9 @@ daemon = test_trigger_subscription_builder.daemon
 def _refresh(harness: _Harness, tenant_id: str, subscription_id: str, locks: _Locks | None = None) -> None:
     def run() -> None:
         with harness.app.app_context():
+            cache = CachedTriggerSubscriptionCodec(redis=redis_client)
             renewal = TriggerSubscriptionRenewalService(
+                endpoint_url=generate_plugin_trigger_endpoint_url,
                 subscriptions=TriggerSubscriptionRepository(session_factory=harness.session_factory),
                 providers=PluginTriggerSubscriptionGateway(
                     providers=PluginTriggerProviderLoader(client=PluginTriggerClient())
@@ -47,9 +50,9 @@ def _refresh(harness: _Harness, tenant_id: str, subscription_id: str, locks: _Lo
                 codec=ProviderTriggerSubscriptionCodec(),
                 credential_threshold=10,
                 subscription_threshold=10,
-                console_api_url="https://console.example.test",
-                invalidate_cache=delete_cache_for_subscription,
-                invalidate_properties=invalidate_subscription_properties,
+                oauth_urls=application_services().triggers.oauth_urls,
+                invalidate_cache=cache.invalidate,
+                invalidate_properties=cache.invalidate_properties,
             )
             renewal.refresh_if_due(tenant_id=tenant_id, subscription_id=subscription_id, now=100)
 
@@ -110,13 +113,14 @@ def test_oauth_renewal_serializes_other_mutations(harness: _Harness, daemon: _Da
                 def update_name() -> None:
                     with harness.app.app_context():
                         management = TriggerSubscriptionService(
+                            endpoint_url=generate_plugin_trigger_endpoint_url,
                             subscriptions=TriggerSubscriptionRepository(session_factory=harness.session_factory),
                             providers=PluginTriggerSubscriptionGateway(
                                 providers=PluginTriggerProviderLoader(client=PluginTriggerClient())
                             ),
                             locks=locks,
                             codec=ProviderTriggerSubscriptionCodec(),
-                            invalidate_cache=delete_cache_for_subscription,
+                            invalidate_cache=CachedTriggerSubscriptionCodec(redis=redis_client).invalidate,
                         )
                         management.update(
                             tenant_id=harness.tenant_id,

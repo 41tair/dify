@@ -7,11 +7,12 @@ from http import HTTPStatus
 
 import pytest
 
+from adapters.trigger.client import PluginTriggerClient
 from configs import dify_config
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
-from core.plugin.impl.trigger import PluginTriggerClient
-from core.trigger.entities.entities import Subscription
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.entities import Subscription
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.subscription_gateway import PluginTriggerSubscriptionGateway
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas

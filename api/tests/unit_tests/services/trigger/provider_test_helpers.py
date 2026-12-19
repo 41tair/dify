@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from core.entities.provider_entities import ProviderConfig
 from core.tools.entities.common_entities import I18nObject
-from core.trigger.entities.entities import (
+from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.entities import (
     EventEntity,
     EventIdentity,
     EventParameter,
@@ -14,7 +15,6 @@ from core.trigger.entities.entities import (
     TriggerProviderEntity,
     TriggerProviderIdentity,
 )
-from models.provider_ids import TriggerProviderID
 from services.trigger.plugin_provider import PluginTriggerProvider
 
 # Valid format for TriggerProviderID: org/plugin/provider

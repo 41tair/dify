@@ -20,7 +20,6 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.entities.request import (
     RequestInvokeLLM,
     RequestInvokeSpeech2Text,
-    TriggerInvokeEventResponse,
 )
 from core.tools.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.message_entities import (
@@ -360,9 +359,3 @@ class TestPluginRequestEntities:
         assert payload.file == b"abc"
         with pytest.raises(ValidationError):
             RequestInvokeSpeech2Text(provider="openai", model="m", file=b"abc")  # type: ignore[arg-type]
-
-    def test_trigger_invoke_event_response_variables_conversion(self):
-        converted = TriggerInvokeEventResponse(variables='{"a": 1}', cancelled=False)
-        assert converted.variables == {"a": 1}
-        passthrough = TriggerInvokeEventResponse(variables={"b": 2}, cancelled=True)
-        assert passthrough.variables == {"b": 2}

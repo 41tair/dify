@@ -1,18 +1,19 @@
-from collections.abc import Mapping
 from typing import override
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper.provider_cache import ProviderCredentialsCache
 from core.helper.provider_encryption import ProviderConfigCache, ProviderConfigEncrypter, create_provider_encrypter
-from core.plugin.entities.plugin_daemon import CredentialType
+from enums.credentials import CredentialType
+from extensions.ext_redis import RedisClientWrapper
 from services.trigger.plugin_provider import PluginTriggerProvider
 
 
 class TriggerProviderCredentialsCache(ProviderCredentialsCache):
     """Cache for trigger provider credentials"""
 
-    def __init__(self, tenant_id: str, provider_id: str, credential_id: str) -> None:
-        super().__init__(tenant_id=tenant_id, provider_id=provider_id, credential_id=credential_id)
+    def __init__(
+        self, tenant_id: str, provider_id: str, credential_id: str, *, redis: RedisClientWrapper | None = None
+    ) -> None:
+        super().__init__(redis=redis, tenant_id=tenant_id, provider_id=provider_id, credential_id=credential_id)
 
     @override
     def _generate_cache_key(self, **kwargs: str) -> str:
@@ -25,8 +26,10 @@ class TriggerProviderCredentialsCache(ProviderCredentialsCache):
 class TriggerProviderPropertiesCache(ProviderCredentialsCache):
     """Cache for trigger provider properties"""
 
-    def __init__(self, tenant_id: str, provider_id: str, subscription_id: str) -> None:
-        super().__init__(tenant_id=tenant_id, provider_id=provider_id, subscription_id=subscription_id)
+    def __init__(
+        self, tenant_id: str, provider_id: str, subscription_id: str, *, redis: RedisClientWrapper | None = None
+    ) -> None:
+        super().__init__(redis=redis, tenant_id=tenant_id, provider_id=provider_id, subscription_id=subscription_id)
 
     @override
     def _generate_cache_key(self, **kwargs: str) -> str:
@@ -34,19 +37,6 @@ class TriggerProviderPropertiesCache(ProviderCredentialsCache):
         provider_id = kwargs["provider_id"]
         subscription_id = kwargs["subscription_id"]
         return f"trigger_properties:tenant_id:{tenant_id}:provider_id:{provider_id}:subscription_id:{subscription_id}"
-
-
-def delete_cache_for_subscription(tenant_id: str, provider_id: str, subscription_id: str) -> None:
-    TriggerProviderCredentialsCache(
-        tenant_id=tenant_id,
-        provider_id=provider_id,
-        credential_id=subscription_id,
-    ).delete()
-    TriggerProviderPropertiesCache(
-        tenant_id=tenant_id,
-        provider_id=provider_id,
-        subscription_id=subscription_id,
-    ).delete()
 
 
 def create_trigger_provider_encrypter(
@@ -63,21 +53,3 @@ def create_trigger_provider_encrypter(
         cache=cache,
     )
     return encrypter, cache
-
-
-def masked_credentials(
-    schemas: list[ProviderConfig],
-    credentials: Mapping[str, str],
-) -> Mapping[str, str]:
-    masked_credentials: dict[str, str] = {}
-    configs = {x.name: x.to_basic_provider_config() for x in schemas}
-    for key, value in credentials.items():
-        config = configs.get(key)
-        if config and config.type == ProviderConfigType.SECRET_INPUT:
-            if len(value) <= 4:
-                masked_credentials[key] = "*" * len(value)
-            else:
-                masked_credentials[key] = value[:2] + "*" * (len(value) - 4) + value[-2:]
-        else:
-            masked_credentials[key] = value
-    return masked_credentials

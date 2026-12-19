@@ -8,12 +8,12 @@ from threading import Lock
 from typing import Any
 
 import contexts
-from core.plugin.entities.plugin_daemon import CredentialType, PluginTriggerProviderEntity
+from adapters.trigger.client import PluginTriggerClient
 from core.plugin.impl.exc import PluginDaemonError, PluginNotFoundError
-from core.plugin.impl.trigger import PluginTriggerClient
-from core.trigger.entities.entities import Subscription
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
+from runtime_contracts.trigger.entities import PluginTriggerProviderEntity, Subscription
 from services.trigger.plugin_provider import PluginTriggerProvider
 
 logger = logging.getLogger(__name__)

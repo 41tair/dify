@@ -1,6 +1,6 @@
 """Adapt plugin trigger declarations to the workspace provider query contract."""
 
-from core.plugin.entities.plugin_daemon import CredentialType
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
 from services.trigger.api_entities import TriggerProviderApiEntity
 from services.trigger.provider_loader import PluginTriggerProviderLoader

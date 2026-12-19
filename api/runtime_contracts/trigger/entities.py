@@ -1,10 +1,4 @@
-"""Plugin declaration and wire types shared by the SDK and workflow nodes.
-
-Runtime orchestration lives in services.trigger. The plugin SDK and workflow
-nodes still consume these types, so moving them into services would invert that
-dependency. TODO: Move them to the shared contract owner when the plugin SDK is
-migrated, updating SDK, workflow, model and service consumers together.
-"""
+"""Plugin declaration and wire types shared by the SDK and workflow nodes."""
 
 from collections.abc import Mapping
 from enum import StrEnum
@@ -195,3 +189,10 @@ class UnsubscribeResult(BaseModel):
         "Success message for successful operations, "
         "detailed error information for failures.",
     )
+
+
+class PluginTriggerProviderEntity(BaseModel):
+    provider: str
+    plugin_unique_identifier: str
+    plugin_id: str
+    declaration: TriggerProviderEntity

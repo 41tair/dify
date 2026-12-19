@@ -7,7 +7,6 @@ from flask_restx import Resource
 from pydantic import BaseModel, RootModel, model_validator
 from werkzeug import Response
 
-from configs import dify_config
 from controllers.common.errors import ForbiddenError, NotFoundError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACCheck, Workspace
@@ -32,8 +31,9 @@ from controllers.console.wraps import (
     setup_required,
 )
 from core.entities.provider_entities import ProviderConfig
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from enums.account import TenantAccountRole
+from enums.credentials import CredentialType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -554,11 +554,12 @@ class TriggerOAuthAuthorizeApi(Resource):
     def get(self, context: RequestContext, provider: str) -> Response:
         """Initiate OAuth authorization flow for a trigger provider."""
         try:
-            result = application_services().triggers.oauth.authorize(
+            triggers = application_services().triggers
+            result = triggers.oauth.authorize(
                 tenant_id=context.active_workspace_id,
                 user_id=context.account_id,
                 provider_id=TriggerProviderID(provider),
-                redirect_uri=f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider}/trigger/callback",
+                redirect_uri=triggers.oauth_urls.callback(provider),
             )
         except TriggerOAuthClientNotConfiguredError as error:
             raise NotFoundError(str(error)) from error
@@ -601,10 +602,11 @@ class TriggerOAuthCallbackApi(Resource):
     def get(self, provider: str) -> Response:
         """Complete the cookie-bound flow without requiring a Console login."""
         try:
-            application_services().triggers.oauth.callback(
+            triggers = application_services().triggers
+            triggers.oauth.callback(
                 provider=provider,
                 context_id=request.cookies.get("context_id"),
-                redirect_uri=f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider}/trigger/callback",
+                redirect_uri=triggers.oauth_urls.callback(provider),
                 callback_loader=lambda: TriggerOAuthCallbackRequest(
                     method=request.method,
                     full_path=request.full_path,
@@ -620,7 +622,7 @@ class TriggerOAuthCallbackApi(Resource):
             raise TriggerOAuthClientConfigInvalidError(str(error)) from error
         except TriggerOAuthProviderError as error:
             raise TriggerOAuthProviderRequestError(str(error)) from error
-        return redirect(f"{dify_config.CONSOLE_WEB_URL}/oauth-callback", code=HTTPStatus.FOUND)
+        return redirect(triggers.oauth_urls.completion, code=HTTPStatus.FOUND)
 
 
 @console_ns.route("/workspaces/current/trigger-provider/<path:provider>/oauth/client")
@@ -638,7 +640,8 @@ class TriggerOAuthClientManageApi(Resource):
     def get(self, context: RequestContext, provider: str) -> dict[str, object]:
         """Get the masked OAuth client configuration for a provider."""
         try:
-            configuration = application_services().triggers.oauth_clients.get(
+            triggers = application_services().triggers
+            configuration = triggers.oauth_clients.get(
                 tenant_id=context.active_workspace_id,
                 provider_id=TriggerProviderID(provider),
             )
@@ -647,12 +650,12 @@ class TriggerOAuthClientManageApi(Resource):
         return dump_response(
             TriggerOAuthClientResponse,
             {
-                "configured": bool(configuration.params or configuration.system_configured),
+                "configured": configuration.configured,
                 "system_configured": configuration.system_configured,
-                "custom_configured": bool(configuration.params),
+                "custom_configured": configuration.custom_configured,
                 "oauth_client_schema": configuration.schema,
                 "custom_enabled": configuration.custom_enabled,
-                "redirect_uri": f"{dify_config.CONSOLE_API_URL}/console/api/oauth/plugin/{provider}/trigger/callback",
+                "redirect_uri": triggers.oauth_urls.callback(provider),
                 "params": dict(configuration.params),
             },
         )

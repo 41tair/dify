@@ -14,6 +14,8 @@ from core.tools.tool_file_manager import ToolFileManager
 from enums import QuotaType
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage
+from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.sqlalchemy_workflow_trigger_log_repository import (
     SQLAlchemyWorkflowTriggerExecutionRepository,
@@ -31,7 +33,6 @@ from repositories.trigger.subscription_repository import (
 from services.async_workflow_service import AsyncWorkflowService, TriggerWorkflowQuery
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.quota_service import QuotaService
-from services.trigger.credential_encryption import delete_cache_for_subscription
 from services.trigger.debug_service import TriggerDebugService
 from services.trigger.debug_store import TriggerDebugEventStore
 from services.trigger.endpoint_gateway import PluginTriggerEndpointGateway, enqueue_triggered_workflows
@@ -47,9 +48,10 @@ from services.trigger.oauth_gateway import (
     PluginTriggerOAuthGateway,
     TriggerOAuthBuilderGateway,
 )
-from services.trigger.oauth_service import TriggerOAuthService
+from services.trigger.oauth_service import TriggerOAuthService, TriggerOAuthUrls
 from services.trigger.provider_gateway import PluginTriggerProviderQuery
 from services.trigger.provider_loader import PluginTriggerProviderLoader
+from services.trigger.provider_operations import TriggerProviderOperations
 from services.trigger.provider_query import TriggerProviderQuery
 from services.trigger.schedule_gateway import ScheduleWorkflowGateway, publish_schedules
 from services.trigger.schedule_service import SchedulePublicationService, TriggerScheduleService
@@ -57,11 +59,10 @@ from services.trigger.subscription_binding_service import (
     TriggerSubscriptionBindingQuery,
     TriggerSubscriptionBindingService,
 )
-from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
+from services.trigger.subscription_codec import CachedTriggerSubscriptionCodec, ProviderTriggerSubscriptionCodec
 from services.trigger.subscription_gateway import (
     PluginTriggerSubscriptionGateway,
     enqueue_subscription_refresh,
-    invalidate_subscription_properties,
 )
 from services.trigger.subscription_query_service import TriggerSubscriptionQueryService
 from services.trigger.subscription_refresh_service import TriggerSubscriptionRefreshService
@@ -81,6 +82,7 @@ from services.workflow.queue_dispatcher import CeleryWorkflowQueuePublisher
 
 @dataclass(frozen=True, slots=True)
 class TriggerServices:
+    provider_operations: TriggerProviderOperations
     providers: TriggerProviderQuery
     subscriptions: TriggerSubscriptionQueryService
     binding_queries: TriggerSubscriptionBindingQuery
@@ -103,6 +105,7 @@ class TriggerServices:
     plugin_workflow_dispatch: PluginTriggerWorkflowDispatchService
     schedules: TriggerScheduleService
     create_schedule_publication_service: Callable[[Session], SchedulePublicationService]
+    oauth_urls: TriggerOAuthUrls
     oauth_clients: TriggerOAuthClientService
     oauth: TriggerOAuthService
 
@@ -111,6 +114,7 @@ def build_trigger_services(
     *,
     database_client: sessionmaker[Session],
     redis: RedisClientWrapper,
+    accounts: SQLAlchemyAccountRepository,
     credentials: CredentialQueryRepository,
     subscriptions: TriggerSubscriptionRepository,
     provider_loader: PluginTriggerProviderLoader,
@@ -123,29 +127,39 @@ def build_trigger_services(
     subscription_provider = PluginTriggerSubscriptionGateway(providers=provider_loader)
     subscription_locks = RedisTriggerSubscriptionLocks(redis=redis)
     subscription_codec = ProviderTriggerSubscriptionCodec()
+    cached_subscriptions = CachedTriggerSubscriptionCodec(redis=redis)
     trigger_subscription_management = TriggerSubscriptionService(
+        endpoint_url=generate_plugin_trigger_endpoint_url,
         subscriptions=subscriptions,
         providers=subscription_provider,
         locks=subscription_locks,
         codec=subscription_codec,
-        invalidate_cache=delete_cache_for_subscription,
+        invalidate_cache=cached_subscriptions.invalidate,
     )
     builder_store = RedisTriggerSubscriptionBuilderRepository(redis=redis)
     trigger_builders = TriggerSubscriptionBuilderService(
+        endpoint_url=generate_plugin_trigger_endpoint_url,
         builders=builder_store,
         get_provider=provider_loader.get_trigger_provider,
         subscribe=provider_loader.subscribe_trigger,
         create_subscription=trigger_subscription_management.create,
     )
     trigger_oauth_provider = PluginTriggerOAuthGateway(oauth=OAuthHandler(), providers=provider_loader)
+    oauth_urls = TriggerOAuthUrls(api_url=dify_config.CONSOLE_API_URL, web_url=dify_config.CONSOLE_WEB_URL)
     trigger_oauth_clients = TriggerOAuthClientService(
+        codec=subscription_codec,
         clients=TriggerOAuthClientRepository(session_factory=database_client),
         providers=trigger_oauth_provider,
     )
     trigger_subscriptions = TriggerSubscriptionQueryService(
-        credentials=credentials, schemas=trigger_providers, subscriptions=subscriptions
+        endpoint_url=generate_plugin_trigger_endpoint_url,
+        codec=cached_subscriptions,
+        credentials=credentials,
+        schemas=trigger_providers,
+        subscriptions=subscriptions,
     )
     renewal = TriggerSubscriptionRenewalService(
+        endpoint_url=generate_plugin_trigger_endpoint_url,
         subscriptions=subscriptions,
         providers=subscription_provider,
         oauth=trigger_oauth_provider,
@@ -154,9 +168,9 @@ def build_trigger_services(
         codec=subscription_codec,
         credential_threshold=dify_config.TRIGGER_PROVIDER_CREDENTIAL_THRESHOLD_SECONDS,
         subscription_threshold=dify_config.TRIGGER_PROVIDER_SUBSCRIPTION_THRESHOLD_SECONDS,
-        console_api_url=dify_config.CONSOLE_API_URL,
-        invalidate_cache=delete_cache_for_subscription,
-        invalidate_properties=invalidate_subscription_properties,
+        oauth_urls=oauth_urls,
+        invalidate_cache=cached_subscriptions.invalidate,
+        invalidate_properties=cached_subscriptions.invalidate_properties,
     )
     trigger_requests = TriggerHttpRequestCachingService(storage=storage)
     trigger_debug_events = RedisTriggerDebugRepository(redis=redis)
@@ -179,6 +193,13 @@ def build_trigger_services(
     app_triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
     schedules = TriggerScheduleRepository(session_factory=database_client)
     return TriggerServices(
+        provider_operations=TriggerProviderOperations(
+            providers=trigger_providers,
+            subscriptions=trigger_subscriptions,
+            builders=trigger_builders,
+            management=trigger_subscription_management,
+            get_account=accounts.get,
+        ),
         providers=trigger_providers,
         subscriptions=trigger_subscriptions,
         binding_queries=subscriptions,
@@ -250,6 +271,7 @@ def build_trigger_services(
             requests=trigger_requests,
             publish=enqueue_triggered_workflows,
         ),
+        oauth_urls=oauth_urls,
         oauth_clients=trigger_oauth_clients,
         oauth=TriggerOAuthService(
             clients=trigger_oauth_clients,

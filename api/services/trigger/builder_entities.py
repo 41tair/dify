@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.trigger.entities.entities import Subscription
+from runtime_contracts.trigger.entities import Subscription
 
 
 class RequestLog(BaseModel):

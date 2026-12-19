@@ -1,18 +1,16 @@
 """Manage persisted trigger subscriptions outside repository transactions."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
-from typing import Any, Protocol, overload
+from typing import Any, Protocol
 
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
-from core.entities.provider_entities import BasicProviderConfig
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription, UnsubscribeResult
-from models.enums import PermissionEnum
+from enums.credentials import CredentialType, PermissionEnum
 from models.provider_ids import TriggerProviderID
-from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from runtime_contracts.trigger.entities import Subscription, UnsubscribeResult
+from services.trigger.credential_contracts import TriggerSubscriptionCodec
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
 
 logger = logging.getLogger(__name__)
@@ -130,28 +128,6 @@ class TriggerSubscriptionProviderGateway(Protocol):
     ) -> UnsubscribeResult: ...
 
 
-class TriggerSubscriptionCipher(Protocol):
-    """Transform values according to a provider schema without changing their shape."""
-
-    @overload
-    def encrypt(self, data: Mapping[str, str]) -> Mapping[str, str]: ...
-
-    @overload
-    def encrypt(self, data: Mapping[str, object]) -> Mapping[str, object]: ...
-
-    @overload
-    def decrypt(self, data: Mapping[str, str]) -> Mapping[str, str]: ...
-
-    @overload
-    def decrypt(self, data: Mapping[str, object]) -> Mapping[str, object]: ...
-
-
-class TriggerSubscriptionCodec(Protocol):
-    def for_schema(self, *, tenant_id: str, schema: list[BasicProviderConfig]) -> TriggerSubscriptionCipher:
-        """Create a cipher scoped to the workspace and provider schema."""
-        ...
-
-
 class TriggerSubscriptionCacheInvalidator(Protocol):
     def __call__(self, *, tenant_id: str, provider_id: str, subscription_id: str) -> None: ...
 
@@ -166,12 +142,14 @@ class TriggerSubscriptionService:
     def __init__(
         self,
         *,
+        endpoint_url: Callable[[str], str],
         subscriptions: TriggerSubscriptionStore,
         providers: TriggerSubscriptionProviderGateway,
         locks: TriggerSubscriptionLocks,
         codec: TriggerSubscriptionCodec,
         invalidate_cache: TriggerSubscriptionCacheInvalidator,
     ) -> None:
+        self._endpoint_url = endpoint_url
         self._subscriptions = subscriptions
         self._providers = providers
         self._locks = locks
@@ -297,7 +275,7 @@ class TriggerSubscriptionService:
                         tenant_id=tenant_id,
                         provider_id=provider_id,
                         user_id=snapshot.user_id,
-                        endpoint=generate_plugin_trigger_endpoint_url(snapshot.endpoint_id),
+                        endpoint=self._endpoint_url(snapshot.endpoint_id),
                         parameters=new_parameters,
                         credentials=restored_credentials,
                         credential_type=snapshot.credential_type,
@@ -406,11 +384,10 @@ class TriggerSubscriptionService:
             key: original.get(key, UNKNOWN_VALUE) if value == HIDDEN_VALUE else value for key, value in values.items()
         }
 
-    @staticmethod
-    def _entity(snapshot: TriggerSubscriptionSnapshot, properties: Mapping[str, Any]) -> Subscription:
+    def _entity(self, snapshot: TriggerSubscriptionSnapshot, properties: Mapping[str, Any]) -> Subscription:
         return Subscription(
             expires_at=snapshot.expires_at,
-            endpoint=generate_plugin_trigger_endpoint_url(snapshot.endpoint_id),
+            endpoint=self._endpoint_url(snapshot.endpoint_id),
             parameters=snapshot.parameters,
             properties=properties,
         )

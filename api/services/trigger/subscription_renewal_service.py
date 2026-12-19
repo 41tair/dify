@@ -1,20 +1,19 @@
 """Renew persisted subscriptions without holding SQL transactions across provider calls."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
-from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from runtime_contracts.trigger.entities import Subscription
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
+from services.trigger.credential_contracts import TriggerSubscriptionCodec
 from services.trigger.oauth_client_service import TriggerOAuthClientService
-from services.trigger.oauth_service import TriggerOAuthCredentials
+from services.trigger.oauth_service import TriggerOAuthCredentials, TriggerOAuthUrls
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
 from services.trigger.subscription_service import (
     TriggerSubscriptionCacheInvalidator,
-    TriggerSubscriptionCodec,
     TriggerSubscriptionLease,
     TriggerSubscriptionLeaseLostError,
     TriggerSubscriptionLocks,
@@ -90,6 +89,7 @@ class TriggerSubscriptionRenewalService:
     def __init__(
         self,
         *,
+        endpoint_url: Callable[[str], str],
         subscriptions: TriggerSubscriptionRenewalStore,
         providers: TriggerSubscriptionRenewalGateway,
         oauth: TriggerOAuthRenewalGateway,
@@ -98,10 +98,11 @@ class TriggerSubscriptionRenewalService:
         codec: TriggerSubscriptionCodec,
         credential_threshold: int,
         subscription_threshold: int,
-        console_api_url: str,
+        oauth_urls: TriggerOAuthUrls,
         invalidate_cache: TriggerSubscriptionCacheInvalidator,
         invalidate_properties: TriggerSubscriptionCacheInvalidator,
     ) -> None:
+        self._endpoint_url = endpoint_url
         self._subscriptions = subscriptions
         self._providers = providers
         self._oauth = oauth
@@ -110,7 +111,7 @@ class TriggerSubscriptionRenewalService:
         self._codec = codec
         self._credential_threshold = credential_threshold
         self._subscription_threshold = subscription_threshold
-        self._console_api_url = console_api_url
+        self._oauth_urls = oauth_urls
         self._invalidate_cache = invalidate_cache
         self._invalidate_properties = invalidate_properties
 
@@ -178,9 +179,7 @@ class TriggerSubscriptionRenewalService:
             tenant_id=subscription.tenant_id,
             user_id=subscription.user_id,
             provider_id=provider_id,
-            redirect_uri=(
-                f"{self._console_api_url}/console/api/oauth/plugin/{subscription.provider_id}/trigger/callback"
-            ),
+            redirect_uri=self._oauth_urls.callback(subscription.provider_id),
             client_config=client_config,
             credentials=credentials,
         )
@@ -219,7 +218,7 @@ class TriggerSubscriptionRenewalService:
             provider_id=provider_id,
             subscription=Subscription(
                 expires_at=subscription.expires_at,
-                endpoint=generate_plugin_trigger_endpoint_url(subscription.endpoint_id),
+                endpoint=self._endpoint_url(subscription.endpoint_id),
                 parameters=subscription.parameters,
                 properties=properties,
             ),

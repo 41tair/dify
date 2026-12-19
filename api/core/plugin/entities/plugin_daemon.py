@@ -15,7 +15,6 @@ from core.plugin.entities.plugin import PluginDeclaration, PluginEntity, PluginI
 from core.schemas.resolver import SchemaType
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
-from core.trigger.entities.entities import TriggerProviderEntity
 from enums.credentials import CredentialType as _CredentialType
 from graphon.model_runtime.entities.model_entities import AIModelEntity
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
@@ -297,13 +296,6 @@ class PluginListWithoutTotalResponse(BaseModel):
 
 class PluginDynamicSelectOptionsResponse(BaseModel):
     options: Sequence[PluginParameterOption] = Field(description="The options of the dynamic select.")
-
-
-class PluginTriggerProviderEntity(BaseModel):
-    provider: str
-    plugin_unique_identifier: str
-    plugin_id: str
-    declaration: TriggerProviderEntity
 
 
 class PluginReadmeResponse(BaseModel):

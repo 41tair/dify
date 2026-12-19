@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from core.plugin.entities.plugin_daemon import CredentialType
+from enums.credentials import CredentialType
 from extensions.ext_redis import RedisClientWrapper
 from models.enums import PermissionEnum
 from models.provider_ids import TriggerProviderID

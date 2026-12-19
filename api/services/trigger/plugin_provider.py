@@ -6,23 +6,22 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from core.entities.provider_entities import BasicProviderConfig
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.entities.request import TriggerSubscriptionResponse
-from core.plugin.impl.trigger import PluginTriggerClient
+from adapters.trigger.client import PluginTriggerClient
+from core.entities.provider_entities import BasicProviderConfig, ProviderConfig
 from core.plugin.plugin_service import PluginService
-from core.trigger.entities.entities import (
+from enums.credentials import CredentialType
+from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.entities import (
     EventEntity,
     EventParameter,
-    ProviderConfig,
     Subscription,
     SubscriptionConstructor,
     TriggerProviderEntity,
     TriggerProviderIdentity,
     UnsubscribeResult,
 )
-from core.trigger.errors import TriggerProviderCredentialValidationError
-from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.errors import TriggerProviderCredentialValidationError
+from runtime_contracts.trigger.responses import TriggerSubscriptionResponse
 from services.trigger.api_entities import EventApiEntity, TriggerProviderApiEntity
 from services.trigger.builder_entities import TriggerCreationMethod
 

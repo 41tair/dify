@@ -1,15 +1,14 @@
-import uuid
+from __future__ import annotations
+
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Forbidden
 
 from constants import HIDDEN_VALUE
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import trigger_providers
 from controllers.openapi._errors import (
@@ -30,9 +29,7 @@ from controllers.openapi._models import (
     TriggerSubscriptionRow,
     TriggerSubscriptionUpdatePayload,
 )
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
+from controllers.openapi.auth.spec import spec_of
 from controllers.openapi.trigger_providers import (
     TriggerProviderApi,
     TriggerProviderApiKeySubscriptionsApi,
@@ -43,16 +40,18 @@ from controllers.openapi.trigger_providers import (
 )
 from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.parameters import PluginParameterOption
-from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
+from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.tools.entities.common_entities import I18nObject
-from core.trigger.entities.entities import (
+from enums.account import TenantAccountRole
+from enums.credentials import CredentialType
+from machinery.context import RequestContext
+from models.provider_ids import TriggerProviderID
+from runtime_contracts.trigger.entities import (
     EventIdentity,
     EventParameter,
     EventParameterType,
     SubscriptionConstructor,
 )
-from models.account import TenantAccountRole
-from models.provider_ids import TriggerProviderID
 from services.trigger.api_entities import (
     EventApiEntity,
     SubscriptionBuilderApiEntity,
@@ -60,6 +59,7 @@ from services.trigger.api_entities import (
     TriggerProviderSubscriptionApiEntity,
 )
 from services.trigger.builder_entities import SubscriptionBuilderUpdater, TriggerCreationMethod
+from services.trigger.provider_operations import TriggerProviderOperations
 from services.trigger.subscription_service import (
     TriggerSubscriptionChangedError,
     TriggerSubscriptionInvalidError,
@@ -68,7 +68,6 @@ from services.trigger.subscription_service import (
     TriggerSubscriptionNotFoundError,
     TriggerSubscriptionProviderError,
 )
-from tests.helpers.unit.model_factories import make_account, make_tenant
 
 _PROVIDER = "langgenius/lark_trigger/lark_trigger"
 
@@ -79,11 +78,11 @@ class _FakeProviders:
     get_error: Exception | None = None
 
     def list(self, *, tenant_id: str) -> list[TriggerProviderApiEntity]:
-        assert tenant_id
+        assert tenant_id == "ws"
         return list(self.items)
 
     def get(self, *, tenant_id: str, provider_id: TriggerProviderID) -> TriggerProviderApiEntity:
-        assert tenant_id
+        assert tenant_id == "ws"
         if self.get_error is not None:
             raise self.get_error
         for item in self.items:
@@ -104,8 +103,8 @@ class _FakeSubscriptions:
     def list(
         self, *, tenant_id: str, account_id: str, provider_id: TriggerProviderID
     ) -> list[TriggerProviderSubscriptionApiEntity]:
-        assert tenant_id
-        assert account_id
+        assert tenant_id == "ws"
+        assert account_id == "actor"
         assert provider_id
         self.calls += 1
         if self.list_error is not None:
@@ -118,6 +117,7 @@ class _FakeSubscriptions:
 @dataclass
 class _FakeBuilders:
     builder: SubscriptionBuilderApiEntity | None = None
+    create_error: Exception | None = None
     credential_types: list[CredentialType] = field(default_factory=list)
     verify_calls: list[SubscriptionBuilderUpdater] = field(default_factory=list)
     build_calls: list[SubscriptionBuilderUpdater] = field(default_factory=list)
@@ -130,9 +130,11 @@ class _FakeBuilders:
         provider_id: TriggerProviderID,
         credential_type: CredentialType,
     ) -> SubscriptionBuilderApiEntity:
-        assert tenant_id
-        assert user_id
+        assert tenant_id == "ws"
+        assert user_id == "actor"
         assert provider_id
+        if self.create_error is not None:
+            raise self.create_error
         self.credential_types.append(credential_type)
         assert self.builder is not None
         return self.builder
@@ -146,8 +148,8 @@ class _FakeBuilders:
         subscription_builder_id: str,
         subscription_builder_updater: SubscriptionBuilderUpdater,
     ) -> Mapping[str, bool]:
-        assert tenant_id
-        assert user_id
+        assert tenant_id == "ws"
+        assert user_id == "actor"
         assert provider_id
         assert subscription_builder_id
         self.verify_calls.append(subscription_builder_updater)
@@ -162,8 +164,8 @@ class _FakeBuilders:
         subscription_builder_id: str,
         subscription_builder_updater: SubscriptionBuilderUpdater,
     ) -> None:
-        assert tenant_id
-        assert user_id
+        assert tenant_id == "ws"
+        assert user_id == "actor"
         assert provider_id
         assert subscription_builder_id
         self.build_calls.append(subscription_builder_updater)
@@ -201,39 +203,56 @@ class _FakeSubscriptionManagement:
 
 @dataclass
 class _FakeTriggers:
+    members: _Members = field(default_factory=lambda: _Members())
     providers: _FakeProviders = field(default_factory=_FakeProviders)
     subscriptions: _FakeSubscriptions = field(default_factory=_FakeSubscriptions)
     builders: _FakeBuilders = field(default_factory=_FakeBuilders)
     subscription_management: _FakeSubscriptionManagement = field(default_factory=_FakeSubscriptionManagement)
 
+    @property
+    def provider_operations(self) -> TriggerProviderOperations:
+        return TriggerProviderOperations(
+            providers=self.providers,
+            subscriptions=self.subscriptions,
+            builders=self.builders,
+            management=self.subscription_management,
+            get_account=_language_for_account,
+        )
+
+
+@dataclass(frozen=True)
+class _Account:
+    interface_language: str
+
+
+def _language_for_account(account_id: str) -> _Account:
+    assert account_id == "actor"
+    return _Account("fr-FR")
+
+
+@dataclass
+class _Members:
+    role: TenantAccountRole = TenantAccountRole.OWNER
+    rbac_enabled: bool = False
+
+    def get_role(self, workspace_id: str, account_id: str) -> TenantAccountRole:
+        assert (workspace_id, account_id) == ("ws", "actor")
+        return self.role
+
+
+@dataclass
+class _Workspaces:
+    members: _Members
+
 
 @dataclass
 class _FakeApplicationServices:
     triggers: _FakeTriggers
+    workspaces: _Workspaces
 
 
-def _ctx(
-    session: Session,
-    *,
-    role: TenantAccountRole = TenantAccountRole.OWNER,
-    language: str = "en-US",
-) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._workspace_role = role
-    ctx._caller = make_account(interface_language=language)
-    return ctx
+def _ctx() -> RequestContext:
+    return RequestContext(request_id="request", trace_id=None, account_id="actor", active_workspace_id="ws")
 
 
 def _handler(view: Callable[..., object]) -> Callable[..., object]:
@@ -334,7 +353,7 @@ def _provider_entity(
 
 def _install_fake_triggers(monkeypatch: pytest.MonkeyPatch) -> _FakeTriggers:
     triggers = _FakeTriggers()
-    services = _FakeApplicationServices(triggers=triggers)
+    services = _FakeApplicationServices(triggers=triggers, workspaces=_Workspaces(triggers.members))
     monkeypatch.setattr(trigger_providers, "application_services", lambda: services)
     return triggers
 
@@ -343,9 +362,7 @@ def _deny_rbac(**_kwargs: object) -> None:
     raise Forbidden()
 
 
-def test_list_and_describe_trigger_providers_with_forms_and_events(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_list_and_describe_trigger_providers_with_forms_and_events(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     provider = _provider_entity(
         methods=[TriggerCreationMethod.MANUAL, TriggerCreationMethod.APIKEY],
@@ -356,8 +373,8 @@ def test_list_and_describe_trigger_providers_with_forms_and_events(
     triggers.providers.items = [provider]
     triggers.subscriptions.items = [sub]
 
-    ctx = _ctx(sqlite_session, language="fr-FR")
-    listed = _handler(TriggerProvidersApi.get)(TriggerProvidersApi(), ctx, ctx.workspace.id, query=PageQuery())
+    ctx = _ctx()
+    listed = _handler(TriggerProvidersApi.get)(TriggerProvidersApi(), ctx, ctx.active_workspace_id, query=PageQuery())
     assert isinstance(listed, TriggerProviderListResponse)
     assert len(listed.data) == 1
     assert listed.data[0].provider == _PROVIDER
@@ -365,7 +382,7 @@ def test_list_and_describe_trigger_providers_with_forms_and_events(
     assert listed.data[0].description == ""
     assert listed.data[0].event_count == 1
 
-    detail = _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, _PROVIDER)
+    detail = _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.active_workspace_id, _PROVIDER)
     assert isinstance(detail, TriggerProviderDetailResponse)
     assert detail.provider == _PROVIDER
     assert detail.description == ""
@@ -389,13 +406,11 @@ def test_list_and_describe_trigger_providers_with_forms_and_events(
     assert [f["name"] for f in api_key_hint.form or []] == ["api_key"]
 
 
-def test_describe_hints_only_offer_supported_creation_methods(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_describe_hints_only_offer_supported_creation_methods(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity(methods=[TriggerCreationMethod.APIKEY], with_forms_and_events=True)]
-    ctx = _ctx(sqlite_session)
-    detail = _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, _PROVIDER)
+    ctx = _ctx()
+    detail = _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.active_workspace_id, _PROVIDER)
     assert isinstance(detail, TriggerProviderDetailResponse)
     assert [h.op for h in detail.hints] == ["create.trigger_provider.api_key_subscription"]
     assert "properties" not in detail.hints[0].input
@@ -403,26 +418,27 @@ def test_describe_hints_only_offer_supported_creation_methods(
 
 def test_describe_trigger_provider_gates_subscriptions_by_role_and_rbac(
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    config_overrides: Callable[..., None],
 ) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity()]
     triggers.subscriptions.items = [_sub_entity()]
 
-    config_overrides(RBAC_ENABLED=False)
-    normal_ctx = _ctx(sqlite_session, role=TenantAccountRole.NORMAL)
-    detail_low = _handler(TriggerProviderApi.get)(TriggerProviderApi(), normal_ctx, normal_ctx.workspace.id, _PROVIDER)
+    members = triggers.members
+    members.role = TenantAccountRole.NORMAL
+    normal_ctx = _ctx()
+    detail_low = _handler(TriggerProviderApi.get)(
+        TriggerProviderApi(), normal_ctx, normal_ctx.active_workspace_id, _PROVIDER
+    )
     assert isinstance(detail_low, TriggerProviderDetailResponse)
     assert detail_low.subscriptions == []
     assert detail_low.hints == []
     assert triggers.subscriptions.calls == 0
 
-    config_overrides(RBAC_ENABLED=True)
+    members.rbac_enabled = True
     monkeypatch.setattr(trigger_providers, "enforce_rbac_checks", _deny_rbac)
-    owner_ctx = _ctx(sqlite_session, role=TenantAccountRole.OWNER)
+    owner_ctx = _ctx()
     detail_rbac_denied = _handler(TriggerProviderApi.get)(
-        TriggerProviderApi(), owner_ctx, owner_ctx.workspace.id, _PROVIDER
+        TriggerProviderApi(), owner_ctx, owner_ctx.active_workspace_id, _PROVIDER
     )
     assert isinstance(detail_rbac_denied, TriggerProviderDetailResponse)
     assert detail_rbac_denied.subscriptions == []
@@ -431,7 +447,7 @@ def test_describe_trigger_provider_gates_subscriptions_by_role_and_rbac(
 
     monkeypatch.setattr(trigger_providers, "enforce_rbac_checks", lambda **_kwargs: None)
     detail_rbac_allowed = _handler(TriggerProviderApi.get)(
-        TriggerProviderApi(), owner_ctx, owner_ctx.workspace.id, _PROVIDER
+        TriggerProviderApi(), owner_ctx, owner_ctx.active_workspace_id, _PROVIDER
     )
     assert isinstance(detail_rbac_allowed, TriggerProviderDetailResponse)
     assert len(detail_rbac_allowed.subscriptions) == 1
@@ -439,7 +455,7 @@ def test_describe_trigger_provider_gates_subscriptions_by_role_and_rbac(
     assert triggers.subscriptions.calls == 1
 
 
-def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity(methods=[TriggerCreationMethod.MANUAL])]
     sub = _sub_entity(sub_id="sub-new", name="Lark Bot")
@@ -455,13 +471,13 @@ def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch, sql
     )
     triggers.subscriptions.items = [sub]
 
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
     payload = TriggerSubscriptionCreatePayload(
         name="Lark Bot",
         properties={"lark_app_id": "cli_xxx", "lark_app_secret": "sec", "lark_verification_token": "tok"},
     )
     created = _handler(TriggerProviderSubscriptionsApi.post)(
-        TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, body=payload
+        TriggerProviderSubscriptionsApi(), ctx, ctx.active_workspace_id, _PROVIDER, body=payload
     )
     assert isinstance(created, tuple)
     row, status = created
@@ -476,9 +492,7 @@ def test_create_manual_trigger_subscription(monkeypatch: pytest.MonkeyPatch, sql
     assert triggers.builders.build_calls[0].properties == payload.properties
 
 
-def test_create_api_key_subscription_verifies_then_builds(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_api_key_subscription_verifies_then_builds(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity(methods=[TriggerCreationMethod.MANUAL, TriggerCreationMethod.APIKEY])]
     sub = _sub_entity(sub_id="sub-ak", name="GitHub", credential_type=CredentialType.API_KEY)
@@ -494,14 +508,14 @@ def test_create_api_key_subscription_verifies_then_builds(
     )
     triggers.subscriptions.items = [sub]
 
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
     payload = TriggerApiKeySubscriptionCreatePayload(
         name="GitHub",
         credentials={"api_key": "k"},
         parameters={"repo": "langgenius/dify"},
     )
     created = _handler(TriggerProviderApiKeySubscriptionsApi.post)(
-        TriggerProviderApiKeySubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, body=payload
+        TriggerProviderApiKeySubscriptionsApi(), ctx, ctx.active_workspace_id, _PROVIDER, body=payload
     )
     assert isinstance(created, tuple)
     row, status = created
@@ -523,18 +537,16 @@ def test_api_key_payload_requires_credentials_and_rejects_credential_type() -> N
         TriggerSubscriptionCreatePayload.model_validate({"name": "Lark", "credential_type": "api-key"})
 
 
-def test_create_subscription_rejects_unsupported_creation_method(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_create_subscription_rejects_unsupported_creation_method(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
 
     triggers.providers.items = [_provider_entity(methods=[TriggerCreationMethod.MANUAL])]
     with pytest.raises(BadRequest, match="does not support API-key"):
         _handler(TriggerProviderApiKeySubscriptionsApi.post)(
             TriggerProviderApiKeySubscriptionsApi(),
             ctx,
-            ctx.workspace.id,
+            ctx.active_workspace_id,
             _PROVIDER,
             body=TriggerApiKeySubscriptionCreatePayload(name="API Key", credentials={"api_key": "k"}),
         )
@@ -544,29 +556,29 @@ def test_create_subscription_rejects_unsupported_creation_method(
         _handler(TriggerProviderSubscriptionsApi.post)(
             TriggerProviderSubscriptionsApi(),
             ctx,
-            ctx.workspace.id,
+            ctx.active_workspace_id,
             _PROVIDER,
             body=TriggerSubscriptionCreatePayload(name="Manual"),
         )
     assert triggers.builders.build_calls == []
 
 
-def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity()]
     sub = _sub_entity(sub_id="sub-1", name="Original")
     updated_sub = _sub_entity(sub_id="sub-1", name="Renamed")
     triggers.subscriptions.sequence = [[sub], [sub], [sub], [updated_sub], [updated_sub]]
 
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
     sub_page = _handler(TriggerProviderSubscriptionsApi.get)(
-        TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, _PROVIDER, query=PageQuery()
+        TriggerProviderSubscriptionsApi(), ctx, ctx.active_workspace_id, _PROVIDER, query=PageQuery()
     )
     assert isinstance(sub_page, TriggerSubscriptionListResponse)
     assert len(sub_page.data) == 1
 
     fetched = _handler(TriggerProviderSubscriptionApi.get)(
-        TriggerProviderSubscriptionApi(), ctx, ctx.workspace.id, _PROVIDER, "sub-1"
+        TriggerProviderSubscriptionApi(), ctx, ctx.active_workspace_id, _PROVIDER, "sub-1"
     )
     assert isinstance(fetched, TriggerSubscriptionRow)
     assert fetched.name == "Original"
@@ -574,7 +586,7 @@ def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch, sqlite_
     patched = _handler(TriggerProviderSubscriptionApi.patch)(
         TriggerProviderSubscriptionApi(),
         ctx,
-        ctx.workspace.id,
+        ctx.active_workspace_id,
         _PROVIDER,
         "sub-1",
         body=TriggerSubscriptionUpdatePayload(name="Renamed", properties={"lark_verification_token": "new"}),
@@ -590,24 +602,22 @@ def test_get_update_delete_subscription(monkeypatch: pytest.MonkeyPatch, sqlite_
     }
 
     deleted = _handler(TriggerProviderSubscriptionApi.delete)(
-        TriggerProviderSubscriptionApi(), ctx, ctx.workspace.id, _PROVIDER, "sub-1"
+        TriggerProviderSubscriptionApi(), ctx, ctx.active_workspace_id, _PROVIDER, "sub-1"
     )
     assert deleted == SimpleResultResponse(result="success")
-    assert triggers.subscription_management.deletes == [(ctx.workspace.id, "sub-1")]
+    assert triggers.subscription_management.deletes == [(ctx.active_workspace_id, "sub-1")]
 
 
-def test_patch_api_key_subscription_passes_credentials_and_parameters_through(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_patch_api_key_subscription_passes_credentials_and_parameters_through(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity(methods=[TriggerCreationMethod.APIKEY])]
     triggers.subscriptions.items = [_sub_entity(sub_id="sub-ak", credential_type=CredentialType.API_KEY)]
 
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
     _handler(TriggerProviderSubscriptionApi.patch)(
         TriggerProviderSubscriptionApi(),
         ctx,
-        ctx.workspace.id,
+        ctx.active_workspace_id,
         _PROVIDER,
         "sub-ak",
         body=TriggerSubscriptionUpdatePayload(credentials={"api_key": "new"}, parameters={"repo": "x"}),
@@ -618,20 +628,18 @@ def test_patch_api_key_subscription_passes_credentials_and_parameters_through(
     assert update["properties"] is None
 
 
-def test_patch_rejects_credentials_on_oauth2_subscription(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_patch_rejects_credentials_on_oauth2_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity()]
     oauth_sub = _sub_entity(sub_id="sub-oauth", name="OAuth Sub", credential_type=CredentialType.OAUTH2)
     triggers.subscriptions.items = [oauth_sub]
 
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
     with pytest.raises(CredentialOAuthOnly):
         _handler(TriggerProviderSubscriptionApi.patch)(
             TriggerProviderSubscriptionApi(),
             ctx,
-            ctx.workspace.id,
+            ctx.active_workspace_id,
             _PROVIDER,
             "sub-oauth",
             body=TriggerSubscriptionUpdatePayload(credentials={"access_token": "new"}),
@@ -639,41 +647,39 @@ def test_patch_rejects_credentials_on_oauth2_subscription(
     assert triggers.subscription_management.updates == []
 
 
-def test_missing_subscription_raises_404(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
+def test_missing_subscription_raises_404(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.items = [_provider_entity()]
     triggers.subscriptions.items = []
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
     with pytest.raises(TriggerSubscriptionNotFound):
         _handler(TriggerProviderSubscriptionApi.get)(
-            TriggerProviderSubscriptionApi(), ctx, ctx.workspace.id, _PROVIDER, "missing"
+            TriggerProviderSubscriptionApi(), ctx, ctx.active_workspace_id, _PROVIDER, "missing"
         )
 
 
-def test_nonexistent_or_malformed_provider_raises_404_across_endpoints(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
+def test_nonexistent_or_malformed_provider_raises_404_across_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
     triggers = _install_fake_triggers(monkeypatch)
     triggers.providers.get_error = ValueError("Trigger provider not found")
     triggers.subscriptions.items = []
-    ctx = _ctx(sqlite_session)
+    ctx = _ctx()
 
     with pytest.raises(TriggerProviderNotFound):
-        _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, "bad-provider-id")
+        _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.active_workspace_id, "bad-provider-id")
 
     with pytest.raises(TriggerProviderNotFound):
-        _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.workspace.id, "missing/provider/id")
+        _handler(TriggerProviderApi.get)(TriggerProviderApi(), ctx, ctx.active_workspace_id, "missing/provider/id")
 
     with pytest.raises(TriggerProviderNotFound):
         _handler(TriggerProviderSubscriptionsApi.get)(
-            TriggerProviderSubscriptionsApi(), ctx, ctx.workspace.id, "missing/provider/id", query=PageQuery()
+            TriggerProviderSubscriptionsApi(), ctx, ctx.active_workspace_id, "missing/provider/id", query=PageQuery()
         )
 
     with pytest.raises(TriggerProviderNotFound):
         _handler(TriggerProviderSubscriptionsApi.post)(
             TriggerProviderSubscriptionsApi(),
             ctx,
-            ctx.workspace.id,
+            ctx.active_workspace_id,
             "missing/provider/id",
             body=TriggerSubscriptionCreatePayload(name="Test"),
         )
@@ -682,7 +688,7 @@ def test_nonexistent_or_malformed_provider_raises_404_across_endpoints(
         _handler(TriggerProviderApiKeySubscriptionsApi.post)(
             TriggerProviderApiKeySubscriptionsApi(),
             ctx,
-            ctx.workspace.id,
+            ctx.active_workspace_id,
             "missing/provider/id",
             body=TriggerApiKeySubscriptionCreatePayload(name="Test", credentials={"api_key": "k"}),
         )
@@ -702,7 +708,6 @@ def test_update_payload_requires_at_least_one_field() -> None:
         (TriggerSubscriptionLimitError("max"), TriggerSubscriptionLimitExceeded),
         (TriggerSubscriptionInvalidError("bad"), BadRequest),
         (TriggerSubscriptionProviderError("upstream"), TriggerSubscriptionProviderFailed),
-        (ValueError("invalid builder input"), BadRequest),
     ],
 )
 def test_subscription_error_mapping(exc: Exception, expected: type[Exception]) -> None:
@@ -710,8 +715,76 @@ def test_subscription_error_mapping(exc: Exception, expected: type[Exception]) -
         raise exc
 
 
-def test_plugin_daemon_inner_error_does_not_leak_internal_details() -> None:
-    with pytest.raises(TriggerSubscriptionProviderFailed) as exc_info, _subscription_errors():
-        raise PluginDaemonInnerError(code=-500, message="internal stacktrace / secret path")
-    assert "internal stacktrace" not in (exc_info.value.description or "")
+def test_plugin_daemon_inner_error_does_not_leak_internal_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    triggers = _install_fake_triggers(monkeypatch)
+    triggers.providers.items = [_provider_entity()]
+    triggers.builders.create_error = PluginDaemonInnerError(code=-500, message="internal stacktrace / secret path")
+    with pytest.raises(TriggerSubscriptionProviderFailed) as exc_info:
+        _handler(TriggerProviderSubscriptionsApi.post)(
+            TriggerProviderSubscriptionsApi(),
+            _ctx(),
+            "ws",
+            _PROVIDER,
+            body=TriggerSubscriptionCreatePayload(name="bot"),
+        )
     assert exc_info.value.description == TriggerSubscriptionProviderFailed.description
+    assert triggers.subscriptions.calls == 0
+
+
+def test_builder_validation_is_a_bad_request_without_a_masked_reload(monkeypatch: pytest.MonkeyPatch) -> None:
+    triggers = _install_fake_triggers(monkeypatch)
+    triggers.providers.items = [_provider_entity()]
+    triggers.builders.create_error = ValueError("invalid builder input")
+    with pytest.raises(BadRequest, match="invalid builder input"):
+        _handler(TriggerProviderSubscriptionsApi.post)(
+            TriggerProviderSubscriptionsApi(),
+            _ctx(),
+            "ws",
+            _PROVIDER,
+            body=TriggerSubscriptionCreatePayload(name="bot"),
+        )
+    assert triggers.subscriptions.calls == 0
+
+
+def test_unknown_provider_fails_before_optional_access(monkeypatch: pytest.MonkeyPatch) -> None:
+    triggers = _install_fake_triggers(monkeypatch)
+    triggers.members.rbac_enabled = True
+
+    def unexpected_check(**_kwargs: object) -> None:
+        pytest.fail("A missing provider must fail before the optional access check")
+
+    monkeypatch.setattr(trigger_providers, "enforce_rbac_checks", unexpected_check)
+    with pytest.raises(TriggerProviderNotFound):
+        _handler(TriggerProviderApi.get)(TriggerProviderApi(), _ctx(), "ws", _PROVIDER)
+    assert triggers.subscriptions.calls == 0
+
+
+def test_unlisted_subscription_cannot_be_mutated(monkeypatch: pytest.MonkeyPatch) -> None:
+    triggers = _install_fake_triggers(monkeypatch)
+    triggers.providers.items = [_provider_entity()]
+    triggers.subscriptions.items = [_sub_entity()]
+    with pytest.raises(TriggerSubscriptionNotFound) as missing:
+        _handler(TriggerProviderSubscriptionApi.delete)(
+            TriggerProviderSubscriptionApi(), _ctx(), "ws", _PROVIDER, "other"
+        )
+    assert missing.value.description == TriggerSubscriptionNotFound.description
+    assert not triggers.subscription_management.deletes
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        TriggerProvidersApi.get,
+        TriggerProviderApi.get,
+        TriggerProviderSubscriptionsApi.get,
+        TriggerProviderSubscriptionsApi.post,
+        TriggerProviderApiKeySubscriptionsApi.post,
+        TriggerProviderSubscriptionApi.get,
+        TriggerProviderSubscriptionApi.patch,
+        TriggerProviderSubscriptionApi.delete,
+    ],
+)
+def test_trigger_operations_release_the_admission_session_before_external_io(view: Callable[..., object]) -> None:
+    spec = spec_of(view)
+    assert spec is not None
+    assert spec.context == "workspace"

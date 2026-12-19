@@ -16,10 +16,10 @@ from redis.retry import Retry
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session
 
+from adapters.trigger.client import PluginTriggerClient
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
 from core.helper.encrypter import decrypt_token, encrypt_token
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.impl.trigger import PluginTriggerClient
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
 from models.account import TenantAccountRole
@@ -265,6 +265,7 @@ def test_committed_changes_succeed_when_redis_cache_invalidation_is_unavailable(
                 )
 
             management = TriggerSubscriptionService(
+                endpoint_url=generate_plugin_trigger_endpoint_url,
                 subscriptions=TriggerSubscriptionRepository(session_factory=harness.session_factory),
                 providers=PluginTriggerSubscriptionGateway(
                     providers=PluginTriggerProviderLoader(client=PluginTriggerClient())

@@ -12,9 +12,9 @@ from typing import override
 import pytest
 from yarl import URL
 
+from adapters.trigger.client import PluginTriggerClient
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDaemonInnerError
 from core.plugin.impl import base as plugin_transport
-from core.plugin.impl.trigger import PluginTriggerClient
 from extensions.ext_redis import redis_client
 from models.account import TenantAccountRole
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client

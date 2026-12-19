@@ -10,11 +10,11 @@ from core.helper.provider_encryption import create_provider_encrypter
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.base import BasePluginClient
 from core.plugin.impl.exc import PluginNotFoundError
-from core.trigger.entities.entities import Subscription
 from enums.credentials import CredentialType
 from libs.http_parser import deserialize_response
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from runtime_contracts.trigger.entities import Subscription
 from services.trigger.builder_entities import SubscriptionBuilder
 from services.trigger.credential_encryption import TriggerProviderPropertiesCache, create_trigger_provider_encrypter
 from services.trigger.endpoint_contracts import (

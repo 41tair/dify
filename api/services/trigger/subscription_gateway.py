@@ -3,11 +3,10 @@
 from collections.abc import Mapping
 from typing import Any
 
-from core.plugin.entities.plugin_daemon import CredentialType
-from core.trigger.entities.entities import Subscription, UnsubscribeResult
-from core.trigger.errors import TriggerProviderCredentialValidationError
+from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
-from services.trigger.credential_encryption import TriggerProviderPropertiesCache
+from runtime_contracts.trigger.entities import Subscription, UnsubscribeResult
+from runtime_contracts.trigger.errors import TriggerProviderCredentialValidationError
 from services.trigger.plugin_provider import PluginTriggerProvider
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.subscription_query_service import TriggerSubscriptionSchemas
@@ -105,12 +104,6 @@ class PluginTriggerSubscriptionGateway:
             return self._providers.get_trigger_provider(tenant_id=tenant_id, provider_id=provider_id)
         except Exception as error:
             raise TriggerSubscriptionProviderError(f"Failed to load trigger provider {provider_id}.") from error
-
-
-def invalidate_subscription_properties(*, tenant_id: str, provider_id: str, subscription_id: str) -> None:
-    TriggerProviderPropertiesCache(
-        tenant_id=tenant_id, provider_id=provider_id, subscription_id=subscription_id
-    ).delete()
 
 
 def enqueue_subscription_refresh(job: TriggerSubscriptionRefreshJob) -> None:
