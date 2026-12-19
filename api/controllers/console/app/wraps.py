@@ -9,17 +9,17 @@ from collections.abc import Callable
 from functools import wraps
 from typing import cast, overload
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session, scoped_session
 
 from controllers.common.session import with_session
 from controllers.console.app.error import AppNotFoundError
+from extensions.application_services.app import load_console_app
 from extensions.ext_database import db
 from libs.external_api import document_errors
 from libs.login import current_account_with_tenant
 from models import App, AppMode
-from models.agent import AgentScope
-from models.enums import AppStatus
+from services.app.console_admission import require_app_mode
+from services.errors.app import ConsoleAppNotFoundError
 
 __all__ = [
     "get_app_model",
@@ -30,20 +30,7 @@ __all__ = [
 def _load_app_model(session: Session | scoped_session, app_id: str) -> App | None:
     """Load the tenant-scoped Console app row through the given session."""
     _, current_tenant_id = current_account_with_tenant()
-    app_model = session.scalar(
-        select(App)
-        .where(
-            App.id == app_id,
-            App.tenant_id == current_tenant_id,
-            App.status == AppStatus.NORMAL,
-        )
-        .limit(1)
-    )
-    if app_model is not None:
-        binding = app_model.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
-            return None
-    return app_model
+    return load_console_app(app_id, current_tenant_id, session)
 
 
 def _load_app_model_from_scoped_session(app_id: str) -> App | None:
@@ -89,8 +76,8 @@ def get_app_model[**P, R](
 ) -> Callable[P, R] | Callable[[Callable[P, R]], Callable[P, R]]:
     """Inject the App model for handlers that receive an `app_id` path parameter.
 
-    New handlers may compose `@with_session` above this decorator so the app row
-    is loaded through the same request-scoped session used by the controller.
+    New handlers use `console_app_admission`. Attached Apps stay in the injected
+    session for handlers that still depend on a shared transaction.
     Existing handlers continue to work through `db.session` until migrated.
     """
 
@@ -114,14 +101,11 @@ def get_app_model[**P, R](
             if not app_model:
                 raise AppNotFoundError()
 
-            app_mode = AppMode.value_of(app_model.mode)
-
-            if mode is not None:
-                modes = mode if isinstance(mode, list) else [mode]
-
-                if app_mode not in modes:
-                    mode_values = {m.value for m in modes}
-                    raise AppNotFoundError(f"App mode is not in the supported list: {mode_values}")
+            modes = mode if mode is None or isinstance(mode, list) else [mode]
+            try:
+                require_app_mode(AppMode.value_of(app_model.mode), modes)
+            except ConsoleAppNotFoundError as error:
+                raise AppNotFoundError(str(error)) from error
 
             kwargs["app_model"] = app_model
 

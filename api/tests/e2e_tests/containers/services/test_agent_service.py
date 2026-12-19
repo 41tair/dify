@@ -1,19 +1,33 @@
 import json
-from unittest.mock import MagicMock, create_autospec, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from faker import Faker
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.impl.exc import PluginDaemonClientSideError
 from enums.creator import CreatorUserRole
-from models import Account, AppMode
+from machinery.context import AppRequestContext, RequestContext
+from models import Account, App, AppMode
 from models.enums import ConversationFromSource, EndUserType, MessageFileBelongsTo
 from models.model import AppModelConfig, Conversation, EndUser, Message, MessageAgentThought
+from repositories.app.console_repository import ConsoleAppRepository
+from services.agent.classic_log_contracts import ClassicLogResult
+from services.agent.classic_logs import ClassicAgentLogs
 from services.agent_service import AgentService
 from services.app_service import AppService, CreateAppParams
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
+
+
+def _read_log(app: App, account: Account, conversation_id: str, message_id: str, session: Session) -> ClassicLogResult:
+    """Use the admitted account's timezone and the real short-session log reader."""
+    context = RequestContext("request", None, account.id, app.tenant_id)
+    scope = AppRequestContext(tenant_id=app.tenant_id, app_id=app.id)
+    logs = ClassicAgentLogs(
+        reader=ConsoleAppRepository(session_factory=sessionmaker(session.get_bind())), tools=AgentService
+    )
+    return logs.get(context, scope, conversation_id=conversation_id, message_id=message_id)
 
 
 class TestAgentService:
@@ -26,7 +40,6 @@ class TestAgentService:
             patch("services.agent_service.PluginAgentClient", autospec=True) as mock_plugin_agent_client,
             patch("services.agent_service.ToolManager", autospec=True) as mock_tool_manager,
             patch("services.agent_service.AgentConfigManager", autospec=True) as mock_agent_config_manager,
-            patch("services.agent_service.current_user", create_autospec(Account, instance=True)) as mock_current_user,
             patch("services.app_service.SystemFeatureService", autospec=True) as mock_feature_service,
             patch("services.app_service.EnterpriseService", autospec=True) as mock_enterprise_service,
             patch("services.app_service.ModelManager.for_tenant", autospec=True) as mock_model_manager,
@@ -66,9 +79,6 @@ class TestAgentService:
             ]
             mock_agent_config_manager.convert.return_value = mock_agent_config
 
-            # Setup current_user mock
-            mock_current_user.timezone = "UTC"
-
             # Setup default mock returns for app service
             mock_feature_service.is_webapp_auth_enabled.return_value = False
             mock_enterprise_service.WebAppAuth.update_app_access_mode.return_value = None
@@ -86,7 +96,6 @@ class TestAgentService:
                 "plugin_agent_client": mock_plugin_agent_client,
                 "tool_manager": mock_tool_manager,
                 "agent_config_manager": mock_agent_config_manager,
-                "current_user": mock_current_user,
                 "feature_service": mock_feature_service,
                 "enterprise_service": mock_enterprise_service,
                 "model_manager": mock_model_manager,
@@ -295,7 +304,7 @@ class TestAgentService:
         self._create_test_agent_thoughts(db_session_with_containers, message)
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result structure
         assert result is not None
@@ -355,7 +364,7 @@ class TestAgentService:
 
         # Execute the method under test with non-existent conversation
         with pytest.raises(ValueError, match="Conversation not found"):
-            AgentService.get_agent_logs(app, fake.uuid4(), fake.uuid4(), db_session_with_containers)
+            _read_log(app, account, fake.uuid4(), fake.uuid4(), db_session_with_containers)
 
     def test_get_agent_logs_message_not_found(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -371,7 +380,7 @@ class TestAgentService:
 
         # Execute the method under test with non-existent message
         with pytest.raises(ValueError, match="Message not found"):
-            AgentService.get_agent_logs(app, conversation.id, fake.uuid4(), db_session_with_containers)
+            _read_log(app, account, conversation.id, fake.uuid4(), db_session_with_containers)
 
     def test_get_agent_logs_with_end_user(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -452,7 +461,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -524,7 +533,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -568,7 +577,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -591,7 +600,7 @@ class TestAgentService:
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -653,7 +662,7 @@ class TestAgentService:
 
         # Execute the method under test
         with pytest.raises(ValueError, match="App model config not found"):
-            AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+            _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
     def test_get_agent_logs_agent_config_not_found(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -671,7 +680,7 @@ class TestAgentService:
 
         # Execute the method under test
         with pytest.raises(ValueError, match="Agent config not found"):
-            AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+            _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
     def test_list_agent_providers_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies
@@ -797,7 +806,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -890,7 +899,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -913,11 +922,11 @@ class TestAgentService:
         app, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
-        # Mock current_user with different timezone
-        mock_external_service_dependencies["current_user"].timezone = "Asia/Shanghai"
+        account.timezone = "Asia/Shanghai"
+        db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -957,7 +966,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result
         assert result is not None
@@ -997,7 +1006,7 @@ class TestAgentService:
         db_session_with_containers.commit()
 
         # Execute the method under test
-        result = AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
+        result = _read_log(app, account, conversation.id, message.id, db_session_with_containers)
 
         # Verify the result - should handle malformed JSON gracefully
         assert result is not None

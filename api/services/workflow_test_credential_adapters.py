@@ -1,6 +1,6 @@
 """Adapt saved tool configuration and workspace credential runtime for Builder tests."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -18,7 +18,6 @@ from services.credentials.query import ToolCredentialRecord
 from services.workflow.tool_credential_validation import resolve_tool_credential_root
 from services.workflow_test_credentials import (
     BuilderScope,
-    BuilderTestMembershipQuery,
     ResolvedTestCredential,
     TestCredentialCheck,
     TestCredentialError,
@@ -26,25 +25,6 @@ from services.workflow_test_credentials import (
     TestCredentialStatus,
     TestCredentialUnavailableError,
 )
-
-
-class BuilderTestAccessGateway:
-    def __init__(
-        self, *, memberships: BuilderTestMembershipQuery, rbac_enabled: bool, can_run: Callable[[BuilderScope], bool]
-    ) -> None:
-        self._memberships = memberships
-        self._rbac_enabled = rbac_enabled
-        self._can_run = can_run
-
-    def require_access(self, scope: BuilderScope) -> None:
-        membership = self._memberships.get_test_membership(scope)
-        if membership is None:
-            raise TestCredentialError("Builder cannot run this App.")
-        if self._rbac_enabled:
-            if membership.owner_id != scope.account_id and not self._can_run(scope):
-                raise TestCredentialError("Builder cannot run this App.")
-        elif membership.member_role not in {"owner", "admin", "editor"}:
-            raise TestCredentialError("Builder cannot run this App.")
 
 
 class DraftTestCredentialPlanner:

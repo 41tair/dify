@@ -13,6 +13,11 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from constants.end_user_connections import CredentialCheckStatus
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
+from enums.account import TenantAccountRole
+from services.rbac.ports import PermissionGateway
+
+BUILDER_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
 
 
 @dataclass(frozen=True)
@@ -111,6 +116,35 @@ class BuilderTestMembershipQuery(Protocol):
 
 class BuilderTestAccess(Protocol):
     def require_access(self, scope: BuilderScope) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class BuilderTestAuthorization:
+    """Recheck active Builder membership for both HTTP preflight and worker-side execution."""
+
+    memberships: BuilderTestMembershipQuery
+    rbac_enabled: bool
+    permissions: PermissionGateway
+
+    def require_access(self, scope: BuilderScope) -> None:
+        """Read the full owner chain first. Reject a missing member or denied run before loading a draft.
+
+        Builder authorization uses the recorded creator, independent of the route's maintainer check.
+        """
+        member = self.memberships.get_test_membership(scope)
+        if member is not None:
+            if self.rbac_enabled:
+                if member.owner_id == scope.account_id or self.permissions.check(
+                    scope.tenant_id,
+                    scope.account_id,
+                    scene=RBACPermission.APP_TEST_AND_RUN,
+                    resource_type=RBACResourceScope.APP,
+                    resource_id=scope.app_id,
+                ):
+                    return
+            elif member.member_role in BUILDER_EDIT_ROLES:
+                return
+        raise TestCredentialError("Builder cannot run this App.")
 
 
 class TestDraftGraphQuery(Protocol):

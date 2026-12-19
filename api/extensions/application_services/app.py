@@ -6,7 +6,9 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
+from extensions.application_services.rbac import rbac_admission
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -23,14 +25,17 @@ from repositories.app_definition_query_repository import AppDefinitionQueryRepos
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
+from services.agent.classic_logs import ClassicAgentLogs
 from services.agent.package_resource import AgentPackageResourceImporter
 from services.agent.package_store import RosterAgentPackageImportStore
 from services.agent.roster_package import RosterAgentPackageExporter, RosterAgentPackageImporter
 from services.agent.workspace_skills import WorkspaceSkillReader
+from services.agent_service import AgentService
 from services.api_token_service import ApiTokenCache, resolve_app_key
 from services.app.api_key_service import AppApiKeyService
 from services.app.audio import provider_gateway as audio_provider_gateway
 from services.app.audio.service import AppAudioService, AudioUserAccess
+from services.app.console_admission import ConsoleAppAdmission
 from services.app.console_gateway import AppLifecycleGateway, AppTransferGateway, EnterpriseConsoleAppAccess
 from services.app.console_service import ConsoleAppService
 from services.app.creators_platform_gateway import CreatorsPlatformGateway
@@ -54,6 +59,15 @@ from services.resource_access_token_service import ResourceAccessTokenService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
 from services.workflow.dsl_import import DslImportService
+from services.workflow_test_credential_adapters import (
+    BuilderToolCredentialQuery,
+    DraftTestCredentialPlanner,
+    WorkspaceTestCredentialGateway,
+)
+from services.workflow_test_credentials import BuilderTestAuthorization, WorkflowTestCredentialService
+
+# Only handlers still accepting attached App models need this caller-owned session lookup.
+load_console_app = ConsoleAppRepository.get_console_app_by_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +88,8 @@ def build_service_api_services(
 
 @dataclass(frozen=True, slots=True)
 class AppServices:
+    admission: ConsoleAppAdmission
+    classic_logs: ClassicAgentLogs
     audio: AppAudioService
     imports: AppImportService
     exports: AppExportService
@@ -84,6 +100,20 @@ class AppServices:
     triggers: AppTriggerStore
     trigger_status: AppTriggerService
     create_trigger_publication_service: Callable[[Session], AppTriggerPublicationService]
+
+
+def build_workflow_test_credentials(
+    *, definitions: AppDefinitionQueryRepository, queries: BuilderToolCredentialQuery
+) -> WorkflowTestCredentialService:
+    """Share the existing owner-scoped readers for preflight and execution without performing any reads."""
+    return WorkflowTestCredentialService(
+        drafts=definitions,
+        access=BuilderTestAuthorization(
+            memberships=definitions, rbac_enabled=rbac_admission.enabled, permissions=rbac_admission.permissions
+        ),
+        planner=DraftTestCredentialPlanner(),
+        credentials=WorkspaceTestCredentialGateway(queries=queries, auth=PluginCredentialAuthClient()),
+    )
 
 
 def build_roster_agent_package_importer(
@@ -135,6 +165,8 @@ def build_app_services(
     )
     triggers = SQLAlchemyAppTriggerRepository(session_factory=database_client)
     return AppServices(
+        admission=ConsoleAppAdmission(apps=repository),
+        classic_logs=ClassicAgentLogs(reader=repository, tools=AgentService),
         audio=AppAudioService(
             apps=repository,
             published=definitions,

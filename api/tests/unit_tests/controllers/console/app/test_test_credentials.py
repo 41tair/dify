@@ -59,7 +59,6 @@ def test_full_preflight_requires_no_body_and_reports_unready_nodes(
 ) -> None:
     from werkzeug.local import LocalProxy
 
-    from controllers.console import wraps
     from enums import DeploymentEdition
     from libs import login
     from models.account import Account, AccountStatus, Tenant, TenantAccountRole
@@ -79,10 +78,7 @@ def test_full_preflight_requires_no_body_and_reports_unready_nodes(
         RBAC_ENABLED=False,
     )
     monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
-    monkeypatch.setattr(login, "current_account_with_tenant", lambda: (account, SCOPE.tenant_id))
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
-    monkeypatch.setattr(wraps, "current_account_with_tenant", lambda: (account, SCOPE.tenant_id))
-    monkeypatch.setattr(controller, "current_account_with_tenant", lambda: (account, SCOPE.tenant_id))
     services = replace(application_service_graph, workflow_test_credentials=harness.service)
     monkeypatch.setattr(controller, "application_services", lambda: services)
     with app.test_request_context("/preflight", method="POST"):

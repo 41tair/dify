@@ -10,7 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Protocol, cast, override
@@ -21,7 +21,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 from constants.trigger import TRIGGER_NODE_TYPES
 from domain.rbac.permissions import AppAgentBinding
@@ -40,7 +40,21 @@ from models.agent import (
 )
 from models.enums import AppStatus, EndUserType, TagType
 from models.evaluation import EvaluationTargetType
-from models.model import App, AppMode, AppModelConfig, AppStar, EndUser, IconType, Site, Tag, TagBinding
+from models.model import (
+    App,
+    AppMode,
+    AppModelConfig,
+    AppStar,
+    Conversation,
+    EndUser,
+    IconType,
+    Message,
+    MessageAgentThought,
+    Site,
+    Tag,
+    TagBinding,
+    load_annotation_reply_config,
+)
 from models.skill import AgentSkillBinding
 from models.workflow import Workflow
 from repositories.agent.agent_app_queries import (
@@ -65,7 +79,9 @@ from services.agent.agent_app_contracts import (
     AgentAppNotFoundError,
 )
 from services.agent.agent_config_contracts import AgentConfigVersionMissingError
+from services.agent.classic_log_contracts import ClassicAgentLog, LoggedIteration, LoggedToolCall
 from services.app.audio.contracts import AudioAppRef, SpeechSource
+from services.app.console_admission import require_app_mode
 from services.app.console_service import ConsoleAppNotFoundError, ConsoleApps
 from services.app.draft_definition_contracts import DraftDefinitionApps
 from services.app.query_service import AppDescription, DiscoveryApps, RelatedApps
@@ -128,7 +144,39 @@ class StageTargetEvaluationCleanup(Protocol):
         ...
 
 
-def find_console_app(session: Session, *, workspace_id: str, app_id: str) -> App | None:
+def _logged_tool_calls(thought: MessageAgentThought) -> Iterator[tuple[str, Any, Any, Mapping[str, Any]]]:
+    """Yield each stored invocation in order, retaining the legacy per-name defaults for older thoughts."""
+    calls = thought.ordered_tool_calls
+    if calls is not None:
+        for call in calls:
+            output = call["output"]
+            yield call["tool_name"], call["input"], output if output is not None else {}, call["meta"]
+    else:
+        inputs = thought.tool_inputs_dict
+        outputs = thought.tool_outputs_dict
+        meta = thought.tool_meta
+        for name in thought.tools:
+            yield name, inputs.get(name, {}), outputs.get(name, {}), meta.get(name, {})
+
+
+def _logged_iteration(thought: MessageAgentThought) -> LoggedIteration:
+    """Capture ordered calls and raw values while the thought is attached to the log read."""
+    labels = thought.tool_labels
+    return LoggedIteration(
+        tokens=thought.tokens,
+        thought=thought.thought,
+        inputs=thought.tool_input,
+        observation=thought.observation,
+        created_at=thought.created_at,
+        files=thought.files,
+        calls=tuple(
+            LoggedToolCall(name, labels.get(name, name), inputs, output, meta)
+            for name, inputs, output, meta in _logged_tool_calls(thought)
+        ),
+    )
+
+
+def find_console_app(session: Session | scoped_session[Session], *, workspace_id: str, app_id: str) -> App | None:
     """Shared normal-app lookup, including the hidden workflow backing-app gate."""
     app = session.scalar(
         select(App)
@@ -160,9 +208,7 @@ def _require_app_of_mode(
     app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
     if app is None:
         raise ConsoleAppNotFoundError("App not found.")
-    if modes is not None and app.mode not in modes:
-        supported = {mode.value for mode in modes}
-        raise ConsoleAppNotFoundError(f"App mode is not in the supported list: {supported}")
+    require_app_mode(app.mode, modes)
     return app
 
 
@@ -180,6 +226,70 @@ def console_app_actor(session: Session, context: RequestContext) -> Account:
 class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerReader, DraftDefinitionApps):
     def __init__(self, *, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def find_console_mode(self, *, workspace_id: str, app_id: str) -> AppMode | None:
+        """Return the visible App mode in this workspace or None, releasing the read before payload validation."""
+        with self._session_factory() as session:
+            app = find_console_app(session, workspace_id=workspace_id, app_id=app_id)
+            return app.mode if app is not None else None
+
+    def read_classic_log(
+        self, app: AppRequestContext, *, account_id: str, conversation_id: str, message_id: str
+    ) -> ClassicAgentLog:
+        """Read a Classic log under the admitted workspace, App and conversation in one bounded session.
+
+        Missing owner links fail before tool configuration or icon lookup. All values leave detached.
+        """
+        with self._session_factory() as session:
+            row = session.execute(
+                select(Conversation, App.app_model_config_id)
+                .join(App, App.id == Conversation.app_id)
+                .where(
+                    App.tenant_id == app.tenant_id,
+                    App.id == app.app_id,
+                    App.status == AppStatus.NORMAL,
+                    App.mode == AppMode.AGENT_CHAT,
+                    Conversation.id == conversation_id,
+                )
+            ).one_or_none()
+            if row is None:
+                raise ValueError(f"Conversation not found: {conversation_id}")
+            conversation, config_id = row
+            message = session.scalar(
+                select(Message).where(
+                    Message.id == message_id, Message.app_id == app.app_id, Message.conversation_id == conversation_id
+                )
+            )
+            if message is None:
+                raise ValueError(f"Message not found: {message_id}")
+            thoughts = message.agent_thoughts_with_session(session=session)
+            if conversation.from_end_user_id:
+                executor = session.scalar(select(EndUser.name).where(EndUser.id == conversation.from_end_user_id))
+            else:
+                executor = session.scalar(select(Account.name).where(Account.id == conversation.from_account_id))
+            timezone = session.scalar(select(Account.timezone).where(Account.id == account_id))
+            assert timezone is not None
+            config = session.scalar(
+                select(AppModelConfig).where(AppModelConfig.id == config_id, AppModelConfig.app_id == app.app_id)
+            )
+            if config is None:
+                raise ValueError("App model config not found")
+            # Historical tool files persist a missing upload ID here. Keep that commit before the
+            # annotation read and close the resulting read transaction before resolving tool icons.
+            files = message.message_files_with_session(session=session)
+            annotation_reply = load_annotation_reply_config(session, app.app_id)
+            return ClassicAgentLog(
+                executor=executor,
+                timezone=timezone,
+                created_at=message.created_at,
+                elapsed_time=message.provider_response_latency,
+                answer_tokens=message.answer_tokens,
+                message_tokens=message.message_tokens,
+                agent_mode=config.agent_mode_dict.get("strategy", "react"),
+                config=config.to_dict(annotation_reply=annotation_reply),
+                files=files,
+                iterations=tuple(_logged_iteration(thought) for thought in thoughts),
+            )
 
     def require_audio_app(self, context: RequestContext, app_id: str) -> AudioAppRef:
         """Require a visible App in the active workspace, releasing the read before voice lookup."""
@@ -879,7 +989,8 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
         return set(starred_app_ids)
 
     @staticmethod
-    def get_console_app_by_id(app_id: str, workspace_id: str, session: Session) -> App | None:
+    def get_console_app_by_id(app_id: str, workspace_id: str, session: Session | scoped_session[Session]) -> App | None:
+        """Keep the App attached to the caller-owned session only for handlers that still mutate it."""
         return find_console_app(session, workspace_id=workspace_id, app_id=app_id)
 
     @staticmethod

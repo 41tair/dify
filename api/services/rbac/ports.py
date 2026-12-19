@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from enums.account import TenantAccountRole
 from services.rbac.contracts import (
     AccessMatrixItem,
@@ -35,6 +36,23 @@ from services.rbac.contracts import (
     WorkspaceAccessMatrix,
 )
 from services.workspace.contracts import WorkspaceMemberRecord
+
+
+class PermissionGateway(Protocol):
+    def check(
+        self,
+        tenant_id: str,
+        account_id: str,
+        *,
+        scene: RBACPermission,
+        resource_type: RBACResourceScope | None,
+        resource_id: str | None,
+    ) -> bool:
+        """Check one grant after owner reads close. Both resource fields are absent for workspace checks.
+
+        A negative result permits trying the next check. Provider failures propagate.
+        """
+        ...
 
 
 class RolesGateway(Protocol):

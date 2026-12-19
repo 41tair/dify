@@ -2,28 +2,10 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol
 
-from domain.rbac.permissions import RBACPermission, RBACResourceScope
+from domain.rbac.permissions import RBACResourceScope
 from services.rbac.contracts import AdmissionDecision, LocatedCheck
-from services.rbac.ports import RBACSettings
-
-
-class PermissionGateway(Protocol):
-    def check(
-        self,
-        tenant_id: str,
-        account_id: str,
-        *,
-        scene: RBACPermission,
-        resource_type: RBACResourceScope | None,
-        resource_id: str | None,
-    ) -> bool:
-        """Check one grant after owner reads close. Both resource fields are absent for workspace checks.
-
-        A negative result permits trying the next check. Provider failures propagate.
-        """
-        ...
+from services.rbac.ports import PermissionGateway, RBACSettings
 
 
 @dataclass(frozen=True, slots=True)

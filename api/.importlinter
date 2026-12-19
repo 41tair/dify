@@ -1210,6 +1210,55 @@ forbidden_modules =
     tasks
 allow_indirect_imports = True
 
+[importlinter:contract:app-admission-services]
+name = App admission, Classic logs and test credential authorization depend on stable values and ports
+type = forbidden
+source_modules =
+    services.app.console_admission
+    services.agent.classic_logs
+    services.agent.classic_log_contracts
+    services.workflow_test_credentials
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.agent_service
+    services.enterprise
+    services.workflow_test_credential_adapters
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:app-admission-controllers]
+name = Console App admission, Classic logs and credential preflight use detached service inputs
+type = forbidden
+source_modules =
+    controllers.console.app.admission
+    controllers.console.app.agent
+    controllers.console.app.test_credentials
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    libs.login
+    models
+    repositories
+    services.agent_service
+    services.enterprise
+    services.workflow_test_credential_adapters
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:console-admission-controllers]
 name = Console admission and bootstrap use stable contexts and the application composition root
 type = forbidden

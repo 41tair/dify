@@ -1,8 +1,11 @@
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 
 from constants.end_user_connections import CredentialCheckStatus
+from domain.rbac.permissions import RBACPermission, RBACResourceScope
+from services.workflow_test_credentials import BuilderTestAuthorization
 from services.workflow_test_credentials import TestCredentialCheck as CredentialCheck
 from services.workflow_test_credentials import TestCredentialError as CredentialError
 from services.workflow_test_credentials import TestCredentialNotReadyError as NotReady
@@ -151,3 +154,43 @@ def test_full_preflight_is_ready_without_end_user_requirements() -> None:
     assert result.ready
     assert result.credentials == ()
     assert not harness.calls
+
+
+@pytest.mark.parametrize(
+    ("rbac", "role", "owner", "allowed", "expected"),
+    [
+        (False, "editor", "other", False, True),
+        (False, "normal", "builder", True, False),
+        (True, "normal", "other", False, False),
+        (True, "normal", "other", True, True),
+        (True, "normal", "builder", False, True),
+    ],
+)
+def test_worker_rechecks_current_builder_access(
+    rbac: bool, role: str, owner: str, allowed: bool, expected: bool
+) -> None:
+    harness = BuilderCredentialHarness({"nodes": []})
+    harness.membership = replace(harness.membership, member_role=role, owner_id=owner)
+
+    class Permissions:
+        def check(
+            self,
+            tenant_id: str,
+            account_id: str,
+            *,
+            scene: RBACPermission,
+            resource_type: RBACResourceScope | None,
+            resource_id: str | None,
+        ) -> bool:
+            assert rbac
+            assert owner != account_id
+            assert (tenant_id, account_id, resource_id) == (SCOPE.tenant_id, SCOPE.account_id, SCOPE.app_id)
+            assert (scene, resource_type) == (RBACPermission.APP_TEST_AND_RUN, RBACResourceScope.APP)
+            return allowed
+
+    query = BuilderTestAuthorization(memberships=harness, rbac_enabled=rbac, permissions=Permissions())
+    if expected:
+        assert query.require_access(SCOPE) is None
+    else:
+        with pytest.raises(CredentialError):
+            query.require_access(SCOPE)
