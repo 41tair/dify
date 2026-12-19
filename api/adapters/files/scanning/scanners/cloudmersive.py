@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from typing import Any, ClassVar, override
 
-from core.file_scan.base import (
+from adapters.files.scanning.base import (
     FileScanner,
     ScannerConfigError,
     ScannerError,
@@ -9,7 +9,7 @@ from core.file_scan.base import (
     json_object,
     raise_for_provider_status,
 )
-from core.file_scan.entities import ScanProblem, ScanProviderType, ScanTarget, ScanVerdict
+from domain.files.scanning import ScanProblem, ScanProviderType, ScanTarget, ScanVerdict
 
 DEFAULT_ENDPOINT = "https://api.cloudmersive.com"
 

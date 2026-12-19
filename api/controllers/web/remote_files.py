@@ -14,6 +14,7 @@ from controllers.common.errors import (
     RemoteFileUrlBlockedError,
     UnsupportedFileTypeError,
 )
+from controllers.common.file_upload import remote_file_errors
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from enums.creator import CreatorUserRole
@@ -23,16 +24,6 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.entities.upload_file import FileUploadActor
-from services.remote_file_service import (
-    RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
-)
-from services.remote_file_service import (
-    RemoteFileInvalidResponseError as RemoteFileInvalidResponseServiceError,
-)
-from services.remote_file_service import RemoteFileInvalidUrlError as RemoteFileInvalidUrlServiceError
-from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNotFoundServiceError
-from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
-from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
 
 from . import web_ns
 from .wraps import WebApiResource
@@ -86,21 +77,8 @@ class RemoteFileInfoApi(WebApiResource):
             HTTPException: If the remote file cannot be accessed
         """
         decoded_url = helpers.decode_remote_url(url, request.query_string)
-        try:
+        with remote_file_errors():
             file_info = application_services().remote_files.fetch_info(url=decoded_url)
-        except RemoteFileInvalidUrlServiceError as error:
-            raise RemoteFileInvalidUrlError from error
-        except RemoteFileUrlBlockedServiceError as error:
-            raise RemoteFileUrlBlockedError from error
-        except RemoteFileNotFoundServiceError as error:
-            raise RemoteFileNotFoundError from error
-        except RemoteFileAccessDeniedServiceError as error:
-            raise RemoteFileAccessDeniedError from error
-        except RemoteFileUnavailableServiceError as error:
-            raise RemoteFileUnavailableError from error
-        except RemoteFileInvalidResponseServiceError as error:
-            raise RemoteFileInvalidResponseError from error
-
         return dump_response(
             RemoteFileInfo,
             {
@@ -168,23 +146,12 @@ class RemoteFileUploadApi(WebApiResource):
             UnsupportedFileTypeError: File type not supported
         """
         try:
-            remote_file = application_services().remote_files.upload_from_url(
-                url=payload.url,
-                actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
-                tenant_id=app_model.tenant_id,
-            )
-        except RemoteFileInvalidUrlServiceError as error:
-            raise RemoteFileInvalidUrlError from error
-        except RemoteFileUrlBlockedServiceError as error:
-            raise RemoteFileUrlBlockedError from error
-        except RemoteFileNotFoundServiceError as error:
-            raise RemoteFileNotFoundError from error
-        except RemoteFileAccessDeniedServiceError as error:
-            raise RemoteFileAccessDeniedError from error
-        except RemoteFileUnavailableServiceError as error:
-            raise RemoteFileUnavailableError from error
-        except RemoteFileInvalidResponseServiceError as error:
-            raise RemoteFileInvalidResponseError from error
+            with remote_file_errors():
+                remote_file = application_services().remote_files.upload_from_url(
+                    url=payload.url,
+                    actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
+                    tenant_id=app_model.tenant_id,
+                )
         except services.errors.file.FileTooLargeError as error:
             raise FileTooLargeError(error.description or "File size exceeded.") from error
         except services.errors.file.UnsupportedFileTypeError as error:

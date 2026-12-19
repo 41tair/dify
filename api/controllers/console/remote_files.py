@@ -16,30 +16,19 @@ from controllers.common.errors import (
     RemoteFileUrlBlockedError,
     UnsupportedFileTypeError,
 )
+from controllers.common.file_upload import remote_file_errors
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import model_validate, with_current_user
+from controllers.console.flask_admission import console_account_admission, console_logged_in_workspace
+from controllers.console.wraps import model_validate
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.file_fields import FileWithSignedUrl, RemoteFileInfo
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from libs.login import login_required
 from machinery.context import RequestContext
-from models import Account
 from services.entities.upload_file import FileUploadActor
-from services.remote_file_service import (
-    RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
-)
-from services.remote_file_service import (
-    RemoteFileInvalidResponseError as RemoteFileInvalidResponseServiceError,
-)
-from services.remote_file_service import RemoteFileInvalidUrlError as RemoteFileInvalidUrlServiceError
-from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNotFoundServiceError
-from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
 from services.remote_file_service import RemoteFileUploadResult
-from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
 
 
 class RemoteFileUploadPayload(BaseModel):
@@ -72,21 +61,8 @@ class GetRemoteFileInfo(Resource):
     @console_account_admission()
     def get(self, _request_context: RequestContext, url: str):
         decoded_url = helpers.decode_remote_url(url, request.query_string)
-        try:
+        with remote_file_errors():
             file_info = application_services().remote_files.fetch_info(url=decoded_url)
-        except RemoteFileInvalidUrlServiceError as error:
-            raise RemoteFileInvalidUrlError from error
-        except RemoteFileUrlBlockedServiceError as error:
-            raise RemoteFileUrlBlockedError from error
-        except RemoteFileNotFoundServiceError as error:
-            raise RemoteFileNotFoundError from error
-        except RemoteFileAccessDeniedServiceError as error:
-            raise RemoteFileAccessDeniedError from error
-        except RemoteFileUnavailableServiceError as error:
-            raise RemoteFileUnavailableError from error
-        except RemoteFileInvalidResponseServiceError as error:
-            raise RemoteFileInvalidResponseError from error
-
         return dump_response(
             RemoteFileInfo,
             {
@@ -104,23 +80,12 @@ def upload_remote_file(
 ) -> RemoteFileUploadResult:
     """Upload for an admitted actor and tenant, translating failures to HTTP errors."""
     try:
-        return application_services().remote_files.upload_from_url(
-            url=url,
-            actor=actor,
-            tenant_id=tenant_id,
-        )
-    except RemoteFileInvalidUrlServiceError as error:
-        raise RemoteFileInvalidUrlError from error
-    except RemoteFileUrlBlockedServiceError as error:
-        raise RemoteFileUrlBlockedError from error
-    except RemoteFileNotFoundServiceError as error:
-        raise RemoteFileNotFoundError from error
-    except RemoteFileAccessDeniedServiceError as error:
-        raise RemoteFileAccessDeniedError from error
-    except RemoteFileUnavailableServiceError as error:
-        raise RemoteFileUnavailableError from error
-    except RemoteFileInvalidResponseServiceError as error:
-        raise RemoteFileInvalidResponseError from error
+        with remote_file_errors():
+            return application_services().remote_files.upload_from_url(
+                url=url,
+                actor=actor,
+                tenant_id=tenant_id,
+            )
     except services.errors.file.FileTooLargeError as error:
         raise FileTooLargeError(description="File size exceeded.") from error
     except services.errors.file.UnsupportedFileTypeError as error:
@@ -155,16 +120,15 @@ class RemoteFileUpload(Resource):
     )
     @console_ns.expect(console_ns.models[RemoteFileUploadPayload.__name__])
     @console_ns.response(201, "File uploaded successfully", console_ns.models[FileWithSignedUrl.__name__])
-    @login_required
-    @with_current_user
+    @console_logged_in_workspace
     @model_validate(RemoteFileUploadPayload)
-    def post(self, payload: RemoteFileUploadPayload, current_user: Account) -> JsonResponseWithStatus:
-        tenant_id = current_user.current_tenant_id
+    def post(self, payload: RemoteFileUploadPayload, request_context: RequestContext) -> JsonResponseWithStatus:
+        tenant_id = request_context.active_workspace_id
         if not tenant_id:
             raise ForbiddenError()
         remote_file = upload_remote_file(
             url=payload.url,
-            actor=FileUploadActor(id=current_user.id, creator_role=CreatorUserRole.ACCOUNT),
+            actor=FileUploadActor(id=request_context.account_id, creator_role=CreatorUserRole.ACCOUNT),
             tenant_id=tenant_id,
         )
         return dump_response(FileWithSignedUrl, remote_file), 201

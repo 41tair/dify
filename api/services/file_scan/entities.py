@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from models.file_scan import FileScanFallbackAction
+from domain.files.scanning import FileScanFallbackAction
 
 SCOPE_DATASET = "dataset"
 SCOPE_KNOWLEDGE_FS_SPACE = "knowledge_fs_space"

@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar, override
 from urllib.parse import urlsplit
 
-from core.file_scan.base import (
+from adapters.files.scanning.base import (
     CLEAN_TEST_CONTENT,
     CLEAN_TEST_FILE_NAME,
     FileScanner,
@@ -12,7 +12,7 @@ from core.file_scan.base import (
     json_object,
     raise_for_provider_status,
 )
-from core.file_scan.entities import ScanProblem, ScanProviderType, ScanStatus, ScanTarget, ScanVerdict
+from domain.files.scanning import ScanProblem, ScanProviderType, ScanStatus, ScanTarget, ScanVerdict
 
 MAX_ENDPOINT_LENGTH = 512
 

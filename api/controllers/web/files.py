@@ -1,6 +1,5 @@
 from flask import request
 
-import services
 from constants import DOCUMENT_EXTENSIONS
 from controllers.common.errors import (
     BlockedFileExtensionError,
@@ -10,6 +9,7 @@ from controllers.common.errors import (
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
+from controllers.common.file_upload import end_user_upload_errors, multipart_file
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models
 from controllers.web import web_ns
 from controllers.web.wraps import WebApiResource
@@ -80,34 +80,20 @@ class FileApi(WebApiResource):
             UnsupportedFileTypeError: File type not supported
             BlockedFileExtensionError: File extension is blocked
         """
-        if "file" not in request.files:
-            raise NoFileUploadedError()
-
-        if len(request.files) > 1:
-            raise TooManyFilesError()
-
-        file = request.files["file"]
-        if not file.filename:
-            raise FilenameNotExistsError()
+        file, filename = multipart_file(require_mime=False)
 
         source = request.form.get("source")
         if source not in ("datasets", None):
             source = None
 
-        try:
+        with end_user_upload_errors():
             upload_file = application_services().files.upload_file(
-                filename=file.filename,
+                filename=filename,
                 content=file.stream.read(),
                 mimetype=file.mimetype,
                 actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
                 tenant_id=app_model.tenant_id,
                 allowed_extensions=frozenset(DOCUMENT_EXTENSIONS) if source == "datasets" else None,
             )
-        except services.errors.file.FileTooLargeError as file_too_large_error:
-            raise FileTooLargeError(file_too_large_error.description) from file_too_large_error
-        except services.errors.file.UnsupportedFileTypeError as unsupported_file_type_error:
-            raise UnsupportedFileTypeError() from unsupported_file_type_error
-        except services.errors.file.BlockedFileExtensionError as blocked_file_extension_error:
-            raise BlockedFileExtensionError() from blocked_file_extension_error
 
         return dump_response(FileResponse, upload_file), 201

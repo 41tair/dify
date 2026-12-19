@@ -15,6 +15,7 @@ import services.human_input_file_upload_service as service_module
 import tasks.delete_conversation_task as delete_conversation_module
 from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from enums.creator import CreatorUserRole
+from extensions.application_services.files import build_remote_file_service
 from extensions.ext_database import db
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -36,7 +37,6 @@ from services.human_input_file_upload_service import (
     HumanInputUploadContext,
     InvalidUploadTokenError,
 )
-from services.remote_file_service import RemoteFileService
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_upload_file
 
 
@@ -216,7 +216,7 @@ def test_conversation_cleanup_serializes_with_final_upload_owner_check(
         uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=sessions),
         workflow_run_repository=DifyAPISQLAlchemyWorkflowRunRepository(sessions),
         files=files,
-        remote_files=RemoteFileService(files=files),
+        remote_files=build_remote_file_service(files=files),
     )
     context = HumanInputUploadContext(
         tenant_id=tenant_id,

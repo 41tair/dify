@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 
+import libs.login as login_module
 from controllers.common.errors import (
     BlockedFileExtensionError,
     FileTooLargeError,
@@ -25,10 +26,12 @@ from controllers.common.errors import (
 )
 from controllers.console import remote_files as remote_files_module
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from libs.exception import BaseHTTPException
 from machinery.context import RequestContext
+from machinery.errors import ActiveWorkspaceRequiredError
 from models import Account, Tenant
-from models.account import AccountStatus, TenantAccountRole
+from models.account import AccountStatus
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import (
     BlockedFileExtensionError as ServiceBlockedFileExtensionError,
@@ -46,6 +49,7 @@ from services.remote_file_service import RemoteFileInvalidUrlError as RemoteFile
 from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNotFoundServiceError
 from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
 from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
+from tests.helpers.unit.config_override import apply_config_overrides
 
 REMOTE_FILE_ERROR_CASES: tuple[tuple[type[RemoteFileError], type[BaseHTTPException], str, int], ...] = (
     (RemoteFileInvalidUrlServiceError, RemoteFileInvalidUrlError, "remote_file_invalid_url", 400),
@@ -60,21 +64,6 @@ REMOTE_FILE_ERROR_CASES: tuple[tuple[type[RemoteFileError], type[BaseHTTPExcepti
         502,
     ),
 )
-
-
-def _account(*, tenant_id: str | None = "tenant-1") -> Account:
-    account = Account(
-        name="Test User",
-        email="user@example.com",
-        status=AccountStatus.ACTIVE,
-    )
-    account.id = "account-1"
-    account.role = TenantAccountRole.OWNER
-    if tenant_id is not None:
-        tenant = Tenant(name="Test Tenant")
-        tenant.id = tenant_id
-        account._current_tenant = tenant
-    return account
 
 
 def _actor() -> FileUploadActor:
@@ -167,7 +156,7 @@ class TestRemoteFileUpload:
     def test_controller_delegates_with_validated_payload(self, app: Flask) -> None:
         api = remote_files_module.RemoteFileUpload()
         handler = unwrap(api.post)
-        account = _account()
+        account = _request_context()
         remote_file = _upload_result()
 
         with (
@@ -191,7 +180,7 @@ class TestRemoteFileUpload:
     def test_controller_rejects_account_without_active_tenant(self, app: Flask) -> None:
         api = remote_files_module.RemoteFileUpload()
         handler = unwrap(api.post)
-        account = _account(tenant_id=None)
+        account = _request_context()._replace(active_workspace_id="")
 
         with (
             app.test_request_context("/remote-files/upload", method="POST"),
@@ -299,3 +288,20 @@ class TestRemoteFileUpload:
         assert error_info.value.data is not None
         assert error_info.value.data["message"] == expected_message
         assert "sensitive upstream details" not in error_info.value.data["message"]
+
+
+def test_remote_upload_requires_workspace_before_payload_validation(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resolve the workspace before JSON validation, even on the login-only remote upload route."""
+    apply_config_overrides(monkeypatch, LOGIN_DISABLED=True)
+    account = Account(name="Uploader", email="user@example.com", status=AccountStatus.ACTIVE)
+    monkeypatch.setattr(login_module, "current_user", account)
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    with app.test_request_context("/remote-files/upload", method="POST", json={}):
+        with pytest.raises(ActiveWorkspaceRequiredError):
+            remote_files_module.RemoteFileUpload().post()
+    account._current_tenant = Tenant(name="Workspace")
+    with app.test_request_context("/remote-files/upload", method="POST", json={"url": "invalid"}):
+        with pytest.raises(RemoteFileInvalidUrlError):
+            remote_files_module.RemoteFileUpload().post()

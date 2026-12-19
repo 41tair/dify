@@ -18,27 +18,22 @@ from configs import dify_config
 from controllers.common.rbac import DatasetId, RBACCheck, Workspace
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.flask_admission import console_account_admission
-from core.db.session_factory import session_factory
+from domain.files.scanning import FileScanFallbackAction
+from enums.account import TenantAccountRole
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import to_timestamp
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from models.file_scan import FileScanFallbackAction
 from services.file_scan import (
     FileScanPolicyService,
     FileScanProviderInUseError,
     FileScanProviderNotFoundError,
-    FileScanProviderService,
     FileScanValidationError,
     ScanPolicy,
     ScanScope,
 )
-from services.file_scan.entities import SCOPE_KNOWLEDGE_FS_SPACE
 from services.file_scan.provider_service import FileScanProviderView
-from services.knowledge_fs.feature_service import get_knowledge_fs_features
-from services.knowledge_fs.operations import KnowledgeFSProductPermission
-from services.knowledge_fs.product_service import KnowledgeFSProductNotFoundError
-from services.knowledge_fs.runtime import get_knowledge_fs_runtime
+from services.file_scan.space_policy import SpaceScanNotFoundError
 
 from . import console_ns
 from .wraps import RBACPermission, model_validate
@@ -177,7 +172,7 @@ class FileScanProviderTypesApi(Resource):
                     available=item.available,
                     credential_fields=list(item.credential_fields),
                 )
-                for item in FileScanProviderService.provider_types()
+                for item in application_services().file_scans.providers.provider_types()
             ]
         ).model_dump(mode="json")
 
@@ -189,7 +184,7 @@ class FileScanProvidersApi(Resource):
     @console_account_admission()
     def get(self, request_context: RequestContext):
         _require_enabled()
-        views = FileScanProviderService().list(tenant_id=request_context.active_workspace_id)
+        views = application_services().file_scans.providers.list(tenant_id=request_context.active_workspace_id)
         return {"data": [_provider_response(view) for view in views]}
 
     @console_ns.doc(description="Add a malware scanner. It is verified with a live check before it is saved.")
@@ -200,7 +195,7 @@ class FileScanProvidersApi(Resource):
     def post(self, payload: FileScanProviderCreatePayload, request_context: RequestContext):
         _require_enabled()
         try:
-            view = FileScanProviderService().create(
+            view = application_services().file_scans.providers.create(
                 tenant_id=request_context.active_workspace_id,
                 account_id=request_context.account_id,
                 name=payload.name,
@@ -223,7 +218,7 @@ class FileScanProviderApi(Resource):
     def patch(self, payload: FileScanProviderUpdatePayload, request_context: RequestContext, provider_id: UUID):
         _require_enabled()
         try:
-            view = FileScanProviderService().update(
+            view = application_services().file_scans.providers.update(
                 tenant_id=request_context.active_workspace_id,
                 provider_id=str(provider_id),
                 name=payload.name,
@@ -242,7 +237,7 @@ class FileScanProviderApi(Resource):
     def delete(self, request_context: RequestContext, provider_id: UUID):
         _require_enabled()
         try:
-            FileScanProviderService().delete(
+            application_services().file_scans.providers.delete(
                 tenant_id=request_context.active_workspace_id, provider_id=str(provider_id)
             )
         except FileScanProviderNotFoundError as error:
@@ -260,7 +255,7 @@ class FileScanProviderTestApi(Resource):
     def post(self, request_context: RequestContext, provider_id: UUID):
         _require_enabled()
         try:
-            view = FileScanProviderService().test(
+            view = application_services().file_scans.providers.test(
                 tenant_id=request_context.active_workspace_id, provider_id=str(provider_id)
             )
         except FileScanProviderNotFoundError as error:
@@ -299,26 +294,6 @@ class DatasetFileScanPolicyApi(Resource):
         return _set_policy(request_context, _dataset_scope(request_context, dataset_id), payload)
 
 
-def _knowledge_fs_scope(
-    request_context: RequestContext, control_space_id: str, permission: KnowledgeFSProductPermission
-) -> ScanScope:
-    if not get_knowledge_fs_features().enabled:
-        raise NotFound()
-    runtime = get_knowledge_fs_runtime(session_factory.get_session_maker())
-    try:
-        runtime.control_plane.authorize_space(
-            tenant_id=request_context.active_workspace_id,
-            account_id=request_context.account_id,
-            control_space_id=control_space_id,
-            permission=permission,
-        )
-    except KnowledgeFSProductNotFoundError as error:
-        raise NotFound() from error
-    except PermissionError as error:
-        raise Forbidden() from error
-    return ScanScope(SCOPE_KNOWLEDGE_FS_SPACE, control_space_id)
-
-
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/file-scan-policy")
 class KnowledgeFSFileScanPolicyApi(Resource):
     @console_ns.doc(description="Get the malware scan policy of an Agent Knowledge Base")
@@ -326,8 +301,17 @@ class KnowledgeFSFileScanPolicyApi(Resource):
     @console_account_admission()
     def get(self, request_context: RequestContext, control_space_id: str):
         _require_enabled()
-        scope = _knowledge_fs_scope(request_context, control_space_id, KnowledgeFSProductPermission.READ)
-        return _policy_response(FileScanPolicyService().get(tenant_id=request_context.active_workspace_id, scope=scope))
+        try:
+            policy = application_services().file_scans.spaces.get(
+                tenant_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                space_id=control_space_id,
+            )
+        except SpaceScanNotFoundError as error:
+            raise NotFound() from error
+        except PermissionError as error:
+            raise Forbidden() from error
+        return _policy_response(policy)
 
     @console_ns.doc(description="Set the malware scan policy of an Agent Knowledge Base")
     @console_ns.expect(console_ns.models[FileScanPolicyPayload.__name__])
@@ -336,5 +320,22 @@ class KnowledgeFSFileScanPolicyApi(Resource):
     @model_validate(FileScanPolicyPayload)
     def put(self, payload: FileScanPolicyPayload, request_context: RequestContext, control_space_id: str):
         _require_enabled()
-        scope = _knowledge_fs_scope(request_context, control_space_id, KnowledgeFSProductPermission.EDIT)
-        return _set_policy(request_context, scope, payload)
+        try:
+            policy = application_services().file_scans.spaces.set(
+                tenant_id=request_context.active_workspace_id,
+                account_id=request_context.account_id,
+                space_id=control_space_id,
+                policy=ScanPolicy(
+                    enabled=payload.enabled,
+                    provider_id=payload.provider_id,
+                    on_unavailable=payload.on_unavailable,
+                    on_unscannable=payload.on_unscannable,
+                ),
+            )
+        except SpaceScanNotFoundError as error:
+            raise NotFound() from error
+        except PermissionError as error:
+            raise Forbidden() from error
+        except FileScanValidationError as error:
+            raise BadRequest(str(error)) from error
+        return _policy_response(policy)

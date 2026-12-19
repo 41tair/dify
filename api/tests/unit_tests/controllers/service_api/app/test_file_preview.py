@@ -1,5 +1,6 @@
 """Unit tests for the Service API file-preview transport boundary."""
 
+from collections.abc import Generator
 from inspect import unwrap
 from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
@@ -9,7 +10,7 @@ from flask import Response
 
 from controllers.service_api.app.error import FileAccessDeniedError, FileNotFoundError
 from controllers.service_api.app.file_preview import FilePreviewApi, FilePreviewQuery
-from models.model import App, EndUser
+from machinery.context import ServiceApiEndUserContext
 from services.message_file_preview_service import (
     MessageFilePreview,
     MessageFilePreviewAccessDeniedError,
@@ -37,22 +38,23 @@ def _preview(
     )
 
 
-def _app() -> App:
-    return App(id=str(uuid4()), tenant_id=str(uuid4()))
+def _context() -> ServiceApiEndUserContext:
+    return ServiceApiEndUserContext(
+        app_id=str(uuid4()), tenant_id=str(uuid4()), app_mode="chat", end_user_id=str(uuid4())
+    )
 
 
 def _get(
     *,
     api: FilePreviewApi,
     args: FilePreviewQuery,
-    app_model: App,
+    context: ServiceApiEndUserContext,
     file_id: UUID,
 ) -> Response:
     return unwrap(api.get)(
         api,
         args=args,
-        app_model=app_model,
-        end_user=EndUser(id=str(uuid4()), app_id=app_model.id, tenant_id=app_model.tenant_id),
+        context=context,
         file_id=file_id,
     )
 
@@ -97,7 +99,7 @@ class TestFilePreviewApi:
 
     @patch("controllers.service_api.app.file_preview.application_services")
     def test_get_uses_authenticated_app_scope(self, mock_application_services: Mock) -> None:
-        app_model = _app()
+        context = _context()
         file_id = uuid4()
         preview = _preview()
         service = mock_application_services.return_value.message_file_previews
@@ -106,14 +108,14 @@ class TestFilePreviewApi:
         response = _get(
             api=FilePreviewApi(),
             args=FilePreviewQuery(),
-            app_model=app_model,
+            context=context,
             file_id=file_id,
         )
 
         service.get_preview.assert_called_once_with(
             file_id=str(file_id),
-            app_id=app_model.id,
-            tenant_id=app_model.tenant_id,
+            app_id=context.app_id,
+            tenant_id=context.tenant_id,
         )
         assert response.response is preview.content
         assert response.mimetype == "image/jpeg"
@@ -138,7 +140,7 @@ class TestFilePreviewApi:
             _get(
                 api=FilePreviewApi(),
                 args=FilePreviewQuery(),
-                app_model=_app(),
+                context=_context(),
                 file_id=uuid4(),
             )
 
@@ -150,7 +152,7 @@ class TestFilePreviewApi:
             _get(
                 api=FilePreviewApi(),
                 args=FilePreviewQuery(),
-                app_model=_app(),
+                context=_context(),
                 file_id=uuid4(),
             )
 
@@ -186,3 +188,22 @@ class TestFilePreviewApi:
             assert response.mimetype == preview.file.mime_type
         if preview.file.mime_type == "video/mp4":
             assert response.headers["Accept-Ranges"] == "bytes"
+
+
+def test_preview_disconnect_closes_storage_without_reading_the_rest() -> None:
+    """Close a partially streamed preview without consuming the remaining storage response."""
+    closed = []
+
+    def chunks() -> Generator[bytes]:
+        try:
+            yield b"first"
+            raise AssertionError("unexpected storage read")
+        finally:
+            closed.append(True)
+
+    preview = _preview(mime_type="audio/mpeg")._replace(content=chunks())
+    response = FilePreviewApi()._build_file_response(preview=preview, as_attachment=False)
+    assert response.headers["Accept-Ranges"] == "bytes"
+    assert next(iter(response.response)) == b"first"
+    response.close()
+    assert closed == [True]

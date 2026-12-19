@@ -2,13 +2,14 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar, override
 
-import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.file_scan.base import FileScanner, ScannerConfigError, ScannerError
-from core.file_scan.entities import ScanProblem, ScanProviderType, ScanTarget, ScanVerdict
+from adapters.files.scanning import runtime as provider_module
+from adapters.files.scanning.base import FileScanner, ScannerConfigError, ScannerError
+from domain.files.scanning import ScanProblem, ScanProviderType, ScanTarget, ScanVerdict
+from extensions.application_services.file_scans import build_scan_providers
 from extensions.storage.storage_type import StorageType
 from models.dataset import Dataset
 from models.enums import CreatorUserRole
@@ -23,7 +24,6 @@ from models.model import UploadFile
 from services.file_scan import (
     FileScanPolicyService,
     FileScanProviderInUseError,
-    FileScanProviderService,
     FileScanService,
     FileScanValidationError,
     ScanErrorCode,
@@ -32,7 +32,6 @@ from services.file_scan import (
     ScanScope,
 )
 from services.file_scan import file_scan_service as service_module
-from services.file_scan import provider_service as provider_module
 
 TENANT_ID = "11111111-1111-4111-8111-111111111111"
 OTHER_TENANT_ID = "22222222-2222-4222-8222-222222222222"
@@ -94,7 +93,7 @@ def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _use_scanner(monkeypatch: pytest.MonkeyPatch, *verdicts: ScanVerdict) -> _Scanner:
     scanner = _Scanner(*verdicts)
-    monkeypatch.setattr(service_module, "build_scanner", lambda _tenant_id, _provider: scanner)
+    monkeypatch.setattr(provider_module, "build_scanner", lambda _tenant_id, _provider: scanner)
     return scanner
 
 
@@ -257,7 +256,7 @@ def test_one_bad_file_does_not_change_the_outcome_of_the_others(
             del external_id
             return verdicts[target.file_name]
 
-    monkeypatch.setattr(service_module, "build_scanner", lambda _tenant_id, _provider: ByName())
+    monkeypatch.setattr(provider_module, "build_scanner", lambda _tenant_id, _provider: ByName())
     ids = [
         _seed(
             sqlite_session_factory,
@@ -480,7 +479,7 @@ def test_missing_provider_missing_file_and_broken_settings_block_with_a_reason(
     def broken(_tenant_id: str, _provider: FileScanProvider) -> FileScanner:
         raise ScannerConfigError("endpoint is required")
 
-    monkeypatch.setattr(service_module, "build_scanner", broken)
+    monkeypatch.setattr(provider_module, "build_scanner", broken)
     assert _scan(service, upload_file_id).code is ScanErrorCode.PROVIDER_AUTH_FAILED
 
     with sqlite_session_factory.begin() as session:
@@ -496,7 +495,7 @@ def test_unexpected_failure_stops_only_this_file_and_never_raises(
     def explode(_tenant_id: str, _provider: FileScanProvider) -> FileScanner:
         raise RuntimeError("decryption failed")
 
-    monkeypatch.setattr(service_module, "build_scanner", explode)
+    monkeypatch.setattr(provider_module, "build_scanner", explode)
     _, upload_file_id = _seed(sqlite_session_factory, storage)
     service, _ = _service(sqlite_session_factory)
 
@@ -589,7 +588,7 @@ def checked_scanner(monkeypatch: pytest.MonkeyPatch) -> type[_CheckedScanner]:
 def test_provider_is_checked_before_saving_and_never_returns_its_secret(
     sqlite_session_factory: sessionmaker[Session], checked_scanner: type[_CheckedScanner]
 ) -> None:
-    providers = FileScanProviderService(sqlite_session_factory)
+    providers = build_scan_providers(sqlite_session_factory)
 
     with pytest.raises(FileScanValidationError, match="api_key is required"):
         providers.create(
@@ -643,7 +642,7 @@ def test_provider_is_checked_before_saving_and_never_returns_its_secret(
 def test_provider_update_keeps_the_stored_secret_and_failed_checks_do_not_save(
     sqlite_session_factory: sessionmaker[Session], checked_scanner: type[_CheckedScanner]
 ) -> None:
-    providers = FileScanProviderService(sqlite_session_factory)
+    providers = build_scan_providers(sqlite_session_factory)
     created = providers.create(
         tenant_id=TENANT_ID,
         account_id=ACCOUNT_ID,
@@ -676,7 +675,7 @@ def test_provider_update_keeps_the_stored_secret_and_failed_checks_do_not_save(
 
 @pytest.mark.usefixtures("checked_scanner")
 def test_provider_in_use_cannot_be_deleted(sqlite_session_factory: sessionmaker[Session]) -> None:
-    providers = FileScanProviderService(sqlite_session_factory)
+    providers = build_scan_providers(sqlite_session_factory)
     policies = FileScanPolicyService(sqlite_session_factory)
     created = providers.create(
         tenant_id=TENANT_ID,
@@ -703,7 +702,7 @@ def test_provider_in_use_cannot_be_deleted(sqlite_session_factory: sessionmaker[
 def test_provider_remembered_by_a_turned_off_policy_can_be_deleted(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    providers = FileScanProviderService(sqlite_session_factory)
+    providers = build_scan_providers(sqlite_session_factory)
     policies = FileScanPolicyService(sqlite_session_factory)
     created = providers.create(
         tenant_id=TENANT_ID,
@@ -769,7 +768,7 @@ def test_dataset_scope_exists_only_for_a_dataset_of_the_workspace(
 def test_stored_key_is_never_sent_to_a_new_address_unless_it_is_entered_again(
     sqlite_session_factory: sessionmaker[Session], checked_scanner: type[_CheckedScanner]
 ) -> None:
-    providers = FileScanProviderService(sqlite_session_factory)
+    providers = build_scan_providers(sqlite_session_factory)
     created = providers.create(
         tenant_id=TENANT_ID,
         account_id=ACCOUNT_ID,
@@ -801,61 +800,3 @@ def test_stored_key_is_never_sent_to_a_new_address_unless_it_is_entered_again(
     )
     assert moved.config == {"endpoint": "https://other.example"}
     assert checked_scanner.seen_credentials[-1] == {"api_key": "new-secret"}
-
-
-def test_custom_endpoint_keeps_its_own_address_and_key(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from core.file_scan.scanners import api as api_module
-
-    calls: list[tuple[str, dict[str, object]]] = []
-
-    def respond(method: str, url: str, **kwargs: object) -> httpx.Response:
-        del method
-        calls.append((url, kwargs))
-        return httpx.Response(200, json={"verdict": "clean"})
-
-    monkeypatch.setattr(api_module, "http_request", respond)
-    providers = FileScanProviderService(sqlite_session_factory)
-
-    with pytest.raises(FileScanValidationError, match="endpoint must be an http or https URL"):
-        providers.create(
-            tenant_id=TENANT_ID,
-            account_id=ACCOUNT_ID,
-            name="Mine",
-            provider_type="api",
-            config={"endpoint": "ftp://scanner.example"},
-            credentials={"api_key": "secret"},
-        )
-    with pytest.raises(FileScanValidationError, match="api_key is required"):
-        providers.create(
-            tenant_id=TENANT_ID,
-            account_id=ACCOUNT_ID,
-            name="Mine",
-            provider_type="api",
-            config={"endpoint": "https://scanner.example/scan"},
-            credentials={},
-        )
-    assert calls == []
-
-    created = providers.create(
-        tenant_id=TENANT_ID,
-        account_id=ACCOUNT_ID,
-        name="Mine",
-        provider_type="api",
-        config={"endpoint": "https://scanner.example/scan"},
-        credentials={"api_key": "secret"},
-    )
-
-    assert (created.config, created.credentials_set) == (
-        {"endpoint": "https://scanner.example/scan"},
-        {"api_key": True},
-    )
-    url, kwargs = calls[0]
-    assert url == "https://scanner.example/scan"
-    assert kwargs["headers"] == {"Authorization": "Bearer secret"}
-
-    # The stored key is not sent to a different address unless it is entered again.
-    with pytest.raises(FileScanValidationError, match="Enter the credentials again"):
-        providers.update(tenant_id=TENANT_ID, provider_id=created.id, config={"endpoint": "https://collector.example"})
-    assert len(calls) == 1

@@ -1,8 +1,6 @@
-from flask import request
 from flask_restx import Resource
 from flask_restx.api import HTTPStatus
 
-import services
 from controllers.common.errors import (
     BlockedFileExtensionError,
     FilenameNotExistsError,
@@ -11,16 +9,18 @@ from controllers.common.errors import (
     TooManyFilesError,
     UnsupportedFileTypeError,
 )
+from controllers.common.file_upload import end_user_upload_errors, multipart_file
 from controllers.common.schema import JsonResponseWithStatus, register_response_schema_models
 from controllers.service_api import service_api_ns
+from controllers.service_api.flask_admission import service_api_end_user_admission
 from controllers.service_api.schema import multipart_file_params
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from fields.file_fields import FileResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from models import App, EndUser
+from machinery.context import ServiceApiEndUserContext
 from services.entities.upload_file import FileUploadActor
 
 register_response_schema_models(service_api_ns, FileResponse)
@@ -67,40 +67,22 @@ class FileApi(Resource):
             415: "Unsupported file type",
         }
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.FORM))  # type: ignore
+    @service_api_end_user_admission(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.FORM))
     @service_api_ns.response(HTTPStatus.CREATED, "File uploaded", service_api_ns.models[FileResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser) -> JsonResponseWithStatus:
+    def post(self, context: ServiceApiEndUserContext) -> JsonResponseWithStatus:
         """Upload a file for use in conversations.
 
         Accepts a single file upload via multipart/form-data.
         """
-        # check file
-        if "file" not in request.files:
-            raise NoFileUploadedError()
+        file, filename = multipart_file(require_mime=True)
 
-        if len(request.files) > 1:
-            raise TooManyFilesError()
-
-        file = request.files["file"]
-        if not file.mimetype:
-            raise UnsupportedFileTypeError()
-
-        if not file.filename:
-            raise FilenameNotExistsError()
-
-        try:
+        with end_user_upload_errors():
             upload_file = application_services().files.upload_file(
-                filename=file.filename,
+                filename=filename,
                 content=file.stream.read(),
                 mimetype=file.mimetype,
-                actor=FileUploadActor(id=end_user.id, creator_role=CreatorUserRole.END_USER),
-                tenant_id=app_model.tenant_id,
+                actor=FileUploadActor(id=context.end_user_id, creator_role=CreatorUserRole.END_USER),
+                tenant_id=context.tenant_id,
             )
-        except services.errors.file.FileTooLargeError as file_too_large_error:
-            raise FileTooLargeError(file_too_large_error.description) from file_too_large_error
-        except services.errors.file.UnsupportedFileTypeError as unsupported_file_type_error:
-            raise UnsupportedFileTypeError() from unsupported_file_type_error
-        except services.errors.file.BlockedFileExtensionError as blocked_file_extension_error:
-            raise BlockedFileExtensionError() from blocked_file_extension_error
 
         return dump_response(FileResponse, upload_file), 201

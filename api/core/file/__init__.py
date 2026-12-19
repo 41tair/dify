@@ -1,1 +1,0 @@
-"""Remote file metadata helpers."""

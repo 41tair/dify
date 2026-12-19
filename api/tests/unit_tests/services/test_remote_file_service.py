@@ -8,13 +8,15 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.file.remote_file_metadata import FileInfo, InvalidRemoteFileMetadataError
+from adapters.files.remote_file_metadata import InvalidRemoteFileMetadataError
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS, MaxRetriesExceededError
 from core.tools.errors import ToolSSRFError
 from enums.creator import CreatorUserRole
+from extensions.application_services.files import build_remote_file_service
 from extensions.ext_storage import Storage
 from extensions.storage.opendal_storage import OpenDALStorage
 from models.model import UploadFile
+from services.entities.remote_file import FileInfo
 from services.entities.upload_file import FileUploadActor
 from services.errors.file import FileTooLargeError
 from services.file_adapters import build_file_service
@@ -121,7 +123,7 @@ def upload(file_service: FileService, mocker: MockerFixture) -> MagicMock:
 
 @pytest.fixture
 def remote_file_service(file_service: FileService) -> RemoteFileService:
-    return RemoteFileService(files=file_service)
+    return build_remote_file_service(files=file_service)
 
 
 def test_fetch_info_uses_successful_head_response(remote_file_service: RemoteFileService) -> None:
@@ -131,7 +133,7 @@ def test_fetch_info_uses_successful_head_response(remote_file_service: RemoteFil
         headers={"Content-Type": "application/pdf", "Content-Length": "42"},
     )
 
-    with patch("services.remote_file_service.remote_fetcher.make_request", return_value=response) as make_request:
+    with patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response) as make_request:
         result = remote_file_service.fetch_info(url=REMOTE_URL)
 
     assert result.content_type == "application/pdf"
@@ -144,7 +146,7 @@ def test_fetch_info_falls_back_to_get(remote_file_service: RemoteFileService) ->
     get_response = _response("GET", httpx.codes.OK)
 
     with patch(
-        "services.remote_file_service.remote_fetcher.make_request",
+        "adapters.files.remote_reader.remote_fetcher.make_request",
         side_effect=[head_response, get_response],
     ) as make_request:
         result = remote_file_service.fetch_info(url=REMOTE_URL)
@@ -163,7 +165,7 @@ def test_fetch_info_fallback_closes_get_without_reading_body(remote_file_service
     get_response = _streaming_response(stream=stream, headers={"Content-Type": "application/pdf"})
 
     with patch(
-        "services.remote_file_service.remote_fetcher.make_request",
+        "adapters.files.remote_reader.remote_fetcher.make_request",
         side_effect=[head_response, get_response],
     ):
         result = remote_file_service.fetch_info(url=REMOTE_URL)
@@ -191,7 +193,7 @@ def test_fetch_info_translates_known_request_failures(
     source_error: Exception,
     service_error: type[RemoteFileError],
 ) -> None:
-    with patch("services.remote_file_service.remote_fetcher.make_request", side_effect=source_error):
+    with patch("adapters.files.remote_reader.remote_fetcher.make_request", side_effect=source_error):
         with pytest.raises(service_error) as error_info:
             remote_file_service.fetch_info(url=REMOTE_URL)
 
@@ -203,7 +205,7 @@ def test_fetch_info_rejects_invalid_url_without_requesting_it(
     remote_file_service: RemoteFileService,
     url: str,
 ) -> None:
-    with patch("services.remote_file_service.remote_fetcher.make_request") as make_request:
+    with patch("adapters.files.remote_reader.remote_fetcher.make_request") as make_request:
         with pytest.raises(RemoteFileInvalidUrlError):
             remote_file_service.fetch_info(url=url)
 
@@ -213,7 +215,7 @@ def test_fetch_info_rejects_invalid_url_without_requesting_it(
 def test_fetch_info_does_not_translate_unknown_failure(remote_file_service: RemoteFileService) -> None:
     source_error = RuntimeError("database failure while resolving a signed file URL")
 
-    with patch("services.remote_file_service.remote_fetcher.make_request", side_effect=source_error):
+    with patch("adapters.files.remote_reader.remote_fetcher.make_request", side_effect=source_error):
         with pytest.raises(RuntimeError) as error_info:
             remote_file_service.fetch_info(url=REMOTE_URL)
 
@@ -238,7 +240,7 @@ def test_fetch_info_classifies_remote_status(
     request = httpx.Request("HEAD", REMOTE_URL)
     response = httpx.Response(status_code, request=request, text="upstream response must not reach the client")
 
-    with patch("services.remote_file_service.remote_fetcher.make_request", return_value=response):
+    with patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response):
         with pytest.raises(service_error):
             remote_file_service.fetch_info(url=REMOTE_URL)
 
@@ -246,7 +248,7 @@ def test_fetch_info_classifies_remote_status(
 def test_fetch_info_rejects_invalid_content_length(remote_file_service: RemoteFileService) -> None:
     response = _response("HEAD", httpx.codes.OK, headers={"Content-Length": "not-a-number"})
 
-    with patch("services.remote_file_service.remote_fetcher.make_request", return_value=response):
+    with patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response):
         with pytest.raises(RemoteFileInvalidResponseError) as error_info:
             remote_file_service.fetch_info(url=REMOTE_URL)
 
@@ -265,12 +267,12 @@ def test_upload_reuses_get_fallback_content_and_returns_signed_result(
     file_info = FileInfo(filename="report.pdf", extension=".pdf", mimetype="application/pdf", size=14)
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, get_response],
         ) as make_request,
-        patch("services.remote_file_service.guess_file_info_from_response", return_value=file_info),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", return_value=file_info),
         patch(
-            "services.remote_file_service.file_helpers.get_signed_file_url",
+            "extensions.application_services.files.file_helpers.get_signed_file_url",
             return_value="https://example.com/signed/upload-id",
         ) as get_signed_file_url,
     ):
@@ -340,12 +342,12 @@ def test_upload_sniffs_bounded_get_fallback_content_for_opaque_url(
 
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, get_response],
         ),
-        patch("core.file.remote_file_metadata.magic", magic),
-        patch("services.remote_file_service.file_size_limit", side_effect=limit_for_extension) as size_limit,
-        patch("services.remote_file_service.file_helpers.get_signed_file_url", return_value="signed-url"),
+        patch("adapters.files.remote_file_metadata.magic", magic),
+        patch("adapters.files.remote_reader.file_size_limit", side_effect=limit_for_extension) as size_limit,
+        patch("extensions.application_services.files.file_helpers.get_signed_file_url", return_value="signed-url"),
     ):
         remote_file_service.upload_from_url(url=opaque_url, actor=_actor(), tenant_id="tenant-id")
 
@@ -390,11 +392,11 @@ def test_upload_rejects_body_over_sniffed_extension_limit(
 
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, get_response],
         ),
-        patch("core.file.remote_file_metadata.magic", magic),
-        patch("services.remote_file_service.file_size_limit", side_effect=limit_for_extension) as size_limit,
+        patch("adapters.files.remote_file_metadata.magic", magic),
+        patch("adapters.files.remote_reader.file_size_limit", side_effect=limit_for_extension) as size_limit,
     ):
         with pytest.raises(FileTooLargeError):
             remote_file_service.upload_from_url(url=opaque_url, actor=_actor(), tenant_id="tenant-id")
@@ -421,11 +423,11 @@ def test_upload_fetches_content_after_successful_head(
     file_info = FileInfo(filename="report.pdf", extension=".pdf", mimetype="application/pdf", size=18)
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, content_response],
         ) as make_request,
-        patch("services.remote_file_service.guess_file_info_from_response", return_value=file_info),
-        patch("services.remote_file_service.file_helpers.get_signed_file_url", return_value="signed-url"),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", return_value=file_info),
+        patch("extensions.application_services.files.file_helpers.get_signed_file_url", return_value="signed-url"),
     ):
         result = remote_file_service.upload_from_url(url=REMOTE_URL, actor=actor, tenant_id="tenant-id")
 
@@ -451,10 +453,10 @@ def test_upload_rejects_body_larger_than_successful_head_claim(
 
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, content_response],
         ) as make_request,
-        patch("services.remote_file_service.file_size_limit", return_value=5),
+        patch("adapters.files.remote_reader.file_size_limit", return_value=5),
     ):
         with pytest.raises(FileTooLargeError):
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
@@ -478,11 +480,11 @@ def test_upload_accepts_bounded_body_without_content_length(
 
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, content_response],
         ),
-        patch("services.remote_file_service.file_size_limit", return_value=8),
-        patch("services.remote_file_service.file_helpers.get_signed_file_url", return_value="signed-url"),
+        patch("adapters.files.remote_reader.file_size_limit", return_value=8),
+        patch("extensions.application_services.files.file_helpers.get_signed_file_url", return_value="signed-url"),
     ):
         result = remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
 
@@ -509,10 +511,10 @@ def test_upload_applies_limit_for_actual_get_extension(
 
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, content_response],
         ),
-        patch("services.remote_file_service.file_size_limit", side_effect=limit_for_extension) as size_limit,
+        patch("adapters.files.remote_reader.file_size_limit", side_effect=limit_for_extension) as size_limit,
     ):
         with pytest.raises(FileTooLargeError):
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
@@ -532,10 +534,10 @@ def test_upload_rejects_failed_content_download(
 
     with (
         patch(
-            "services.remote_file_service.remote_fetcher.make_request",
+            "adapters.files.remote_reader.remote_fetcher.make_request",
             side_effect=[head_response, content_response],
         ),
-        patch("services.remote_file_service.guess_file_info_from_response", return_value=file_info),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", return_value=file_info),
     ):
         with pytest.raises(RemoteFileUnavailableError):
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
@@ -551,8 +553,8 @@ def test_upload_rejects_invalid_remote_metadata(
     metadata_error = InvalidRemoteFileMetadataError("invalid Content-Length")
 
     with (
-        patch("services.remote_file_service.remote_fetcher.make_request", return_value=response),
-        patch("services.remote_file_service.guess_file_info_from_response", side_effect=metadata_error),
+        patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", side_effect=metadata_error),
     ):
         with pytest.raises(RemoteFileInvalidResponseError) as error_info:
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
@@ -569,8 +571,8 @@ def test_upload_does_not_translate_unknown_metadata_failure(
     source_error = ValueError("unexpected parser bug")
 
     with (
-        patch("services.remote_file_service.remote_fetcher.make_request", return_value=response),
-        patch("services.remote_file_service.guess_file_info_from_response", side_effect=source_error),
+        patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", side_effect=source_error),
     ):
         with pytest.raises(RuntimeError) as error_info:
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
@@ -587,8 +589,8 @@ def test_upload_rejects_remote_filename_with_path_separator(
     file_info = FileInfo(filename="folder/report.pdf", extension=".pdf", mimetype="application/pdf", size=14)
 
     with (
-        patch("services.remote_file_service.remote_fetcher.make_request", return_value=response),
-        patch("services.remote_file_service.guess_file_info_from_response", return_value=file_info),
+        patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", return_value=file_info),
     ):
         with pytest.raises(RemoteFileInvalidResponseError):
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")
@@ -604,9 +606,9 @@ def test_upload_rejects_file_that_exceeds_size_limit(
     file_info = FileInfo(filename="report.pdf", extension=".pdf", mimetype="application/pdf", size=1024)
 
     with (
-        patch("services.remote_file_service.remote_fetcher.make_request", return_value=response),
-        patch("services.remote_file_service.guess_file_info_from_response", return_value=file_info),
-        patch("services.remote_file_service.file_size_limit", return_value=512) as size_limit,
+        patch("adapters.files.remote_reader.remote_fetcher.make_request", return_value=response),
+        patch("adapters.files.remote_reader.guess_file_info_from_response", return_value=file_info),
+        patch("adapters.files.remote_reader.file_size_limit", return_value=512) as size_limit,
     ):
         with pytest.raises(FileTooLargeError):
             remote_file_service.upload_from_url(url=REMOTE_URL, actor=_actor(), tenant_id="tenant-id")

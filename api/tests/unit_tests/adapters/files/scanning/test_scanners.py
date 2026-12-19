@@ -4,14 +4,14 @@ from typing import override
 import httpx
 import pytest
 
-from core.file_scan import base as base_module
-from core.file_scan.base import ScannerConfigError, ScannerError
-from core.file_scan.entities import ScanProblem, ScanStatus, ScanTarget, ScanVerdict
-from core.file_scan.scanners import api as api_module
-from core.file_scan.scanners.api import CustomEndpointScanner
-from core.file_scan.scanners.cloudmersive import CloudmersiveScanner
-from core.file_scan.scanners.metadefender import MetaDefenderScanner
-from core.file_scan.scanners.scanii import ScaniiScanner
+from adapters.files.scanning import base as base_module
+from adapters.files.scanning.base import ScannerConfigError, ScannerError
+from adapters.files.scanning.scanners import api as api_module
+from adapters.files.scanning.scanners.api import CustomEndpointScanner
+from adapters.files.scanning.scanners.cloudmersive import CloudmersiveScanner
+from adapters.files.scanning.scanners.metadefender import MetaDefenderScanner
+from adapters.files.scanning.scanners.scanii import ScaniiScanner
+from domain.files.scanning import ScanProblem, ScanStatus, ScanTarget, ScanVerdict
 
 
 def _target(content: bytes = b"hello", name: str = "report.docx") -> ScanTarget:
@@ -109,8 +109,8 @@ def test_http_request_maps_transport_failures(monkeypatch: pytest.MonkeyPatch) -
 def test_request_timeout_defaults_to_five_minutes_and_follows_the_deployment_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.file_scan.scanners import cloudmersive as cloudmersive_module
-    from core.file_scan.scanners import scanii as scanii_module
+    from adapters.files.scanning.scanners import cloudmersive as cloudmersive_module
+    from adapters.files.scanning.scanners import scanii as scanii_module
 
     cloud = _use_http(
         monkeypatch,
@@ -131,7 +131,7 @@ def test_request_timeout_defaults_to_five_minutes_and_follows_the_deployment_set
 
 
 def _cloudmersive(monkeypatch: pytest.MonkeyPatch, *responses: httpx.Response) -> tuple[CloudmersiveScanner, _Http]:
-    from core.file_scan.scanners import cloudmersive as module
+    from adapters.files.scanning.scanners import cloudmersive as module
 
     return CloudmersiveScanner({"api_key": "secret"}, {}), _use_http(monkeypatch, module, *responses)
 
@@ -194,7 +194,7 @@ def test_cloudmersive_settings_validation() -> None:
 
 
 def test_scanii_uses_region_and_basic_auth_and_only_blocks_malware_findings(monkeypatch: pytest.MonkeyPatch) -> None:
-    from core.file_scan.scanners import scanii as module
+    from adapters.files.scanning.scanners import scanii as module
 
     http = _use_http(
         monkeypatch,
@@ -234,7 +234,7 @@ def test_scanii_settings_validation() -> None:
 def _metadefender(
     monkeypatch: pytest.MonkeyPatch, *responses: httpx.Response, wait: float = 50.0
 ) -> tuple[MetaDefenderScanner, _Http]:
-    from core.file_scan.scanners import metadefender as module
+    from adapters.files.scanning.scanners import metadefender as module
 
     http = _use_http(monkeypatch, module, *responses)
     now = [0.0]

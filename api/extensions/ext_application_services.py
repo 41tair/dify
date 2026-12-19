@@ -2,6 +2,7 @@
 
 import logging
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
@@ -63,11 +64,14 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connections,
 )
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
+from extensions.application_services.file_scans import FileScanServices, build_file_scans
 from extensions.application_services.files import (
     build_file_grant_service,
     build_plugin_file_uploads,
+    build_remote_file_service,
     build_tool_file_downloads,
     build_upload_file_delivery,
+    upload_limits,
 )
 from extensions.application_services.inner_api import build_inner_api_services
 from extensions.application_services.installation import build_installation_services
@@ -464,6 +468,7 @@ class ApplicationServices:
     setup: SetupService
     versions: VersionService
     feature_queries: FeatureQueryService
+    file_scans: FileScanServices
     file_grants: FileGrantService
     files: FileService
     human_input_file_uploads: HumanInputFileUploadService
@@ -484,6 +489,7 @@ class ApplicationServices:
     step_by_step_tour: StepByStepTourService
     recommended_app_queries: RecommendedAppQueryService
     recommended_app_packages: RecommendedAppPackageService
+    upload_limits: Callable[[str], dict[str, int]]
     remote_files: RemoteFileService
     saved_messages: SavedMessageService
     app_tasks: AppTaskControlService
@@ -727,7 +733,7 @@ def build_application_services(
         commands=AppScopedEndUserService(end_users=app_scoped_end_user_repository),
         queries=AppScopedEndUserQueryService(end_users=app_scoped_end_user_repository),
     )
-    remote_file_service = RemoteFileService(files=file_service)
+    remote_file_service = build_remote_file_service(files=file_service)
     passwords = DefaultAccountPasswordHasher()
     admission = build_web_admission(
         database_client=database_client,
@@ -1122,10 +1128,12 @@ def build_application_services(
         setup=setup,
         versions=build_version_service(),
         feature_queries=build_feature_queries(feature_gateway),
+        file_scans=build_file_scans(database_client),
         file_grants=build_file_grant_service(
             database_client=database_client, repository=file_grant_repository, files=file_service
         ),
         files=file_service,
+        upload_limits=upload_limits,
         human_input_file_uploads=HumanInputFileUploadService(
             uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=database_client),
             workflow_run_repository=workflow_run_query_repository,

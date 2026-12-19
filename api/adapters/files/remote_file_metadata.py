@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 
 from libs.http_headers import content_type_media_type
+from services.entities.remote_file import FileInfo
 
 try:
     import magic
@@ -27,15 +28,6 @@ except ImportError:
     else:
         warnings.warn("To use python-magic guess MIMETYPE, you need to install `libmagic`", stacklevel=2)
     magic = None  # type: ignore[assignment]
-
-from pydantic import BaseModel
-
-
-class FileInfo(BaseModel):
-    filename: str
-    extension: str
-    mimetype: str
-    size: int
 
 
 class InvalidRemoteFileMetadataError(ValueError):
