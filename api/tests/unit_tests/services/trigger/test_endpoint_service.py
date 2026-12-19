@@ -1,7 +1,7 @@
 """Exercise the public callback use case without Flask, Redis, SQL or a broker."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 
@@ -76,6 +76,8 @@ class _Store:
 class _Plugin:
     events: tuple[str, ...] = ()
     reject: bool = False
+    challenge: TriggerEndpointRequest = _REQUEST
+    reply: TriggerEndpointResponse = _RESPONSE
 
     def dispatch(
         self, *, subscription: TriggerSubscriptionSnapshot, read_request: Callable[[], TriggerEndpointRequest]
@@ -88,10 +90,10 @@ class _Plugin:
         self, *, builder: SubscriptionBuilder, read_request: Callable[[], TriggerEndpointRequest]
     ) -> TriggerEndpointResponse:
         assert builder.endpoint_id == "endpoint"
-        assert read_request() == _REQUEST
+        assert read_request() == self.challenge
         if self.reject:
             raise ValueError("private diagnostic")
-        return _RESPONSE
+        return self.reply
 
 
 def _service(store: _Store, plugin: _Plugin) -> TriggerEndpointService:
@@ -139,6 +141,21 @@ def test_validation_logs_the_returned_exchange_without_publication(reject: bool)
         "headers": {} if reject else {"X-Trace": "first"},
         "data": result.body.decode(),
     }
+
+
+# spec: trigger-subscriptions/temporary-endpoint-records-validation-challenges-before-build
+def test_binary_validation_exchange_only_replaces_invalid_bytes_in_logs() -> None:
+    """The log is textual even when a challenge or its response contains non-UTF-8 bytes."""
+    store = _Store(draft=_draft("endpoint"))
+    request = replace(_REQUEST, raw=b"POST / HTTP/1.1\r\n\r\n\xff", body=b"\xff")
+    reply = replace(_RESPONSE, body=b"answer\xfe")
+    plugin = _Plugin(challenge=request, reply=reply)
+
+    assert _service(store, plugin).process("endpoint", lambda: request, _FAILURE) == reply
+    (log,) = store.logs
+    assert log.request["data"] == "\ufffd"
+    assert log.response["data"] == "answer\ufffd"
+    assert not store.published
 
 
 def test_persisted_subscription_wins_and_publishes_duplicate_events_once() -> None:

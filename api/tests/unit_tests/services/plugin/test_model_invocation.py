@@ -9,6 +9,7 @@ import pytest
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.plugin.model_gateway import PluginModelGateway
 from configs import dify_config
 from controllers.inner_api.plugin.response import plugin_events
 from core.entities.embedding_type import EmbeddingInputType
@@ -25,8 +26,8 @@ from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.llm_entities import LLMResultChunk, LLMResultChunkDelta, LLMUsage
-from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, UserPromptMessage
+from graphon.model_runtime.entities.llm_entities import LLMResult, LLMResultChunk, LLMResultChunkDelta, LLMUsage
+from graphon.model_runtime.entities.message_entities import AssistantPromptMessage, PromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import (
     AIModelEntity,
     FetchFrom,
@@ -53,8 +54,7 @@ from services.plugin.invocation_contracts import (
     RequestInvokeTTS,
     RequestListModels,
 )
-from services.plugin.model_gateway import PluginModelGateway
-from services.plugin.model_invocation import PluginModelInvocationService
+from services.plugin.model_invocation import PluginModelInvocationService, SummaryBudgetError
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
 
 
@@ -104,11 +104,11 @@ def _tts_schema(audio_type: str) -> AIModelEntity:
 def test_system_model_helpers_forward_user_id() -> None:
     with (
         patch(
-            "services.plugin.model_gateway.ModelInvocationUtils.get_max_llm_context_tokens",
+            "adapters.plugin.model_gateway.ModelInvocationUtils.get_max_llm_context_tokens",
             return_value=4096,
         ) as mock_max_tokens,
         patch(
-            "services.plugin.model_gateway.ModelInvocationUtils.calculate_tokens",
+            "adapters.plugin.model_gateway.ModelInvocationUtils.calculate_tokens",
             return_value=7,
         ) as mock_prompt_tokens,
     ):
@@ -155,6 +155,43 @@ def test_invoke_summary_uses_same_user_scope_for_token_helpers(
         prompt_messages=[UserPromptMessage(content="short")],
         user_id="user-1",
     )
+
+
+@pytest.mark.parametrize("instruction", ["oversized", "echo", "shorten"])
+def test_summary_never_retries_an_unshrinkable_prompt(
+    models: PluginModelInvocationService, monkeypatch: pytest.MonkeyPatch, instruction: str
+) -> None:
+    """Count the instruction too and reject a non-shrinking result before a second pass."""
+    calls: list[str] = []
+
+    def count(tenant_id: str, prompt_messages: list[PromptMessage], user_id: str) -> int:
+        assert (tenant_id, user_id) == ("tenant", "user")
+        overhead = 100 if instruction == "oversized" else 10
+        return len(str(prompt_messages[-1].content)) + (overhead if len(prompt_messages) > 1 else 0)
+
+    def invoke(user_id: str, tenant_id: str, prompt_messages: list[PromptMessage]) -> LLMResult:
+        text = str(prompt_messages[-1].content)
+        assert text
+        assert count(tenant_id, prompt_messages, user_id) <= 70
+        calls.append(text)
+        assert len(calls) <= 2
+        return LLMResult(
+            model="test",
+            prompt_messages=prompt_messages,
+            message=AssistantPromptMessage(content=text if instruction == "echo" else "short"),
+            usage=LLMUsage.empty_usage(),
+        )
+
+    monkeypatch.setattr(PluginModelGateway, "get_system_model_max_tokens", staticmethod(lambda **_kwargs: 100))
+    monkeypatch.setattr(PluginModelGateway, "get_prompt_tokens", staticmethod(count))
+    monkeypatch.setattr(PluginModelGateway, "invoke_system_model", staticmethod(invoke))
+    payload = RequestInvokeSummary(text="x" * 100, instruction=instruction)
+    if instruction == "shorten":
+        assert models.invoke_summary("user", "tenant", payload) == "short\nshort"
+    else:
+        with pytest.raises(SummaryBudgetError):
+            models.invoke_summary("user", "tenant", payload)
+    assert calls == ([] if instruction == "oversized" else ["x" * 50, "x" * 50])
 
 
 @dataclass
@@ -366,10 +403,10 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
 
     with (
         patch(
-            "services.plugin.model_gateway.create_plugin_provider_manager",
+            "adapters.plugin.model_gateway.create_plugin_provider_manager",
             return_value=provider_manager,
         ),
-        patch("services.plugin.model_gateway.PluginService.list", return_value=[installed_plugin]),
+        patch("adapters.plugin.model_gateway.PluginService.list", return_value=[installed_plugin]),
         patch.object(
             PluginModelInvocationService,
             "_model_token_limits",

@@ -6,13 +6,14 @@ from pytest_mock import MockerFixture
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.plugin.app_invocation import PluginAppInvocationService
+from configs import dify_config
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
 from models.workflow import Workflow
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.plugin.app_invocation import PluginAppInvocationService
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_app, make_end_user, make_workflow
 
@@ -102,37 +103,38 @@ class TestPluginAppInvocationService:
             knowledge_retrieval=self.knowledge_retrieval,
         )
 
-    def test_fetch_app_info_workflow_path(self, mocker: MockerFixture) -> None:
+    def test_fetch_app_info_workflow_path(self) -> None:
         variable = {"type": "text-input", "variable": "foo", "label": "Foo", "required": False}
         workflow = _workflow()
-        workflow.features = json.dumps({"feature": "v"})
+        workflow.features = json.dumps({"opening_statement": "Hello"})
         workflow.graph = json.dumps({"nodes": [{"data": {"type": "start", "variables": [variable]}}]})
-        app = _app(mode=AppMode.WORKFLOW)
-        mocker.patch.object(self.service, "_get_app", return_value=app)
-        mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
-        mapper = mocker.patch(
-            "services.plugin.app_invocation.get_parameters_from_feature_dict",
-            return_value={"mapped": True},
-        )
+        app = _app(mode=AppMode.WORKFLOW, workflow_id=workflow.id)
+        self.session.add_all([app, workflow])
+        self.session.commit()
 
-        result = self.service.fetch_app_info("app-1", "tenant-1")
+        result = self.service.fetch_app_info(app.id, app.tenant_id)
 
-        assert result == {"data": {"mapped": True}}
-        mapper.assert_called_once_with(features_dict={"feature": "v"}, user_input_form=[{"text-input": variable}])
+        assert result["data"]["opening_statement"] == "Hello"
+        assert result["data"]["user_input_form"] == [{"text-input": variable}]
+        assert result["data"]["system_parameters"] == {
+            "image_file_size_limit": dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT,
+            "video_file_size_limit": dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT,
+            "audio_file_size_limit": dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT,
+            "file_size_limit": dify_config.UPLOAD_FILE_SIZE_LIMIT,
+            "workflow_file_upload_limit": dify_config.WORKFLOW_FILE_UPLOAD_LIMIT,
+        }
 
-    def test_fetch_app_info_model_config_path(self, mocker: MockerFixture) -> None:
-        model_config_dict = {"user_input_form": [{"name": "bar"}], "k": "v"}
+    def test_fetch_app_info_model_config_path(self) -> None:
         app = _app(mode=AppMode.COMPLETION)
-        mocker.patch.object(self.service, "_get_app", return_value=app)
-        mocker.patch.object(self.service, "_get_app_model_config_dict", return_value=model_config_dict)
-        mocker.patch(
-            "services.plugin.app_invocation.get_parameters_from_feature_dict",
-            return_value={"mapped": True},
-        )
+        config = AppModelConfig(app_id=app.id, opening_statement="Welcome")
+        app.app_model_config_id = config.id
+        self.session.add_all([app, config])
+        self.session.commit()
 
-        result = self.service.fetch_app_info("app-1", "tenant-1")
+        result = self.service.fetch_app_info(app.id, app.tenant_id)
 
-        assert result["data"] == {"mapped": True}
+        assert result["data"]["opening_statement"] == "Welcome"
+        assert result["data"]["user_input_form"] == []
 
     @pytest.mark.parametrize(
         ("mode", "route_method"),
@@ -236,10 +238,10 @@ class TestPluginAppInvocationService:
         [
             (
                 AppMode.AGENT_CHAT,
-                "services.plugin.app_invocation.AgentChatAppGenerator",
+                "adapters.plugin.app_invocation.AgentChatAppGenerator",
                 {"execution_driver": WorkflowRunAgg.run},
             ),
-            (AppMode.CHAT, "services.plugin.app_invocation.ChatAppGenerator", {}),
+            (AppMode.CHAT, "adapters.plugin.app_invocation.ChatAppGenerator", {}),
         ],
     )
     def test_invoke_chat_app_agent_and_chat(
@@ -278,7 +280,7 @@ class TestPluginAppInvocationService:
         app = _app(mode=AppMode.ADVANCED_CHAT)
         mocker.patch.object(self.service, "_get_workflow", return_value=workflow)
 
-        generator = mocker.patch("services.plugin.app_invocation.AdvancedChatAppGenerator")
+        generator = mocker.patch("adapters.plugin.app_invocation.AdvancedChatAppGenerator")
         generator.return_value.generate.return_value = {"result": "ok"}
         session = self.session
 
@@ -341,7 +343,7 @@ class TestPluginAppInvocationService:
 
         app = _app(mode=AppMode.WORKFLOW)
 
-        generator = mocker.patch("services.plugin.app_invocation.WorkflowAppGenerator")
+        generator = mocker.patch("adapters.plugin.app_invocation.WorkflowAppGenerator")
         generator.return_value.generate.return_value = {"result": "ok"}
 
         result = self.service.invoke_workflow_app(
@@ -383,7 +385,7 @@ class TestPluginAppInvocationService:
                 pytest.fail("invalid invocation must not produce a response")
 
     def test_invoke_completion_app(self, mocker: MockerFixture) -> None:
-        generator = mocker.patch("services.plugin.app_invocation.CompletionAppGenerator")
+        generator = mocker.patch("adapters.plugin.app_invocation.CompletionAppGenerator")
         generator.return_value.generate.return_value = {"ok": 1}
         app = _app(mode=AppMode.COMPLETION)
 
@@ -601,7 +603,7 @@ class TestPluginAppInvocationService:
         self.session.add(app_model_config)
         self.session.commit()
         load_annotation_reply_config = mocker.patch(
-            "services.plugin.app_invocation.load_annotation_reply_config",
+            "adapters.plugin.app_invocation.load_annotation_reply_config",
             return_value=annotation_reply,
         )
         app = _app(app_model_config_id="config-1")

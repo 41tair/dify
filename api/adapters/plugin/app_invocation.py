@@ -61,12 +61,8 @@ class PluginAppInvocationService:
         self._knowledge_retrieval = knowledge_retrieval
 
     def fetch_app_info(self, app_id: str, tenant_id: str) -> Mapping:
-        """
-        Fetch app info
-        """
+        """Project the tenant's selected app config using current upload limits. Reject unavailable configs."""
         app = self._get_app(app_id, tenant_id)
-
-        """Retrieve app parameters."""
         if app.mode in {AppMode.ADVANCED_CHAT, AppMode.WORKFLOW}:
             workflow = self._get_workflow(app)
             if workflow is None:

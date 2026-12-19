@@ -291,9 +291,6 @@ from services.oauth_device_flow import DeviceFlowRedis
 from services.oauth_server_service import OAUTH_ACCESS_TOKEN_EXPIRES_IN, OAuthServerService
 from services.openapi_execution_service import OpenApiExecutionService
 from services.personal_access_token_service import PersonalAccessTokenService
-from services.plugin.app_invocation import PluginAppInvocationService
-from services.plugin.node_invocation import PluginNodeInvocationService
-from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
 from services.recommended_app_catalog_gateway import (
@@ -360,7 +357,6 @@ from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
-from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
 from services.workflow_service import WorkflowService
 from services.workflow_statistic_query_service import WorkflowStatisticQueryService
@@ -446,9 +442,6 @@ class ApplicationServices:
     agent_tools: AgentToolInnerService
     agent_sandbox_usage: SandboxUsageService
     plugin_bridge: PluginBridge
-    plugin_apps: PluginAppInvocationService
-    plugin_nodes: PluginNodeInvocationService
-    plugin_tools: PluginToolInvocationService
     snippets: SnippetService
     draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
@@ -1037,22 +1030,10 @@ def build_application_services(
             database_client=database_client,
             admission=inner_api.admission,
             files=inner_api.files,
-            providers=data_sources.providers,
-        ),
-        plugin_apps=PluginAppInvocationService(
-            session_factory=database_client,
-            execution_driver=WorkflowRunAgg.run,
             end_users=app_scoped_end_users.commands,
-            knowledge_retrieval=knowledge.retrieval,
-        ),
-        plugin_nodes=PluginNodeInvocationService(
             workflow=workflow_service,
             knowledge_retrieval=knowledge.retrieval,
-        ),
-        plugin_tools=PluginToolInvocationService(
-            session_factory=database_client,
-            execution_driver=WorkflowRunAgg.run,
-            knowledge_retrieval=knowledge.retrieval,
+            providers=data_sources.providers,
         ),
         snippets=snippets,
         draft_variables=build_draft_variable_services(

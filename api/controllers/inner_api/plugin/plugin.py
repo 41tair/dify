@@ -353,7 +353,7 @@ class PluginInvokeToolApi(Resource):
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeTool):
         # Frame the response before committing, without retaining the transaction during streaming.
-        with application_services().plugin_tools.invoke_tool(
+        with application_services().plugin_bridge.tools.invoke_tool(
             tenant_id=tenant_id,
             user_id=user_id,
             tool_type=payload.tool_type,
@@ -384,7 +384,7 @@ class PluginInvokeParameterExtractorNodeApi(Resource):
         try:
             return jsonable_encoder(
                 PluginResponse(
-                    data=application_services().plugin_nodes.invoke_parameter_extractor(
+                    data=application_services().plugin_bridge.nodes.invoke_parameter_extractor(
                         tenant_id=tenant_id,
                         user_id=user_id,
                         parameters=payload.parameters,
@@ -417,7 +417,7 @@ class PluginInvokeQuestionClassifierNodeApi(Resource):
         try:
             return jsonable_encoder(
                 PluginResponse(
-                    data=application_services().plugin_nodes.invoke_question_classifier(
+                    data=application_services().plugin_bridge.nodes.invoke_question_classifier(
                         tenant_id=tenant_id,
                         user_id=user_id,
                         query=payload.query,
@@ -448,7 +448,7 @@ class PluginInvokeAppApi(Resource):
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestInvokeApp):
         """Invoke an app after the invocation owner verifies tenant ownership before model work."""
-        with application_services().plugin_apps.invoke_app(
+        with application_services().plugin_bridge.apps.invoke_app(
             app_id=payload.app_id,
             user_id=user_id,
             tenant_id=tenant_id,
@@ -586,5 +586,5 @@ class PluginFetchAppInfoApi(Resource):
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestFetchAppInfo):
         return PluginResponse(
-            data=application_services().plugin_apps.fetch_app_info(payload.app_id, tenant_id)
+            data=application_services().plugin_bridge.apps.fetch_app_info(payload.app_id, tenant_id)
         ).model_dump()
