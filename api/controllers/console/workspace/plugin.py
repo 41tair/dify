@@ -23,8 +23,8 @@ from controllers.common.schema import (
 from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.workspace import plugin_permission_required
 from controllers.console.workspace.error import PluginOperationError
+from controllers.console.workspace.plugin_permission import plugin_admission
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
@@ -59,6 +59,7 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
+from domain.plugins.permissions import PluginAction
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
@@ -74,13 +75,10 @@ from models.account import (
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategy,
     TenantPluginAutoUpgradeStrategySetting,
-    TenantPluginDebugPermission,
-    TenantPluginInstallPermission,
 )
 from models.provider_ids import ToolProviderID
 from services.entities.model_provider_entities import ProviderEntityResponse
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
-from services.plugin.plugin_permission_service import PluginPermissionService
 from services.tools.tools_transform_service import ToolTransformService
 
 _PLUGIN_PACKAGE_UPLOAD_PARAMS = {
@@ -190,11 +188,6 @@ class ParserUninstall(BaseModel):
     preserve_credentials: bool = False
 
 
-class ParserPermissionChange(BaseModel):
-    install_permission: TenantPluginInstallPermission = TenantPluginInstallPermission.EVERYONE
-    debug_permission: TenantPluginDebugPermission = TenantPluginDebugPermission.EVERYONE
-
-
 class ParserDynamicOptions(BaseModel):
     plugin_id: str
     provider: str
@@ -211,11 +204,6 @@ class ParserDynamicOptionsWithCredentials(BaseModel):
     parameter: str
     credential_id: str
     credentials: Mapping[str, Any]
-
-
-class PluginPermissionSettingsPayload(BaseModel):
-    install_permission: TenantPluginInstallPermission = TenantPluginInstallPermission.EVERYONE
-    debug_permission: TenantPluginDebugPermission = TenantPluginDebugPermission.EVERYONE
 
 
 class PluginAutoUpgradeSettingsPayload(BaseModel):
@@ -404,11 +392,6 @@ class PluginTaskResponse(ResponseModel):
     task: PluginInstallTask
 
 
-class PluginPermissionResponse(ResponseModel):
-    install_permission: TenantPluginInstallPermission
-    debug_permission: TenantPluginDebugPermission
-
-
 class PluginDynamicOptionsResponse(ResponseModel):
     options: list[PluginParameterOption]
 
@@ -428,7 +411,6 @@ register_schema_models(
     PluginCategoryListQuery,
     PluginInstalledIdsQuery,
     PluginAutoUpgradeSettingsPayload,
-    PluginPermissionSettingsPayload,
     ParserLatest,
     ParserIcon,
     ParserAsset,
@@ -440,7 +422,6 @@ register_schema_models(
     ParserMarketplaceUpgrade,
     ParserGithubUpgrade,
     ParserUninstall,
-    ParserPermissionChange,
     ParserDynamicOptions,
     ParserDynamicOptionsWithCredentials,
     ParserAutoUpgradeChange,
@@ -468,7 +449,6 @@ register_response_schema_models(
     PluginListResponse,
     PluginManifestResponse,
     PluginOperationSuccessResponse,
-    PluginPermissionResponse,
     PluginReadmeResponse,
     PluginTaskResponse,
     PluginTasksResponse,
@@ -478,11 +458,9 @@ register_response_schema_models(
 
 register_enum_models(
     console_ns,
-    TenantPluginDebugPermission,
     TenantPluginAutoUpgradeCategory,
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategySetting,
-    TenantPluginInstallPermission,
 )
 
 
@@ -591,13 +569,8 @@ def _list_hardcoded_builtin_tool_providers(
 class PluginDebuggingKeyApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[PluginDebuggingKeyResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_DEBUG, Workspace()))
-    @plugin_permission_required(debug_required=True)
+    @plugin_admission(PluginAction.DEBUG, rbac=RBACPermission.PLUGIN_DEBUG)
     @plugin_debugging_paid_plan_required
-    @with_current_tenant_id
     def get(self, tenant_id: str):
         try:
             return {
@@ -784,13 +757,8 @@ class PluginUploadFromPkgApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.doc(consumes=["multipart/form-data"], params=_PLUGIN_PACKAGE_UPLOAD_PARAMS)
     @console_ns.response(200, "Success", console_ns.models[PluginDecodeResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @local_plugin_package_paid_plan_required
-    @with_current_tenant_id
     def post(self, tenant_id: str):
         file = request.files["pkg"]
         content = _read_upload_content(file, dify_config.PLUGIN_MAX_PACKAGE_SIZE)
@@ -807,13 +775,8 @@ class PluginUploadFromGithubApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserGithubUpload.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginDecodeResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @local_plugin_package_paid_plan_required
-    @with_current_tenant_id
     @model_validate(ParserGithubUpload)
     def post(self, req_data: ParserGithubUpload, tenant_id: str):
         try:
@@ -830,13 +793,8 @@ class PluginUploadFromGithubApi(Resource):
 class PluginUploadFromBundleApi(Resource):
     @console_ns.doc(consumes=["multipart/form-data"], params=_PLUGIN_BUNDLE_UPLOAD_PARAMS)
     @console_ns.response(200, "Success", console_ns.models[PluginBundleUploadResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @local_plugin_package_paid_plan_required
-    @with_current_tenant_id
     def post(self, tenant_id: str):
         file = request.files["bundle"]
         content = _read_upload_content(file, dify_config.PLUGIN_MAX_BUNDLE_SIZE)
@@ -853,13 +811,8 @@ class PluginInstallFromPkgApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserPluginIdentifiers.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @local_plugin_package_paid_plan_required
-    @with_current_tenant_id
     @model_validate(ParserPluginIdentifiers)
     def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
         try:
@@ -875,13 +828,8 @@ class PluginInstallFromGithubApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserGithubInstall.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @local_plugin_package_paid_plan_required
-    @with_current_tenant_id
     @model_validate(ParserGithubInstall)
     def post(self, req_data: ParserGithubInstall, tenant_id: str):
         try:
@@ -903,12 +851,7 @@ class PluginInstallFromMarketplaceApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserPluginIdentifiers.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @model_validate(ParserPluginIdentifiers)
     def post(self, req_data: ParserPluginIdentifiers, tenant_id: str):
         try:
@@ -924,12 +867,7 @@ class PluginFetchMarketplacePkgApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.doc(params=query_params_from_model(ParserPluginIdentifierQuery))
     @console_ns.response(200, "Success", console_ns.models[PluginManifestResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @model_validate(ParserPluginIdentifierQuery)
     def get(self, req_data: ParserPluginIdentifierQuery, tenant_id: str):
         try:
@@ -950,12 +888,7 @@ class PluginFetchManifestApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.doc(params=query_params_from_model(ParserPluginIdentifierQuery))
     @console_ns.response(200, "Success", console_ns.models[PluginManifestResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_INSTALL, Workspace()))
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
     @model_validate(ParserPluginIdentifierQuery)
     def get(self, req_data: ParserPluginIdentifierQuery, tenant_id: str):
         try:
@@ -975,11 +908,7 @@ class PluginFetchInstallTasksApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.doc(params=query_params_from_model(ParserTasks))
     @console_ns.response(200, "Success", console_ns.models[PluginTasksResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL)
     @model_validate(ParserTasks)
     def get(self, req_data: ParserTasks, tenant_id: str):
         try:
@@ -994,11 +923,7 @@ class PluginFetchInstallTasksApi(Resource):
 class PluginFetchInstallTaskApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[PluginTaskResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL)
     def get(self, tenant_id: str, task_id: str):
         try:
             return jsonable_encoder({"task": PluginService.fetch_install_task(tenant_id, task_id)})
@@ -1010,11 +935,7 @@ class PluginFetchInstallTaskApi(Resource):
 class PluginDeleteInstallTaskApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL)
     def post(self, tenant_id: str, task_id: str):
         try:
             return {"success": PluginService.delete_install_task(tenant_id, task_id)}
@@ -1026,11 +947,7 @@ class PluginDeleteInstallTaskApi(Resource):
 class PluginDeleteAllInstallTaskItemsApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL)
     def post(self, tenant_id: str):
         try:
             return {"success": PluginService.delete_all_install_task_items(tenant_id)}
@@ -1042,11 +959,7 @@ class PluginDeleteAllInstallTaskItemsApi(Resource):
 class PluginDeleteInstallTaskItemApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL)
     def post(self, tenant_id: str, task_id: str, identifier: str):
         try:
             return {"success": PluginService.delete_install_task_item(tenant_id, task_id, identifier)}
@@ -1059,12 +972,7 @@ class PluginUpgradeFromMarketplaceApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserMarketplaceUpgrade.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_MODEL_CONFIG)
     @model_validate(ParserMarketplaceUpgrade)
     def post(self, req_data: ParserMarketplaceUpgrade, tenant_id: str):
         try:
@@ -1082,13 +990,8 @@ class PluginUpgradeFromGithubApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserGithubUpgrade.__name__])
     @console_ns.response(200, "Success", console_ns.models[PluginInstallTaskStartResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_MODEL_CONFIG, Workspace()))
-    @plugin_permission_required(install_required=True)
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_MODEL_CONFIG)
     @local_plugin_package_paid_plan_required
-    @with_current_tenant_id
     @model_validate(ParserGithubUpgrade)
     def post(self, req_data: ParserGithubUpgrade, tenant_id: str):
         try:
@@ -1111,12 +1014,7 @@ class PluginUninstallApi(Resource):
     @error_responses(PluginOperationError)
     @console_ns.expect(console_ns.models[ParserUninstall.__name__])
     @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.PLUGIN_DELETE, Workspace()))
-    @plugin_permission_required(install_required=True)
-    @with_current_tenant_id
+    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_DELETE)
     @model_validate(ParserUninstall)
     def post(self, req_data: ParserUninstall, tenant_id: str):
         try:
@@ -1129,56 +1027,6 @@ class PluginUninstallApi(Resource):
             }
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
-
-
-@console_ns.route("/workspaces/current/plugin/permission/change")
-class PluginChangePermissionApi(Resource):
-    @console_ns.expect(console_ns.models[ParserPermissionChange.__name__])
-    @console_ns.response(200, "Success", console_ns.models[SuccessResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @model_validate(ParserPermissionChange)
-    @with_session
-    def post(self, session: Session, req_data: ParserPermissionChange, tenant_id: str, user: Account):
-        if not user.is_admin_or_owner:
-            raise Forbidden()
-
-        set_permission_result = PluginPermissionService.change_permission(
-            tenant_id, req_data.install_permission, req_data.debug_permission, session=session
-        )
-        if not set_permission_result:
-            return jsonable_encoder({"success": False, "message": "Failed to set permission"})
-
-        return jsonable_encoder({"success": True})
-
-
-@console_ns.route("/workspaces/current/plugin/permission/fetch")
-class PluginFetchPermissionApi(Resource):
-    @console_ns.response(200, "Success", console_ns.models[PluginPermissionResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @with_session(write=False)
-    def get(self, session: Session, tenant_id: str):
-        permission = PluginPermissionService.get_permission(tenant_id, session=session)
-        if not permission:
-            return jsonable_encoder(
-                {
-                    "install_permission": TenantPluginInstallPermission.ADMINS,
-                    "debug_permission": TenantPluginDebugPermission.EVERYONE,
-                }
-            )
-
-        return jsonable_encoder(
-            {
-                "install_permission": permission.install_permission,
-                "debug_permission": permission.debug_permission,
-            }
-        )
 
 
 @console_ns.route("/workspaces/current/plugin/parameters/dynamic-options")

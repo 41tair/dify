@@ -20,6 +20,7 @@ from services.api_token_service import ApiTokenCache
 from services.file_service import FileService
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin.plugin_parameter_service import PluginParameterService, PluginParameterSubscriptions
+from services.plugin.plugin_permission_service import PluginPermissionService
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.trigger_subscription_builder_service import TriggerSubscriptionBuilderQuery
 from services.workspace.gateways import (
@@ -58,6 +59,7 @@ class WorkspaceServices:
     invitations: WorkspaceInvitationService
     identity: WorkspaceIdentityGateway
     resource_cleanup: WorkspaceResourceCleanupService
+    plugin_permissions: PluginPermissionService
     plugin_parameters: PluginParameterService
 
 
@@ -139,6 +141,7 @@ def build_workspace_services(
             agent_resources=WorkspaceResourceCleanupRepository(session_factory=database_client),
             external_cleanup=_fence_external_workspace,
         ),
+        plugin_permissions=PluginPermissionService(store=workspaces),
         plugin_parameters=PluginParameterService(
             credentials=credentials,
             subscriptions=trigger_subscriptions,
