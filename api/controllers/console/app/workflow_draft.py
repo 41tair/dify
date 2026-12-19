@@ -193,14 +193,14 @@ class DraftWorkflowApi(Resource):
     @workflow_write_admission(VIEW_LAYOUT)
     def post(self, context: RequestContext, app: AppRequestContext):
         """Sync draft workflow"""
-        content_type = request.headers.get("Content-Type", "")
+        content_type = request.mimetype
 
-        if "application/json" in content_type:
+        if content_type == "application/json":
             payload_data = request.get_json(silent=True)
             if not isinstance(payload_data, dict):
                 raise InvalidArgumentError("Invalid JSON data")
             args_model = SyncDraftWorkflowPayload.model_validate(payload_data)
-        elif "text/plain" in content_type:
+        elif content_type == "text/plain":
             try:
                 args_model = SyncDraftWorkflowPayload.model_validate_json(request.data)
             except ValueError as caught_error:
