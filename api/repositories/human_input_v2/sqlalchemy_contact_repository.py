@@ -30,7 +30,7 @@ from models.human_input_v2 import (
     HumanInputPlatformContactWorkspaceEntry,
 )
 from models.model import UploadFile
-from repositories.account.avatar import validated_account_avatar
+from repositories.account.avatar import eligible_avatar_file_conditions, validated_account_avatar
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from services.human_input_v2.binding_contracts import IMBindingKind
 from services.human_input_v2.contact_contracts import (
@@ -448,6 +448,7 @@ class SQLAlchemyContactRepository:
             sa.select(UploadFile.id).where(
                 UploadFile.id == avatar_file_id,
                 UploadFile.tenant_id == str(tenant_id),
+                *eligible_avatar_file_conditions(allow_legacy=True),
             )
         )
         if owned_avatar_id is None:
@@ -542,14 +543,24 @@ class SQLAlchemyContactRepository:
 
     @staticmethod
     def _external_contacts_query(tenant_id: TenantId):
-        """Select only valid external identities linked to profiles in this workspace."""
+        """Only return avatar IDs safe for signing, including when a stored reference is stale."""
+        avatar = (
+            sa.select(UploadFile.id)
+            .where(
+                UploadFile.id == HumanInputExternalContactProfile.avatar_file_id,
+                UploadFile.tenant_id == HumanInputExternalContactProfile.tenant_id,
+                *eligible_avatar_file_conditions(allow_legacy=True),
+            )
+            .correlate(HumanInputExternalContactProfile)
+            .scalar_subquery()
+        )
         return (
             sa.select(
                 HumanInputContactIdentity.id.label(_CONTACT_ID),
                 sa.literal(ContactType.EXTERNAL.value).label(_CONTACT_TYPE),
                 HumanInputExternalContactProfile.name.label(_NAME),
                 HumanInputExternalContactProfile.email.label(_EMAIL),
-                sa.cast(HumanInputExternalContactProfile.avatar_file_id, sa.String(255)).label(_AVATAR_FILE_ID),
+                sa.cast(avatar, sa.String(255)).label(_AVATAR_FILE_ID),
                 HumanInputContactIdentity.created_at.label(_CREATED_AT),
             )
             .select_from(HumanInputExternalContactProfile)

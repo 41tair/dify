@@ -39,6 +39,7 @@ from fields.base import ResponseModel
 from fields.pagination import PaginationParamsMixin, PaginationResultMixin
 from fields.timestamp import Timestamp
 from libs.helper import EmailStr
+from libs.uuid_utils import UUIDStrOrEmpty
 
 
 class _NoExtraModel(BaseModel):
@@ -96,7 +97,7 @@ ExternalContactEmail = Annotated[
 ]
 
 ExternalContactAvatar = Annotated[
-    str,
+    UUIDStrOrEmpty,
     Field(
         description=(
             "Optional avatar file ID. Upload the avatar image first via "

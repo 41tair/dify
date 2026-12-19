@@ -59,6 +59,17 @@ def test_external_contact_avatar_is_optional() -> None:
     assert request_body.avatar is None
 
 
+@pytest.mark.parametrize("model", [ExternalContactCreateRequest, contracts.ExternalContactUpdateRequest])
+def test_external_avatar_requires_a_file_id_or_explicit_reset(
+    model: type[ExternalContactCreateRequest] | type[contracts.ExternalContactUpdateRequest],
+) -> None:
+    fields = {"name": "Contact", "email": "external@example.com"}
+    assert model.model_validate({**fields, "avatar": ""}).avatar == ""
+    assert model.model_validate({**fields, "avatar": None}).avatar is None
+    with pytest.raises(ValidationError):
+        model.model_validate({**fields, "avatar": "https://example.com/photo.png"})
+
+
 def test_migration_request_documents_the_v1_node_without_internal_preflight_fields() -> None:
     assert contracts.HumanInputV1NodeData.model_json_schema() == HumanInputNodeDataFull.model_json_schema()
 
