@@ -4,17 +4,18 @@ The two stream routes are admitted by the short-lived capability token another r
 by the browser session: they check the token's form and forward it to KnowledgeFS, which decides.
 """
 
-from collections.abc import Generator, Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime
 from http import HTTPStatus
 from typing import Literal
 from urllib.parse import quote, urlencode
 
-from flask import Response, request
+from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from controllers.common.knowledge_fs_stream import knowledge_fs_stream_response
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -66,7 +67,6 @@ from services.knowledge_fs.product_dto import (
 )
 from services.knowledge_fs.retrieval.contracts import (
     AdmittedQuery,
-    EventStream,
     ResearchTaskEventsRequest,
     ResearchTaskLimits,
     ResearchTaskPlanRequest,
@@ -178,22 +178,6 @@ def _stream_credentials() -> StreamCredentials:
     return StreamCredentials(capability_token=token, trace_id=trace_id)
 
 
-def _stream_response(upstream: EventStream) -> Response:
-    headers = dict(upstream.headers)
-    if HTTPStatus.OK <= upstream.status_code < HTTPStatus.MULTIPLE_CHOICES:
-        headers.setdefault("cache-control", "no-cache")
-        headers.setdefault("content-type", "text/event-stream")
-        headers.setdefault("x-accel-buffering", "no")
-
-    def generate() -> Iterator[bytes]:
-        try:
-            yield from upstream.chunks
-        finally:
-            upstream.close()
-
-    return Response(generate(), status=upstream.status_code, headers=headers, direct_passthrough=True)
-
-
 def _mode(mode: str | None) -> KnowledgeFSTraceMode | None:
     return None if mode is None else KnowledgeFSTraceMode(mode)
 
@@ -300,7 +284,7 @@ class KnowledgeFSQueryStreamProxyApi(Resource):
                     else None,
                 ),
             )
-        return _stream_response(upstream)
+        return knowledge_fs_stream_response(upstream)
 
 
 @console_ns.route("/knowledge-fs/spaces/<string:control_space_id>/research-tasks")
@@ -553,4 +537,4 @@ class KnowledgeFSResearchTaskStreamProxyApi(Resource):
                     limit=query.limit,
                 ),
             )
-        return _stream_response(upstream)
+        return knowledge_fs_stream_response(upstream)

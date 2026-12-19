@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from functools import wraps
 from http import HTTPStatus
 from typing import Literal
@@ -12,6 +12,7 @@ from flask_restx import Resource
 from pydantic import BaseModel, JsonValue, ValidationError
 from werkzeug.exceptions import NotFound
 
+from controllers.common.knowledge_fs_stream import knowledge_fs_stream_response
 from controllers.common.schema import (
     query_params_from_model,
     register_response_schema_models,
@@ -132,7 +133,6 @@ from services.knowledge_fs.product_remote import (
     KnowledgeFSProductRemoteError,
     KnowledgeFSProductRequestRejectedError,
     KnowledgeFSProductResourceNotFoundError,
-    KnowledgeFSRemoteSSEResponse,
 )
 from services.knowledge_fs.service_api import KnowledgeFSServiceAPI
 from services.knowledge_fs.service_api_contracts import (
@@ -341,27 +341,6 @@ def _stream_capability() -> tuple[str, str]:
     ):
         raise KnowledgeFSServiceInvalidRequestHTTPError()
     return token, trace_id
-
-
-def _stream_response(upstream: KnowledgeFSRemoteSSEResponse) -> Response:
-    headers = dict(upstream.headers)
-    if HTTPStatus.OK <= upstream.status_code < HTTPStatus.MULTIPLE_CHOICES:
-        headers.setdefault("cache-control", "no-cache")
-        headers.setdefault("content-type", "text/event-stream")
-        headers.setdefault("x-accel-buffering", "no")
-
-    def generate() -> Iterator[bytes]:
-        try:
-            yield from upstream.chunks
-        finally:
-            upstream.close()
-
-    return Response(
-        generate(),
-        status=upstream.status_code,
-        headers=headers,
-        direct_passthrough=True,
-    )
 
 
 def _profile(
@@ -764,7 +743,7 @@ class KnowledgeFSServiceQueryStreamProxyApi(Resource):
                 payload=payload,
             )
         )
-        return _stream_response(upstream)
+        return knowledge_fs_stream_response(upstream)
 
 
 @service_api_ns.route("/knowledge-fs/spaces/<string:control_space_id>/settings")
