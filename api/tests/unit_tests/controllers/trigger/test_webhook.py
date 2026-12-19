@@ -580,11 +580,11 @@ def test_storage_failure_blocks_only_required_uploads(
     _configure(
         harness, webhook, content_type=content_type, body=[{"name": "upload", "type": "file", "required": required}]
     )
-    attempted: list[bytes] = []
+    attempted: list[tuple[str, str, bytes, str]] = []
 
     class UnavailableFiles:
         def create(self, *, tenant_id: str, user_id: str, content: bytes, mimetype: str) -> Never:
-            attempted.append(content)
+            attempted.append((tenant_id, user_id, content, mimetype))
             raise OSError("private storage error")
 
     def reject_debug(**_kwargs: object) -> Never:
@@ -605,8 +605,12 @@ def test_storage_failure_blocks_only_required_uploads(
     content = b"incoming bytes"
     data = {"upload": (BytesIO(content), "sample.txt")} if content_type == "multipart/form-data" else content
     response = Context().run(harness.client.post, webhook.url, data=data, content_type=content_type)
-    assert attempted == [content]
     with harness.session_factory() as session:
+        actor_id = session.scalar(select(EndUser.id).where(EndUser.app_id == webhook.app_id))
+        assert actor_id is not None
+        (upload,) = attempted
+        assert upload[:3] == (harness.tenant_id, actor_id, content)
+        assert upload[3]
         log = session.scalar(select(WorkflowTriggerLog))
         if required:
             assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
