@@ -17,11 +17,10 @@ from dify_agent.agent_stub.protocol import AgentStubFileMapping, format_media_ob
 
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from graphon.file import File, FileTransferMethod
-from runtime_contracts.file_reference import build_file_reference
-from runtime_contracts.file_reference import is_canonical_file_reference
+from runtime_contracts.file_reference import build_file_reference, is_canonical_file_reference
 from services.agent.inner_app import require_agent_app
-from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.app.definition_contracts import AppRuntimeIdentity
+from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 
 if TYPE_CHECKING:
     from services.entities.file_access import ToolFileMetadata

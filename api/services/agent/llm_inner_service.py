@@ -13,8 +13,8 @@ from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from graphon.model_runtime.entities.llm_entities import LLMResultChunk
 from graphon.model_runtime.entities.message_entities import PromptMessage
 from services.agent.inner_app import require_agent_app
-from services.entities.agent_llm_inner import AgentLLMInvokeRequest
 from services.app.definition_contracts import AppRuntimeIdentity
+from services.entities.agent_llm_inner import AgentLLMInvokeRequest
 
 if TYPE_CHECKING:
     from core.model_manager import ModelInstance
