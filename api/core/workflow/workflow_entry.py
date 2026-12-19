@@ -16,7 +16,6 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import create_session
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import (
     DifyGraphInitContext,
     DifyNodeFactory,
@@ -64,6 +63,7 @@ from models.workflow import Workflow
 from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from services.tools.workflow_source import WorkflowToolSource
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 
 if TYPE_CHECKING:

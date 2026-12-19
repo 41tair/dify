@@ -14,10 +14,9 @@ from pydantic import (
     HttpUrl,
     RootModel,
     field_validator,
-    model_validator,
 )
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, Forbidden
+from werkzeug.exceptions import Forbidden
 
 from clients.mcp.auth.auth_flow import auth, handle_callback
 from clients.mcp.entities import AuthResult, OAuthCallbackState
@@ -57,14 +56,14 @@ from core.tools.entities.api_entities import (
     ToolProviderTypeApiLiteral,
 )
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolLabel, WorkflowToolParameterConfiguration
+from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolLabel
 from enums import DeploymentEdition
 from enums.credentials import CredentialType
 from enums.tool import ToolProviderType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
-from libs.helper import alphanumeric, dump_response, uuid_value
+from libs.helper import dump_response
 from libs.login import login_required
 from libs.plugin_oauth_request import serialize_oauth_callback
 from models import Account
@@ -78,8 +77,6 @@ from services.tools.mcp_tools_manage_service import MCPToolManageService, OAuthD
 from services.tools.oauth import ToolOAuthDeniedError
 from services.tools.tool_labels_service import ToolLabelsService
 from services.tools.tools_transform_service import ToolTransformService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
-from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 
 logger = logging.getLogger(__name__)
 
@@ -182,75 +179,6 @@ class ApiToolTestPayload(BaseModel):
     parameters: dict[str, Any]
     schema_type: ApiProviderSchemaType
     schema_: str = Field(alias="schema")
-
-
-class WorkflowToolBasePayload(BaseModel):
-    name: str
-    label: str
-    description: str
-    icon: ToolEmojiIcon
-    parameters: list[WorkflowToolParameterConfiguration] = Field(default_factory=list)
-    privacy_policy: str | None = ""
-    labels: list[str] | None = None
-
-    @field_validator("name")
-    @classmethod
-    def validate_name(cls, value: str) -> str:
-        return alphanumeric(value)
-
-
-class WorkflowToolCreatePayload(WorkflowToolBasePayload):
-    workflow_app_id: str
-
-    @field_validator("workflow_app_id")
-    @classmethod
-    def validate_workflow_app_id(cls, value: str) -> str:
-        return uuid_value(value)
-
-
-class WorkflowToolUpdatePayload(WorkflowToolBasePayload):
-    workflow_tool_id: str
-
-    @field_validator("workflow_tool_id")
-    @classmethod
-    def validate_workflow_tool_id(cls, value: str) -> str:
-        return uuid_value(value)
-
-
-class WorkflowToolDeletePayload(BaseModel):
-    workflow_tool_id: str
-
-    @field_validator("workflow_tool_id")
-    @classmethod
-    def validate_workflow_tool_id(cls, value: str) -> str:
-        return uuid_value(value)
-
-
-class WorkflowToolGetQuery(BaseModel):
-    workflow_tool_id: str | None = None
-    workflow_app_id: str | None = None
-
-    @field_validator("workflow_tool_id", "workflow_app_id")
-    @classmethod
-    def validate_ids(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        return uuid_value(value)
-
-    @model_validator(mode="after")
-    def ensure_one(self) -> "WorkflowToolGetQuery":
-        if not self.workflow_tool_id and not self.workflow_app_id:
-            raise ValueError("workflow_tool_id or workflow_app_id is required")
-        return self
-
-
-class WorkflowToolListQuery(BaseModel):
-    workflow_tool_id: str
-
-    @field_validator("workflow_tool_id")
-    @classmethod
-    def validate_workflow_tool_id(cls, value: str) -> str:
-        return uuid_value(value)
 
 
 class BuiltinProviderDefaultCredentialPayload(BaseModel):
@@ -437,20 +365,6 @@ class ToolLabelListResponse(RootModel[list[ToolLabel]]):
     pass
 
 
-class WorkflowToolDetailResponse(ResponseModel):
-    name: str
-    label: str
-    workflow_tool_id: str
-    workflow_app_id: str
-    icon: ToolEmojiIcon
-    description: str
-    parameters: list[WorkflowToolParameterConfiguration]
-    output_schema: Mapping[str, object] = Field(default_factory=dict)
-    tool: ToolApiEntity
-    synced: bool
-    privacy_policy: str | None = None
-
-
 register_schema_models(
     console_ns,
     ToolProviderListQuery,
@@ -458,8 +372,6 @@ register_schema_models(
     UrlQuery,
     ProviderQuery,
     BuiltinCredentialListQuery,
-    WorkflowToolGetQuery,
-    WorkflowToolListQuery,
     MCPCallbackQuery,
     ToolEmojiIcon,
     BuiltinToolCredentialDeletePayload,
@@ -470,9 +382,6 @@ register_schema_models(
     ApiToolProviderDeletePayload,
     ApiToolSchemaPayload,
     ApiToolTestPayload,
-    WorkflowToolCreatePayload,
-    WorkflowToolUpdatePayload,
-    WorkflowToolDeletePayload,
     BuiltinProviderDefaultCredentialPayload,
     ToolOAuthCustomClientPayload,
     MCPProviderCreatePayload,
@@ -498,7 +407,6 @@ register_response_schema_models(
     PluginOAuthAuthorizationUrlResponse,
     ToolLabelListResponse,
     MCPAuthResponse,
-    WorkflowToolDetailResponse,
 )
 
 
@@ -906,150 +814,6 @@ class ToolApiProviderPreviousTestApi(Resource):
         )
 
 
-@console_ns.route("/workspaces/current/tool-provider/workflow/create")
-class ToolWorkflowProviderCreateApi(Resource):
-    @console_ns.expect(console_ns.models[WorkflowToolCreatePayload.__name__])
-    @console_ns.response(200, "Workflow tool created successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @model_validate(WorkflowToolCreatePayload)
-    def post(self, req_data: WorkflowToolCreatePayload, tenant_id: str, user: Account):
-        try:
-            result = WorkflowToolManageService.create_workflow_tool(
-                user_id=user.id,
-                tenant_id=tenant_id,
-                workflow_app_id=req_data.workflow_app_id,
-                name=req_data.name,
-                label=req_data.label,
-                icon=req_data.icon.model_dump(mode="json"),
-                description=req_data.description,
-                parameters=req_data.parameters,
-                privacy_policy=req_data.privacy_policy or "",
-                labels=req_data.labels or [],
-            )
-        except WorkflowToolEndUserAuthError as exc:
-            raise BadRequest(str(exc)) from exc
-        return dump_response(
-            SimpleResultResponse,
-            result,
-        )
-
-
-@console_ns.route("/workspaces/current/tool-provider/workflow/update")
-class ToolWorkflowProviderUpdateApi(Resource):
-    @console_ns.expect(console_ns.models[WorkflowToolUpdatePayload.__name__])
-    @console_ns.response(200, "Workflow tool updated successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @model_validate(WorkflowToolUpdatePayload)
-    def post(self, req_data: WorkflowToolUpdatePayload, tenant_id: str, user: Account):
-        try:
-            result = WorkflowToolManageService.update_workflow_tool(
-                user.id,
-                tenant_id,
-                req_data.workflow_tool_id,
-                req_data.name,
-                req_data.label,
-                req_data.icon.model_dump(mode="json"),
-                req_data.description,
-                req_data.parameters,
-                req_data.privacy_policy or "",
-                req_data.labels or [],
-            )
-        except WorkflowToolEndUserAuthError as exc:
-            raise BadRequest(str(exc)) from exc
-        return dump_response(SimpleResultResponse, result)
-
-
-@console_ns.route("/workspaces/current/tool-provider/workflow/delete")
-class ToolWorkflowProviderDeleteApi(Resource):
-    @console_ns.expect(console_ns.models[WorkflowToolDeletePayload.__name__])
-    @console_ns.response(200, "Workflow tool deleted successfully", console_ns.models[SimpleResultResponse.__name__])
-    @setup_required
-    @login_required
-    @is_admin_or_owner_required
-    @rbac_permission_required(RBACCheck(RBACPermission.TOOL_MANAGE, Workspace()))
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @model_validate(WorkflowToolDeletePayload)
-    def post(self, req_data: WorkflowToolDeletePayload, tenant_id: str, user: Account):
-        return dump_response(
-            SimpleResultResponse,
-            WorkflowToolManageService.delete_workflow_tool(
-                user.id,
-                tenant_id,
-                req_data.workflow_tool_id,
-            ),
-        )
-
-
-@console_ns.route("/workspaces/current/tool-provider/workflow/get")
-class ToolWorkflowProviderGetApi(Resource):
-    @console_ns.doc(params=query_params_from_model(WorkflowToolGetQuery))
-    @console_ns.response(
-        200, "Workflow tool retrieved successfully", console_ns.models[WorkflowToolDetailResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
-        query = query_params_from_request(WorkflowToolGetQuery)
-
-        if query.workflow_tool_id:
-            tool = WorkflowToolManageService.get_workflow_tool_by_tool_id(
-                user.id,
-                tenant_id,
-                query.workflow_tool_id,
-            )
-        elif query.workflow_app_id:
-            tool = WorkflowToolManageService.get_workflow_tool_by_app_id(
-                user.id,
-                tenant_id,
-                query.workflow_app_id,
-            )
-        else:
-            raise ValueError("incorrect workflow_tool_id or workflow_app_id")
-
-        return dump_response(WorkflowToolDetailResponse, tool)
-
-
-@console_ns.route("/workspaces/current/tool-provider/workflow/tools")
-class ToolWorkflowProviderListToolApi(Resource):
-    @console_ns.doc(params=query_params_from_model(WorkflowToolListQuery))
-    @console_ns.response(
-        200, "Workflow provider tools retrieved successfully", console_ns.models[ToolApiListResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
-        query = query_params_from_request(WorkflowToolListQuery)
-
-        return dump_response(
-            ToolApiListResponse,
-            WorkflowToolManageService.list_single_workflow_tools(
-                user.id,
-                tenant_id,
-                query.workflow_tool_id,
-            ),
-        )
-
-
 @console_ns.route("/workspaces/current/tools/builtin")
 class ToolBuiltinListApi(Resource):
     @console_ns.response(
@@ -1084,28 +848,6 @@ class ToolApiListApi(Resource):
             [
                 provider.to_dict()
                 for provider in _api_tools().list_api_tools(
-                    tenant_id,
-                )
-            ],
-        )
-
-
-@console_ns.route("/workspaces/current/tools/workflow")
-class ToolWorkflowListApi(Resource):
-    @console_ns.response(
-        200, "Workflow tools retrieved successfully", console_ns.models[ToolProviderListResponse.__name__]
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    def get(self, tenant_id: str, user: Account):
-        return _dump_tool_provider_payload_list(
-            [
-                provider.to_dict()
-                for provider in WorkflowToolManageService.list_tenant_workflow_tools(
-                    user.id,
                     tenant_id,
                 )
             ],

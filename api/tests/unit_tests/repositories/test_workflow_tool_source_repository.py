@@ -4,12 +4,12 @@ from functools import partial
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
+from services.tools.workflow_source import WorkflowToolSource
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 

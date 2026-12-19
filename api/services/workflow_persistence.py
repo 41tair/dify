@@ -13,7 +13,6 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import WorkflowRunCompleted
 
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
 from core.workflow.system_variables import SystemVariableKey
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
@@ -53,6 +52,7 @@ from graphon.enums import (
 from graphon.node_events import NodeRunResult
 from libs.datetime_utils import naive_utc_now, to_utc_timestamp
 from repositories.entities.workflow_execution import WorkflowExecution
+from services.tools.workflow_source import WorkflowToolSource
 from services.workflow.inspector_events import (
     publish_node_changed as _inspector_publish_node_changed,
 )

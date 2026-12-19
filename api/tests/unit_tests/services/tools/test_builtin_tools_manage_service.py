@@ -110,7 +110,7 @@ class TestListBuiltinToolProviderTools:
         monkeypatch.setattr(service_module.ToolManager, "get_builtin_provider", MagicMock(return_value=controller))
         convert = MagicMock(return_value=MagicMock())
         monkeypatch.setattr(service_module.ToolTransformService, "convert_tool_entity_to_api_entity", convert)
-        monkeypatch.setattr(service_module.ToolLabelManager, "get_tool_labels", MagicMock(return_value=[]))
+        controller.tool_labels = list[str]()
 
         result = BuiltinToolManageService.list_builtin_tool_provider_tools("tenant-1", "google")
 

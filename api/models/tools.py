@@ -13,9 +13,10 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
+from core.tools.entities.tool_entities import ApiProviderSchemaType
 from enums.tool import ToolProviderType
 from services.tools.api_bundle import ApiToolBundle
+from services.tools.workflow_contracts import WorkflowToolParameterConfiguration, parse_workflow_parameters
 
 from .base import TypeBase
 from .enums import PermissionEnum
@@ -273,10 +274,7 @@ class WorkflowToolProvider(TypeBase):
 
     @property
     def parameter_configurations(self) -> list[WorkflowToolParameterConfiguration]:
-        return [
-            WorkflowToolParameterConfiguration.model_validate(config)
-            for config in json.loads(self.parameter_configuration)
-        ]
+        return parse_workflow_parameters(self.parameter_configuration)
 
     def app(self, session: Session) -> App | None:
         return session.scalar(select(App).where(App.id == self.app_id))

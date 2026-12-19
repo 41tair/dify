@@ -2,10 +2,10 @@ from unittest.mock import create_autospec
 
 import pytest
 
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from enums import WorkflowKind
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
+from services.tools.workflow_source import WorkflowToolSource
 from services.workflow_tool_source_service import WorkflowToolSourceService
 
 

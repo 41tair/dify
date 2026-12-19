@@ -11,7 +11,6 @@ from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, get_default_root_node_id
 from core.workflow.node_runtime import build_knowledge_index_files, resolve_dify_run_context
 from core.workflow.nodes.human_input.boundary import human_input_container_selector
@@ -54,6 +53,7 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from runtime_contracts.generation import InvokeFrom
+from services.tools.workflow_source import WorkflowToolSource
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 

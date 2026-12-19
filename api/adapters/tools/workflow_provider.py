@@ -3,11 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import override
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
+from adapters.tools.workflow_tool import WorkflowTool
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
-from core.db.session_factory import session_factory
 from core.plugin.entities.parameters import PluginParameterOption
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -20,15 +17,11 @@ from core.tools.entities.tool_entities import (
     ToolProviderEntity,
     ToolProviderIdentity,
 )
-from core.tools.utils.workflow_configuration_sync import WorkflowToolConfigurationUtils
-from core.tools.workflow_as_tool.tool import WorkflowTool
+from enums.app import AppMode
 from enums.tool import ToolProviderType
-from extensions.ext_database import db
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
-from models.account import Account
-from models.model import App, AppMode
-from models.tools import WorkflowToolProvider
-from models.workflow import Workflow
+from services.tools.workflow_configuration import WorkflowToolConfigurationUtils
+from services.tools.workflow_contracts import WorkflowDefinition, WorkflowProviderRecord
 
 VARIABLE_TO_PARAMETER_TYPE_MAPPING = {
     VariableEntityType.TEXT_INPUT: ToolParameter.ToolParameterType.STRING,
@@ -52,32 +45,27 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
         self.tools = None
 
     @classmethod
-    def from_db(cls, db_provider: WorkflowToolProvider) -> WorkflowToolProviderController:
-        with session_factory.create_session() as session, session.begin():
-            app = session.get(App, db_provider.app_id)
-            if not app:
-                raise ValueError("app not found")
-
-            user = session.get(Account, db_provider.user_id) if db_provider.user_id else None
-            controller = WorkflowToolProviderController(
-                entity=ToolProviderEntity(
-                    identity=ToolProviderIdentity(
-                        author=user.name if user else "",
-                        name=db_provider.label,
-                        label=I18nObject(en_US=db_provider.label, zh_Hans=db_provider.label),
-                        description=I18nObject(en_US=db_provider.description, zh_Hans=db_provider.description),
-                        icon=db_provider.icon,
-                    ),
-                    credentials_schema=[],
-                    plugin_id=None,
+    def from_record(cls, provider: WorkflowProviderRecord) -> WorkflowToolProviderController:
+        """Construct the provider from its pinned version without opening a database session."""
+        if not provider.app_exists:
+            raise ValueError("app not found")
+        if provider.pinned is None:
+            raise ValueError("workflow not found")
+        controller = cls(
+            entity=ToolProviderEntity(
+                identity=ToolProviderIdentity(
+                    author=provider.author,
+                    name=provider.label,
+                    label=I18nObject(en_US=provider.label, zh_Hans=provider.label),
+                    description=I18nObject(en_US=provider.description, zh_Hans=provider.description),
+                    icon=provider.icon,
                 ),
-                provider_id=db_provider.id,
-            )
-
-            controller.tools = [
-                controller._get_db_provider_tool(db_provider, session=session, user=user),
-            ]
-
+                credentials_schema=[],
+                plugin_id=None,
+            ),
+            provider_id=provider.id,
+        )
+        controller.tools = [cls.build_tool(provider, provider.pinned, author=provider.author)]
         return controller
 
     @property
@@ -85,31 +73,8 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
     def provider_type(self) -> ToolProviderType:
         return ToolProviderType.WORKFLOW
 
-    def _get_db_provider_tool(
-        self,
-        db_provider: WorkflowToolProvider,
-        *,
-        session: Session,
-        user: Account | None = None,
-    ) -> WorkflowTool:
-        """
-        get db provider tool
-        :param db_provider: the db provider
-        :return: the tool
-        """
-        workflow: Workflow | None = session.scalar(
-            select(Workflow)
-            .where(Workflow.app_id == db_provider.app_id, Workflow.version == db_provider.version)
-            .limit(1)
-        )
-
-        if not workflow:
-            raise ValueError("workflow not found")
-
-        return self.build_tool(db_provider, workflow, author=user.name if user else "")
-
     @staticmethod
-    def build_tool(db_provider: WorkflowToolProvider, workflow: Workflow, *, author: str) -> WorkflowTool:
+    def build_tool(db_provider: WorkflowProviderRecord, workflow: WorkflowDefinition, *, author: str) -> WorkflowTool:
         """Build a tool from an already-loaded provider and its pinned definition."""
         # fetch start node
         graph: Mapping = workflow.graph_dict
@@ -211,36 +176,8 @@ class WorkflowToolProviderController(ToolProviderController[ToolProviderEntity, 
         )
 
     def get_tools(self, tenant_id: str) -> list[WorkflowTool]:
-        """
-        fetch tools from database
-
-        :param tenant_id: the tenant id
-        :return: the tools
-        """
-        if self.tools is not None:
-            return self.tools
-
-        with Session(db.engine, expire_on_commit=False) as session, session.begin():
-            db_provider: WorkflowToolProvider | None = session.scalar(
-                select(WorkflowToolProvider)
-                .where(
-                    WorkflowToolProvider.tenant_id == tenant_id,
-                    WorkflowToolProvider.id == self.provider_id,
-                )
-                .limit(1)
-            )
-
-            if not db_provider:
-                return []
-
-            app = session.get(App, db_provider.app_id)
-            if not app:
-                raise ValueError("app not found")
-
-            user = session.get(Account, db_provider.user_id) if db_provider.user_id else None
-            self.tools = [self._get_db_provider_tool(db_provider, session=session, user=user)]
-
-        return self.tools
+        """Return this tenant's already materialized tool without a lazy fallback."""
+        return [tool for tool in self.tools or [] if tool.runtime.tenant_id == tenant_id]
 
     @override
     def get_tool(self, tool_name: str) -> WorkflowTool | None:

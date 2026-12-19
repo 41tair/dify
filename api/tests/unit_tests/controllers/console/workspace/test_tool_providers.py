@@ -54,14 +54,6 @@ from controllers.console.workspace.tool_providers import (
     ToolOAuthCustomClientPayload,
     ToolPluginOAuthApi,
     ToolProviderListApi,
-    ToolWorkflowListApi,
-    ToolWorkflowProviderCreateApi,
-    ToolWorkflowProviderDeleteApi,
-    ToolWorkflowProviderGetApi,
-    ToolWorkflowProviderUpdateApi,
-    WorkflowToolCreatePayload,
-    WorkflowToolDeletePayload,
-    WorkflowToolUpdatePayload,
     is_valid_url,
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
@@ -617,87 +609,6 @@ class TestToolProviderApisCases:
             ):
                 assert method(api, "t", "u")["schema"] == "{}"
 
-    class TestWorkflowApis:
-        def test_create(self, app: Flask) -> None:
-            api = ToolWorkflowProviderCreateApi()
-            method = unwrap(api.post)
-
-            payload = {
-                "workflow_app_id": "123e4567-e89b-12d3-a456-426614174000",
-                "name": "n",
-                "label": "l",
-                "description": "d",
-                "icon": emoji_icon(),
-                "parameters": empty_list(),
-            }
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch(
-                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.create_workflow_tool",
-                    return_value={"result": "success"},
-                ) as create_workflow_tool,
-            ):
-                assert method(api, WorkflowToolCreatePayload(**payload), "t", make_account()) == {"result": "success"}
-
-            create_workflow_tool.assert_called_once()
-            assert create_workflow_tool.call_args.kwargs["icon"] == emoji_icon()
-
-        def test_update_invalid(self, app: Flask) -> None:
-            api = ToolWorkflowProviderUpdateApi()
-            method = unwrap(api.post)
-
-            payload = {
-                "workflow_tool_id": "123e4567-e89b-12d3-a456-426614174000",
-                "name": "Tool",
-                "label": "Tool Label",
-                "description": "A tool",
-                "icon": emoji_icon(),
-            }
-
-            with (
-                app.test_request_context("/", json=payload),
-                patch(
-                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.update_workflow_tool",
-                    return_value={"result": "success"},
-                ) as update_workflow_tool,
-            ):
-                result = method(api, WorkflowToolUpdatePayload(**payload), "t", make_account())
-                assert result == {"result": "success"}
-
-            update_workflow_tool.assert_called_once()
-            assert update_workflow_tool.call_args.args[5] == emoji_icon()
-
-        def test_delete(self, app: Flask) -> None:
-            api = ToolWorkflowProviderDeleteApi()
-            method = unwrap(api.post)
-
-            with (
-                app.test_request_context("/", json={"workflow_tool_id": "123e4567-e89b-12d3-a456-426614174000"}),
-                patch(
-                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.delete_workflow_tool",
-                    return_value={"result": "success"},
-                ),
-            ):
-                req = WorkflowToolDeletePayload(workflow_tool_id="123e4567-e89b-12d3-a456-426614174000")
-                assert method(api, req, "t", make_account())["result"] == "success"
-
-        def test_get_error(self, app: Flask) -> None:
-            api = ToolWorkflowProviderGetApi()
-            method = unwrap(api.get)
-
-            with (
-                app.test_request_context("/"),
-            ):
-                with pytest.raises(
-                    ValueError,
-                    match=(
-                        "1 validation error for WorkflowToolGetQuery\\\n  Value error, "
-                        "workflow_tool_id or workflow_app_id is required"
-                    ),
-                ):
-                    method(api, "t", make_account())
-
     class TestLists:
         def test_builtin_list(self, app: Flask) -> None:
             api = ToolBuiltinListApi()
@@ -724,19 +635,6 @@ class TestToolProviderApisCases:
                 ),
             ):
                 assert method(api, "t")[0]["id"] == "api-1"
-
-        def test_workflow_list(self, app: Flask) -> None:
-            api = ToolWorkflowListApi()
-            method = unwrap(api.get)
-
-            with (
-                app.test_request_context("/"),
-                patch(
-                    "controllers.console.workspace.tool_providers.WorkflowToolManageService.list_tenant_workflow_tools",
-                    return_value=[provider_entity(provider_id="workflow-1", provider_type="workflow")],
-                ),
-            ):
-                assert method(api, "t", make_account())[0]["id"] == "workflow-1"
 
     class TestLabels:
         def test_labels(self, app: Flask) -> None:
@@ -1037,26 +935,6 @@ def _api_provider_detail_response(controller_module: ModuleType) -> tuple[dict, 
     }
     detail = controller_module.ApiProviderDetailResponse.model_validate(expected)
     return detail.model_dump(mode="json", by_alias=True), expected
-
-
-def _workflow_detail_response(controller_module: ModuleType) -> tuple[dict, dict]:
-    tool_payload, tool_expected = _tool_response(controller_module, "workflow-tool")
-    expected = {
-        "name": "workflow-tool",
-        "label": "Workflow Tool",
-        "workflow_tool_id": "00000000-0000-0000-0000-000000000001",
-        "workflow_app_id": "00000000-0000-0000-0000-000000000002",
-        "icon": {"background": "#252525", "content": "tool"},
-        "description": "description",
-        "parameters": [],
-        "output_schema": {},
-        "tool": tool_expected,
-        "synced": True,
-        "privacy_policy": "",
-    }
-    service_payload = {**expected, "tool": tool_payload}
-    detail = controller_module.WorkflowToolDetailResponse.model_validate(service_payload)
-    return detail.model_dump(mode="json"), expected
 
 
 def _tool_label_response(controller_module: ModuleType, name: str = "search") -> tuple[dict, dict]:
@@ -1514,59 +1392,6 @@ class TestToolProvidersCases:
         service_mock.assert_called_once()
 
     @staticmethod
-    def test_workflow_provider_get_by_tool(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-        user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-wf")
-        service_payload, expected_response = _workflow_detail_response(controller_module)
-        tool_service = MagicMock(return_value=service_payload)
-        monkeypatch.setattr(
-            controller_module.WorkflowToolManageService,
-            "get_workflow_tool_by_tool_id",
-            tool_service,
-        )
-
-        tool_id = "00000000-0000-0000-0000-000000000001"
-        with app.test_request_context(f"/workflow?workflow_tool_id={tool_id}"):
-            resp = controller_module.ToolWorkflowProviderGetApi().get()
-
-        assert resp == expected_response
-        tool_service.assert_called_once_with(user.id, "tenant-wf", tool_id)
-
-    @staticmethod
-    def test_workflow_provider_get_by_app(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-        user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-wf2")
-        service_payload, expected_response = _workflow_detail_response(controller_module)
-        service_mock = MagicMock(return_value=service_payload)
-        monkeypatch.setattr(
-            controller_module.WorkflowToolManageService,
-            "get_workflow_tool_by_app_id",
-            service_mock,
-        )
-
-        app_id = "00000000-0000-0000-0000-000000000002"
-        with app.test_request_context(f"/workflow?workflow_app_id={app_id}"):
-            resp = controller_module.ToolWorkflowProviderGetApi().get()
-
-        assert resp == expected_response
-        service_mock.assert_called_once_with(user.id, "tenant-wf2", app_id)
-
-    @staticmethod
-    def test_workflow_provider_list_tools(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-        user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-wf3")
-        service_payload, expected_response = _tool_response(controller_module, "workflow-tool")
-        service_mock = MagicMock(return_value=[service_payload])
-        monkeypatch.setattr(controller_module.WorkflowToolManageService, "list_single_workflow_tools", service_mock)
-
-        tool_id = "00000000-0000-0000-0000-000000000003"
-        with app.test_request_context(f"/workflow/tools?workflow_tool_id={tool_id}"):
-            resp = controller_module.ToolWorkflowProviderListToolApi().get()
-
-        assert resp == [expected_response]
-        service_mock.assert_called_once_with(user.id, "tenant-wf3", tool_id)
-
-    @staticmethod
     def test_builtin_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
         user = _mock_account()
         _set_current_account(monkeypatch, controller_module, user, "tenant-bt")
@@ -1597,23 +1422,6 @@ class TestToolProvidersCases:
 
         with app.test_request_context("/tools/api"):
             resp = controller_module.ToolApiListApi().get()
-
-        assert resp == [expected_response]
-
-    @staticmethod
-    def test_workflow_tools_list(app: Flask, controller_module, monkeypatch: pytest.MonkeyPatch):
-        user = _mock_account()
-        _set_current_account(monkeypatch, controller_module, user, "tenant-wf4")
-
-        provider, expected_response = _provider_entity_response(controller_module, "wf", "workflow")
-        monkeypatch.setattr(
-            controller_module.WorkflowToolManageService,
-            "list_tenant_workflow_tools",
-            MagicMock(return_value=[provider]),
-        )
-
-        with app.test_request_context("/tools/workflow"):
-            resp = controller_module.ToolWorkflowListApi().get()
 
         assert resp == [expected_response]
 

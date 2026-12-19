@@ -21,9 +21,15 @@ from controllers.openapi._models import (
     WorkflowToolResponse,
     WorkflowToolSetPayload,
 )
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
+from services.tools.workflow_contracts import (
+    ExistingWorkflowTool,
+    NewWorkflowTool,
+    WorkflowToolMissingError,
+    WorkflowToolSettings,
+)
 
 _COLLECTION: Final = "/workspaces/<string:workspace_id>/workflow-tools"
 _ITEM: Final = f"{_COLLECTION}/<string:workflow_tool_id>"
@@ -33,39 +39,32 @@ _MANAGE: Final = workspace_write_guards(RBACPermission.TOOL_MANAGE, roles=ADMIN_
 
 @contextmanager
 def _workflow_tool_errors() -> Generator[None]:
-    """Every service `ValueError` answers 400; a missing tool is caught earlier
-    by `_require_tool` and answers 404."""
+    """Map a missing provider to 404 and validation failures to 400."""
     try:
         yield
+    except WorkflowToolMissingError as error:
+        raise ProviderNotFound("Tool not found") from error
     except ValueError as error:
         raise BadRequest(str(error)) from error
 
 
-def _require_tool(ctx: Context, workflow_tool_id: str) -> None:
-    """Raise ProviderNotFound when `workflow_tool_id` names no workflow tool of the workspace."""
-    tools = WorkflowToolManageService.list_tenant_workflow_tools(ctx.account.id, ctx.workspace.id)
-    if all(tool.id != workflow_tool_id for tool in tools):
-        raise ProviderNotFound("Tool not found")
-
-
-def _describe(ctx: Context, workflow_tool_id: str) -> WorkflowToolResponse:
-    _require_tool(ctx, workflow_tool_id)
-    with _workflow_tool_errors():
-        tool = WorkflowToolManageService.get_workflow_tool_by_tool_id(
-            ctx.account.id, ctx.workspace.id, workflow_tool_id
-        )
-    return WorkflowToolResponse.model_validate(tool)
-
-
-def _describe_by_app(ctx: Context, workflow_app_id: str) -> WorkflowToolResponse:
-    with _workflow_tool_errors():
-        tool = WorkflowToolManageService.get_workflow_tool_by_app_id(ctx.account.id, ctx.workspace.id, workflow_app_id)
-    return WorkflowToolResponse.model_validate(tool)
+def _settings(body: WorkflowToolCreatePayload | WorkflowToolSetPayload) -> WorkflowToolSettings:
+    """Translate a validated full replacement, clearing omitted labels and privacy policy."""
+    return WorkflowToolSettings(
+        body.name,
+        body.label,
+        body.icon.model_dump(mode="json"),
+        body.description,
+        body.parameters,
+        body.privacy_policy or "",
+        body.labels or [],
+    )
 
 
 @openapi_ns.route(_COLLECTION)
 class WorkflowToolsApi(Resource):
     @endpoint(
+        context="workspace",
         op="create.workflow_tool",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -87,7 +86,7 @@ class WorkflowToolsApi(Resource):
         body=WorkflowToolCreatePayload,
         returns=(HTTPStatus.CREATED, WorkflowToolResponse, "Workflow tool created"),
     )
-    def post(self, ctx: Context, workspace_id: str, *, body: WorkflowToolCreatePayload):
+    def post(self, ctx: RequestContext, workspace_id: str, *, body: WorkflowToolCreatePayload):
         """Publish a workflow app as a tool.
 
         `workflow_app_id` names a workflow app whose published workflow backs
@@ -95,24 +94,16 @@ class WorkflowToolsApi(Resource):
         or an app without a published workflow.
         """
         with _workflow_tool_errors():
-            WorkflowToolManageService.create_workflow_tool(
-                user_id=ctx.account.id,
-                tenant_id=ctx.workspace.id,
-                workflow_app_id=body.workflow_app_id,
-                name=body.name,
-                label=body.label,
-                icon=body.icon.model_dump(mode="json"),
-                description=body.description,
-                parameters=body.parameters,
-                privacy_policy=body.privacy_policy or "",
-                labels=body.labels or [],
+            tool = application_services().workflow_tools.publish(
+                ctx.active_workspace_id, NewWorkflowTool(body.workflow_app_id, ctx.account_id), _settings(body)
             )
-        return _describe_by_app(ctx, body.workflow_app_id), HTTPStatus.CREATED
+        return WorkflowToolResponse.model_validate(tool), HTTPStatus.CREATED
 
 
 @openapi_ns.route(_ITEM)
 class WorkflowToolApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.workflow_tool",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -121,16 +112,21 @@ class WorkflowToolApi(Resource):
         requirements=WORKSPACE_READ_GUARDS,
         returns=(HTTPStatus.OK, WorkflowToolResponse, "Workflow tool"),
     )
-    def get(self, ctx: Context, workspace_id: str, workflow_tool_id: str):
+    def get(self, ctx: RequestContext, workspace_id: str, workflow_tool_id: str):
         """Read one workflow tool.
 
         `synced` is false once the app's published workflow moved past the
         version this tool captured. Answers 404 when `workflow_tool_id` names
         no tool.
         """
-        return _describe(ctx, workflow_tool_id)
+        with _workflow_tool_errors():
+            tool = application_services().workflow_tools.describe(
+                ctx.active_workspace_id, tool_id=workflow_tool_id, require_available=True
+            )
+        return WorkflowToolResponse.model_validate(tool)
 
     @endpoint(
+        context="workspace",
         op="set.workflow_tool",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -152,7 +148,7 @@ class WorkflowToolApi(Resource):
         body=WorkflowToolSetPayload,
         returns=(HTTPStatus.OK, WorkflowToolResponse, "Workflow tool replaced"),
     )
-    def put(self, ctx: Context, workspace_id: str, workflow_tool_id: str, *, body: WorkflowToolSetPayload):
+    def put(self, ctx: RequestContext, workspace_id: str, workflow_tool_id: str, *, body: WorkflowToolSetPayload):
         """Replace a workflow tool.
 
         Full replace: name, label, icon, description, parameters, privacy
@@ -161,23 +157,14 @@ class WorkflowToolApi(Resource):
         and 400 for a duplicate name or an app whose published workflow is
         gone.
         """
-        _require_tool(ctx, workflow_tool_id)
         with _workflow_tool_errors():
-            WorkflowToolManageService.update_workflow_tool(
-                ctx.account.id,
-                ctx.workspace.id,
-                workflow_tool_id,
-                body.name,
-                body.label,
-                body.icon.model_dump(mode="json"),
-                body.description,
-                body.parameters,
-                body.privacy_policy or "",
-                body.labels or [],
+            tool = application_services().workflow_tools.publish(
+                ctx.active_workspace_id, ExistingWorkflowTool(workflow_tool_id), _settings(body)
             )
-        return _describe(ctx, workflow_tool_id)
+        return WorkflowToolResponse.model_validate(tool)
 
     @endpoint(
+        context="workspace",
         op="delete.workflow_tool",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -187,13 +174,14 @@ class WorkflowToolApi(Resource):
         requirements=_MANAGE,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Workflow tool deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, workflow_tool_id: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, workflow_tool_id: str):
         """Unpublish a workflow tool.
 
         Apps that used the tool lose it; the workflow app itself is
         untouched. Answers 404 when `workflow_tool_id` names no tool.
         """
-        _require_tool(ctx, workflow_tool_id)
         with _workflow_tool_errors():
-            WorkflowToolManageService.delete_workflow_tool(ctx.account.id, ctx.workspace.id, workflow_tool_id)
+            application_services().workflow_tools.delete(
+                ctx.active_workspace_id, workflow_tool_id, require_available=True
+            )
         return SimpleResultResponse(result="success")

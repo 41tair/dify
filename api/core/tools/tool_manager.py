@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
 
 import sqlalchemy as sa
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
 import contexts
@@ -14,6 +14,8 @@ from adapters.tools.api_provider import ApiToolProviderController
 from adapters.tools.api_tool import ApiTool
 from adapters.tools.parameters import ToolParameterConfigurationManager
 from adapters.tools.runtime_parameters import convert_tool_parameters
+from adapters.tools.workflow_runtime import load_workflow_tool, workflow_tool_icon
+from adapters.tools.workflow_tool import WorkflowTool
 from configs import dify_config
 from core.db.session_factory import session_factory
 from core.helper.module_import_helper import load_single_subclass_from_source
@@ -22,7 +24,6 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.plugin.impl.tool import PluginToolManager
 from core.tools.__base.tool import Tool
-from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
@@ -40,16 +41,13 @@ from core.tools.mcp_tool.provider import MCPToolProviderController
 from core.tools.mcp_tool.tool import MCPTool
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
-from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.uuid_utils import is_valid_uuid
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.tool import ToolProviderType
 from extensions.ext_database import db
 from graphon.runtime import VariablePool
 from models.provider_ids import ToolProviderID
-from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
+from models.tools import ApiToolProvider, BuiltinToolProvider
 from runtime_contracts.generation import InvokeFrom
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
@@ -276,21 +274,8 @@ class ToolManager:
                     )
                 )
             case ToolProviderType.WORKFLOW:
-                workflow_provider_stmt = select(WorkflowToolProvider).where(
-                    WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id
-                )
-                with Session(db.engine, expire_on_commit=False) as session, session.begin():
-                    workflow_provider = session.scalar(workflow_provider_stmt)
-
-                if workflow_provider is None:
-                    raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-
-                controller = ToolTransformService.workflow_provider_to_controller(db_provider=workflow_provider)
-                controller_tools: list[WorkflowTool] = controller.get_tools(tenant_id=workflow_provider.tenant_id)
-                if controller_tools is None or len(controller_tools) == 0:
-                    raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-
-                workflow_tool = controller.get_tools(tenant_id=workflow_provider.tenant_id)[0].fork_tool_runtime(
+                definition = load_workflow_tool(sessionmaker(db.engine), tenant_id, provider_id)
+                workflow_tool = definition.fork_tool_runtime(
                     runtime=ToolRuntime(
                         tenant_id=tenant_id,
                         user_id=user_id,
@@ -557,7 +542,12 @@ class ToolManager:
 
     @classmethod
     def list_providers_from_api(
-        cls, tenant_id: str, typ: ToolProviderTypeApiLiteral, *, api_providers: list[ToolProviderApiEntity]
+        cls,
+        tenant_id: str,
+        typ: ToolProviderTypeApiLiteral,
+        *,
+        api_providers: list[ToolProviderApiEntity],
+        workflow_providers: list[ToolProviderApiEntity],
     ) -> list[ToolProviderApiEntity]:
         result_providers: dict[str, ToolProviderApiEntity] = {}
 
@@ -602,37 +592,8 @@ class ToolManager:
             for provider_record in api_providers:
                 result_providers[f"api_provider.{provider_record.name}"] = provider_record
 
-            if "workflow" in filters:
-                # get workflow providers
-                workflow_providers = session.scalars(
-                    select(WorkflowToolProvider).where(WorkflowToolProvider.tenant_id == tenant_id)
-                ).all()
-
-                workflow_provider_controllers: list[WorkflowToolProviderController] = []
-                for workflow_provider in workflow_providers:
-                    try:
-                        workflow_controller: WorkflowToolProviderController = (
-                            ToolTransformService.workflow_provider_to_controller(db_provider=workflow_provider)
-                        )
-                        workflow_provider_controllers.append(workflow_controller)
-                    except Exception:
-                        # app has been deleted
-                        logger.exception("Failed to transform workflow provider %s to controller", workflow_provider.id)
-                        continue
-                # Batch get labels for workflow providers
-                if workflow_provider_controllers:
-                    workflow_controllers: list[ToolProviderController] = [
-                        cast(ToolProviderController, controller) for controller in workflow_provider_controllers
-                    ]
-                    labels = ToolLabelManager.get_tools_labels(workflow_controllers)
-
-                    for workflow_provider_controller in workflow_provider_controllers:
-                        provider_labels = labels.get(workflow_provider_controller.provider_id, [])
-                        user_provider = ToolTransformService.workflow_provider_to_user_provider(
-                            provider_controller=workflow_provider_controller,
-                            labels=provider_labels,
-                        )
-                        result_providers[f"workflow_provider.{user_provider.name}"] = user_provider
+            for workflow_provider in workflow_providers:
+                result_providers[f"workflow_provider.{workflow_provider.name}"] = workflow_provider
 
             if "mcp" in filters:
                 mcp_service = MCPToolManageService(session=session)
@@ -743,27 +704,6 @@ class ToolManager:
         )
 
     @classmethod
-    def generate_workflow_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict:
-        try:
-            # Use a short-lived session to avoid holding a database transaction
-            # during long-running nested workflow execution.
-            # Fixes: idle in transaction when Workflow Tool runs (#36902)
-            with Session(db.engine, expire_on_commit=False) as session:
-                workflow_provider: WorkflowToolProvider | None = session.scalar(
-                    select(WorkflowToolProvider)
-                    .where(WorkflowToolProvider.tenant_id == tenant_id, WorkflowToolProvider.id == provider_id)
-                    .limit(1)
-                )
-
-                if workflow_provider is None:
-                    raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-
-                icon = emoji_icon_adapter.validate_json(workflow_provider.icon)
-                return icon
-        except Exception:
-            return {"background": "#252525", "content": "\ud83d\ude01"}
-
-    @classmethod
     def generate_api_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict:
         try:
             # Use a short-lived session to avoid holding a database transaction
@@ -825,7 +765,7 @@ class ToolManager:
             case ToolProviderType.API:
                 return cls.generate_api_tool_icon_url(tenant_id, provider_id)
             case ToolProviderType.WORKFLOW:
-                return cls.generate_workflow_tool_icon_url(tenant_id, provider_id)
+                return workflow_tool_icon(sessionmaker(db.engine), tenant_id, provider_id)
             case ToolProviderType.PLUGIN:
                 provider = ToolManager.get_plugin_provider(provider_id, tenant_id)
                 try:

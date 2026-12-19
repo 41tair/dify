@@ -7,12 +7,12 @@ from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from enums import CloudPlan, DeploymentEdition
-from extensions.ext_database import db
+from extensions.application_services.tools import build_workflow_tools
 from models.model import App, AppMode
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
 from services.feature_service import WorkflowPublishEntitlement
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.workflow_contracts import ExistingWorkflowTool, NewWorkflowTool, WorkflowToolSettings
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError, first_end_user_tool_node
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.config_override import apply_config_overrides
@@ -75,34 +75,16 @@ def test_personal_credential_detection(source: str | None, expected: str | None)
 
 
 @pytest.mark.parametrize("source", ["end_user", "workspace", None])
-def test_convert_published_workflow(
-    source: str | None, sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_convert_published_workflow(source: str | None, sqlite_session: Session, sqlite_engine: Engine) -> None:
     _app_and_workflow(sqlite_session, source)
-    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
+    service = build_workflow_tools(sessionmaker(bind=sqlite_engine))
+    target = NewWorkflowTool("app", "user")
+    settings = WorkflowToolSettings("tool", "Tool", {}, "", [], "", None)
     if source == "end_user":
         with pytest.raises(WorkflowToolEndUserAuthError, match="Node node-1"):
-            WorkflowToolManageService.create_workflow_tool(
-                user_id="user",
-                tenant_id="tenant",
-                workflow_app_id="app",
-                name="tool",
-                label="Tool",
-                icon={},
-                description="",
-                parameters=[],
-            )
+            service.save("tenant", target, settings)
     else:
-        WorkflowToolManageService.create_workflow_tool(
-            user_id="user",
-            tenant_id="tenant",
-            workflow_app_id="app",
-            name="tool",
-            label="Tool",
-            icon={},
-            description="",
-            parameters=[],
-        )
+        service.save("tenant", target, settings)
     provider = sqlite_session.scalar(select(WorkflowToolProvider))
     assert (provider is None) == (source == "end_user")
 
@@ -136,7 +118,7 @@ def test_publish_personal_credentials_rejected_for_existing_tool(
 
 
 def test_update_tool_cannot_pin_legacy_published_personal_credentials(
-    sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    sqlite_session: Session, sqlite_engine: Engine
 ) -> None:
     _app_and_workflow(sqlite_session, "end_user")
     provider = WorkflowToolProvider(
@@ -151,9 +133,10 @@ def test_update_tool_cannot_pin_legacy_published_personal_credentials(
     )
     sqlite_session.add(provider)
     sqlite_session.commit()
-    monkeypatch.setattr(type(db), "engine", property(lambda _: sqlite_engine))
     with pytest.raises(WorkflowToolEndUserAuthError, match="Node node-1"):
-        WorkflowToolManageService.update_workflow_tool("user", "tenant", provider.id, "tool", "Changed", {}, "", [])
+        build_workflow_tools(sessionmaker(bind=sqlite_engine)).save(
+            "tenant", ExistingWorkflowTool(provider.id), WorkflowToolSettings("tool", "Changed", {}, "", [], "", None)
+        )
     sqlite_session.refresh(provider)
     assert provider.version == "old"
     assert provider.label == "Tool"
@@ -171,14 +154,11 @@ def test_personal_credentials_can_reach_validation_for_non_tool_app(
 
 
 @pytest.mark.parametrize("update", [False, True])
-def test_tool_writes_with_single_connection_pool(
-    update: bool, sqlite_session: Session, sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_tool_writes_with_single_connection_pool(update: bool, sqlite_session: Session, sqlite_engine: Engine) -> None:
     _app_and_workflow(sqlite_session, "workspace")
     engine = create_engine(sqlite_engine.url, poolclass=QueuePool, pool_size=1, max_overflow=0, pool_timeout=0.1)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
-    monkeypatch.setattr(type(db), "engine", property(lambda _: engine))
-    monkeypatch.setattr("core.db.session_factory._session_maker", factory)
+    service = build_workflow_tools(factory)
     try:
         if update:
             with factory.begin() as session:
@@ -193,21 +173,14 @@ def test_tool_writes_with_single_connection_pool(
                     version="old",
                 )
                 session.add(provider)
-            WorkflowToolManageService.update_workflow_tool(
-                "user", "tenant", provider.id, "tool", "Updated", {}, "", [], labels=["utilities"]
-            )
+            target = ExistingWorkflowTool(provider.id)
         else:
-            WorkflowToolManageService.create_workflow_tool(
-                user_id="user",
-                tenant_id="tenant",
-                workflow_app_id="app",
-                name="tool",
-                label="Created",
-                icon={},
-                description="",
-                parameters=[],
-                labels=["utilities"],
-            )
+            target = NewWorkflowTool("app", "user")
+        service.save(
+            "tenant",
+            target,
+            WorkflowToolSettings("tool", "Updated" if update else "Created", {}, "", [], "", ["utilities"]),
+        )
         with factory() as session:
             saved = session.scalar(select(WorkflowToolProvider))
             assert saved is not None

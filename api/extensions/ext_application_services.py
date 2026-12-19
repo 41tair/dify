@@ -129,6 +129,7 @@ from extensions.application_services.tools import (
     build_api_tools,
     build_builtin_tools,
     build_tool_providers,
+    build_workflow_tools,
 )
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
@@ -352,6 +353,7 @@ from services.tag_application_service import TagApplicationService
 from services.tool_file_download_service import ToolFileDownloadService
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.tools_manage_service import ToolCommonService
+from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from services.tracing.adapters import StoredPolicyTraceScopes
 from services.trigger.provider_loader import PluginTriggerProviderLoader
 from services.trigger.webhook_service import WebhookRequestService
@@ -438,6 +440,7 @@ class ApplicationServices:
     api_based_extensions: APIBasedExtensionApplicationService
     credential_queries: CredentialQuery
     tool_providers: ToolCommonService
+    workflow_tools: WorkflowToolManageService
     api_tools: Callable[[str | None], ApiToolManageService]
     builtin_tools: BuiltinTools
     runtime_credentials: RuntimeCredentialService
@@ -966,6 +969,7 @@ def build_application_services(
         apps=apps,
         credential_queries=credential_queries,
         tool_providers=build_tool_providers(database_client),
+        workflow_tools=build_workflow_tools(database_client),
         api_tools=partial(build_api_tools, database_client),
         builtin_tools=build_builtin_tools(database_client=database_client, queries=credential_queries, redis=redis),
         agent_file_requests=inner_api.agent_files,

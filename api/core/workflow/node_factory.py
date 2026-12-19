@@ -90,8 +90,8 @@ from services.knowledge_fs.knowledge_retrieval_v2.entities import KNOWLEDGE_RETR
 
 if TYPE_CHECKING:
     from adapters.external_agents.workflow_node import ExternalAgentNodeDependencies
+    from adapters.tools.workflow_tool import WorkflowTool
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
-    from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.runtime import InitParams, RuntimeState
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 

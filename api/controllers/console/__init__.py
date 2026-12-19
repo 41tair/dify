@@ -283,6 +283,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         snippets,
         tool_providers,
         trigger_providers,
+        workflow_tools,
         workspace,
     )
 
@@ -405,6 +406,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
         skills,
         snippets,
         tool_providers,
+        workflow_tools,
         trigger_providers,
         workspace,
     )
@@ -529,6 +531,7 @@ def _register_controllers() -> tuple[ModuleType, ...]:
     skills,
     snippets,
     tool_providers,
+    workflow_tools,
     trigger_providers,
     workspace,
 ) = _register_controllers()
@@ -656,6 +659,7 @@ __all__ = [
     "workflow_run",
     "workflow_run_archive",
     "workflow_statistic",
+    "workflow_tools",
     "workflow_trigger",
     "workspace",
 ]

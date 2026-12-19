@@ -2487,10 +2487,10 @@ class TestNodeRuntimeCases:
 
     @staticmethod
     def test_dify_tool_node_runtime_builds_workflow_tool_container_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+        from adapters.tools.workflow_tool import WorkflowTool
         from core.tools.__base.tool_runtime import ToolRuntime
         from core.tools.entities.common_entities import I18nObject
         from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
-        from core.tools.workflow_as_tool.tool import WorkflowTool
 
         tool = WorkflowTool(
             workflow_app_id=str(uuid4()),
