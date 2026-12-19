@@ -623,6 +623,7 @@ class EvaluationRunRetryApi(EvaluationEditionResource):
         snippet_permission=RBACPermission.SNIPPETS_CREATE_AND_MODIFY,
     )
     def post(self, target: EvaluationTarget, run_id: UUID) -> dict[str, Any]:
+        """Admit a retry using the current caller and target permissions."""
         with _run_errors():
             run = application_services().evaluations.runs.retry(target, str(run_id))
         return dump_response(EvaluationRunResponse, run)
@@ -707,6 +708,7 @@ class AvailableEvaluationWorkflowsApi(EvaluationEditionResource):
     @evaluation_paid_plan_required
     @edit_permission_required
     def get(self, context: RequestContext) -> dict[str, Any]:
+        """Return only evaluator Apps this caller may run, with filtered pagination."""
         query = AvailableEvaluationWorkflowQuery.model_validate(request.args.to_dict(flat=True))
         try:
             items, has_more = application_services().evaluations.operations.workflows(

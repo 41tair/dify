@@ -869,9 +869,9 @@ def test_a_repeated_idempotency_key_frees_the_transfer_slot_before_it_waits(
     free_at_look: list[bool] = []
     run = stream_world.jobs.results.run
 
-    def look(*, tenant_id: str, run_id: str) -> RunResult | None:
+    def look(*, tenant_id: str, app_id: str, run_id: str) -> RunResult | None:
         free_at_look.append(stream_world.slot_is_free())
-        return run(tenant_id=tenant_id, run_id=run_id)
+        return run(tenant_id=tenant_id, app_id=app_id, run_id=run_id)
 
     monkeypatch.setattr(stream_world.jobs.results, "run", look)
 
