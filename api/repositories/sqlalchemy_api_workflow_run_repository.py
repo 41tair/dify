@@ -87,6 +87,7 @@ from repositories.workflow.upload_file_references import lock_new_workflow_uploa
 from services.entities.app_invocation_stats import AppWorkflowRunStats
 from services.external_agents.runtime_contracts import LocalState
 from services.retention.workflow_run.tenant_prefix import tenant_prefix_condition
+from services.workflow.run_queries import SentExternalCancellation
 
 logger = logging.getLogger(__name__)
 _HITL_REASON_TYPES = frozenset({PauseReasonType.LEGACY_HUMAN_INPUT_REQUIRED, PauseReasonType.HITL_REQUIRED})
@@ -100,12 +101,6 @@ class WorkflowRunMessageRef(NamedTuple):
 class WorkflowRunPauseRecord(NamedTuple):
     status: WorkflowExecutionStatus
     pause: WorkflowPauseEntity | None
-
-
-class SentExternalCancellation(NamedTuple):
-    invocation_id: str
-    external_task_id: str | None
-    cancellation_state: str
 
 
 class _WorkflowRunError(Exception):

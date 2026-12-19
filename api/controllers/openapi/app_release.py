@@ -22,9 +22,10 @@ from controllers.openapi.auth.context import Context
 from extensions.ext_application_services import application_services
 from graphon.enums import WorkflowExecutionStatus
 from models import AppMode, WorkflowRunTriggeredFrom
-from models.workflow import Workflow, WorkflowRun
+from models.workflow import Workflow
 from services.workflow.graph_check import check_graph, credential_check
 from services.workflow.graph_diff import WorkflowSnapshot, diff_workflows, same_graph
+from services.workflow.run_queries import WorkflowRunSnapshot
 from services.workflow_service import WorkflowService
 
 
@@ -36,7 +37,7 @@ def _snapshot(workflow: Workflow) -> WorkflowSnapshot:
     )
 
 
-def passed_on_draft(run: WorkflowRun | None, draft: Workflow) -> bool:
+def passed_on_draft(run: WorkflowRunSnapshot | None, draft: Workflow) -> bool:
     """The run passed on this draft. A run keeps only its graph, so a draft saved after the run started
     (environment variables, conversation variables, features) counts as untested."""
     return (

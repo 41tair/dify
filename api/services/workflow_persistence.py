@@ -15,11 +15,7 @@ from dify_trace_sdk.events import WorkflowRunCompleted
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_execution import WorkflowNodeExecution as DifyWorkflowNodeExecution
-from core.workflow.node_execution_process_data import (
-    WORKFLOW_TOOL_ROOT_APP_ID_KEY,
-    keep_agent_and_tool_ids,
-    recover_agent_input_text_truncations,
-)
+from core.workflow.node_execution_process_data import keep_agent_and_tool_ids, recover_agent_input_text_truncations
 from core.workflow.system_variables import SystemVariableKey
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from core.workflow.workflow_run_outputs import project_node_outputs_for_workflow_run
@@ -28,6 +24,7 @@ from domain.workflow.retry_history import (
     WorkflowNodeRetryAttempt,
     read_retry_history,
 )
+from domain.workflow.tool_execution import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from extensions.tracing import application_tracing_hooks
 from graphon.engine.layer import Layer
 from graphon.engine_events import (

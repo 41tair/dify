@@ -3,12 +3,11 @@ from re import fullmatch
 from typing import Any
 
 from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from graphon.enums import WorkflowNodeExecutionMetadataKey
 from graphon.node_events import NodeRunResult
 
 WORKFLOW_AGENT_BINDING_ID_KEY = "workflow_agent_binding_id"
-WORKFLOW_TOOL_INVOCATION_ID_KEY = "workflow_tool_invocation_id"
-WORKFLOW_TOOL_ROOT_APP_ID_KEY = "workflow_tool_root_app_id"
 CONTINUE_AGENT_SESSION_KEY = "continue_agent_session"
 AGENT_SESSION_GENERATION_KEY = "agent_session_generation"
 AGENT_SESSION_BRANCH_KEY = "agent_session_branch"
@@ -111,8 +110,6 @@ __all__ = [
     "AGENT_SESSION_GENERATION_KEY",
     "CONTINUE_AGENT_SESSION_KEY",
     "WORKFLOW_AGENT_BINDING_ID_KEY",
-    "WORKFLOW_TOOL_INVOCATION_ID_KEY",
-    "WORKFLOW_TOOL_ROOT_APP_ID_KEY",
     "keep_agent_and_tool_ids",
     "read_workflow_agent_session_branch",
     "read_workflow_agent_session_policy",

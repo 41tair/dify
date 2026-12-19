@@ -55,10 +55,10 @@ from configs import dify_config
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import ModelRuntimeProfile
+from core.db.session_factory import create_session
 from core.workflow.agent_log_events import AgentLogEvent, NodeRunAgentLogEvent
 from core.workflow.node_execution_process_data import AGENT_INPUT_TEXT_TRUNCATIONS_ON_FAILURE_KEY
 from core.workflow.nodes.agent_v2 import DifyAgentNode, tool_activity
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.output_adapter import STREAM_EXHAUSTED_ERROR, WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import (
@@ -108,6 +108,7 @@ from models.agent_config_entities import (
     DeclaredOutputType,
     WorkflowNodeJobConfig,
 )
+from repositories.agent.workflow_binding import WorkflowAgentBindingBundle, WorkflowAgentBindingResolver
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -1184,7 +1185,7 @@ def test_agent_node_workflow_tool_does_not_resolve_outer_conversation_participan
         workflow_tool_invocation_id="tool-call-1",
     )
     with (
-        patch.object(binding_resolver, "resolve", wraps=WorkflowAgentBindingResolver().resolve),
+        patch.object(binding_resolver, "resolve", wraps=WorkflowAgentBindingResolver(create_session).resolve),
         patch.object(
             WorkflowAgentWorkspaceStore,
             "load_active_participant",

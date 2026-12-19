@@ -7,11 +7,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.workspace import WorkspaceOwnerScope
 from core.workflow.node_execution_process_data import (
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
     read_workflow_agent_session_branch,
     read_workflow_agent_session_policy,
 )
 from core.workflow.nodes.agent_v2.session_store import resolve_workflow_agent_workspace_owner_scope
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from machinery.context import RequestContext
 from models.agent import Agent, AgentConfigDraft, AgentConfigDraftType, AgentWorkspaceBinding, AgentWorkspaceOwnerType
 from models.enums import AppStatus

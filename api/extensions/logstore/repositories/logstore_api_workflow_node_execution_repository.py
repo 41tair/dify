@@ -23,12 +23,12 @@ from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTri
 from repositories.api_workflow_node_execution_repository import (
     DifyAPIWorkflowNodeExecutionRepository,
     WorkflowNodeExecutionPayloads,
-    WorkflowNodeExecutionSnapshot,
 )
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
 from repositories.workflow_run_control import apply_workflow_stop_to_node, get_stopped_workflow_run
+from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 
 logger = logging.getLogger(__name__)
 

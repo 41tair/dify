@@ -8,7 +8,7 @@ using SQLAlchemy 2.0 style queries for WorkflowNodeExecutionModel operations.
 import json
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from itertools import batched
+from itertools import batched, starmap
 from typing import Any, cast, override
 
 from sqlalchemy import JSON, String, Text, asc, delete, desc, func, or_, select, tuple_
@@ -28,9 +28,22 @@ from models.workflow import (
 from repositories.api_workflow_node_execution_repository import (
     DifyAPIWorkflowNodeExecutionRepository,
     WorkflowNodeExecutionPayloads,
+)
+from services.workflow.run_queries import (
+    NodeOutputRecord,
     WorkflowNodeExecutionSnapshot,
     WorkflowNodeExecutionSnapshotRow,
 )
+
+
+def _visible_run_nodes(tenant_id: str, app_id: str, run_id: str):
+    """Restrict history and inspector reads to the caller's root app, excluding internal tool executions."""
+    return (
+        WorkflowNodeExecutionModel.tenant_id == tenant_id,
+        WorkflowNodeExecutionModel.app_id == app_id,
+        WorkflowNodeExecutionModel.workflow_run_id == run_id,
+        WorkflowNodeExecutionModel.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
+    )
 
 
 class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecutionRepository):
@@ -193,15 +206,31 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
             A sequence of WorkflowNodeExecutionModel instances ordered by index (desc)
         """
         stmt = WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel))
-        stmt = stmt.where(
-            WorkflowNodeExecutionModel.tenant_id == tenant_id,
-            WorkflowNodeExecutionModel.app_id == app_id,
-            WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
-            WorkflowNodeExecutionModel.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
-        ).order_by(asc(WorkflowNodeExecutionModel.created_at))
+        stmt = stmt.where(*_visible_run_nodes(tenant_id, app_id, workflow_run_id)).order_by(
+            asc(WorkflowNodeExecutionModel.created_at)
+        )
 
         with self._session_maker() as session:
             return session.execute(stmt).scalars().all()
+
+    @staticmethod
+    def inspector_outputs(
+        session: Session, *, tenant_id: str, app_id: str, run_id: str
+    ) -> tuple[NodeOutputRecord, ...]:
+        """Copy only visible SQL previews including paused nodes. Never load offloaded file contents."""
+        node = WorkflowNodeExecutionModel
+        stmt = select(
+            node.node_id,
+            node.node_type,
+            node.title,
+            node.index,
+            node.status,
+            node.outputs,
+            node.execution_metadata,
+            node.created_at,
+            node.finished_at,
+        ).where(*_visible_run_nodes(tenant_id, app_id, run_id))
+        return tuple(starmap(NodeOutputRecord, session.execute(stmt)))
 
     @override
     def get_workflow_tool_executions(

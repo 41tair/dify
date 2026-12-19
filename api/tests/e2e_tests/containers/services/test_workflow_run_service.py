@@ -21,7 +21,9 @@ from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workflow.run_queries import WorkflowRunQueries
 from services.app_service import AppService, CreateAppParams
+from services.rbac.contracts import AdmissionDecision
 from services.workflow_run_service import WorkflowRunService
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
@@ -37,10 +39,14 @@ class TestWorkflowRunService:
         session_factory = sessionmaker(bind=engine, expire_on_commit=False)
         workflow_runs = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=session_factory)
         return WorkflowRunService(
-            workflow_runs=workflow_runs,
-            session_factory=session_factory,
-            node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
-                session_maker=session_factory
+            source_access=lambda *_: AdmissionDecision.ALLOWED,
+            app_web_url="",
+            queries=WorkflowRunQueries(
+                workflow_runs=workflow_runs,
+                session_factory=session_factory,
+                node_executions=WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
+                    session_maker=session_factory
+                ),
             ),
         )
 

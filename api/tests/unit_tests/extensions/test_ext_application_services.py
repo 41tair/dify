@@ -73,7 +73,6 @@ from repositories.knowledge.external_repository import SQLAlchemyExternalKnowled
 from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
@@ -885,8 +884,8 @@ def test_build_application_services_wires_workflow_run_service(
 
     workflow_runs = services.workflow_runs
     assert isinstance(workflow_runs, WorkflowRunService)
-    assert isinstance(workflow_runs._workflow_runs, DifyAPISQLAlchemyWorkflowRunRepository)
-    assert workflow_runs._workflow_runs._session_maker is sqlite_session_factory
+    assert workflow_runs._queries is services.workflow_run_reader
+    assert services.workflow_output_inspector._reader is services.workflow_run_reader
 
 
 def test_build_application_services_wires_billing_service(

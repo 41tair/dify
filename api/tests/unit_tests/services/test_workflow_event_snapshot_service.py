@@ -47,7 +47,6 @@ from models.workflow import (
     WorkflowRun,
 )
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.api_workflow_node_execution_repository import WorkflowNodeExecutionSnapshot
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
@@ -56,6 +55,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchem
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services import workflow_event_snapshot_service as service_module
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
+from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 from services.workflow_event_snapshot_service import (
     BufferState,
     MessageContext,

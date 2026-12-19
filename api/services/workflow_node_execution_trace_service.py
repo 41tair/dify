@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from domain.workflow.retry_history import (
@@ -19,45 +19,9 @@ from libs.helper import to_timestamp
 from models.workflow import WorkflowNodeExecutionModel
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from services.variable_truncator import VariableTruncator
+from services.workflow.run_queries import WorkflowNodeExecutionTrace
 
 logger = logging.getLogger(__name__)
-
-
-class WorkflowNodeExecutionTrace(BaseModel):
-    """Read model preserving node-execution identity for terminal and virtual retry traces."""
-
-    id: str
-    tenant_id: str
-    app_id: str
-    workflow_id: str
-    triggered_from: str
-    workflow_run_id: str | None = None
-    index: int | None = None
-    predecessor_node_id: str | None = None
-    node_execution_id: str | None = None
-    node_id: str | None = None
-    node_type: str | None = None
-    title: str | None = None
-    inputs: Mapping[str, Any] | None = None
-    process_data: Mapping[str, Any] | None = None
-    outputs: Mapping[str, Any] | None = None
-    status: str | None = None
-    error: str | None = None
-    elapsed_time: float | None = None
-    execution_metadata: Mapping[str, Any] | None = None
-    extras: Any = None
-    created_at: int | None = None
-    created_by_role: str | None = None
-    created_by: str
-    created_by_account: Any = None
-    created_by_end_user: Any = None
-    finished_at: int | None = None
-    inputs_truncated: bool = False
-    outputs_truncated: bool = False
-    process_data_truncated: bool = False
-    retry_index: int | None = None
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
 
 
 def assemble_workflow_node_execution_traces(
@@ -67,20 +31,22 @@ def assemble_workflow_node_execution_traces(
     session: Session,
 ) -> list[WorkflowNodeExecutionTrace]:
     """Expand valid persisted retry attempts before each terminal execution."""
+    # Read offloaded histories before the first creator lookup starts a SQL transaction.
+    histories = [
+        _parse_retry_attempts(execution, _load_full_process_data(execution, repository)) for execution in executions
+    ]
     traces: list[WorkflowNodeExecutionTrace] = []
-    for execution in executions:
-        traces.extend(_expand_execution(execution, repository, session=session))
+    for execution, attempts in zip(executions, histories, strict=True):
+        traces.extend(_expand_execution(execution, attempts, session=session))
     return traces
 
 
 def _expand_execution(
     execution: WorkflowNodeExecutionModel,
-    repository: DifyAPIWorkflowNodeExecutionRepository,
+    retry_attempts: Sequence[WorkflowNodeRetryAttempt],
     *,
     session: Session,
 ) -> list[WorkflowNodeExecutionTrace]:
-    full_process_data = _load_full_process_data(execution, repository)
-    retry_attempts = _parse_retry_attempts(execution, full_process_data)
     terminal_metadata = execution.execution_metadata_dict
     traces = [_retry_trace(execution, attempt, terminal_metadata, session=session) for attempt in retry_attempts]
     traces.append(_terminal_trace(execution, session=session))

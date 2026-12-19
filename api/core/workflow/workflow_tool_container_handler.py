@@ -12,9 +12,6 @@ from core.app.app_config.features.file_upload.manager import FileUploadConfigMan
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
-from core.workflow.node_execution_process_data import (
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
-)
 from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, get_default_root_node_id
 from core.workflow.node_runtime import build_knowledge_index_files, resolve_dify_run_context
 from core.workflow.nodes.human_input.boundary import human_input_container_selector
@@ -26,6 +23,7 @@ from core.workflow.system_variables import (
     system_variable_selector,
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from factories import file_factory
 from graphon.engine.container_handler.protocol import ContainerHandler
 from graphon.engine.frame import ExecutionFrame, FrameRegistry

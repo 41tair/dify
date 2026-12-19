@@ -17,7 +17,7 @@ Design constraints baked into this version:
 1. **No new tables** (§8.1). Topology comes from ``WorkflowRun.graph`` (the
    graph snapshot taken at execution time so the view stays consistent even
    if the draft was edited mid-run). Execution facts come from
-   ``WorkflowNodeExecutionModel`` rows already produced by the workflow
+   ``NodeOutputRecord`` rows already produced by the workflow
    runtime.
 2. **Draft + published runs** (decision D-1 lifted 2026-05-26). The Inspector
    accepts ``WorkflowRunTriggeredFrom.DEBUGGING`` (draft test runs) as well as
@@ -44,28 +44,19 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from adapters.files.access import DatabaseFileAccessController
-from core.workflow.nodes.agent_v2.binding_resolver import (
-    WorkflowAgentBindingError,
-    WorkflowAgentBindingResolver,
-)
+from domain.agent.declared_output import DeclaredOutputType
 from domain.workflow.agent_node import is_dify_agent_node_data
-from factories.file_factory.builders import build_from_mapping
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from graphon.file import helpers as file_helpers
-from models import App
-from models.agent_config_entities import DeclaredOutputConfig, DeclaredOutputType, effective_declared_outputs
-from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowRun
+from machinery.context import AppRequestContext
+from services.workflow.run_queries import NodeOutputRecord, OutputReader, WorkflowRunSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +152,7 @@ class NodeOutputInspectorError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class _ResolvedDeclaration:
+class OutputDeclaration:
     """Declared output the Inspector should expose, with a normalized type.
 
     ``inferred`` is ``True`` when the node kind has no declared-output schema
@@ -184,7 +175,7 @@ def _is_agent_v2_node(node: Mapping[str, Any]) -> bool:
     return is_dify_agent_node_data(data)
 
 
-def _graph_nodes(workflow_run: WorkflowRun) -> list[Mapping[str, Any]]:
+def _graph_nodes(workflow_run: WorkflowRunSnapshot) -> list[Mapping[str, Any]]:
     """Parse ``WorkflowRun.graph`` (LongText JSON) into a node list.
 
     The graph blob may be missing / unparseable for very old runs; we treat
@@ -223,7 +214,7 @@ def _decode_json_blob(blob: str | None) -> Mapping[str, Any] | None:
     return decoded
 
 
-def _node_status_for(execution: WorkflowNodeExecutionModel | None) -> NodeStatus:
+def _node_status_for(execution: NodeOutputRecord | None) -> NodeStatus:
     if execution is None:
         return NodeStatus.IDLE
     if execution.status == WorkflowNodeExecutionStatus.RUNNING:
@@ -285,6 +276,9 @@ def _retried_attempt_count(metadata: Mapping[str, Any] | None) -> int:
 
 
 _PREVIEW_TEXT_LIMIT = 500
+# The subscriber polls at one-second intervals.
+_HEARTBEAT_EVERY_TICKS = 15
+_STREAM_HARD_TIMEOUT_TICKS = 1800
 
 
 def _looks_like_file_ref(value: Any) -> bool:
@@ -297,126 +291,119 @@ def _looks_like_file_ref(value: Any) -> bool:
     return isinstance(transfer_method, str) and isinstance(value.get("reference"), str) and bool(value.get("reference"))
 
 
-def _resolve_preview_url(value: Mapping[str, Any], *, tenant_id: str) -> str | None:
-    """Resolve one canonical file mapping into its preview/download URL.
+class Notification(Protocol):
+    """Only the fields used to distinguish heartbeats, node updates and completion are required."""
 
-    Agent v2 output files now use the same ``transfer_method`` +
-    ``reference``/``url`` mapping contract as the back-proxy download request,
-    so the Inspector rebuilds a graphon ``File`` through the standard factory
-    path instead of trying to special-case upload/tool file ids itself.
-    """
-    file = build_from_mapping(
-        mapping=value,
-        tenant_id=tenant_id,
-        access_controller=DatabaseFileAccessController(),
-    )
-    return file_helpers.resolve_file_url(file)
-
-
-def _value_preview(value: Any, *, tenant_id: str, declaration: _ResolvedDeclaration) -> Any:
-    """Compact preview suitable for the snapshot endpoint.
-
-    Canonical file mappings are augmented with a signed download URL only when
-    the declared output is ``FILE`` or ``ARRAY[FILE]``. Canonical-looking
-    mappings nested inside ``OBJECT`` or non-file arrays remain plain JSON so
-    the Inspector does not introduce a nested file protocol the runtime itself
-    does not promise. Long strings are truncated; other scalar / dict / list
-    shapes are returned as-is (the Pydantic layer enforces JSON-safety on
-    serialization).
-    """
-    if declaration.declared_type == DeclaredOutputType.FILE and _looks_like_file_ref(value):
-        assert isinstance(value, Mapping)
-        try:
-            preview_url = _resolve_preview_url(value, tenant_id=tenant_id)
-        except Exception:
-            logger.warning("NodeOutputInspector: signed URL failed for file mapping=%s", value, exc_info=True)
-            preview_url = None
-        return {**dict(value), "preview_url": preview_url}
-    if (
-        declaration.declared_type == DeclaredOutputType.ARRAY
-        and declaration.array_item_type == DeclaredOutputType.FILE
-        and isinstance(value, list)
-        and all(_looks_like_file_ref(item) for item in value)
-    ):
-        resolved_items: list[Any] = []
-        for item in value:
-            assert isinstance(item, Mapping)
-            try:
-                preview_url = _resolve_preview_url(item, tenant_id=tenant_id)
-            except Exception:
-                logger.warning("NodeOutputInspector: signed URL failed for file mapping=%s", item, exc_info=True)
-                preview_url = None
-            resolved_items.append({**dict(item), "preview_url": preview_url})
-        return resolved_items
-    if isinstance(value, str) and len(value) > _PREVIEW_TEXT_LIMIT:
-        return value[:_PREVIEW_TEXT_LIMIT] + "…"
-    return value
-
-
-def _full_value(value: Any, *, tenant_id: str, declaration: _ResolvedDeclaration) -> Any:
-    """Same shape as :func:`_value_preview` minus the truncation.
-
-    As with preview values, only outputs declared as ``FILE`` or
-    ``ARRAY[FILE]`` get signed URL augmentation; non-file outputs keep their raw
-    JSON payload unchanged even if it resembles a canonical file mapping.
-    """
-    if declaration.declared_type == DeclaredOutputType.FILE and _looks_like_file_ref(value):
-        assert isinstance(value, Mapping)
-        try:
-            preview_url = _resolve_preview_url(value, tenant_id=tenant_id)
-        except Exception:
-            logger.warning("NodeOutputInspector: signed URL failed for file mapping=%s", value, exc_info=True)
-            preview_url = None
-        return {**dict(value), "preview_url": preview_url}
-    if (
-        declaration.declared_type == DeclaredOutputType.ARRAY
-        and declaration.array_item_type == DeclaredOutputType.FILE
-        and isinstance(value, list)
-        and all(_looks_like_file_ref(item) for item in value)
-    ):
-        resolved_items: list[Any] = []
-        for item in value:
-            assert isinstance(item, Mapping)
-            try:
-                preview_url = _resolve_preview_url(item, tenant_id=tenant_id)
-            except Exception:
-                logger.warning("NodeOutputInspector: signed URL failed for file mapping=%s", item, exc_info=True)
-                preview_url = None
-            resolved_items.append({**dict(item), "preview_url": preview_url})
-        return resolved_items
-    return value
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Service
-# ──────────────────────────────────────────────────────────────────────────────
+    @property
+    def kind(self) -> str: ...
+    @property
+    def status(self) -> str | None: ...
+    @property
+    def node_id(self) -> str | None: ...
 
 
 class NodeOutputInspectorService:
-    """Read-only Inspector for draft + published workflow runs.
+    """Every refresh rechecks tenant and app ownership. No request session survives a stream yield."""
 
-    The service is dependency-light: it holds a single
-    :class:`WorkflowAgentBindingResolver` so agent v2 nodes can map to their
-    declared outputs without re-implementing binding lookup. All other I/O
-    receives an explicit SQLAlchemy session from its caller so transaction
-    ownership stays at the controller/task boundary.
+    def __init__(
+        self,
+        *,
+        reader: OutputReader,
+        declarations: Callable[[str, str, str, str], list[OutputDeclaration] | None],
+        preview_url: Callable[[Mapping[str, Any], str], str | None],
+        subscribe: Callable[[str], Iterable[Notification]],
+    ) -> None:
+        """Bind run, declaration, file and subscription adapters without opening resources."""
+        self._reader = reader
+        self._declarations = declarations
+        self._preview_url = preview_url
+        self._subscribe = subscribe
 
-    Tenancy is enforced via ``app_model.tenant_id`` + ``app_model.id`` on
-    every load — the same scope guard regardless of trigger source.
-    """
+    def _signed_file(self, value: Mapping[str, Any], tenant_id: str) -> dict[str, Any]:
+        """Preserve the file reference and expose a null URL on a signing failure."""
+        try:
+            url = self._preview_url(value, tenant_id)
+        except Exception:
+            logger.warning("NodeOutputInspector: signed URL failed", exc_info=True)
+            url = None
+        return {**value, "preview_url": url}
 
-    def __init__(self, binding_resolver: WorkflowAgentBindingResolver | None = None) -> None:
-        self._binding_resolver = binding_resolver or WorkflowAgentBindingResolver()
+    def _value(self, value: Any, *, tenant_id: str, declaration: OutputDeclaration, compact: bool) -> Any:
+        """Sign only canonical declared file values. Only compact previews truncate long strings."""
+        if declaration.declared_type == DeclaredOutputType.FILE and _looks_like_file_ref(value):
+            return self._signed_file(value, tenant_id)
+        if (
+            declaration.declared_type == DeclaredOutputType.ARRAY
+            and declaration.array_item_type == DeclaredOutputType.FILE
+            and isinstance(value, list)
+            and all(_looks_like_file_ref(item) for item in value)
+        ):
+            return [self._signed_file(item, tenant_id) for item in value]
+        if compact and isinstance(value, str) and len(value) > _PREVIEW_TEXT_LIMIT:
+            return value[:_PREVIEW_TEXT_LIMIT] + "…"
+        return value
 
-    # ── public API ────────────────────────────────────────────────────────
+    def observe(self, scope: AppRequestContext, run_id: str) -> Iterator[tuple[str, dict[str, Any]] | None]:
+        """Resolve the snapshot before HTTP success. Later refreshes use short reads with the original scope."""
+        snapshot = self.snapshot_workflow_run(scope=scope, workflow_run_id=run_id)
+        return self._events(scope, run_id, snapshot)
 
-    def snapshot_workflow_run(
-        self, *, app_model: App, workflow_run_id: str, session: Session
-    ) -> WorkflowRunSnapshotView:
+    def _events(
+        self, scope: AppRequestContext, run_id: str, snapshot: WorkflowRunSnapshotView
+    ) -> Iterator[tuple[str, dict[str, Any]] | None]:
+        """Emit a snapshot, then refresh notifications. None is a heartbeat. Disconnect releases the subscription."""
+        yield "snapshot", snapshot.model_dump(mode="json")
+        status = snapshot.workflow_run_status.value
+        if status in {"succeeded", "failed", "stopped", "partial-succeeded"}:
+            yield "workflow_run_completed", {"workflow_run_id": run_id, "workflow_run_status": status}
+            return
+        idle = 0
+        messages = self._subscribe(run_id)
+        try:
+            for tick, message in enumerate(messages, 1):
+                if tick > _STREAM_HARD_TIMEOUT_TICKS:
+                    logger.warning(
+                        "Inspector SSE: forcing close after %ds without terminal event for run %s",
+                        _STREAM_HARD_TIMEOUT_TICKS,
+                        run_id,
+                    )
+                    return
+                if message.kind == "node_changed" and message.node_id is None and message.status is None:
+                    idle += 1
+                    if idle >= _HEARTBEAT_EVERY_TICKS:
+                        yield None
+                        idle = 0
+                else:
+                    idle = 0
+                    if message.kind == "workflow_completed":
+                        yield (
+                            "workflow_run_completed",
+                            {"workflow_run_id": run_id, "workflow_run_status": message.status or "unknown"},
+                        )
+                        return
+                    if message.node_id:
+                        try:
+                            view = self.node_detail(scope=scope, workflow_run_id=run_id, node_id=message.node_id)
+                        except NodeOutputInspectorError:
+                            pass  # A notification can arrive before the node is visible.
+                        except Exception:
+                            logger.warning(
+                                "Inspector SSE: node_detail failed for run %s node %s",
+                                run_id,
+                                message.node_id,
+                                exc_info=True,
+                            )
+                            yield "error", {"node_id": message.node_id, "message": "failed to refresh node detail"}
+                        else:
+                            yield "node_changed", view.model_dump(mode="json")
+        finally:
+            close = getattr(messages, "close", None)
+            if close is not None:
+                close()
+
+    def snapshot_workflow_run(self, *, scope: AppRequestContext, workflow_run_id: str) -> WorkflowRunSnapshotView:
         """Build the per-node snapshot for one debug workflow run."""
-        workflow_run, executions = self._load_run_and_executions(
-            app_model=app_model, workflow_run_id=workflow_run_id, session=session
-        )
+        workflow_run, executions = self._load_run_and_executions(scope=scope, workflow_run_id=workflow_run_id)
         executions_by_node = self._index_executions_by_node(executions)
         graph_nodes = _graph_nodes(workflow_run)
 
@@ -425,8 +412,8 @@ class NodeOutputInspectorService:
             node_id = str(raw_node["id"])
             execution = executions_by_node.get(node_id)
             view = self._build_node_view(
-                tenant_id=app_model.tenant_id,
-                app_id=app_model.id,
+                tenant_id=scope.tenant_id,
+                app_id=scope.app_id,
                 workflow_id=workflow_run.workflow_id,
                 raw_node=raw_node,
                 execution=execution,
@@ -439,11 +426,9 @@ class NodeOutputInspectorService:
             node_outputs=node_views,
         )
 
-    def node_detail(self, *, app_model: App, workflow_run_id: str, node_id: str, session: Session) -> NodeOutputsView:
+    def node_detail(self, *, scope: AppRequestContext, workflow_run_id: str, node_id: str) -> NodeOutputsView:
         """Per-node Inspector entry — returns one ``NodeOutputsView``."""
-        workflow_run, executions = self._load_run_and_executions(
-            app_model=app_model, workflow_run_id=workflow_run_id, session=session
-        )
+        workflow_run, executions = self._load_run_and_executions(scope=scope, workflow_run_id=workflow_run_id)
         graph_nodes = _graph_nodes(workflow_run)
         raw_node = next((n for n in graph_nodes if str(n.get("id")) == node_id), None)
         if raw_node is None:
@@ -454,8 +439,8 @@ class NodeOutputInspectorService:
 
         execution = self._index_executions_by_node(executions).get(node_id)
         return self._build_node_view(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
             workflow_id=workflow_run.workflow_id,
             raw_node=raw_node,
             execution=execution,
@@ -464,16 +449,13 @@ class NodeOutputInspectorService:
     def output_preview(
         self,
         *,
-        app_model: App,
+        scope: AppRequestContext,
         workflow_run_id: str,
         node_id: str,
         output_name: str,
-        session: Session,
     ) -> OutputPreviewView:
         """Full payload for one declared output (with signed file URL)."""
-        workflow_run, executions = self._load_run_and_executions(
-            app_model=app_model, workflow_run_id=workflow_run_id, session=session
-        )
+        workflow_run, executions = self._load_run_and_executions(scope=scope, workflow_run_id=workflow_run_id)
         graph_nodes = _graph_nodes(workflow_run)
         raw_node = next((n for n in graph_nodes if str(n.get("id")) == node_id), None)
         if raw_node is None:
@@ -484,8 +466,8 @@ class NodeOutputInspectorService:
 
         execution = self._index_executions_by_node(executions).get(node_id)
         detail = self._build_node_view(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
+            tenant_id=scope.tenant_id,
+            app_id=scope.app_id,
             workflow_id=workflow_run.workflow_id,
             raw_node=raw_node,
             execution=execution,
@@ -500,8 +482,8 @@ class NodeOutputInspectorService:
             (
                 d
                 for d in self._resolve_declared_outputs(
-                    tenant_id=app_model.tenant_id,
-                    app_id=app_model.id,
+                    tenant_id=scope.tenant_id,
+                    app_id=scope.app_id,
                     workflow_id=workflow_run.workflow_id,
                     node_id=node_id,
                     raw_node=raw_node,
@@ -509,18 +491,20 @@ class NodeOutputInspectorService:
                 )
                 if d.name == output_name
             ),
-            _ResolvedDeclaration(name=output_name, declared_type=view.type, array_item_type=None, inferred=True),
+            OutputDeclaration(name=output_name, declared_type=view.type, array_item_type=None, inferred=True),
         )
 
         # ``node_detail`` already produced a truncated value_preview; reload
         # the raw value from the execution payload so the preview endpoint can
-        # return the full thing (still wrapped through ``_full_value`` for
+        # return the full thing (still wrapped through ``_value`` for
         # signed file URLs).
         full_value: Any = None
         if execution is not None:
             outputs = _decode_json_blob(execution.outputs) or {}
             if output_name in outputs:
-                full_value = _full_value(outputs[output_name], tenant_id=app_model.tenant_id, declaration=declaration)
+                full_value = self._value(
+                    outputs[output_name], compact=False, tenant_id=scope.tenant_id, declaration=declaration
+                )
 
         return OutputPreviewView(
             node_id=node_id,
@@ -533,50 +517,25 @@ class NodeOutputInspectorService:
     # ── DB loading ────────────────────────────────────────────────────────
 
     def _load_run_and_executions(
-        self, *, app_model: App, workflow_run_id: str, session: Session
-    ) -> tuple[WorkflowRun, Sequence[WorkflowNodeExecutionModel]]:
-        """Fetch the run and its visible nodes, excluding internal Workflow Tool executions.
-
-        Enforces:
-          * row exists,
-          * row belongs to the app's tenant + app.
-
-        The trigger source (DEBUGGING vs. APP_RUN / WEBHOOK / SCHEDULE / ...) is
-        deliberately not checked here — D-1 was lifted 2026-05-26 and the
-        Inspector now serves both draft and published runs.
-        """
-        workflow_run = session.scalar(
-            select(WorkflowRun).where(
-                WorkflowRun.id == workflow_run_id,
-                WorkflowRun.app_id == app_model.id,
-                WorkflowRun.tenant_id == app_model.tenant_id,
-            )
-        )
-        if workflow_run is None:
+        self, *, scope: AppRequestContext, workflow_run_id: str
+    ) -> tuple[WorkflowRunSnapshot, Sequence[NodeOutputRecord]]:
+        """Hide missing and foreign runs before any execution, binding or file lookup."""
+        run = self._reader.run(scope, workflow_run_id)
+        if run is None:
             raise NodeOutputInspectorError("workflow_run_not_found", "Workflow run not found.")
-
-        executions = session.scalars(
-            select(WorkflowNodeExecutionModel).where(
-                WorkflowNodeExecutionModel.workflow_run_id == workflow_run_id,
-                WorkflowNodeExecutionModel.tenant_id == app_model.tenant_id,
-                WorkflowNodeExecutionModel.app_id == app_model.id,
-                WorkflowNodeExecutionModel.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
-            )
-        ).all()
-
-        return workflow_run, executions
+        return run, self._reader.outputs(scope, run.id)
 
     @staticmethod
     def _index_executions_by_node(
-        executions: Sequence[WorkflowNodeExecutionModel],
-    ) -> dict[str, WorkflowNodeExecutionModel]:
+        executions: Sequence[NodeOutputRecord],
+    ) -> dict[str, NodeOutputRecord]:
         """Keep the latest execution per ``node_id``.
 
         A given node may have multiple rows when retries or iterations occur;
         ``index`` is the per-run sequence counter, so we keep the one with
         the highest index as the canonical "current" view.
         """
-        latest: dict[str, WorkflowNodeExecutionModel] = {}
+        latest: dict[str, NodeOutputRecord] = {}
         for execution in executions:
             existing = latest.get(execution.node_id)
             if existing is None or execution.index > existing.index:
@@ -592,7 +551,7 @@ class NodeOutputInspectorService:
         app_id: str,
         workflow_id: str,
         raw_node: Mapping[str, Any],
-        execution: WorkflowNodeExecutionModel | None,
+        execution: NodeOutputRecord | None,
     ) -> NodeOutputsView:
         node_id = str(raw_node["id"])
         data = raw_node.get("data") or {}
@@ -646,7 +605,7 @@ class NodeOutputInspectorService:
         self,
         *,
         tenant_id: str,
-        declaration: _ResolvedDeclaration,
+        declaration: OutputDeclaration,
         node_status: NodeStatus,
         outputs_dict: Mapping[str, Any] | None,
         type_check_by_name: Mapping[str, Mapping[str, Any]],
@@ -696,7 +655,7 @@ class NodeOutputInspectorService:
             status = NodeOutputStatus.READY
 
         value_preview = (
-            _value_preview(outputs_dict.get(name), tenant_id=tenant_id, declaration=declaration)
+            self._value(outputs_dict.get(name), compact=True, tenant_id=tenant_id, declaration=declaration)
             if outputs_dict and name in outputs_dict
             else None
         )
@@ -731,67 +690,24 @@ class NodeOutputInspectorService:
         workflow_id: str,
         node_id: str,
         raw_node: Mapping[str, Any],
-        execution: WorkflowNodeExecutionModel | None,
-    ) -> list[_ResolvedDeclaration]:
+        execution: NodeOutputRecord | None,
+    ) -> list[OutputDeclaration]:
         if _is_agent_v2_node(raw_node):
-            agent_decl = self._declared_outputs_for_agent_v2(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                node_id=node_id,
-            )
-            if agent_decl is not None:
-                return [
-                    _ResolvedDeclaration(
-                        name=o.name,
-                        declared_type=o.type,
-                        array_item_type=o.array_item.type if o.array_item is not None else None,
-                        inferred=False,
-                    )
-                    for o in agent_decl
-                ]
+            declarations = self._declarations(tenant_id, app_id, workflow_id, node_id)
+            if declarations is not None:
+                return declarations
 
-        # Non-agent (or agent-binding-missing) fall back to inferring from the
-        # produced payload so the Inspector still has something to show.
         return self._infer_outputs_from_payload(execution=execution)
 
-    def _declared_outputs_for_agent_v2(
-        self,
-        *,
-        tenant_id: str,
-        app_id: str,
-        workflow_id: str,
-        node_id: str,
-    ) -> list[DeclaredOutputConfig] | None:
-        try:
-            bundle = self._binding_resolver.resolve(
-                tenant_id=tenant_id,
-                app_id=app_id,
-                workflow_id=workflow_id,
-                node_id=node_id,
-            )
-        except WorkflowAgentBindingError:
-            return None
-        try:
-            from models.agent_config_entities import WorkflowNodeJobConfig
-
-            node_job = WorkflowNodeJobConfig.model_validate(bundle.binding.node_job_config_dict)
-        except Exception:
-            logger.warning(
-                "NodeOutputInspector: malformed node_job_config for binding %s", bundle.binding.id, exc_info=True
-            )
-            return None
-        return list(effective_declared_outputs(node_job.declared_outputs, node_job.output_routes))
-
     @staticmethod
-    def _infer_outputs_from_payload(*, execution: WorkflowNodeExecutionModel | None) -> list[_ResolvedDeclaration]:
+    def _infer_outputs_from_payload(*, execution: NodeOutputRecord | None) -> list[OutputDeclaration]:
         if execution is None:
             return []
         outputs = _decode_json_blob(execution.outputs)
         if not outputs:
             return []
         return [
-            _ResolvedDeclaration(name=name, declared_type=None, array_item_type=None, inferred=True) for name in outputs
+            OutputDeclaration(name=name, declared_type=None, array_item_type=None, inferred=True) for name in outputs
         ]
 
 

@@ -63,8 +63,6 @@ from fields.workflow_run_fields import (
     WorkflowRunNodeExecutionListResponse,
     WorkflowRunNodeExecutionResponse,
     node_execution_response_source,
-    workflow_run_pagination_response_source,
-    workflow_run_response_source,
 )
 from graphon.variables import SecretVariable, VariableBase
 from graphon.variables.exc import VariableError
@@ -72,7 +70,7 @@ from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
 from libs.helper import to_timestamp
 from models import App, AppMode
-from models.workflow import Workflow, WorkflowDataError, WorkflowRun
+from models.workflow import Workflow, WorkflowDataError
 from services.entities.upload_file import FileUploadActor
 from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.evaluation import (
@@ -83,11 +81,11 @@ from services.errors.evaluation import (
 from services.workflow.dsl_import import stored_secret_ids
 from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
 from services.workflow.graph_diff import draft_token
+from services.workflow.run_queries import WorkflowRunListArgs, WorkflowRunSnapshot
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
     WorkflowTriggerEndUserAuthError,
 )
-from services.workflow_run_service import WorkflowRunListArgs
 from services.workflow_service import WorkflowService
 from services.workflow_test_credentials import TestCredentialNotReadyError
 from services.workflow_variable_reference_validator import advisory_variable_reference_warning
@@ -106,7 +104,7 @@ _ENV_WRITE_GUARDS: Final = account_app_guards(
 )
 
 
-def _require_run(ctx: Context, run_id: str) -> WorkflowRun:
+def _require_run(ctx: Context, run_id: str) -> WorkflowRunSnapshot:
     run = application_services().workflow_runs.get_workflow_run(
         ctx.request_context, app_id=ctx.app.id, run_id=require_uuid(run_id, not_found=RunNotFound)
     )
@@ -148,7 +146,7 @@ class AppRunListApi(Resource):
             args=args,
             triggered_from=query.triggered_from,
         )
-        page = RunListResponse.model_validate(workflow_run_pagination_response_source(pagination, session=ctx.session))
+        page = RunListResponse.model_validate(pagination)
         page.hints = next_page_hint(
             op=op_of(AppRunListApi.get),
             path_args={"app_id": ctx.app.id},
@@ -172,7 +170,7 @@ class AppRunDescribeApi(Resource):
     )
     def get(self, ctx: Context, app_id: str, run_id: str):
         run = _require_run(ctx, run_id)
-        return WorkflowRunDetailResponse.model_validate(workflow_run_response_source(run, session=ctx.session))
+        return WorkflowRunDetailResponse.model_validate(run)
 
 
 @openapi_ns.route("/apps/<string:app_id>/runs/<string:run_id>/nodes")

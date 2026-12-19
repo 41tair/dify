@@ -19,12 +19,9 @@ from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity,
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
-from core.workflow.node_execution_process_data import (
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
-    WORKFLOW_TOOL_ROOT_APP_ID_KEY,
-)
 from core.workflow.system_variables import SystemVariableKey, build_system_variables
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from enums import WorkflowKind
 from extensions.tracing import bind_tracing
 from graphon.engine.event.node_failure import NodeFailureHandler
