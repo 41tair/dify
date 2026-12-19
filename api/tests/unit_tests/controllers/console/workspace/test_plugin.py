@@ -13,7 +13,6 @@ from flask.testing import FlaskClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import Forbidden
 from werkzeug.test import TestResponse
 
 from constants import HEADER_NAME_CSRF_TOKEN
@@ -29,7 +28,6 @@ from controllers.console.workspace.plugin import (
     ParserLatest,
     ParserList,
     ParserMarketplaceUpgrade,
-    ParserPermissionChange,
     ParserPluginIdentifierQuery,
     ParserPluginIdentifiers,
     ParserReadme,
@@ -39,7 +37,6 @@ from controllers.console.workspace.plugin import (
     PluginAutoUpgradeExcludePluginApi,
     PluginCategoryListApi,
     PluginChangeAutoUpgradeApi,
-    PluginChangePermissionApi,
     PluginDebuggingKeyApi,
     PluginDeleteAllInstallTaskItemsApi,
     PluginDeleteInstallTaskApi,
@@ -49,7 +46,6 @@ from controllers.console.workspace.plugin import (
     PluginFetchInstallTasksApi,
     PluginFetchManifestApi,
     PluginFetchMarketplacePkgApi,
-    PluginFetchPermissionApi,
     PluginIconApi,
     PluginInstalledIdsApi,
     PluginInstalledIdsQuery,
@@ -68,6 +64,7 @@ from controllers.console.workspace.plugin import (
     PluginUploadFromPkgApi,
     _list_hardcoded_builtin_tool_providers,
 )
+from controllers.console.workspace.plugin_permission import PluginChangePermissionApi, PluginFetchPermissionApi
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallation
 from core.plugin.entities.plugin_daemon import PluginInstallTask
 from core.plugin.impl.exc import PluginDaemonClientSideError
@@ -76,6 +73,7 @@ from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderType
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager, bind_account_loader, load_user_from_request, unauthorized_handler
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import ExternalApi
@@ -96,6 +94,7 @@ from models.account import (
     TenantPluginPermission,
 )
 from repositories.account.repository import SQLAlchemyAccountRepository
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.errors.billing import BillingUpstreamUnavailableError
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.controllers.error_body import raised_error
@@ -701,83 +700,6 @@ class TestPluginUninstallApi:
             "x",
             preserve_credentials=preserve_credentials,
         )
-
-
-class TestPluginChangePermissionApi:
-    def test_change_permission_forbidden(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginChangePermissionApi()
-        method = unwrap(api.post)
-
-        user = _account(TenantAccountRole.NORMAL)
-
-        payload = {
-            "install_permission": TenantPluginInstallPermission.EVERYONE,
-            "debug_permission": TenantPluginDebugPermission.EVERYONE,
-        }
-
-        with app.test_request_context("/", json=payload):
-            with pytest.raises(Forbidden):
-                method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
-
-        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
-        assert saved is None
-
-    def test_change_permission_success(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginChangePermissionApi()
-        method = unwrap(api.post)
-
-        user = _account()
-
-        payload = {
-            "install_permission": TenantPluginInstallPermission.ADMINS,
-            "debug_permission": TenantPluginDebugPermission.NOBODY,
-        }
-
-        with app.test_request_context("/", json=payload):
-            result = method(api, sqlite_session, ParserPermissionChange.model_validate(payload), "t1", user)
-
-        assert result["success"] is True
-        saved = sqlite_session.scalar(select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == "t1"))
-        assert saved is not None
-        assert saved.install_permission == TenantPluginInstallPermission.ADMINS
-        assert saved.debug_permission == TenantPluginDebugPermission.NOBODY
-
-
-class TestPluginFetchPermissionApi:
-    def test_fetch_permission_default(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginFetchPermissionApi()
-        method = unwrap(api.get)
-
-        with app.test_request_context("/"):
-            result = method(api, sqlite_session, "t1")
-
-        assert result["install_permission"] == TenantPluginInstallPermission.ADMINS
-        assert result["debug_permission"] == TenantPluginDebugPermission.EVERYONE
-
-    def test_fetch_permission_saved_for_tenant(self, app: Flask, sqlite_session: Session) -> None:
-        api = PluginFetchPermissionApi()
-        method = unwrap(api.get)
-        sqlite_session.add_all(
-            [
-                TenantPluginPermission(
-                    tenant_id="t1",
-                    install_permission=TenantPluginInstallPermission.NOBODY,
-                    debug_permission=TenantPluginDebugPermission.ADMINS,
-                ),
-                TenantPluginPermission(
-                    tenant_id="t2",
-                    install_permission=TenantPluginInstallPermission.EVERYONE,
-                    debug_permission=TenantPluginDebugPermission.EVERYONE,
-                ),
-            ]
-        )
-        sqlite_session.commit()
-
-        with app.test_request_context("/"):
-            result = method(api, sqlite_session, "t1")
-
-        assert result["install_permission"] == TenantPluginInstallPermission.NOBODY
-        assert result["debug_permission"] == TenantPluginDebugPermission.ADMINS
 
 
 class TestPluginReadmeApi:
@@ -1537,6 +1459,7 @@ class _PluginSessionHarness:
 def _make_plugin_session_harness(
     sqlite_session_factory: sessionmaker[Session],
     config_overrides: Callable[..., None],
+    application_service_graph: ApplicationServices,
     *,
     role: TenantAccountRole = TenantAccountRole.OWNER,
 ) -> _PluginSessionHarness:
@@ -1572,6 +1495,7 @@ def _make_plugin_session_harness(
 
     app = Flask(__name__)
     app.config["TESTING"] = True
+    app.extensions["application_services"] = application_service_graph
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     bind_account_loader(app, lambda uid: accounts.load_identity(uid, now=naive_utc_now()))
     login_manager = DifyLoginManager()
@@ -1585,6 +1509,8 @@ def _make_plugin_session_harness(
     api.add_resource(PluginFetchPermissionApi, "/workspaces/current/plugin/permission/fetch")
     api.add_resource(PluginChangeAutoUpgradeApi, "/workspaces/current/plugin/auto-upgrade/change")
     api.add_resource(PluginAutoUpgradeExcludePluginApi, "/workspaces/current/plugin/auto-upgrade/exclude")
+    api.add_resource(PluginInstallFromMarketplaceApi, "/workspaces/current/plugin/install/marketplace")
+    api.add_resource(PluginUninstallApi, "/workspaces/current/plugin/uninstall")
     api.add_resource(PluginDebuggingKeyApi, "/workspaces/current/plugin/debugging-key")
     api.add_resource(PluginUploadFromPkgApi, "/workspaces/current/plugin/upload/pkg")
     api.add_resource(PluginUploadFromGithubApi, "/workspaces/current/plugin/upload/github")
@@ -1610,12 +1536,13 @@ def _make_plugin_session_harness(
 
 
 class TestPluginSessionRoutes:
-    def test_permission_fetch_and_change_use_request_scoped_sessions(
+    def test_permission_fetch_and_change_round_trip(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
     ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
 
         default_resp = harness.client.get(
             "/console/api/workspaces/current/plugin/permission/fetch",
@@ -1648,14 +1575,148 @@ class TestPluginSessionRoutes:
             "debug_permission": TenantPluginDebugPermission.ADMINS,
         }
 
+    # spec: plugin-management/default-setting-limits-install-to-admins
+    def test_default_install_denies_member_before_billing_or_upload(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory, config_overrides, application_service_graph, role=TenantAccountRole.NORMAL
+        )
+        with (
+            patch("controllers.console.wraps.FeatureService.get_workspace_plan") as plan,
+            patch.object(PluginService, "upload_pkg") as upload,
+        ):
+            response = harness.client.post("/console/api/workspaces/current/plugin/upload/pkg", headers=harness.headers)
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        plan.assert_not_called()
+        upload.assert_not_called()
+
+    @pytest.mark.parametrize("blocked", [False, True])
+    def test_member_debug_uses_debug_policy_before_billing(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+        blocked: bool,
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory, config_overrides, application_service_graph, role=TenantAccountRole.NORMAL
+        )
+        if blocked:
+            with sqlite_session_factory.begin() as session:
+                session.add(
+                    TenantPluginPermission(
+                        tenant_id=harness.tenant_id,
+                        install_permission=TenantPluginInstallPermission.EVERYONE,
+                        debug_permission=TenantPluginDebugPermission.ADMINS,
+                    )
+                )
+        with (
+            patch("controllers.console.wraps.FeatureService.get_workspace_plan", return_value=CloudPlan.TEAM) as plan,
+            patch.object(PluginService, "get_debugging_key", return_value="key") as key,
+        ):
+            response = harness.client.get(
+                "/console/api/workspaces/current/plugin/debugging-key", headers=harness.headers
+            )
+        assert response.status_code == (HTTPStatus.FORBIDDEN if blocked else HTTPStatus.OK)
+        assert plan.called is not blocked
+        assert key.called is not blocked
+
+    @pytest.mark.parametrize("rbac", [False, True])
+    # spec: plugin-management/permission-nobody-blocks-all-installs
+    # spec: plugin-management/ee-rbac-overrides-workspace-plugin-permission
+    def test_marketplace_install_respects_the_active_policy(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+        rbac: bool,
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
+        with sqlite_session_factory.begin() as session:
+            session.add(
+                TenantPluginPermission(
+                    tenant_id=harness.tenant_id, install_permission=TenantPluginInstallPermission.NOBODY
+                )
+            )
+        config_overrides(RBAC_ENABLED=rbac)
+        with (
+            patch("services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=True) as check,
+            patch.object(
+                WorkspaceRepository,
+                "get_plugin_permissions",
+                wraps=application_service_graph.workspaces.plugin_permissions.store.get_plugin_permissions,
+            ) as read,
+            patch.object(PluginService, "install_from_marketplace_pkg", return_value={"ok": True}) as install,
+        ):
+            response = harness.client.post(
+                "/console/api/workspaces/current/plugin/install/marketplace",
+                headers=harness.headers,
+                json={"plugin_unique_identifiers": ["p1"]},
+            )
+        assert response.status_code == (HTTPStatus.OK if rbac else HTTPStatus.FORBIDDEN)
+        if rbac:
+            read.assert_not_called()
+        else:
+            read.assert_called_once_with(harness.tenant_id)
+        assert check.called == rbac
+        assert install.called == rbac
+
+    # spec: plugin-management/ee-rbac-denial-stops-the-request
+    def test_rbac_denial_precedes_uninstall(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
+        config_overrides(RBAC_ENABLED=True)
+        with (
+            patch("services.enterprise.rbac_service.RBACService.CheckAccess.check", return_value=False) as check,
+            patch.object(PluginService, "uninstall") as uninstall,
+        ):
+            response = harness.client.post(
+                "/console/api/workspaces/current/plugin/uninstall",
+                headers=harness.headers,
+                json={"plugin_installation_id": "p1"},
+            )
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        check.assert_called_once()
+        uninstall.assert_not_called()
+
+    def test_change_validates_before_role_and_preserves_rbac_account_semantics(
+        self,
+        sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
+        config_overrides: Callable[..., None],
+    ) -> None:
+        harness = _make_plugin_session_harness(
+            sqlite_session_factory, config_overrides, application_service_graph, role=TenantAccountRole.NORMAL
+        )
+        url = "/console/api/workspaces/current/plugin/permission/change"
+        invalid = harness.client.post(url, headers=harness.headers, json={"install_permission": "invalid"})
+        assert invalid.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+        # Account.is_admin_or_owner currently passes for all roles under RBAC.
+        config_overrides(RBAC_ENABLED=True)
+        changed = harness.client.post(url, headers=harness.headers, json={})
+        assert changed.status_code == HTTPStatus.OK
+        fetched = harness.client.get("/console/api/workspaces/current/plugin/permission/fetch", headers=harness.headers)
+        assert fetched.get_json() == {"install_permission": "everyone", "debug_permission": "everyone"}
+
+    # spec: plugin-management/only-owner-or-admin-may-change-permissions
     def test_permission_change_rejects_non_admin_without_writing(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
     ) -> None:
         harness = _make_plugin_session_harness(
             sqlite_session_factory,
             config_overrides,
+            application_service_graph,
             role=TenantAccountRole.NORMAL,
         )
 
@@ -1679,9 +1740,10 @@ class TestPluginSessionRoutes:
     def test_auto_upgrade_change_and_exclude_persist_through_with_session(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
     ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
 
         change_resp = harness.client.post(
             "/console/api/workspaces/current/plugin/auto-upgrade/change",
@@ -1793,11 +1855,12 @@ class TestLocalPluginPackagePaidPlanRoutes:
     def test_cloud_sandbox_is_blocked_before_calling_plugin_service(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
         route: str,
         service_target: str,
     ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
 
         with (
             patch(
@@ -1821,12 +1884,13 @@ class TestLocalPluginPackagePaidPlanRoutes:
     def test_cloud_paid_plan_is_allowed_to_reach_plugin_service(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
         plan: CloudPlan,
         route: str,
         service_target: str,
     ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
         service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
 
         with (
@@ -1856,11 +1920,12 @@ class TestLocalPluginPackagePaidPlanRoutes:
     def test_cloud_billing_outage_fails_closed_before_calling_plugin_service(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
         route: str,
         service_target: str,
     ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
 
         with (
             patch(
@@ -1880,12 +1945,13 @@ class TestLocalPluginPackagePaidPlanRoutes:
     def test_non_cloud_editions_skip_billing_lookup(
         self,
         sqlite_session_factory: sessionmaker[Session],
+        application_service_graph: ApplicationServices,
         config_overrides: Callable[..., None],
         edition: DeploymentEdition,
         route: str,
         service_target: str,
     ) -> None:
-        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides)
+        harness = _make_plugin_session_harness(sqlite_session_factory, config_overrides, application_service_graph)
         config_overrides(DEPLOYMENT_EDITION=edition)
         service_return_value: Any = "debug-key" if service_target == "PluginService.get_debugging_key" else {"ok": True}
 

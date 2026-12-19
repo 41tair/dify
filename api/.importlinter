@@ -397,6 +397,7 @@ forbidden_modules =
 name = Workspace application services and contracts are framework and persistence neutral
 type = forbidden
 source_modules =
+    services.plugin.plugin_permission_service
     services.workspace.service
     services.workspace.provisioning_service
     services.workspace.contracts
@@ -418,6 +419,7 @@ name = Console workspace operations reach persistence through application servic
 type = forbidden
 source_modules =
     controllers.console.workspace.workspace
+    controllers.console.workspace.plugin_permission
 forbidden_modules =
     extensions.ext_database
     models

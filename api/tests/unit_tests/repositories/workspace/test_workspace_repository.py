@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from domain.plugins.permissions import PluginPermissions, TenantPluginDebugPermission, TenantPluginInstallPermission
 from machinery.context import RequestContext
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity
@@ -1012,3 +1013,17 @@ class TestWorkspaceRepositoryCases:
         finally:
             event.remove(sqlite_engine, "checkout", checkout)
             event.remove(sqlite_engine, "checkin", checkin)
+
+
+def test_plugin_permission_replacement_is_workspace_scoped(sqlite_session_factory: sessionmaker[Session]) -> None:
+    workspaces = WorkspaceRepository(sqlite_session_factory)
+    first = PluginPermissions(install_permission=TenantPluginInstallPermission.NOBODY)
+    second = PluginPermissions(debug_permission=TenantPluginDebugPermission.ADMINS)
+    assert workspaces.get_plugin_permissions("first") is None
+    workspaces.set_plugin_permissions("first", first)
+    workspaces.set_plugin_permissions("second", first)
+    snapshot = workspaces.get_plugin_permissions("first")
+    workspaces.set_plugin_permissions("first", second)
+    assert snapshot == first
+    assert workspaces.get_plugin_permissions("first") == second
+    assert workspaces.get_plugin_permissions("second") == first

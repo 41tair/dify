@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models import Tenant
@@ -13,12 +13,8 @@ from models.account import (
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategy,
     TenantPluginAutoUpgradeStrategySetting,
-    TenantPluginDebugPermission,
-    TenantPluginInstallPermission,
-    TenantPluginPermission,
 )
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
-from services.plugin.plugin_permission_service import PluginPermissionService
 
 MODULE = "services.plugin.plugin_auto_upgrade_service"
 _PLUGIN_AUTO_UPGRADE_SERVICE_PLUGIN_CATEGORY = TenantPluginAutoUpgradeCategory.TOOL
@@ -285,49 +281,6 @@ class TestPluginLifecycleSqliteCases:
         sqlite_session.add(tenant)
         sqlite_session.commit()
         return tenant.id
-
-    class TestPluginPermissionLifecycle:
-        def test_get_returns_none_for_new_tenant(self, tenant: str, sqlite_session: Session) -> None:
-            assert PluginPermissionService.get_permission(tenant, session=sqlite_session) is None
-
-        def test_change_creates_row(self, tenant: str, sqlite_session: Session) -> None:
-            result = PluginPermissionService.change_permission(
-                tenant,
-                TenantPluginInstallPermission.ADMINS,
-                TenantPluginDebugPermission.EVERYONE,
-                session=sqlite_session,
-            )
-            assert result is True
-
-            perm = PluginPermissionService.get_permission(tenant, session=sqlite_session)
-            assert perm is not None
-            assert perm.install_permission == TenantPluginInstallPermission.ADMINS
-            assert perm.debug_permission == TenantPluginDebugPermission.EVERYONE
-
-        def test_change_updates_existing_row(self, tenant: str, sqlite_session: Session) -> None:
-            PluginPermissionService.change_permission(
-                tenant,
-                TenantPluginInstallPermission.ADMINS,
-                TenantPluginDebugPermission.NOBODY,
-                session=sqlite_session,
-            )
-            PluginPermissionService.change_permission(
-                tenant,
-                TenantPluginInstallPermission.EVERYONE,
-                TenantPluginDebugPermission.ADMINS,
-                session=sqlite_session,
-            )
-            perm = PluginPermissionService.get_permission(tenant, session=sqlite_session)
-            assert perm is not None
-            assert perm.install_permission == TenantPluginInstallPermission.EVERYONE
-            assert perm.debug_permission == TenantPluginDebugPermission.ADMINS
-
-            count = sqlite_session.scalar(
-                select(func.count())
-                .select_from(TenantPluginPermission)
-                .where(TenantPluginPermission.tenant_id == tenant)
-            )
-            assert count == 1
 
     class TestPluginAutoUpgradeLifecycle:
         def test_get_returns_none_for_new_tenant(self, tenant: str, sqlite_session: Session) -> None:

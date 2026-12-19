@@ -9,6 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.human_input_v2.shared import AccountId
+from domain.plugins.permissions import PluginPermissions
 from libs.datetime_utils import naive_utc_now
 from libs.pagination import paginate_query
 from models.account import (
@@ -21,6 +22,7 @@ from models.account import (
     TenantPluginAutoUpgradeMode,
     TenantPluginAutoUpgradeStrategy,
     TenantPluginAutoUpgradeStrategySetting,
+    TenantPluginPermission,
     TenantStatus,
 )
 from models.dataset import Dataset
@@ -60,6 +62,19 @@ from services.workspace.member_service import WorkspaceMemberQuery
 from services.workspace.service import WorkspaceQuery, WorkspaceStore
 
 
+def _plugin_permission_query(tenant_id: str) -> Select[tuple[TenantPluginPermission]]:
+    """Select the unique permission row for the supplied workspace only."""
+    return select(TenantPluginPermission).where(TenantPluginPermission.tenant_id == tenant_id)
+
+
+def read_plugin_permissions(session: Session, tenant_id: str) -> PluginPermissions | None:
+    """Snapshot settings within the caller's workspace read, including pipeline actor resolution."""
+    row = session.scalar(_plugin_permission_query(tenant_id))
+    if row is None:
+        return None
+    return PluginPermissions(install_permission=row.install_permission, debug_permission=row.debug_permission)
+
+
 def active_member_query(workspace_id: str, account_id: str) -> Select[tuple[TenantAccountRole]]:
     """Select the role only for a live account with a membership in this open workspace."""
     return (
@@ -88,6 +103,27 @@ class WorkspaceRepository(
 ):
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
+
+    def get_plugin_permissions(self, tenant_id: str) -> PluginPermissions | None:
+        """Read the workspace policy or None for an unconfigured workspace, closing before returning."""
+        with self._session_factory() as session:
+            return read_plugin_permissions(session, tenant_id)
+
+    def set_plugin_permissions(self, tenant_id: str, permissions: PluginPermissions) -> None:
+        """Replace one locked row atomically. Concurrent creates are guarded by unique_tenant_plugin."""
+        with self._session_factory.begin() as session:
+            row = session.scalar(_plugin_permission_query(tenant_id).with_for_update())
+            if row is None:
+                session.add(
+                    TenantPluginPermission(
+                        tenant_id=tenant_id,
+                        install_permission=permissions.install_permission,
+                        debug_permission=permissions.debug_permission,
+                    )
+                )
+            else:
+                row.install_permission = permissions.install_permission
+                row.debug_permission = permissions.debug_permission
 
     @override
     def names_by_ids(self, workspace_ids: Sequence[str]) -> dict[str, str]:

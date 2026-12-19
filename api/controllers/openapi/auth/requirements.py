@@ -50,17 +50,17 @@ from controllers.openapi.auth.loaders import (
     route_has_workspace,
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject, Subject
+from domain.plugins.permissions import PluginAction, TenantPluginInstallPermission
 from enums import CloudPlan, DeploymentEdition
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from models import AppMode
-from models.account import TenantAccountRole, TenantPluginInstallPermission
+from models.account import TenantAccountRole
 from services.enterprise.enterprise_service import EnterpriseService, WebAppAccessMode
 from services.entities.feature_entities import LicenseStatus
 from services.errors.workspace import WorkspaceInvitationQuotaError, WorkspaceMemberLicenseQuotaError
 from services.feature_service import FeatureService
 from services.knowledge_rate_limit_service import KnowledgeRateLimitExceededError, enforce_knowledge_rate_limit
-from services.plugin.plugin_permission_service import PluginPermissionService
 from services.system_feature_service import SystemFeatureService
 
 _DEAD_LICENSE_STATUSES = frozenset({LicenseStatus.INACTIVE, LicenseStatus.EXPIRED, LicenseStatus.LOST})
@@ -335,31 +335,29 @@ class CheckWorkspaceRole(Requirement):
 
 
 class CheckPluginInstallSetting(Requirement):
-    """The console's `plugin_permission_required(install_required=True)`: the workspace's
-    "who can install plugins" setting. Inert wherever RBAC is on, as in the console.
-    A setting value this code does not know is refused.
-    """
+    """OpenAPI only enforces explicitly stored workspace settings when RBAC is off."""
 
     @override
     def run(self, subject: Subject, ctx: Context, session: Session) -> None:
-        if subject.caller_role is not CreatorUserRole.ACCOUNT:
+        """For workspace accounts, check the stored policy and load the role only for admins-only installs."""
+        if subject.caller_role is not CreatorUserRole.ACCOUNT or dify_config.RBAC_ENABLED:
             return
-        if dify_config.RBAC_ENABLED:
-            return
-        setting = PluginPermissionService.get_permission(load_workspace(ctx).id, session=session)
+        load_workspace(ctx)
+        setting = application_services().workspaces.plugin_permissions.get_stored_permission(ctx.request_context)
         if setting is None:
             return
-        match setting.install_permission:
-            case TenantPluginInstallPermission.EVERYONE:
-                return
-            case TenantPluginInstallPermission.ADMINS:
-                if load_workspace_role(ctx) in ADMIN_ROLES:
-                    return
-                raise PluginInstallForbidden("Plugin install is limited to admins in this workspace.")
-            case TenantPluginInstallPermission.NOBODY:
-                raise PluginInstallForbidden("Plugin install is turned off in this workspace.")
-            case unknown:
-                raise PluginInstallForbidden(f"Plugin install setting {unknown!r} is not known to this server.")
+        admins_only = setting.install_permission == TenantPluginInstallPermission.ADMINS
+        if setting.allows(
+            PluginAction.INSTALL, is_admin_or_owner=admins_only and load_workspace_role(ctx) in ADMIN_ROLES
+        ):
+            return
+        if admins_only:
+            raise PluginInstallForbidden("Plugin install is limited to admins in this workspace.")
+        if setting.install_permission == TenantPluginInstallPermission.NOBODY:
+            raise PluginInstallForbidden("Plugin install is turned off in this workspace.")
+        raise PluginInstallForbidden(
+            f"Plugin install setting {setting.install_permission!r} is not known to this server."
+        )
 
 
 class CheckSkillEnabled(Requirement):

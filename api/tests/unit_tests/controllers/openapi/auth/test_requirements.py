@@ -40,6 +40,7 @@ from controllers.openapi._errors import (
     FileTransfersDisabled,
     OpenApiErrorCode,
     OpenApiErrorFormatter,
+    PluginInstallForbidden,
     PrivateAppAccessDenied,
     ServiceApiDisabled,
     SkillsDisabled,
@@ -75,12 +76,13 @@ from controllers.openapi.auth.requirements import (
 from controllers.openapi.auth.spec import EndpointSpec
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject, ResourceAccessSubject
 from controllers.openapi.human_input_form import CheckFormSurface
+from domain.plugins.permissions import TenantPluginInstallPermission
 from enums import DeploymentEdition
 from enums import WebAppAccessMode as _auth_matrix_WebAppAccessMode
 from extensions.ext_application_services import ApplicationServices
 from libs.hashing import sha256_hex
 from models import AppMode as _requirements_AppMode
-from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole
+from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantPluginPermission
 from models.enums import EndUserType
 from models.model import App, EndUser
 from models.model import AppMode as _auth_matrix_AppMode
@@ -269,6 +271,36 @@ class TestRequirementsCases:
                     self._requirement().run(subject, ctx, sqlite_session)
 
             enforce.assert_not_called()
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("policy", "denial"),
+        [
+            (None, None),
+            (TenantPluginInstallPermission.EVERYONE, None),
+            (TenantPluginInstallPermission.ADMINS, "Plugin install is limited to admins in this workspace."),
+            (TenantPluginInstallPermission.NOBODY, "Plugin install is turned off in this workspace."),
+        ],
+    )
+    def test_plugin_install_setting_for_normal_member(
+        sqlite_session: Session,
+        config_overrides: Callable[..., None],
+        policy: TenantPluginInstallPermission | None,
+        denial: str | None,
+    ) -> None:
+        config_overrides(RBAC_ENABLED=False)
+        tenant = make_tenant()
+        persist(sqlite_session, tenant, make_account(), make_membership())
+        if policy is not None:
+            persist(sqlite_session, TenantPluginPermission(tenant_id=tenant.id, install_permission=policy))
+        subject = account_subject()
+        ctx = make_ctx(sqlite_session, subject=subject, workspace_id=tenant.id)
+        if denial is None:
+            CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+        else:
+            with pytest.raises(PluginInstallForbidden) as error:
+                CheckPluginInstallSetting().run(subject, ctx, sqlite_session)
+            assert error.value.description == denial
 
     class TestCheckWorkspaceRole:
         admin_only = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN})

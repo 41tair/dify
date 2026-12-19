@@ -12,6 +12,7 @@ from sqlalchemy import DateTime, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from configs import dify_config
+from domain.plugins.permissions import TenantPluginDebugPermission, TenantPluginInstallPermission
 from enums.account import TenantAccountRole
 
 from .base import TypeBase
@@ -289,18 +290,6 @@ class InvitationCode(TypeBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=sa.func.current_timestamp(), nullable=False, init=False
     )
-
-
-class TenantPluginInstallPermission(enum.StrEnum):
-    EVERYONE = "everyone"
-    ADMINS = "admins"
-    NOBODY = "noone"
-
-
-class TenantPluginDebugPermission(enum.StrEnum):
-    EVERYONE = "everyone"
-    ADMINS = "admins"
-    NOBODY = "noone"
 
 
 class TenantPluginPermission(TypeBase):
