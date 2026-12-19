@@ -11,18 +11,19 @@ from types import MappingProxyType
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.app_config.features.suggested_questions_after_answer.manager import (
+from core.memory.token_buffer_memory import PreparedHistory
+from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
-from core.memory.token_buffer_memory import PreparedHistory
 from models import AppMode
 from models.agent_config_entities import AgentSoulConfig
 from models.model import AppModelConfig, load_annotation_reply_config
 from repositories.agent.app_parameters import merge_agent_app_features
 from repositories.message_repository import MessageRepository, SuggestedQuestionsRecords
 from services.agent.runtime_config_service import AgentRuntimeConfigService
-from services.entities.message_entities import MessageAccount, MessageActor
-from services.message_suggested_questions_service import (
+from services.entities.message_entities import (
+    MessageAccount,
+    MessageActor,
     SuggestedQuestionsContext,
     SuggestedQuestionsInvokeFrom,
 )

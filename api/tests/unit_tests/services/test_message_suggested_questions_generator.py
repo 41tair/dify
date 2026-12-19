@@ -19,12 +19,12 @@ from yarl import URL
 
 import core.plugin.impl.base as plugin_base
 import core.plugin.impl.model_runtime as model_runtime_module
-from core.llm_generator.llm_generator import _normalize_completion_params
 from core.memory.token_buffer_memory import HistoryPrompt, PreparedHistory
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.base import _get_plugin_daemon_request_timeout
+from domain.model_runtime.parameters import normalize_completion_params
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -33,13 +33,12 @@ from graphon.model_runtime.entities.message_entities import AssistantPromptMessa
 from graphon.model_runtime.entities.model_entities import ModelType, ParameterRule, ParameterType
 from models.provider import Provider, TenantDefaultModel
 from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfigRepository
-from services.entities.message_entities import MessageEndUser
+from services.entities.message_entities import MessageEndUser, SuggestedQuestionsContext
 from services.message_suggested_questions_generator import (
     PreparedSuggestedQuestionsModel,
     SuggestedQuestionsGenerator,
     _default_suggested_questions_model_parameters,
 )
-from services.message_suggested_questions_service import SuggestedQuestionsContext
 from services.tracing.scopes import TraceScopes
 from tests.helpers.unit.core.model_fixtures import make_model_config, make_model_instance
 from tests.helpers.unit.model_factories import make_app
@@ -192,14 +191,14 @@ def test_non_positive_token_limits_are_removed_without_mutating_configuration(li
         "max_output_tokens": limit,
         "stop": ["END"],
     }
-    parameters, stop = _normalize_completion_params(configured)
+    parameters, stop = normalize_completion_params(configured)
     assert parameters == {"temperature": 0.2}
     assert stop == ["END"]
     assert configured == {"temperature": 0.2, "max_tokens": limit, "max_output_tokens": limit, "stop": ["END"]}
 
 
 def test_configured_parameters_keep_positive_limits() -> None:
-    assert _normalize_completion_params({"max_tokens": 512, "max_output_tokens": 1024}) == (
+    assert normalize_completion_params({"max_tokens": 512, "max_output_tokens": 1024}) == (
         {"max_tokens": 512, "max_output_tokens": 1024},
         [],
     )

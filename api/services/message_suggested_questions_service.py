@@ -4,15 +4,12 @@ Callers own access admission, supported app modes, quotas and HTTP errors.
 The app owner tenant is independent of an account's active workspace.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Protocol
 
-from services.entities.message_entities import MessageActor
+from services.entities.message_entities import MessageActor, SuggestedQuestionsContext, SuggestedQuestionsInvokeFrom
 from services.errors.message import SuggestedQuestionsAfterAnswerDisabledError
-
-type SuggestedQuestionsInvokeFrom = Literal["explore", "debugger", "web-app", "service-api"]
 
 
 class MessageSuggestedQuestions(Protocol):
@@ -26,20 +23,6 @@ class MessageSuggestedQuestions(Protocol):
         invoke_from: SuggestedQuestionsInvokeFrom,
         message_id: str,
     ) -> list[str]: ...
-
-
-@dataclass(frozen=True, slots=True)
-class SuggestedQuestionsContext:
-    """An authorized message and its selected configuration, without ORM state."""
-
-    app_id: str
-    tenant_id: str
-    app_mode: str
-    message_id: str
-    conversation_id: str
-    actor: MessageActor
-    invoke_from: SuggestedQuestionsInvokeFrom
-    config: Mapping[str, object]
 
 
 class SuggestedQuestionsContextQuery[HistoryT](Protocol):

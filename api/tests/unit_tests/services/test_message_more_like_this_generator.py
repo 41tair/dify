@@ -32,14 +32,14 @@ from models.provider import Provider, ProviderModel, ProviderType
 from repositories.message_repository import MessageRepository
 from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.entities.message_entities import MessageEndUser
+from services.entities.message_entities import MessageEndUser, MoreLikeThisFile, MoreLikeThisResponse
 from services.message_more_like_this_generator import (
     MessageMoreLikeThisGenerator,
     _file_mapping,
     _MoreLikeThisEventStream,
     _restore_inputs,
 )
-from services.message_more_like_this_service import MessageMoreLikeThisService, MoreLikeThisFile, MoreLikeThisResponse
+from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 

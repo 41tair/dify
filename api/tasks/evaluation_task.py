@@ -32,7 +32,6 @@ from clients.agent_backend.factory import allocate_execution_binding
 from configs import dify_config
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import session_factory
-from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.agent.agent_v2_trace_collector import AgentV2TraceCollector
 from core.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
@@ -69,6 +68,7 @@ from core.evaluation.runners.base_evaluation_runner import BaseEvaluationRunner
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import use_credit_usage_metadata
+from domain.model_runtime.errors import AppInvokeQuotaWaitTimeoutError
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType

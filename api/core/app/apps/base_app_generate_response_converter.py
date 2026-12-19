@@ -9,7 +9,7 @@ from pydantic import JsonValue
 from clients.agent_backend.errors import AgentBackendError, AgentBackendRunFailedError
 from core.app.apps.exc import ModerationInvocationError
 from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError, InvokeRateLimitError
 from libs.exception import BaseHTTPException
 from runtime_contracts.generation import InvokeFrom

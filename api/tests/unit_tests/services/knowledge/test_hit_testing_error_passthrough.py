@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from core.errors.error import (
+from domain.model_runtime.errors import (
     LLMBadRequestError,
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,

@@ -11,11 +11,11 @@ from dify_trace_sdk.events import SuggestedQuestionsGenerated
 from flask import current_app
 
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy, get_credit_usage_app_type
-from core.llm_generator.llm_generator import _normalize_completion_params
 from core.model_context import use_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.base import use_plugin_daemon_request_timeout
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
+from domain.model_runtime.parameters import normalize_completion_params
 from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, UserPromptMessage
@@ -26,7 +26,7 @@ from services.tracing.scopes import UNCORRELATED, TraceScopes
 
 if TYPE_CHECKING:
     from core.memory.token_buffer_memory import PreparedHistory
-    from services.message_suggested_questions_service import SuggestedQuestionsContext
+    from services.entities.message_entities import SuggestedQuestionsContext
 
 logger = logging.getLogger(__name__)
 
@@ -241,7 +241,7 @@ class SuggestedQuestionsGenerator:
             stop: list[str]
             model_instance = prepared_model.model_instance
             if prepared_model.completion_params is not None:
-                model_parameters, stop = _normalize_completion_params(prepared_model.completion_params)
+                model_parameters, stop = normalize_completion_params(prepared_model.completion_params)
             else:
                 # Default-model generation keeps the built-in suggested-questions tuning.
                 model_parameters = _default_suggested_questions_model_parameters(model_instance)

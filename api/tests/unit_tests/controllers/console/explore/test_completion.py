@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import controllers.console.explore.completion as completion_module
 import services.installed_app_generation_service as completion_service_module
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import App, AppMode, Conversation, InstalledApp, Tenant
 from models.enums import ConversationFromSource

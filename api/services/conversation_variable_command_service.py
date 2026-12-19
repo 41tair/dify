@@ -1,12 +1,11 @@
 """Change conversation-variable values without exposing persistence to the use case."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Protocol
 
 from pydantic import JsonValue
 
-from factories import variable_factory
 from graphon.variables import VariableBase
 from graphon.variables.types import SegmentType
 from services.conversation_variable_query import ConversationVariableRecord
@@ -31,8 +30,12 @@ class ConversationVariableStore(Protocol):
 
 
 class ConversationVariableCommandService:
-    def __init__(self, *, variables: ConversationVariableStore) -> None:
+    def __init__(
+        self, *, variables: ConversationVariableStore, build_variable: Callable[[Mapping[str, object]], VariableBase]
+    ) -> None:
+        """Bind the owned write and the same size-checked reconstruction used by variable creation."""
         self._variables = variables
+        self._build_variable = build_variable
 
     def update_value(
         self, *, ref: EndUserConversationRef, variable_id: str, new_value: JsonValue
@@ -43,8 +46,8 @@ class ConversationVariableCommandService:
             transform=partial(self._replace_value, new_value=new_value),
         )
 
-    @staticmethod
-    def _replace_value(current_variable: VariableBase, *, new_value: JsonValue) -> VariableBase:
+    def _replace_value(self, current_variable: VariableBase, *, new_value: JsonValue) -> VariableBase:
+        """Preserve identity and metadata. Invalid type or size aborts the enclosing write."""
         expected_type = SegmentType(current_variable.value_type)
         # The API exposes stored integers as numbers; preserve the existing check
         # and let the shared factory retain its numeric reconstruction rules.
@@ -56,7 +59,7 @@ class ConversationVariableCommandService:
                 f"Type mismatch: variable '{current_variable.name}' expects {expected_type.value}, "
                 f"but got {inferred_type.value if inferred_type else 'unknown'} type"
             )
-        return variable_factory.build_conversation_variable_from_mapping(
+        return self._build_variable(
             {
                 "id": current_variable.id,
                 "name": current_variable.name,

@@ -19,19 +19,24 @@ from models.enums import ConversationFromSource, CreatorUserRole, EndUserType, M
 from models.provider import Provider
 from repositories.message_repository import MessageRepository
 from services.app.definition_contracts import AppDefinitionUnavailableError
-from services.entities.message_entities import MessageAccount, MessageActor, MessageEndUser
-from services.errors.app import MoreLikeThisDisabledError
-from services.errors.app_model_config import AppModelConfigBrokenError
-from services.errors.conversation import ConversationNotExistsError
-from services.errors.message import MessageActorNotFoundError, MessageNotExistsError
-from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
-from services.message_more_like_this_service import (
-    MessageMoreLikeThisService,
-    MoreLikeThisConfigNotFoundError,
-    MoreLikeThisNotCompletionError,
+from services.entities.message_entities import (
+    MessageAccount,
+    MessageActor,
+    MessageEndUser,
     MoreLikeThisResponse,
     MoreLikeThisSource,
 )
+from services.errors.app import MoreLikeThisDisabledError
+from services.errors.app_model_config import AppModelConfigBrokenError
+from services.errors.conversation import ConversationNotExistsError
+from services.errors.message import (
+    MessageActorNotFoundError,
+    MessageNotExistsError,
+    MoreLikeThisConfigNotFoundError,
+    MoreLikeThisNotCompletionError,
+)
+from services.message_more_like_this_generator import MessageMoreLikeThisGenerator
+from services.message_more_like_this_service import MessageMoreLikeThisService
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 

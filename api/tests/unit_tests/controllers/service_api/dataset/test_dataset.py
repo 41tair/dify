@@ -19,7 +19,7 @@ from controllers.service_api.dataset.error import (
     DatasetNameDuplicateError,
     InvalidActionError,
 )
-from core.errors.error import ProviderTokenNotInitError
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from fields.service_api.dataset import (
     DatasetCreatePayload,
     DatasetUpdatePayload,

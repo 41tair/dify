@@ -39,9 +39,13 @@ from services.entities.message_entities import (
     MessageAccount,
     MessageActor,
     MessageEndUser,
+    MessageFeedbackRecord,
     MessagePage,
     MessageRecord,
     MessageSource,
+    MoreLikeThisFile,
+    MoreLikeThisSource,
+    SuggestedQuestionsContext,
 )
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
@@ -50,15 +54,9 @@ from services.errors.message import (
     FirstMessageNotExistsError,
     MessageActorNotFoundError,
     MessageNotExistsError,
+    MoreLikeThisNotCompletionError,
 )
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
-from services.message_feedback_service import MessageFeedbackRecord
-from services.message_more_like_this_service import (
-    MoreLikeThisFile,
-    MoreLikeThisNotCompletionError,
-    MoreLikeThisSource,
-)
-from services.message_suggested_questions_service import SuggestedQuestionsContext
 
 
 class SuggestedQuestionsRecords(NamedTuple):

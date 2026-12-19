@@ -43,8 +43,8 @@ from configs import dify_config
 from constants import BYTES_PER_MIB
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
-from core.errors.error import ProviderTokenNotInitError
 from core.model_manager import ModelManager
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.message_entities import (
     ImagePromptMessageContent,

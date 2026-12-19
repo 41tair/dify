@@ -291,7 +291,7 @@ def test_legacy_model_exception_details_are_not_echoed_to_public_copy() -> None:
 
 @pytest.mark.parametrize("failure_kind", ["schema", "credentials"])
 def test_actual_native_model_configuration_errors_are_recognized(failure_kind: str) -> None:
-    from core.errors.error import ProviderTokenNotInitError
+    from domain.model_runtime.errors import ProviderTokenNotInitError
     from graphon.nodes.llm.exc import ModelNotExistError
 
     failure = (
@@ -309,7 +309,7 @@ def test_actual_native_model_configuration_errors_are_recognized(failure_kind: s
 def test_native_model_setup_failures_keep_existing_handler_gate_without_graph_repair(
     flow: str, failure_kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.errors.error import ProviderTokenNotInitError
+    from domain.model_runtime.errors import ProviderTokenNotInitError
     from graphon.nodes.llm.exc import ModelNotExistError
     from services.dify_builder.revision import executable_graph_revision
     from tests.unit_tests.core.dify_builder.fakes import StubAgent

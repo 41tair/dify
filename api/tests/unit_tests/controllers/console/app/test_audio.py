@@ -24,7 +24,7 @@ from controllers.console.app.audio import (
     TextModesApi,
 )
 from controllers.console.app.error import SpeechToTextDisabledError
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums import DeploymentEdition
 from enums.agent import AgentConfigDraftType
 from extensions.ext_application_services import build_application_services

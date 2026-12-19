@@ -6,12 +6,12 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from extensions.application_services.conversation import build_conversation_variable_commands
 from factories import variable_factory
 from models import App, AppMode, ConversationVariable
 from models.enums import ConversationFromSource, EndUserType
 from models.model import Conversation, EndUser
 from repositories.conversation_variable_repository import ConversationVariableRepository
-from services.conversation_variable_command_service import ConversationVariableCommandService
 from services.entities.conversation_entities import EndUserConversationRef
 from services.errors.conversation import ConversationVariableNotExistsError
 
@@ -112,7 +112,7 @@ def test_postgres_filters_text_json_paginates_and_updates_with_row_lock(
     with pytest.raises(ConversationVariableNotExistsError):
         repository.get_page(ref=ref, last_id=rows[1].id, limit=1, variable_name="profile_%\\")
 
-    updated = ConversationVariableCommandService(variables=repository).update_value(
+    updated = build_conversation_variable_commands(variables=repository).update_value(
         ref=ref, variable_id=first.data[0].id, new_value="updated"
     )
     assert updated.id == rows[0].id

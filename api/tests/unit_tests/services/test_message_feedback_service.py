@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from enums import DeploymentEdition
+from extensions.application_services.conversation import build_message_feedback
 from models import Account, App, AppMode, Conversation, EndUser, Message
 from models.enums import ConversationFromSource, EndUserType, FeedbackFromSource, FeedbackRating
 from models.model import InstalledApp, MessageFeedback
@@ -126,7 +127,7 @@ def harness(
         committed_sessions.append(session)
 
     return _Harness(
-        service=MessageFeedbackService(repository=MessageRepository(session_factory=factory)),
+        service=build_message_feedback(repository=MessageRepository(session_factory=factory)),
         app=app,
         account=account,
         end_user=end_user,

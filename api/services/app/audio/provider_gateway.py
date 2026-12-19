@@ -11,8 +11,8 @@ from contextlib import contextmanager
 
 from core.app.entities.app_invoke_entities import get_credit_usage_app_type
 from core.credit_usage import CreditUsageCreatedBy
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.model_manager import ModelManager
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.logging_context import get_request_id

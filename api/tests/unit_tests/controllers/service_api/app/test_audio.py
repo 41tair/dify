@@ -19,8 +19,8 @@ from controllers.service_api.app.error import (
     ProviderNotInitializeError,
     ProviderQuotaExceededError,
 )
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeError
 from machinery.logging_context import get_request_id

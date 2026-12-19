@@ -1,13 +1,9 @@
 import pytest
 
 from core.app.app_config.entities import TextToSpeechEntity
-from core.app.app_config.features.more_like_this.manager import MoreLikeThisConfigManager
 from core.app.app_config.features.opening_statement.manager import OpeningStatementConfigManager
 from core.app.app_config.features.retrieval_resource.manager import RetrievalResourceConfigManager
 from core.app.app_config.features.speech_to_text.manager import SpeechToTextConfigManager
-from core.app.app_config.features.suggested_questions_after_answer.manager import (
-    SuggestedQuestionsAfterAnswerConfigManager,
-)
 from core.app.app_config.features.text_to_speech.manager import TextToSpeechConfigManager
 
 
@@ -64,65 +60,6 @@ class TestAdditionalFeatureManagers:
         assert SpeechToTextConfigManager.convert({"speech_to_text": {"enabled": True}}) is True
         assert SpeechToTextConfigManager.convert({"speech_to_text": {"enabled": False}}) is False
 
-    def test_suggested_questions_after_answer_validate_and_convert(self) -> None:
-        config, keys = SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults({})
-        assert config["suggested_questions_after_answer"]["enabled"] is False
-        assert keys == ["suggested_questions_after_answer"]
-
-        with pytest.raises(ValueError, match="suggested_questions_after_answer must be of dict type"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": "bad"}
-            )
-        with pytest.raises(ValueError, match="enabled in suggested_questions_after_answer must be of boolean type"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": {"enabled": "yes"}}
-            )
-        with pytest.raises(ValueError, match="prompt in suggested_questions_after_answer must be of string type"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": {"enabled": True, "prompt": 123}}
-            )
-        with pytest.raises(ValueError, match="prompt in suggested_questions_after_answer must be of string type"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": {"enabled": False, "prompt": None}}
-            )
-        with pytest.raises(ValueError, match="must be less than or equal to 1000 characters"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": {"enabled": True, "prompt": "a" * 1001}}
-            )
-        with pytest.raises(ValueError, match="model in suggested_questions_after_answer must be of object type"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": {"enabled": True, "model": "bad"}}
-            )
-        with pytest.raises(ValueError, match="name in suggested_questions_after_answer\\.model must be of string type"):
-            SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-                {"suggested_questions_after_answer": {"enabled": True, "model": {"provider": "openai"}}}
-            )
-
-        validated_config, _ = SuggestedQuestionsAfterAnswerConfigManager.validate_and_set_defaults(
-            {
-                "suggested_questions_after_answer": {
-                    "enabled": True,
-                    "prompt": "custom prompt",
-                    "model": {
-                        "provider": "openai",
-                        "name": "gpt-4o-mini",
-                        "completion_params": {"max_tokens": 1024},
-                    },
-                }
-            }
-        )
-        assert validated_config["suggested_questions_after_answer"]["prompt"] == "custom prompt"
-        assert validated_config["suggested_questions_after_answer"]["model"]["name"] == "gpt-4o-mini"
-
-        assert (
-            SuggestedQuestionsAfterAnswerConfigManager.convert({"suggested_questions_after_answer": {"enabled": True}})
-            is True
-        )
-        assert (
-            SuggestedQuestionsAfterAnswerConfigManager.convert({"suggested_questions_after_answer": {"enabled": False}})
-            is False
-        )
-
     def test_text_to_speech_validate_and_convert(self) -> None:
         config, keys = TextToSpeechConfigManager.validate_and_set_defaults({})
         assert config["text_to_speech"]["enabled"] is False
@@ -149,16 +86,3 @@ class TestAdditionalFeatureManagers:
         assert isinstance(result, TextToSpeechEntity)
         assert result.voice == "v"
         assert result.language == "en"
-
-    def test_more_like_this_convert_and_validate(self) -> None:
-        config, keys = MoreLikeThisConfigManager.validate_and_set_defaults({})
-        assert config["more_like_this"]["enabled"] is False
-        assert keys == ["more_like_this"]
-
-        assert MoreLikeThisConfigManager.convert({"more_like_this": {"enabled": True}}) is True
-        assert MoreLikeThisConfigManager.convert({"more_like_this": {"enabled": False}}) is False
-        with pytest.raises(
-            ValueError,
-            match=("more_like_this must be of dict type and enabled in more_like_this must be of boolean type"),
-        ):
-            MoreLikeThisConfigManager.validate_and_set_defaults({"more_like_this": "bad"})

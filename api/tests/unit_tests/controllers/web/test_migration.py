@@ -1283,9 +1283,8 @@ def test_full_passport_claim_preserves_provenance_and_transfers_history_access(
     from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
     from services.conversation_service import ConversationService
     from services.entities.conversation_entities import EndUserConversationRef
-    from services.entities.message_entities import MessageEndUser
+    from services.entities.message_entities import MessageEndUser, SavedMessageActor
     from services.errors.conversation import ConversationNotExistsError
-    from services.saved_message_service import SavedMessageActor
 
     base = harness.oauth.base
     connection = base.service.create_api_key(base.context, base.command())
@@ -1695,9 +1694,9 @@ def test_chatbot_title_generated_during_claim_is_discarded(
     from core.app.entities.task_entities import EasyUITaskState
     from core.app.task_pipeline import message_cycle_manager
     from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-    from core.llm_generator.llm_generator import LLMGenerator
     from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
     from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
+    from services import conversation_name_generator
 
     base = harness.oauth.base
     monkeypatch.setattr(message_cycle_manager, "redis_client", redis_transport[0])
@@ -1724,7 +1723,7 @@ def test_chatbot_title_generated_during_claim_is_discarded(
             )
         return "Late Guest title"
 
-    monkeypatch.setattr(LLMGenerator, "generate_conversation_name", complete_model_call)
+    monkeypatch.setattr(conversation_name_generator, "generate_conversation_name", complete_model_call)
     manager._generate_conversation_name_worker(
         harness.client.application, conversation_id, "Original query", message_id
     )
@@ -2030,8 +2029,7 @@ def test_history_write_locks_are_skipped_without_account_login(
     from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
     from services.conversation_service import ConversationService
     from services.entities.conversation_entities import EndUserConversationRef
-    from services.entities.message_entities import MessageEndUser
-    from services.saved_message_service import SavedMessageActor
+    from services.entities.message_entities import MessageEndUser, SavedMessageActor
 
     base = harness.oauth.base
     conversation_id, message_id, _, _ = persist_migration_history(harness, base.context)

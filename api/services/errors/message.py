@@ -23,3 +23,11 @@ class MessageNotExistsError(BaseServiceError):
 
 class SuggestedQuestionsAfterAnswerDisabledError(BaseServiceError):
     pass
+
+
+class MoreLikeThisNotCompletionError(ValueError):
+    """The current app mode cannot regenerate a completion."""
+
+
+class MoreLikeThisConfigNotFoundError(LookupError):
+    """The source message's historical model configuration is unavailable."""

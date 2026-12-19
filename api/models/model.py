@@ -7,7 +7,6 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import field
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast, override
 from uuid import uuid4
@@ -21,7 +20,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, scoped_
 
 from configs import dify_config
 from constants import DEFAULT_FILE_NUMBER_LIMITS
-from enums import IconType
+from enums import IconType, invocation
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_url_factory import re_sign_file_urls
@@ -386,31 +385,7 @@ class DifySetup(TypeBase):
     )
 
 
-class AppMode(StrEnum):
-    COMPLETION = "completion"
-    WORKFLOW = "workflow"
-    CHAT = "chat"
-    ADVANCED_CHAT = "advanced-chat"
-    AGENT_CHAT = "agent-chat"
-    # New Agent App type backed by the Dify Agent runtime (distinct from the
-    # legacy ``agent-chat`` ReAct app). The app is bound 1:1 to a roster Agent
-    # via ``Agent.app_id``; its configuration lives in the Agent Soul snapshot.
-    AGENT = "agent"
-    CHANNEL = "channel"
-    RAG_PIPELINE = "rag-pipeline"
-
-    @classmethod
-    def value_of(cls, value: str) -> AppMode:
-        """
-        Get value of given mode.
-
-        :param value: mode value
-        :return: mode
-        """
-        for mode in cls:
-            if mode.value == value:
-                return mode
-        raise ValueError(f"invalid mode value {value}")
+AppMode = invocation.AppMode
 
 
 class App(TypeBase):

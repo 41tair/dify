@@ -17,9 +17,9 @@ from werkzeug.test import TestResponse
 
 import controllers.console.explore.audio as module
 from controllers.common.errors import UnauthorizedError
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from core.plugin.impl.model import PluginModelClient
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from extensions.application_services.agent import build_agent_app_repository
 from graphon.model_runtime.errors.invoke import InvokeError
 from models import AccountTrialAppRecord, App, AppMode, AppModelConfig, InstalledApp

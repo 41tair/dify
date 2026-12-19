@@ -7,7 +7,7 @@ import pytest
 
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.credit_usage import CreditUsageAppType
-from core.errors.error import InsufficientHostedCreditsError
+from domain.model_runtime.errors import InsufficientHostedCreditsError
 from models.enums import ProviderQuotaType
 from services.billing_client import billing
 from services.credit_pool_service import (

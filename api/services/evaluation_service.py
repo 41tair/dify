@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from configs import dify_config
 from core.app.features.rate_limiting.rate_limit import RateLimit
 from core.db.session_factory import session_factory
-from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
@@ -51,6 +50,7 @@ from core.evaluation.exceptions import (
     WorkflowTargetFailure,
     new_public_evaluation_error,
 )
+from domain.model_runtime.errors import AppInvokeQuotaWaitTimeoutError
 from domain.workflow.agent_node import is_dify_agent_node_data
 from enums import QuotaType
 from extensions.ext_storage import storage

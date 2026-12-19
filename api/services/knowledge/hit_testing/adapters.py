@@ -10,18 +10,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import sign_upload_file_preview_url
 from context.file_access import get_current_file_access_scope, grant_retriever_segment_access, grant_upload_file_access
-from core.errors.error import (
-    LLMBadRequestError,
-    ModelCurrentlyNotSupportError,
-    ProviderTokenNotInitError,
-    QuotaExceededError,
-)
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
 from core.rag.models.document import Document
 from core.rag.rerank.rerank_type import RerankMode
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
+from domain.model_runtime.errors import (
+    LLMBadRequestError,
+    ModelCurrentlyNotSupportError,
+    ProviderTokenNotInitError,
+    QuotaExceededError,
+)
 from enums.knowledge import KnowledgeProviderFailure
 from graphon.model_runtime.errors.invoke import InvokeError
 from machinery.context import RequestContext

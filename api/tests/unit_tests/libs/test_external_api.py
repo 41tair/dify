@@ -14,8 +14,8 @@ from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable, Unauth
 
 from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_CSRF_TOKEN, COOKIE_NAME_REFRESH_TOKEN
 from controllers.common.bearer_rate_limit import _BearerRateLimited
-from core.errors.error import AppInvokeQuotaExceededError
 from core.plugin.impl.exc import PluginRuntimeError
+from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from libs.exception import BaseHTTPException
 from libs.external_api import (
     ERROR_CODES_VENDOR_KEY,
@@ -811,7 +811,7 @@ def test_error_code_classes_must_agree_on_details() -> None:
 
 def test_resolves_errors_in_flask_restx_dispatch_order() -> None:
     """Flask-RESTX picks the first registered handler that matches, not the most specific one."""
-    from core.errors.error import AppInvokeQuotaExceededError
+    from domain.model_runtime.errors import AppInvokeQuotaExceededError
 
     api = ExternalApi(Blueprint("dispatch_order", __name__))
 

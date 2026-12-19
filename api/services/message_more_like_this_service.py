@@ -6,68 +6,15 @@ query sessions before the generator restores files or resolves a model.
 """
 
 import json
-from collections.abc import Iterator, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import JsonValue
 
-from services.entities.message_entities import MessageActor
+from services.entities.message_entities import MessageActor, MoreLikeThisResponse, MoreLikeThisSource
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.app_model_config import AppModelConfigBrokenError
-
-
-@dataclass(frozen=True, slots=True)
-class MoreLikeThisFile:
-    """Persisted attachment reference, without metadata or content I/O.
-
-    ``url`` is absent for local uploads; ``upload_file_id`` is absent for remote
-    URLs and some historical tool files whose identifier is encoded in the URL.
-    """
-
-    id: str
-    type: str
-    transfer_method: str
-    url: str | None
-    upload_file_id: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class MoreLikeThisSource:
-    """Authorized source data detached from its database session.
-
-    A null current feature configuration means the feature is disabled. A null
-    historical model configuration id means the original configuration is no
-    longer available, including when its conversation is missing or out of scope.
-    """
-
-    app_id: str
-    tenant_id: str
-    query: str
-    inputs: dict[str, JsonValue]
-    files: tuple[MoreLikeThisFile, ...]
-    current_feature_config: str | None
-    historical_model_config_id: str | None
-
-
-class MoreLikeThisNotCompletionError(ValueError):
-    """The current app mode cannot regenerate a completion."""
-
-
-class MoreLikeThisConfigNotFoundError(LookupError):
-    """The source message's historical model configuration is unavailable."""
-
-
-class MoreLikeThisStream(Protocol):
-    def __iter__(self) -> Iterator[str]: ...
-
-    def __next__(self) -> str: ...
-
-    def close(self) -> None: ...
-
-
-type MoreLikeThisResponse = Mapping[str, object] | MoreLikeThisStream
+from services.errors.message import MoreLikeThisConfigNotFoundError
 
 
 class MoreLikeThisRepository(Protocol):

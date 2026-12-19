@@ -15,6 +15,7 @@ from werkzeug.test import TestResponse
 from configs import dify_config
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.conversation import ConversationVariableDetailApi, ConversationVariablesApi
+from extensions.application_services.conversation import build_conversation_variable_commands
 from factories import variable_factory
 from machinery.context import RequestContext
 from models import Tenant, TenantStatus
@@ -144,7 +145,7 @@ def harness(rename_harness: RenameHarness) -> _Harness:
         conversation_names=original.conversation_names,
         resource_access_tokens=original.resource_access_tokens,
         conversation_variables=repository,
-        conversation_variable_commands=ConversationVariableCommandService(variables=repository),
+        conversation_variable_commands=build_conversation_variable_commands(variables=repository),
     )
     rename_harness.api.add_resource(ConversationVariablesApi, "/conversations/<uuid:conversation_id>/variables")
     rename_harness.api.add_resource(

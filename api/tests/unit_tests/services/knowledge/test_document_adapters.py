@@ -7,8 +7,8 @@ from unittest.mock import create_autospec, patch
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.index_processor.constant.index_type import IndexStructureType
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from machinery.context import RequestContext
 from models.dataset import Dataset, DatasetProcessRule, Document

@@ -24,7 +24,6 @@ from core.entities.provider_entities import (
     ModelSettings,
     SystemConfiguration,
 )
-from core.errors.error import ProviderTokenNotInitError
 from core.helper import model_provider_cache
 from core.helper.encrypter import encrypt_token
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
@@ -49,6 +48,7 @@ from core.provider_manager import (
     _LoadBalancingModelConfigCacheEntry,
     _ProviderModelSettingCacheEntry,
 )
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from enums import CloudPlan, DeploymentEdition
 from enums.provider import ProviderQuotaType
 from extensions.ext_redis import RedisClientWrapper

@@ -8,14 +8,15 @@ from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import NotCompletionAppError
 from controllers.web.wraps import WebApiResource
+from domain.conversation.modes import supports_completion_messages
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import ResultResponse
 from fields.message_fields import SavedMessageInfiniteScrollPagination
 from libs.external_api import error_responses
 from libs.helper import dump_response
+from services.entities.message_entities import SavedMessageActor
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.message import MessageNotExistsError
-from services.saved_message_service import SavedMessageActor
 
 register_schema_models(web_ns, SavedMessageListQuery, SavedMessageCreatePayload)
 register_response_schema_models(web_ns, ResultResponse, SavedMessageInfiniteScrollPagination)
@@ -41,7 +42,7 @@ class SavedMessageListApi(WebApiResource):
     def get(
         self, query: SavedMessageListQuery, app_model: WebPassportApp, end_user: WebPassportEndUser
     ) -> dict[str, object]:
-        if app_model.mode != "completion":
+        if not supports_completion_messages(app_model.mode):
             raise NotCompletionAppError()
 
         pagination = application_services().saved_messages.pagination_by_last_id(
@@ -70,7 +71,7 @@ class SavedMessageListApi(WebApiResource):
     def post(
         self, payload: SavedMessageCreatePayload, app_model: WebPassportApp, end_user: WebPassportEndUser
     ) -> dict[str, object]:
-        if app_model.mode != "completion":
+        if not supports_completion_messages(app_model.mode):
             raise NotCompletionAppError()
 
         try:
@@ -104,7 +105,7 @@ class SavedMessageApi(WebApiResource):
     def delete(self, app_model: WebPassportApp, end_user: WebPassportEndUser, message_id: UUID) -> tuple[str, int]:
         message_id_str = str(message_id)
 
-        if app_model.mode != "completion":
+        if not supports_completion_messages(app_model.mode):
             raise NotCompletionAppError()
 
         application_services().saved_messages.delete(

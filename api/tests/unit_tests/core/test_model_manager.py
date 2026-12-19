@@ -21,12 +21,6 @@ from core.entities.provider_entities import (
     RestrictModel,
     SystemConfiguration,
 )
-from core.errors.error import (
-    InsufficientHostedCreditsError,
-    ModelCurrentlyNotSupportError,
-    ProviderTokenNotInitError,
-    QuotaExceededError,
-)
 from core.hosting_configuration import HostingConfiguration
 from core.model_manager import (
     HostedCreditFallbackModelInstance,
@@ -37,6 +31,12 @@ from core.model_manager import (
 )
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_model_runtime
+from domain.model_runtime.errors import (
+    InsufficientHostedCreditsError,
+    ModelCurrentlyNotSupportError,
+    ProviderTokenNotInitError,
+    QuotaExceededError,
+)
 from enums import DeploymentEdition
 from enums.provider import ProviderQuotaType
 from extensions.ext_redis import redis_client

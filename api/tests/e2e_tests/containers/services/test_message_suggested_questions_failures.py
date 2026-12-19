@@ -39,9 +39,8 @@ from models.account import Account
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import LoadBalancingModelConfig, Provider, ProviderModelSetting, TenantDefaultModel
-from services.entities.message_entities import MessageAccount
+from services.entities.message_entities import MessageAccount, SuggestedQuestionsContext
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
-from services.message_suggested_questions_service import SuggestedQuestionsContext
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,

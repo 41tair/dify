@@ -1,26 +1,5 @@
 # Written by YORKI MINAKO🤡, Edited by Xiaoyi, Edited by yasu-oh
 
-CONVERSATION_TITLE_PROMPT = """You are asked to generate a concise chat title by decomposing the user’s input into two parts: “Intention” and “Subject”.
-
-1. Detect Input Language
-Automatically identify the language of the user’s input (e.g. English, Chinese, Italian, Español, Arabic, Japanese, French, and etc.).
-
-2. Generate Title
-- Combine Intention + Subject into a single, as-short-as-possible phrase.
-- The title must be natural, friendly, and in the same language as the input.
-- If the input is a direct question to the model, you may add an emoji at the end.
-
-3. Output Format
-Return **only** a valid JSON object with these exact keys and no additional text:
-{
-  "Language Type": "<Detected language>",
-  "Your Reasoning": "<Brief explanation in that language>",
-  "Your Output": "<Intention + Subject>"
-}
-
-User Input:
-"""  # noqa: E501
-
 PYTHON_CODE_GENERATOR_PROMPT_TEMPLATE = (
     "You are an expert programmer. Generate code based on the following instructions:\n\n"
     "Instructions: {{INSTRUCTION}}\n\n"
@@ -94,15 +73,6 @@ JAVASCRIPT_CODE_GENERATOR_PROMPT_TEMPLATE = (
     "Generated Code:\n"
 )
 
-
-# Default prompt and model parameters for suggested questions.
-DEFAULT_SUGGESTED_QUESTIONS_AFTER_ANSWER_INSTRUCTION_PROMPT = (
-    "Please help me predict the three most likely questions that human would ask, "
-    "and keep each question under 20 characters.\n"
-    "MAKE SURE your output is the SAME language as the Assistant's latest response. "
-    "The output must be an array in JSON format following the specified schema:\n"
-    '["question1","question2","question3"]\n'
-)
 
 GENERATOR_QA_PROMPT = (
     "<Task> The user will send a long text. Generate a Question and Answer pairs only using the knowledge"

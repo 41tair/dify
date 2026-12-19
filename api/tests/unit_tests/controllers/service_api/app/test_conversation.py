@@ -5,7 +5,6 @@ from typing import Literal
 import pytest
 from pydantic import ValidationError
 
-import services
 from controllers.console.explore.conversation import ConversationRenamePayload as ConsolePayload
 from controllers.service_api.app.conversation import (
     ConversationListQuery,
@@ -16,11 +15,9 @@ from controllers.service_api.app.conversation import (
     ConversationVariableUpdatePayload,
 )
 from controllers.service_api.app.conversation import ConversationRenamePayload as ServicePayload
-from controllers.service_api.app.error import NotChatAppError
 from fields._value_type_serializer import serialize_value_type
 from graphon.variables import StringSegment
 from graphon.variables.types import SegmentType
-from models.model import App, AppMode
 
 """
 Unit tests for Service API Conversation controllers.
@@ -29,7 +26,6 @@ Tests coverage for:
 - ConversationListQuery, ConversationRenamePayload Pydantic models
 - ConversationVariablesQuery with SQL injection prevention
 - ConversationVariableUpdatePayload
-- App mode validation for chat-only endpoints
 
 Focus on:
 - Pydantic model validation including security checks
@@ -337,90 +333,6 @@ class TestConversationCases:
             assert response.has_more is False
             assert len(response.data) == 1
             assert response.data[0].name == "foo"
-
-    class TestConversationAppModeValidation:
-        """Test app mode validation for conversation endpoints."""
-
-        @pytest.mark.parametrize(
-            "mode",
-            [
-                AppMode.CHAT,
-                AppMode.AGENT_CHAT.value,
-                AppMode.AGENT.value,
-                AppMode.ADVANCED_CHAT.value,
-            ],
-        )
-        def test_chat_modes_are_valid_for_conversation_endpoints(self, mode: str) -> None:
-            """Test that all chat modes are valid for conversation endpoints.
-
-            Verifies that CHAT, AGENT_CHAT, AGENT, and ADVANCED_CHAT modes pass
-            validation without raising NotChatAppError.
-            """
-            app = App(
-                mode=AppMode(mode),
-            )
-
-            # Validation should pass without raising for chat modes
-            app_mode = AppMode.value_of(app.mode)
-            assert app_mode in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}
-
-        def test_completion_mode_is_invalid_for_conversation_endpoints(self) -> None:
-            """Test that COMPLETION mode is invalid for conversation endpoints.
-
-            Verifies that calling a conversation endpoint with a COMPLETION mode
-            app raises NotChatAppError.
-            """
-            app = App(
-                mode=AppMode.COMPLETION,
-            )
-
-            app_mode = AppMode.value_of(app.mode)
-            assert app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}
-            with pytest.raises(NotChatAppError):
-                raise NotChatAppError()
-
-        def test_workflow_mode_is_invalid_for_conversation_endpoints(self) -> None:
-            """Test that WORKFLOW mode is invalid for conversation endpoints.
-
-            Verifies that calling a conversation endpoint with a WORKFLOW mode
-            app raises NotChatAppError.
-            """
-            app = App(
-                mode=AppMode.WORKFLOW,
-            )
-
-            app_mode = AppMode.value_of(app.mode)
-            assert app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}
-            with pytest.raises(NotChatAppError):
-                raise NotChatAppError()
-
-    class TestConversationErrorTypes:
-        """Test conversation-related error types."""
-
-        def test_conversation_not_exists_error(self) -> None:
-            """Test ConversationNotExistsError exists and can be raised."""
-            error = services.errors.conversation.ConversationNotExistsError()
-            assert isinstance(error, services.errors.conversation.ConversationNotExistsError)
-
-        def test_conversation_completed_error(self) -> None:
-            """Test ConversationCompletedError exists."""
-            error = services.errors.conversation.ConversationCompletedError()
-            assert isinstance(error, services.errors.conversation.ConversationCompletedError)
-
-        def test_last_conversation_not_exists_error(self) -> None:
-            """Test LastConversationNotExistsError exists."""
-            error = services.errors.conversation.LastConversationNotExistsError()
-            assert isinstance(error, services.errors.conversation.LastConversationNotExistsError)
-
-        def test_conversation_variable_not_exists_error(self) -> None:
-            """Test ConversationVariableNotExistsError exists."""
-            error = services.errors.conversation.ConversationVariableNotExistsError()
-            assert isinstance(error, services.errors.conversation.ConversationVariableNotExistsError)
-
-        def test_conversation_variable_type_mismatch_error(self) -> None:
-            """Test ConversationVariableTypeMismatchError exists."""
-            error = services.errors.conversation.ConversationVariableTypeMismatchError("Type mismatch")
-            assert isinstance(error, services.errors.conversation.ConversationVariableTypeMismatchError)
 
     class TestConversationPayloadsController:
         def test_rename_requires_name(self) -> None:

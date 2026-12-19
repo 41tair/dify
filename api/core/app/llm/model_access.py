@@ -9,10 +9,10 @@ from dify_agent.layers.dify_plugin import DifyModelModality
 from core.app.entities.app_invoke_entities import DifyRunContext, ModelConfigWithCredentialsEntity
 from core.entities.model_entities import ModelWithProviderEntity
 from core.entities.provider_configuration import configuration_for_model
-from core.errors.error import ProviderTokenNotInitError
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from core.provider_manager import ProviderManager
+from domain.model_runtime.errors import ProviderTokenNotInitError
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelPropertyKey, ModelType
 from graphon.nodes.llm.entities import ModelConfig
 from graphon.nodes.llm.exc import LLMModeRequiredError, ModelNotExistError

@@ -8,6 +8,7 @@ from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
+from extensions.application_services.conversation import build_conversation_variable_commands
 from factories import variable_factory
 from graphon.variables.exc import VariableError
 from libs.datetime_utils import naive_utc_now
@@ -39,7 +40,7 @@ def ref(sqlite_session_factory: sessionmaker[Session]) -> EndUserConversationRef
 
 @pytest.fixture
 def commands(sqlite_session_factory: sessionmaker[Session]) -> ConversationVariableCommandService:
-    return ConversationVariableCommandService(
+    return build_conversation_variable_commands(
         variables=ConversationVariableRepository(session_factory=sqlite_session_factory)
     )
 

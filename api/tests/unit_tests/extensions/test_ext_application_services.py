@@ -18,7 +18,6 @@ from sqlalchemy import Connection, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
-from core.llm_generator.prompts import CONVERSATION_TITLE_PROMPT
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
 from domain.website_crawl.provider import WebsiteCrawlProvider
@@ -127,6 +126,7 @@ from services.app_tracing_config_service import AppTracingConfigService
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
 from services.compliance_download_service import ComplianceDownloadService
+from services.conversation_name_generator import CONVERSATION_TITLE_PROMPT
 from services.data_source.auth.api_key_service import DataSourceApiKeyAuthService
 from services.data_source.binding_application_service import DataSourceBindingApplicationService
 from services.data_source.credential_gateway import ActorAwareDatasourceCredentialGateway

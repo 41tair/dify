@@ -6,7 +6,6 @@ from uuid import UUID
 from flask_restx import Resource
 from pydantic import BaseModel, Field, JsonValue, WithJsonSchema, field_validator
 
-import services
 from controllers.common.controller_schemas import ConversationRenamePayload
 from controllers.common.errors import (
     ConversationCursorNotFoundHTTPError,
@@ -22,6 +21,8 @@ from controllers.service_api.app.error import NotChatAppError
 from controllers.service_api.flask_admission import service_api_end_user_admission
 from controllers.service_api.schema import expect_user_json, expect_with_user
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
+from domain.conversation.modes import supports_conversation_history, supports_conversation_variables
+from enums.invocation import AppMode
 from extensions.ext_application_services import application_services
 from fields._value_type_serializer import serialize_value_type
 from fields.base import ResponseModel
@@ -33,8 +34,13 @@ from graphon.variables.types import SegmentType
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty, dump_response, to_timestamp
 from machinery.context import ServiceApiEndUserContext
-from models.model import AppMode
 from services.entities.conversation_entities import EndUserConversationRef, EndUserConversationScope
+from services.errors.conversation import (
+    ConversationNotExistsError,
+    ConversationVariableNotExistsError,
+    ConversationVariableTypeMismatchError,
+    LastConversationNotExistsError,
+)
 from services.errors.message import MessageNotExistsError
 
 UUIDString = Annotated[str, WithJsonSchema({"format": "uuid", "type": "string"})]
@@ -195,7 +201,7 @@ class ConversationApi(Resource):
     def get(self, query_args: ConversationListQuery, context: ServiceApiEndUserContext) -> dict[str, object]:
         """List the current user's conversations, optionally continuing from a cursor."""
         app_mode = AppMode.value_of(context.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         try:
@@ -212,9 +218,9 @@ class ConversationApi(Resource):
                 sort_by=query_args.sort_by,
             )
             return dump_response(ConversationInfiniteScrollPagination, pagination)
-        except services.errors.conversation.LastConversationNotExistsError as error:
+        except LastConversationNotExistsError as error:
             raise ConversationCursorNotFoundHTTPError() from error
-        except services.errors.conversation.ConversationNotExistsError as error:
+        except ConversationNotExistsError as error:
             raise ConversationNotFoundHTTPError() from error
 
 
@@ -240,7 +246,7 @@ class ConversationDetailApi(Resource):
     def delete(self, context: ServiceApiEndUserContext, conversation_id: UUID) -> tuple[str, HTTPStatus]:
         """Delete a specific conversation."""
         app_mode = AppMode.value_of(context.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         try:
@@ -252,7 +258,7 @@ class ConversationDetailApi(Resource):
                     conversation_id=str(conversation_id),
                 )
             )
-        except services.errors.conversation.ConversationNotExistsError as error:
+        except ConversationNotExistsError as error:
             raise ConversationNotFoundHTTPError() from error
         return "", HTTPStatus.NO_CONTENT
 
@@ -295,7 +301,7 @@ class ConversationRenameApi(Resource):
     ) -> dict[str, object]:
         """Rename a conversation or auto-generate a name."""
         app_mode = AppMode.value_of(context.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         conversation_id_str = str(conversation_id)
@@ -313,7 +319,7 @@ class ConversationRenameApi(Resource):
                 auto_generate=payload.auto_generate,
             )
             return dump_response(SimpleConversation, conversation)
-        except services.errors.conversation.ConversationNotExistsError as error:
+        except ConversationNotExistsError as error:
             raise ConversationNotFoundHTTPError() from error
         except MessageNotExistsError as error:
             raise ConversationFirstMessageNotFoundHTTPError() from error
@@ -354,7 +360,7 @@ class ConversationVariablesApi(Resource):
     ) -> dict[str, object]:
         """List the current user's conversation variables."""
         app_mode = AppMode.value_of(context.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT}:
+        if not supports_conversation_variables(app_mode):
             raise NotChatAppError()
 
         try:
@@ -385,9 +391,9 @@ class ConversationVariablesApi(Resource):
                     ],
                 },
             )
-        except services.errors.conversation.ConversationNotExistsError as error:
+        except ConversationNotExistsError as error:
             raise ConversationNotFoundHTTPError() from error
-        except services.errors.conversation.ConversationVariableNotExistsError as error:
+        except ConversationVariableNotExistsError as error:
             raise ConversationVariableNotFoundHTTPError() from error
 
 
@@ -438,7 +444,7 @@ class ConversationVariableDetailApi(Resource):
     ) -> dict[str, object]:
         """Update a value without changing the variable's identity, type, or metadata."""
         app_mode = AppMode.value_of(context.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT}:
+        if not supports_conversation_variables(app_mode):
             raise NotChatAppError()
 
         try:
@@ -461,9 +467,9 @@ class ConversationVariableDetailApi(Resource):
                     "id": row.id,
                 },
             )
-        except services.errors.conversation.ConversationNotExistsError as error:
+        except ConversationNotExistsError as error:
             raise ConversationNotFoundHTTPError() from error
-        except services.errors.conversation.ConversationVariableNotExistsError as error:
+        except ConversationVariableNotExistsError as error:
             raise ConversationVariableNotFoundHTTPError() from error
-        except services.errors.conversation.ConversationVariableTypeMismatchError as error:
+        except ConversationVariableTypeMismatchError as error:
             raise ConversationVariableTypeMismatchHTTPError(str(error)) from error

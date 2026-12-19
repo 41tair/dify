@@ -12,6 +12,7 @@ from flask import Flask
 
 from controllers.common.controller_schemas import MessageFeedbackPayload
 from controllers.common.errors import NotFoundError
+from controllers.service_api.app import message as service_message
 from controllers.web import message as message_module
 from controllers.web.error import (
     AppMoreLikeThisDisabledError,
@@ -24,13 +25,18 @@ from controllers.web.message import (
     MessageMoreLikeThisQuery,
     MessageSuggestedQuestionApi,
 )
+from domain.model_runtime.errors import (
+    InsufficientHostedCreditsError,
+    ModelCurrentlyNotSupportError,
+    ProviderTokenNotInitError,
+    QuotaExceededError,
+)
+from machinery.context import ServiceApiEndUserContext
 from models.enums import FeedbackRating
 from models.model import AppMode
-from services.entities.message_entities import MessageActor
+from services.entities.message_entities import MessageActor, MoreLikeThisResponse, SuggestedQuestionsInvokeFrom
 from services.errors.app import MoreLikeThisDisabledError
 from services.errors.message import MessageNotExistsError
-from services.message_more_like_this_service import MoreLikeThisResponse
-from services.message_suggested_questions_service import SuggestedQuestionsInvokeFrom
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
@@ -108,19 +114,17 @@ class _ApplicationServicesStub:
 
 
 @pytest.fixture(autouse=True)
-def message_services(monkeypatch: pytest.MonkeyPatch) -> _ApplicationServicesStub:
+def message_services(app: Flask, monkeypatch: pytest.MonkeyPatch) -> _ApplicationServicesStub:
     services = _ApplicationServicesStub(
         message_feedbacks=_MessageFeedbacksFake(),
         message_more_like_this=_MessageMoreLikeThisFake(),
         message_suggested_questions=_MessageSuggestedQuestionsFake(),
     )
-    monkeypatch.setattr(message_module, "application_services", lambda: services)
+    monkeypatch.setitem(app.extensions, "application_services", services)
     return services
 
 
-# The @model_validate and @with_session decorators wrap the handlers; tests
-# call the undecorated function so they can pass a pydantic payload / a fake
-# session directly.
+# Supply validated payloads and admitted identities to the handlers.
 _feedback_post = inspect.unwrap(MessageFeedbackApi.post)
 _more_like_this_get = inspect.unwrap(MessageMoreLikeThisApi.get)
 
@@ -236,3 +240,42 @@ class TestMessageSuggestedQuestionApi:
         with app.test_request_context(f"/messages/{msg_id}/suggested-questions"):
             with pytest.raises(NotFoundError, match="Message not found"):
                 MessageSuggestedQuestionApi().get(passport_app(AppMode.CHAT), passport_user(), msg_id)
+
+
+@pytest.mark.parametrize(
+    ("failure", "web_error", "service_error"),
+    [
+        (
+            ProviderTokenNotInitError("missing token"),
+            message_module.ProviderNotInitializeError,
+            service_message.ProviderNotInitializeError,
+        ),
+        (QuotaExceededError(), message_module.ProviderQuotaExceededError, service_message.ProviderQuotaExceededError),
+        (
+            InsufficientHostedCreditsError(),
+            message_module.ProviderQuotaExceededError,
+            service_message.ProviderQuotaExceededError,
+        ),
+        (
+            ModelCurrentlyNotSupportError(),
+            message_module.ProviderModelCurrentlyNotSupportError,
+            service_message.ProviderModelCurrentlyNotSupportError,
+        ),
+    ],
+)
+def test_suggestions_translate_shared_model_errors_for_each_surface(
+    message_services: _ApplicationServicesStub,
+    failure: Exception,
+    web_error: type[Exception],
+    service_error: type[Exception],
+) -> None:
+    message_services.message_suggested_questions.error = failure
+    message_id = uuid4()
+    with pytest.raises(web_error):
+        MessageSuggestedQuestionApi().get(passport_app("agent"), passport_user(), message_id)
+    context = ServiceApiEndUserContext(tenant_id="tenant-1", app_id="app-1", end_user_id="eu-1", app_mode="agent")
+    with pytest.raises(service_error):
+        inspect.unwrap(service_message.MessageSuggestedApi.get)(
+            service_message.MessageSuggestedApi(), context, message_id
+        )
+    assert message_services.message_suggested_questions.calls == [str(message_id), str(message_id)]

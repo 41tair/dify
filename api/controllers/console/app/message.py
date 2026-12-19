@@ -27,7 +27,7 @@ from controllers.console.wraps import (
     model_validate,
 )
 from core.entities.execution_extra_content import ExecutionExtraContentDomainModel
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.account import TenantAccountRole
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel

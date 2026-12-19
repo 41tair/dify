@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequest
 from core.app.entities.task_entities import WorkflowAppBlockingResponse
-from core.errors.error import AppInvokeQuotaWaitTimeoutError
 from core.evaluation.base_evaluation_instance import get_evaluation_credit_usage_metadata
 from core.evaluation.entities.evaluation_entity import (
     AgentEvaluationItem,
@@ -45,6 +44,7 @@ from core.evaluation.runners.agent_evaluation_runner import AgentEvaluationRunne
 from core.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import get_credit_usage_metadata
+from domain.model_runtime.errors import AppInvokeQuotaWaitTimeoutError
 from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from graphon.node_events import NodeRunResult

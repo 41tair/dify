@@ -44,12 +44,6 @@ from controllers.console.app import preview_admission as _trial_preview_admissio
 from controllers.console.app import preview_admission as _trial_preview_details_admission_module
 from controllers.console.explore import trial
 from core.agent.entities import AgentToolEntity
-from core.errors.error import (
-    AppInvokeQuotaExceededError,
-    ModelCurrentlyNotSupportError,
-    ProviderTokenNotInitError,
-    QuotaExceededError,
-)
 from core.helper import encrypter
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
@@ -58,6 +52,12 @@ from core.tools.entities.tool_entities import ToolParameter
 from core.tools.errors import ToolSSRFError
 from core.tools.tool_manager import ToolManager
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from domain.model_runtime.errors import (
+    AppInvokeQuotaExceededError,
+    ModelCurrentlyNotSupportError,
+    ProviderTokenNotInitError,
+    QuotaExceededError,
+)
 from enums import DeploymentEdition
 from extensions.application_services.app_parameters import app_parameter_limits
 from extensions.ext_application_services import ApplicationServices, build_application_services

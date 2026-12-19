@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants import DOCUMENT_EXTENSIONS
 from core.entities.document_task import DocumentTask
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from core.rag.pipeline.queue import TenantIsolatedTaskQueue
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from domain.website_crawl.errors import InvalidCrawlProviderError
 from domain.website_crawl.job_ref import WebsiteJobRef
 from domain.website_crawl.provider import WebsiteCrawlProvider, parse_provider

@@ -24,7 +24,9 @@ from controllers.service_api.app.error import (
 from controllers.service_api.flask_admission import service_api_app_admission, service_api_end_user_admission
 from controllers.service_api.schema import expect_with_user
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
-from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from domain.conversation.modes import supports_conversation_history
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from enums.invocation import AppMode, FeedbackRating
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.conversation_fields import ResultResponse
@@ -33,8 +35,6 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import AppRequestContext, ServiceApiEndUserContext
-from models.enums import FeedbackRating
-from models.model import AppMode
 from services.agent.errors import AgentVersionNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.entities.message_entities import MessageEndUser
@@ -134,8 +134,8 @@ class MessageListApi(Resource):
 
         Retrieves messages with pagination support using first_id.
         """
-        app_mode = context.app_mode
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        # Listing maps unknown modes to not_chat_app without parsing the mode first.
+        if not supports_conversation_history(context.app_mode):
             raise NotChatAppError()
 
         try:
@@ -336,7 +336,7 @@ class MessageSuggestedApi(Resource):
         """
         message_id_str = str(message_id)
         app_mode = AppMode.value_of(context.app_mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         try:

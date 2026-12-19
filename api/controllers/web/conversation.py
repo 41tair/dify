@@ -16,6 +16,8 @@ from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import NotChatAppError
 from controllers.web.wraps import WebApiResource
+from domain.conversation.modes import supports_conversation_history
+from enums.invocation import AppMode
 from extensions.ext_application_services import application_services
 from fields.conversation_fields import (
     ConversationInfiniteScrollPagination,
@@ -24,7 +26,6 @@ from fields.conversation_fields import (
 )
 from libs.external_api import error_responses
 from libs.helper import dump_response, uuid_value
-from models.model import AppMode
 from services.entities.conversation_entities import EndUserConversationRef, EndUserConversationScope
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.conversation import ConversationNotExistsError, LastConversationNotExistsError
@@ -70,7 +71,7 @@ class ConversationListApi(WebApiResource):
     @web_ns.response(HTTPStatus.OK, "Success", web_ns.models[ConversationInfiniteScrollPagination.__name__])
     def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         query = ConversationListQuery.model_validate(request.args.to_dict(flat=True))
@@ -111,7 +112,7 @@ class ConversationApi(WebApiResource):
     )
     def delete(self, app_model: WebPassportApp, end_user: WebPassportEndUser, c_id: UUID) -> tuple[str, HTTPStatus]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         conversation_id = str(c_id)
@@ -166,7 +167,7 @@ class ConversationRenameApi(WebApiResource):
         self, payload: ConversationRenamePayload, app_model: WebPassportApp, end_user: WebPassportEndUser, c_id: UUID
     ) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         conversation_id = str(c_id)
@@ -208,7 +209,7 @@ class ConversationPinApi(WebApiResource):
     @web_ns.response(HTTPStatus.OK, "Conversation pinned successfully", web_ns.models[ResultResponse.__name__])
     def patch(self, app_model: WebPassportApp, end_user: WebPassportEndUser, c_id: UUID) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         conversation_id = str(c_id)
@@ -247,7 +248,7 @@ class ConversationUnPinApi(WebApiResource):
     @web_ns.response(HTTPStatus.OK, "Conversation unpinned successfully", web_ns.models[ResultResponse.__name__])
     def patch(self, app_model: WebPassportApp, end_user: WebPassportEndUser, c_id: UUID) -> dict[str, object]:
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         conversation_id = str(c_id)

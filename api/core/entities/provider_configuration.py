@@ -26,13 +26,13 @@ from core.entities.provider_entities import (
     SystemConfigurationStatus,
     current_quota_configuration,
 )
-from core.errors.error import ModelCurrentlyNotSupportError, QuotaExceededError
 from core.helper import encrypter
 from core.helper.model_provider_cache import (
     ProviderCredentialsCache,
     ProviderCredentialsCacheType,
 )
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_assembly
+from domain.model_runtime.errors import ModelCurrentlyNotSupportError, QuotaExceededError
 from domain.plugins.model_credentials import configured_provider_names, secret_variables
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import (

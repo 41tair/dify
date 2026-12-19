@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from core.app.features.rate_limiting.rate_limit import RateLimit
-from core.errors.error import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
+from domain.model_runtime.errors import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 
 
 class TestRateLimit:

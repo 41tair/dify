@@ -2,8 +2,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
+from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from services.knowledge.datasets.model_configuration import KnowledgeModelConfigurationGateway
 from services.knowledge.entities.model_configuration import DatasetModelConfiguration

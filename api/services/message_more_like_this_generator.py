@@ -30,13 +30,14 @@ from libs.stream import close_stream
 from models.model import AppMode, AppModelConfigDict
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from runtime_contracts.generation import InvokeFrom, UserFrom
-from services.entities.message_entities import MessageAccount, MessageActor
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.message_more_like_this_service import (
+from services.entities.message_entities import (
+    MessageAccount,
+    MessageActor,
     MoreLikeThisFile,
     MoreLikeThisResponse,
     MoreLikeThisSource,
 )
+from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 
 class _MoreLikeThisEventStream:

@@ -1,8 +1,8 @@
 """External model configuration gateway for knowledge use cases."""
 
-from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelInstance, ModelManager
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
+from domain.model_runtime.errors import LLMBadRequestError, ProviderTokenNotInitError
 from graphon.model_runtime.entities.model_entities import ModelFeature, ModelType
 from services.knowledge.entities.model_configuration import (
     DatasetModelConfiguration,
