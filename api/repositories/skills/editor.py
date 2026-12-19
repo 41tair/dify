@@ -201,11 +201,7 @@ class SkillEditorRepository:
             )
             session.add(draft_file)
             session.flush()
-            files = [serialize_file(draft_file)]
-            return {
-                **skill_record(session, skill, tags=payload.tags, accounts=skill_accounts(session, skill=skill)),
-                "files": files,
-            }
+            return self._serialize_skill_with_files(session, tenant_id=tenant_id, skill=skill, files=[draft_file])
 
     def update_metadata(
         self,
@@ -454,15 +450,7 @@ class SkillEditorRepository:
                 session.add(file)
             session.flush()
             session.refresh(duplicate)
-            duplicate_tags = skill_tags_by_id(session, tenant_id=tenant_id, skill_ids=[duplicate.id]).get(
-                duplicate.id, []
-            )
-            return {
-                **skill_record(
-                    session, duplicate, tags=duplicate_tags, accounts=skill_accounts(session, skill=duplicate)
-                ),
-                "files": [serialize_file(file) for file in sorted(files, key=lambda item: item.path)],
-            }
+            return self._serialize_skill_with_files(session, tenant_id=tenant_id, skill=duplicate, files=files)
 
     def delete_skill(self, *, tenant_id: str, skill_id: str, confirmation_name: str | None = None) -> dict[str, Any]:
         """Check the name confirmation for referenced Skills before removing scoped metadata and draft bindings."""
@@ -554,8 +542,6 @@ class SkillEditorRepository:
                 skill.display_name = display_name
             files = self._build_draft_rows_from_tree(session, skill=skill, payload=payload)
             self._replace_draft_rows(session, skill=skill, files=files, user_id=user_id)
-            if restore_version_id is not None:
-                files.sort(key=lambda row: row.path)
             return self._serialize_skill_with_files(session, tenant_id=tenant_id, skill=skill, files=files)
 
     def prepare_publication(self, *, tenant_id: str, skill_id: str) -> PublishSource:
