@@ -10,17 +10,16 @@ from adapters.tools.api_tool import ApiTool
 from core.db.session_factory import sessionmaker_for
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
-    ApiProviderAuthType,
     ToolDescription,
     ToolEntity,
     ToolIdentity,
     ToolProviderEntity,
     ToolProviderIdentity,
 )
-from enums.tool import ToolProviderType
+from enums.tool import ApiProviderAuthType, ToolProviderType
 from models.tools import ApiToolProvider
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiProviderRecord

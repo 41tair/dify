@@ -26,9 +26,9 @@ from controllers.openapi._models import (
     ToolEmojiIcon,
 )
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from core.tools.entities.api_entities import ToolProviderApiEntity
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.api_contracts import ApiToolProviderNotFoundError
 from services.tools.api_tools_manage_service import ApiProviderMissingError, ApiToolManageService
 

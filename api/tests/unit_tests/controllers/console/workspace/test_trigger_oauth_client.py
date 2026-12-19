@@ -41,7 +41,6 @@ from controllers.console.workspace.trigger_providers import (
 from controllers.console.wraps import _is_setup_completed
 from core.helper.encrypter import decrypt_token
 from core.plugin.entities.oauth import OAuthSchema
-from core.tools.entities.common_entities import I18nObject
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services, build_application_services
 from extensions.ext_key_provider import key_provider_manager
@@ -58,6 +57,7 @@ from models.engine import db
 from models.provider_ids import TriggerProviderID
 from models.trigger import TriggerOAuthSystemClient, TriggerOAuthTenantClient
 from repositories.trigger.oauth_client_repository import TriggerOAuthClientRepository
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from runtime_contracts.trigger.entities import SubscriptionConstructor, TriggerProviderEntity, TriggerProviderIdentity
 from services.trigger.oauth_client_service import TriggerOAuthClientService, TriggerOAuthProviderMetadata

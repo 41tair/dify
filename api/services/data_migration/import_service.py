@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ApiProviderSchemaType
 from extensions.application_services.tools import build_api_tools, build_workflow_tools
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
@@ -28,6 +28,7 @@ from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRo
 from models.enums import ApiTokenType
 from models.model import App
 from models.tools import ApiToolProvider, MCPToolProvider, WorkflowToolProvider
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService
 from services.data_migration.entities import (
@@ -46,12 +47,7 @@ from services.data_migration.entities import (
 )
 from services.entities.dsl_entities import ImportStatus
 from services.tools.mcp_tools_manage_service import MCPToolManageService
-from services.tools.workflow_contracts import (
-    ExistingWorkflowTool,
-    NewWorkflowTool,
-    WorkflowToolParameterConfiguration,
-    WorkflowToolSettings,
-)
+from services.tools.workflow_contracts import ExistingWorkflowTool, NewWorkflowTool, WorkflowToolSettings
 from services.workflow_service import WorkflowService
 
 

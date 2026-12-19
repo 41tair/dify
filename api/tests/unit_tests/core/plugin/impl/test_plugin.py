@@ -20,7 +20,6 @@ from core.plugin.entities.plugin_daemon import CredentialType, PluginListRespons
 from core.plugin.impl.base import BasePluginClient, use_plugin_daemon_request_timeout
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.impl.tool import PluginToolManager
-from core.tools.entities.common_entities import I18nObject
 from graphon.model_runtime.errors.invoke import (
     InvokeAuthorizationError,
     InvokeBadRequestError,
@@ -41,6 +40,7 @@ from libs.plugin_errors import (
     PluginUniqueIdentifierError,
 )
 from models.provider_ids import GenericProviderID
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.dependencies import MissingPluginDependency, PluginInstallationSource
 
 """

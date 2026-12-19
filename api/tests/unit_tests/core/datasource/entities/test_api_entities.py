@@ -1,6 +1,6 @@
 from core.datasource.entities.api_entities import DatasourceApiEntity, DatasourceProviderApiEntity
 from core.datasource.entities.datasource_entities import DatasourceParameter
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 
 
 def test_datasource_api_entity() -> None:

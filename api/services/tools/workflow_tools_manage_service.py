@@ -5,8 +5,9 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Protocol
 
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.tool_entities import emoji_icon_adapter
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.labels import emoji_icon_adapter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.tool_labels_service import valid_tool_labels
 from services.tools.workflow_contracts import (
     ExistingWorkflowTool,

@@ -15,10 +15,11 @@ from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.mcp_providers import McpProviderApi, McpProviderRefreshApi, McpProvidersApi
 from core.entities.mcp_provider import IdentityMode, MCPConfiguration
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
 from models.tools import MCPToolProvider
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.mcp_tools_manage_service import MCPToolManageService, ReconnectResult
 from tests.helpers.unit.model_factories import make_account, make_tenant
 

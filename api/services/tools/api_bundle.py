@@ -3,7 +3,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.tools.entities.tool_entities import ToolParameter
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 class ApiToolBundle(BaseModel):

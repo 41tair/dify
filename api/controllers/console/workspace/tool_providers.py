@@ -51,15 +51,9 @@ from controllers.console.wraps import (
 from core.db.session_factory import session_factory
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse
-from core.tools.entities.api_entities import (
-    ToolApiEntity,
-    ToolProviderTypeApiLiteral,
-)
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolLabel
 from enums import DeploymentEdition
 from enums.credentials import CredentialType
-from enums.tool import ToolProviderType
+from enums.tool import ApiProviderSchemaType, ToolProviderType
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -67,8 +61,11 @@ from libs.helper import dump_response
 from libs.login import login_required
 from libs.plugin_oauth_request import serialize_oauth_callback
 from models import Account
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.types import OAuthTokens
 from runtime_contracts.provider_entities import ProviderConfig
+from runtime_contracts.tools.api import ToolApiEntity, ToolProviderTypeApiLiteral
+from runtime_contracts.tools.labels import ToolLabel
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiToolPreviewResult
 from services.tools.api_tools_manage_service import ApiToolManageService
@@ -303,7 +300,7 @@ class ToolApiListResponse(RootModel[list[ToolApiEntity]]):
     pass
 
 
-# TODO: This duplicates core.tools.entities.api_entities.ToolProviderApiEntity's
+# TODO: This duplicates runtime_contracts.tools.providers.ToolProviderApiEntity's
 # public response projection. Consolidate the core entity and controller response
 # shape when the tool-provider API serialization boundary is cleaned up.
 class ToolProviderApiEntityResponse(ResponseModel):

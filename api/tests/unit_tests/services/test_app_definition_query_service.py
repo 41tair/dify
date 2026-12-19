@@ -4,9 +4,9 @@ import pytest
 
 import services.app_definition_query_service as module
 from adapters.webapp.parameters import app_parameter_limits, web_login_settings
-from core.tools.entities.common_entities import I18nObject
 from machinery.context import AppRequestContext
 from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
+from runtime_contracts.i18n import I18nObject
 from services.app.definition_contracts import (
     AppDefinitionNotPublishedError,
     AppDefinitionSummary,

@@ -18,8 +18,9 @@ from core.plugin.entities.plugin_daemon import (
 from core.plugin.impl.base import BasePluginClient
 from core.plugin.utils.chunk_merger import merge_blob_chunks
 from core.schemas.resolver import resolve_dify_schema_refs
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
+from core.tools.entities.tool_entities import ToolInvokeMessage
 from models.provider_ids import GenericProviderID, ToolProviderID
+from runtime_contracts.tools.parameters import ToolParameter
 
 # ListTools accepts page >= 1 and page_size <= 256 and returns no total.
 _TOOL_PROVIDER_PAGE_SIZE = 256

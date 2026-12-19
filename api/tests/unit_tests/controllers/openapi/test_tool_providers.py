@@ -11,15 +11,13 @@ from controllers.openapi._errors import CredentialNotFound
 from controllers.openapi._models import PageQuery, ToolListQuery, ToolListResponse
 from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_errors, tool_rows
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.__base.tool import ToolParameter
-from core.tools.entities.api_entities import (
-    ToolApiEntity,
-    ToolProviderApiEntity,
-)
-from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.builtin_contracts import CredentialWriteError, ToolProviderCredentialApiEntity
 
 

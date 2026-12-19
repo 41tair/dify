@@ -5,8 +5,8 @@ import pytest
 
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration
 from core.plugin.entities.plugin import PluginResourceRequirements
-from core.tools.entities.common_entities import I18nObject
 from extensions.ext_redis import RedisClientWrapper
+from runtime_contracts.i18n import I18nObject
 from services.plugin.catalog_contracts import LatestPluginCache
 from services.plugin.catalog_marketplace import MarketplaceVersions
 

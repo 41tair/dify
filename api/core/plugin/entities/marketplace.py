@@ -3,9 +3,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, computed_field, model_validator
 
 from core.plugin.entities.plugin import PluginResourceRequirements
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntity
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.endpoint import EndpointProviderDeclaration
 
 

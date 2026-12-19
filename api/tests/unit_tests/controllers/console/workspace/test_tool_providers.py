@@ -57,9 +57,6 @@ from controllers.console.workspace.tool_providers import (
     is_valid_url,
 )
 from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
-from core.tools.entities.api_entities import ToolProviderApiEntity as CoreToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolParameter
 from enums import DeploymentEdition
 from extensions.application_services.tools import (
     BuiltinTools,
@@ -76,6 +73,9 @@ from models.account import TenantAccountRole
 from models.credential_permission import CredentialPermission
 from models.enums import PermissionEnum
 from repositories.credentials.query_repository import CredentialQueryRepository
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity as CoreToolProviderApiEntity
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.plugin.oauth_service import OAuthProxyService
 from services.tools.api_tools_manage_service import ApiToolManageService

@@ -55,8 +55,6 @@ from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.llm import model_access
 from core.helper.encrypter import decrypt_token
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
-from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.system_variables import SystemVariableKey, get_system_text, get_system_value
 from extensions.tracing import application_tracing_hooks
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -82,6 +80,8 @@ from models.agent_config_entities import (
 )
 from models.provider_ids import ModelProviderID
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObjectDict
+from runtime_contracts.tools.labels import EmojiIconDict
 from services.agent.knowledge_runtime_config import build_knowledge_fs_layer_config
 from services.agent.prompt_mentions import (
     MentionKind,

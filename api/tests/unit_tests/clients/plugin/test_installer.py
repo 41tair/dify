@@ -7,10 +7,10 @@ import pytest
 
 from clients.plugin.installer import PluginLifecycleClient
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
-from core.tools.entities.common_entities import I18nObject
 from libs.plugin_errors import (
     PluginDaemonBadRequestError,
 )
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.bundle import PluginBundleDependency, PluginBundleDependencyType
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.plugin.installation import (

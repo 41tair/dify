@@ -6,8 +6,8 @@ from dataclasses import replace
 import pytest
 
 from adapters.tools.workflow_provider import WorkflowToolProviderController
-from core.tools.entities.tool_entities import ToolParameter
 from enums.tool import ToolProviderType
+from runtime_contracts.tools.parameters import ToolParameter
 from services.tools.workflow_contracts import WorkflowDefinition, WorkflowProviderRecord
 
 

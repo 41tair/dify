@@ -3,8 +3,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.tools.entities.common_entities import I18nObject
 from enums.credentials import CredentialType
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig
 from runtime_contracts.trigger.entities import EventIdentity, EventParameter, SubscriptionConstructor
 from services.trigger.builder_entities import TriggerCreationMethod

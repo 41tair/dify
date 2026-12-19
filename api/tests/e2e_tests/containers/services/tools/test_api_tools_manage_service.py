@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from adapters.tools.api_runtime import ApiToolRuntime
 from core.db.session_factory import sessionmaker_for
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ApiProviderSchemaType
 from extensions.application_services.tools import build_api_tools
 from models import Account, AccountStatus, Tenant, TenantStatus
 from models.tools import ApiToolProvider

@@ -20,11 +20,11 @@ from clients.mcp.error import MCPAuthError, MCPError
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration, MCPProviderEntity
 from core.helper import encrypter
 from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.utils.encryption import ProviderConfigEncrypter
 from models.tools import MCPToolProvider
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from runtime_contracts.mcp.types import Tool as MCPTool
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.tools_transform_service import ToolTransformService
 
 logger = logging.getLogger(__name__)

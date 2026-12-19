@@ -1,3 +1,5 @@
+"""Localized tool and plugin labels. Missing translations inherit the English text."""
+
 from typing import TypedDict
 
 from pydantic import BaseModel, Field, model_validator

@@ -3,8 +3,8 @@ from typing import Any, Literal, TypedDict
 from pydantic import BaseModel, Field, field_validator
 
 from core.datasource.entities.datasource_entities import DatasourceParameter
-from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from graphon.model_runtime.utils.encoders import jsonable_encoder
+from runtime_contracts.i18n import I18nObject, I18nObjectDict
 
 
 class DatasourceApiEntity(BaseModel):

@@ -9,10 +9,11 @@ from sqlalchemy.orm import Session
 
 import core.plugin.impl.base as plugin_client_module
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolParameter
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
 from core.tools.plugin_tool.tool import PluginTool
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 def _build_plugin_tool(*, has_runtime_parameters: bool) -> PluginTool:

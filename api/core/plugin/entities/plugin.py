@@ -9,9 +9,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from core.agent.plugin_entities import AgentStrategyProviderEntity
 from core.datasource.entities.datasource_entities import DatasourceProviderEntity
 from core.plugin.entities.base import BasePluginEntity
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntity
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.plugin.endpoint import EndpointProviderDeclaration
 from runtime_contracts.trigger.entities import TriggerProviderEntity

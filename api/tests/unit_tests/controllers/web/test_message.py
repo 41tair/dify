@@ -57,7 +57,6 @@ from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, DifyRun
 from core.app.entities.queue_entities import QueueAgentThoughtEvent
 from core.app.entities.task_entities import ChatbotAppStreamResponse, MessageEndStreamResponse
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
-from core.tools.entities.common_entities import I18nObject
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_login import DifyLoginManager
@@ -89,6 +88,7 @@ from models.model import (
     Site,
 )
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.i18n import I18nObject
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.core.app.apps.agent_app.test_app_runner import _FakeQueueManager
 from tests.unit_tests.core.app.task_pipeline.test_easy_ui_based_generate_task_pipeline import _make_entity

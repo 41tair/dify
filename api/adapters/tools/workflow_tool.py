@@ -13,7 +13,7 @@ from adapters.files.access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolParameter
+from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from enums.tool import ToolProviderType
 from factories.file_factory import build_from_mapping
@@ -30,6 +30,7 @@ from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping
 from models.workflow import Workflow
 from runtime_contracts.file_reference import resolve_file_record_id
+from runtime_contracts.tools.parameters import ToolParameter
 from services.workflow_execution_identity import build_workflow_execution_identity
 
 if TYPE_CHECKING:

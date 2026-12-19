@@ -7,7 +7,7 @@ from core.datasource.entities.datasource_entities import (
     DatasourceProviderIdentity,
     DatasourceProviderType,
 )
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 
 
 def datasource_entity(name: str) -> DatasourceEntity:

@@ -9,7 +9,7 @@ from sqlalchemy import Connection, Engine, ExecutionContext, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ApiProviderSchemaType
 from fields.agent_fields import AgentAppComposerResponse
 from graphon.variables import StringVariable
 from models.account import Account, Tenant, TenantStatus

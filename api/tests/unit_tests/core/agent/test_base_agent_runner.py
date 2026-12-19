@@ -25,8 +25,7 @@ from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity
 from core.model_manager import ModelInstance
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolParameter
+from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity
 from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool as DatasetQueryTool
 from core.tools.utils.dataset_retriever_tool import DatasetRetrieverTool
 from enums.creator import CreatorUserRole
@@ -39,6 +38,8 @@ from models.enums import ConversationFromSource, MessageFileBelongsTo
 from models.model import AppMode, AppModelConfig, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.core.model_fixtures import make_model_config

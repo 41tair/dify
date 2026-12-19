@@ -12,10 +12,6 @@ from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.plugin.plugin_service import PluginService
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
-from core.tools.entities.api_entities import (
-    ToolApiEntity,
-    ToolProviderApiEntity,
-)
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
@@ -25,6 +21,8 @@ from domain.plugins.provider_id import InvalidProviderIdError, normalize_tool_pr
 from enums.credentials import CredentialType
 from models.provider_ids import ToolProviderID
 from models.tools import BuiltinToolProvider
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.credentials.query import ToolCredentialRecord, ToolRuntimeCredential
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.plugin.dispatch_identity import PluginOAuthClientConfig

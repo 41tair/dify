@@ -5,17 +5,15 @@ from unittest.mock import Mock, patch
 import pytest
 from pytest_mock import MockerFixture
 
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolParameter,
-    ToolProviderEntity,
-    ToolProviderIdentity,
-)
+from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from enums.tool import ToolProviderType
 from models.account import Account
 from models.tools import MCPToolProvider
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.types import Tool as MCPTool
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool
 

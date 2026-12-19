@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from core.plugin.entities.base import BasePluginEntity
 from core.plugin.entities.plugin import PluginDeclaration
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 
 
 class PluginInstallTaskStatus(StrEnum):

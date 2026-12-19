@@ -6,15 +6,10 @@ from sqlalchemy.orm import Session
 
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolDescription,
-    ToolEntity,
-    ToolIdentity,
-    ToolInvokeMessage,
-    ToolParameter,
-)
+from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolInvokeMessage
 from enums.tool import ToolProviderType
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 class _RuntimeParameterEntity(ToolEntity):

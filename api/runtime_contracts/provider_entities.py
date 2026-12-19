@@ -6,9 +6,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.tools.entities.common_entities import I18nObject
 from enums import provider
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.parameter_entities import (
     AppSelectorScope,
     CommonParameterType,

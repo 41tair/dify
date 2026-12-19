@@ -8,12 +8,13 @@ from core.credit_usage import CreditUsageCreatedBy
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelManager
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
+from core.tools.entities.tool_entities import ToolInvokeMessage
 from graphon.file import FileType
 from graphon.file.file_manager import download
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.parameters import PluginParameterOption
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 class ASRTool(BuiltinTool):

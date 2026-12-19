@@ -14,16 +14,18 @@ from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolParameter, emoji_icon_adapter
 from core.tools.mcp_tool.tool import schema_accepts_multiple_types
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
 from enums.tool import ToolProviderType
 from extensions.ext_database import db
 from models.tools import BuiltinToolProvider, MCPToolProvider
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.types import Tool as MCPTool
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.labels import emoji_icon_adapter
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiProviderRecord

@@ -26,8 +26,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from clients.agent_backend import AgentBackendStreamInternalEvent
 from configs import dify_config
-from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import EmojiIconDict
+from runtime_contracts.i18n import I18nObjectDict
+from runtime_contracts.tools.labels import EmojiIconDict
 
 _TOOL_FIELD_LIMIT = 16 * 1024
 

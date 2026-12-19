@@ -12,18 +12,17 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
     ToolInvokeMessage,
-    ToolLabelEnum,
     ToolProviderEntity,
     ToolProviderIdentity,
 )
 from core.tools.errors import ToolProviderNotFoundError
-from enums.tool import ToolProviderType
+from enums.tool import ToolLabelEnum, ToolProviderType
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
 
 
 class _FakeBuiltinTool(BuiltinTool):

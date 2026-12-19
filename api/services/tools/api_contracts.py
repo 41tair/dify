@@ -5,7 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
-from core.tools.entities.tool_entities import ApiProviderSchemaType, EmojiIconDict
+from enums.tool import ApiProviderSchemaType
+from runtime_contracts.tools.labels import EmojiIconDict
 from services.tools.api_bundle import ApiToolBundle
 
 

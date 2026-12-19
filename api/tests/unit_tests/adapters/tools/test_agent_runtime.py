@@ -5,11 +5,12 @@ import pytest
 
 from adapters.tools.agent_runtime import get_agent_tool_runtime
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import ToolInvokeFrom, ToolParameter
+from core.tools.entities.tool_entities import ToolInvokeFrom
 from core.tools.tool_manager import ToolManager
 from enums.tool import ToolProviderType
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 def test_get_agent_runtime_apply_runtime_parameters() -> None:

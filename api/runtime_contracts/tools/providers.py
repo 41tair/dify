@@ -1,27 +1,17 @@
+"""Provider catalogue responses preserve the historical MCP and workflow wire fields."""
+
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
-from core.tools.__base.tool import ToolParameter
-from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
 from graphon.model_runtime.utils.encoders import jsonable_encoder
-
-
-class ToolApiEntity(BaseModel):
-    author: str
-    name: str  # identifier
-    label: I18nObject  # label
-    description: I18nObject
-    parameters: list[ToolParameter] | None = None
-    labels: list[str] = Field(default_factory=list)
-    output_schema: Mapping[str, object] = Field(default_factory=dict)
-
-
-ToolProviderTypeApiLiteral = Literal["builtin", "api", "workflow", "mcp"] | None
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 class ToolProviderApiEntity(BaseModel):

@@ -6,9 +6,11 @@ This test suite covers:
 - ToolProviderApiEntity.to_dict() method behavior with workflow_app_id
 """
 
-from core.tools.entities.api_entities import ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 
 
 class TestToolProviderApiEntityWorkflowAppId:
@@ -98,3 +100,28 @@ class TestToolProviderApiEntityWorkflowAppId:
         result = entity.to_dict()
 
         assert "workflow_app_id" not in result
+
+
+def test_provider_response_normalizes_system_files_without_changing_tool_declaration() -> None:
+    label = I18nObject(en_US="Upload")
+    parameter = ToolParameter(
+        name="attachments",
+        label=label,
+        type=ToolParameter.ToolParameterType.SYSTEM_FILES,
+        form=ToolParameter.ToolParameterForm.FORM,
+    )
+    tool = ToolApiEntity(author="owner", name="upload", label=label, description=label, parameters=[parameter])
+    provider = ToolProviderApiEntity(
+        id="id",
+        author="owner",
+        name="provider",
+        description=label,
+        icon="",
+        label=label,
+        type=ToolProviderType.API,
+        tools=[tool],
+    )
+    wire_tool = provider.to_dict()["tools"][0]
+    assert wire_tool["parameters"][0]["type"] == "files"
+    assert wire_tool["label"]["ja_JP"] == "Upload"
+    assert parameter.type is ToolParameter.ToolParameterType.SYSTEM_FILES

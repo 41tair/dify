@@ -27,14 +27,7 @@ from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.api_entities import ToolProviderApiEntity, ToolProviderTypeApiLiteral
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ApiProviderAuthType,
-    EmojiIconDict,
-    ToolInvokeFrom,
-    emoji_icon_adapter,
-)
+from core.tools.entities.tool_entities import ToolInvokeFrom
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.mcp_tool.provider import MCPToolProviderController
 from core.tools.mcp_tool.tool import MCPTool
@@ -42,13 +35,17 @@ from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.utils.encryption import create_tool_provider_encrypter
 from core.tools.utils.uuid_utils import is_valid_uuid
-from enums.tool import ToolProviderType
+from enums.tool import ApiProviderAuthType, ToolProviderType
 from extensions.ext_database import db
 from graphon.runtime import VariablePool
 from libs.plugin_errors import PluginDaemonNotFoundError, PluginNotFoundError
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.api import ToolProviderTypeApiLiteral
+from runtime_contracts.tools.labels import EmojiIconDict, emoji_icon_adapter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 

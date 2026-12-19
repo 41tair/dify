@@ -21,8 +21,8 @@ class TestMCPToolManageService:
             patch("services.tools.mcp_tools_manage_service.ToolTransformService") as mock_tool_transform_service,
         ):
             # Setup default mock returns
-            from core.tools.entities.api_entities import ToolProviderApiEntity
-            from core.tools.entities.common_entities import I18nObject
+            from runtime_contracts.i18n import I18nObject
+            from runtime_contracts.tools.providers import ToolProviderApiEntity
 
             mock_encrypter.encrypt_token.return_value = "encrypted_server_url"
             mock_tool_transform_service.mcp_provider_to_user_provider.return_value = ToolProviderApiEntity(
@@ -340,8 +340,8 @@ class TestMCPToolManageService:
         )
 
         # Setup mocks for provider creation
-        from core.tools.entities.api_entities import ToolProviderApiEntity
-        from core.tools.entities.common_entities import I18nObject
+        from runtime_contracts.i18n import I18nObject
+        from runtime_contracts.tools.providers import ToolProviderApiEntity
 
         mock_external_service_dependencies["encrypter"].encrypt_token.return_value = "encrypted_server_url"
         mock_external_service_dependencies[
@@ -597,8 +597,8 @@ class TestMCPToolManageService:
         db_session_with_containers.commit()
 
         # Setup mock for transformation service
-        from core.tools.entities.api_entities import ToolProviderApiEntity
-        from core.tools.entities.common_entities import I18nObject
+        from runtime_contracts.i18n import I18nObject
+        from runtime_contracts.tools.providers import ToolProviderApiEntity
 
         mock_external_service_dependencies["tool_transform_service"].mcp_provider_to_user_provider.side_effect = [
             ToolProviderApiEntity(
@@ -719,8 +719,8 @@ class TestMCPToolManageService:
         )
 
         # Setup mock for transformation service
-        from core.tools.entities.api_entities import ToolProviderApiEntity
-        from core.tools.entities.common_entities import I18nObject
+        from runtime_contracts.i18n import I18nObject
+        from runtime_contracts.tools.providers import ToolProviderApiEntity
 
         mock_external_service_dependencies["tool_transform_service"].mcp_provider_to_user_provider.side_effect = [
             ToolProviderApiEntity(

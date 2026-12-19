@@ -1,7 +1,7 @@
 import os.path
 
 from core.helper.position_helper import get_tool_position_map, sort_by_position_map
-from core.tools.entities.api_entities import ToolProviderApiEntity
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 
 
 class BuiltinToolProviderSort:

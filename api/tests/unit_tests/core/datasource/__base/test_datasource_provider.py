@@ -7,8 +7,8 @@ from core.datasource.__base.datasource_provider import DatasourcePluginProviderC
 from core.datasource.entities.datasource_entities import (
     DatasourceProviderType,
 )
-from core.tools.entities.common_entities import I18nObject
 from core.tools.errors import ToolProviderCredentialValidationError
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from tests.helpers.unit.core.datasource.factories import provider_entity
 

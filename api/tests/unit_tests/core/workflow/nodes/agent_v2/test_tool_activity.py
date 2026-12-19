@@ -24,8 +24,6 @@ from pydantic_ai.messages import (
 from clients.agent_backend import AgentBackendRunEventAdapter, AgentBackendStreamInternalEvent
 from configs import dify_config
 from configs.feature import WorkflowConfig
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.nodes.agent_v2 import tool_activity
 from core.workflow.nodes.agent_v2.tool_activity import (
     _TOOL_FIELD_LIMIT,
@@ -33,6 +31,8 @@ from core.workflow.nodes.agent_v2.tool_activity import (
     FinishStatus,
     WorkflowAgentToolActivityProjector,
 )
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.labels import EmojiIconDict
 
 _CREATED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 

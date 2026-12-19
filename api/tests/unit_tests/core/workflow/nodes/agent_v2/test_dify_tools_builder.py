@@ -9,14 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.tools.runtime_parameters import convert_tool_parameters
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolDescription,
-    ToolEntity,
-    ToolIdentity,
-    ToolInvokeMessage,
-    ToolParameter,
-)
+from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
@@ -31,6 +24,8 @@ from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulToo
 from models.tools import MCPToolProvider
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 
 

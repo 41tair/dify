@@ -1,7 +1,7 @@
 import logging
 
-from core.tools.entities.api_entities import ToolProviderTypeApiLiteral
 from core.tools.tool_manager import ToolManager
+from runtime_contracts.tools.api import ToolProviderTypeApiLiteral
 from services.tools.api_tools_manage_service import ApiToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 from services.tools.workflow_tools_manage_service import WorkflowToolManageService

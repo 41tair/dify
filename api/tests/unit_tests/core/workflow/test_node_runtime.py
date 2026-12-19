@@ -32,7 +32,6 @@ from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
-from core.tools.entities.common_entities import I18nObject as CoreI18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from core.tools.tool_engine import ToolEngine
@@ -108,6 +107,7 @@ from models.model import StorageType, UploadFile
 from models.tools import ToolFile
 from runtime_contracts.file_reference import parse_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.i18n import I18nObject as CoreI18nObject
 from services.file_service import UploadFileCreator
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
@@ -1109,9 +1109,9 @@ class TestToolNodeRuntimeCases:
     def test_non_workspace_runtime_uses_the_bound_graph_and_does_not_fall_back(source: str) -> None:
         from core.tools.__base.tool_runtime import ToolRuntime
         from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
-        from core.tools.entities.common_entities import I18nObject
         from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
         from extensions.application_services import end_user_connections
+        from runtime_contracts.i18n import I18nObject
 
         run_context = resolve_dify_run_context(_build_run_context(invoke_from=InvokeFrom.WEB_APP))
         node_data = _build_tool_node_data(credential_source=source)
@@ -2493,7 +2493,6 @@ class TestNodeRuntimeCases:
     def test_dify_tool_node_runtime_builds_workflow_tool_container_payload(monkeypatch: pytest.MonkeyPatch) -> None:
         from adapters.tools.workflow_tool import WorkflowTool
         from core.tools.__base.tool_runtime import ToolRuntime
-        from core.tools.entities.common_entities import I18nObject
         from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
 
         tool = WorkflowTool(

@@ -101,9 +101,9 @@ def _make_message(*, message_id: str = "m1", conversation_id: str = "conv1") -> 
 
 def _make_dataset_tool(*, tenant_id: str) -> AgentDatasetRetrieverTool:
     from core.tools.__base.tool_runtime import ToolRuntime
-    from core.tools.entities.common_entities import I18nObject
     from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity
     from core.tools.utils.dataset_retriever.dataset_retriever_tool import DatasetRetrieverTool
+    from runtime_contracts.i18n import I18nObject
 
     return AgentDatasetRetrieverTool(
         entity=ToolEntity(

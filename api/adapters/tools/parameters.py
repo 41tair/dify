@@ -5,8 +5,8 @@ from typing import Any
 from adapters.tools.parameter_cache import ToolParameterCache, ToolParameterCacheType
 from core.helper import encrypter
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolParameter
 from enums.tool import ToolProviderType
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 class ToolParameterConfigurationManager:

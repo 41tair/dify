@@ -8,7 +8,7 @@ from sqlalchemy import Engine, Executable, Select, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ApiProviderSchemaType
 from events.app_event import app_published_workflow_was_updated
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode

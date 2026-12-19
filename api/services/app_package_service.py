@@ -18,7 +18,6 @@ from sqlalchemy import select
 from configs import dify_config
 from constants.dsl_version import CURRENT_APP_DSL_VERSION
 from core.db.session_factory import session_factory
-from core.tools.entities.tool_entities import emoji_icon_adapter
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from enums.tool import ToolProviderType
 from extensions.ext_storage import storage
@@ -32,6 +31,7 @@ from repositories.agent.agent_package_resources import (
     SQLAlchemyAgentPackageResourceRepository,
     read_package_upload_files,
 )
+from runtime_contracts.tools.labels import emoji_icon_adapter
 from services.agent.dsl_entities import AGENT_NODE_JOB_DSL_KEY, AGENT_PACKAGE_REF_KEY, AgentPackage
 from services.agent.errors import InvalidRosterAgentPackageError, RosterAgentPackageTooLargeError
 from services.agent.package_resource import AgentPackageResourceExporter, AgentPackageResourceImporter

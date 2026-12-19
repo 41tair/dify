@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from core.plugin.entities import OAuthSchema
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.parameters import (
     PluginParameterAutoGenerate,
     PluginParameterOption,

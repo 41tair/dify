@@ -38,7 +38,6 @@ from core.repositories.human_input_repository import HumanInputFormRepositoryImp
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
@@ -138,6 +137,7 @@ from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTri
 from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.i18n import I18nObject
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
 from services.tools.workflow_source import WorkflowToolSource

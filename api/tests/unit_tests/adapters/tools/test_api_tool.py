@@ -16,15 +16,11 @@ from sqlalchemy.orm import Session
 from adapters.tools.api_parser import ApiBasedToolSchemaParser
 from adapters.tools.api_tool import ApiTool, ParsedResponse
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolEntity,
-    ToolIdentity,
-    ToolInvokeMessage,
-    ToolParameter,
-)
+from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError, ToolParameterValidationError, ToolProviderCredentialValidationError
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
 from services.tools.api_bundle import ApiToolBundle
 
 pytest_plugins = ("tests.helpers.unit.api_tool_http_fixture",)

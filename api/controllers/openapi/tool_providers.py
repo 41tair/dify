@@ -36,11 +36,12 @@ from controllers.openapi._models import (
 from controllers.openapi._search import matches
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.db.session_factory import session_factory
-from core.tools.__base.tool import ToolParameter
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.errors import ToolProviderNotFoundError
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.builtin_contracts import (
     ApiKeyUnsupportedError,
     CredentialField,

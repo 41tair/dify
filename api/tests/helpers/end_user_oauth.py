@@ -18,7 +18,6 @@ from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginResourceRequirements
 from core.plugin.entities.plugin_daemon import PluginOAuthAuthorizationUrlResponse, PluginOAuthCredentialsResponse
 from core.plugin.impl.plugin import PluginInstaller
-from core.tools.entities.common_entities import I18nObject
 from extensions.application_services.end_user_connections import allow_anonymous_connections
 from extensions.ext_redis import redis_client
 from libs.uuid_utils import uuidv7
@@ -26,6 +25,7 @@ from models.enums import CustomizeTokenStrategy
 from models.model import Site
 from models.tools import ToolOAuthTenantClient
 from models.workflow import Workflow
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.end_user_connection_adapters import PublishedConnectionTargetResolver
 from services.end_user_connection_oauth_adapters import (

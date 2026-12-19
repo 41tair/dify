@@ -8,8 +8,7 @@ from core.agent.plugin_entities import AgentStrategyEntity, AgentStrategyIdentit
 from core.agent.strategy.plugin import PluginAgentStrategy
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
-from core.tools.entities.common_entities import I18nObject as ToolI18nObject
-from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity, ToolParameter
+from core.tools.entities.tool_entities import ToolDescription, ToolEntity, ToolIdentity
 from core.workflow.nodes.agent.entities import AgentNodeData
 from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -24,7 +23,9 @@ from graphon.model_runtime.entities.model_entities import (
 )
 from graphon.runtime import VariablePool
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject as ToolI18nObject
 from runtime_contracts.provider_entities import CustomProviderConfiguration
+from runtime_contracts.tools.parameters import ToolParameter
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
 

@@ -19,10 +19,9 @@ from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.impl.plugin import PluginInstaller
-from core.tools.entities.tool_entities import ApiProviderSchemaType
 from core.tools.tool_manager import ToolManager
 from domain.rbac.permissions import RBACPermission
-from enums.tool import ToolProviderType
+from enums.tool import ApiProviderSchemaType, ToolProviderType
 from events.app_event import app_was_updated
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_roster_agent_package_importer

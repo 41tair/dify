@@ -23,8 +23,6 @@ from adapters.tools.workflow_runtime import load_workflow_tool
 from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
-from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import EmojiIconDict, emoji_icon_adapter
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
@@ -33,6 +31,8 @@ from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDif
 from models.provider_ids import ToolProviderID
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObjectDict
+from runtime_contracts.tools.labels import EmojiIconDict, emoji_icon_adapter
 from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 _CORE_TOOL_PROVIDER_TYPES: Final[dict[ToolProviderType, DifyCoreToolProviderType]] = {

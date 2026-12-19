@@ -9,7 +9,7 @@ from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from adapters.webapp.parameters import app_parameter_limits
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ApiProviderSchemaType
 from machinery.context import AppRequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import (

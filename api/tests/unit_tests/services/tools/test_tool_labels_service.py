@@ -8,7 +8,7 @@ def test_list_tool_labels_returns_default_labels() -> None:
 
 
 def test_list_tool_labels_items_are_tool_labels() -> None:
-    from core.tools.entities.tool_entities import ToolLabel
+    from runtime_contracts.tools.labels import ToolLabel
 
     result = ToolLabelsService.list_tool_labels()
     for label in result:

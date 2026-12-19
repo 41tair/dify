@@ -25,8 +25,6 @@ from core.tools.builtin_tool.providers.time.tools.weekday import WeekdayTool
 from core.tools.builtin_tool.providers.webscraper.tools.webscraper import WebscraperTool
 from core.tools.builtin_tool.providers.webscraper.webscraper import WebscraperProvider
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.api_entities import ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from enums.tool import ToolProviderType
@@ -35,7 +33,9 @@ from graphon.model_runtime.entities.common_entities import I18nObject as ModelI1
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.model_entities import ProviderModelWithStatusEntity
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.entities.model_provider_entities import CustomConfigurationStatus, ProviderWithModelsResponse
 
 

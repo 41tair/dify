@@ -16,7 +16,6 @@ from context.connection_execution import ConnectionExecutionContext, ExecutionCo
 from core.app.entities.app_invoke_entities import DifyRunContext
 from core.plugin.impl import base as plugin_client
 from core.plugin.plugin_service import PluginService
-from core.tools.entities.tool_entities import ToolParameter
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.system_encryption import encrypt_system_params
 from core.workflow.node_runtime import DifyToolNodeRuntime
@@ -31,6 +30,7 @@ from models.model import App, EndUser
 from models.tools import ToolOAuthSystemClient, ToolOAuthTenantClient
 from models.workflow import Workflow
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.tools.parameters import ToolParameter
 from services import end_user_connection_runtime_adapters as adapters
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.contracts import UpdateConnectionInput

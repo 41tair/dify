@@ -15,7 +15,6 @@ from clients.plugin.oauth import OAuthHandler
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl import base as client_module
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderEntityWithPlugin, ToolProviderIdentity
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from enums.credentials import PermissionEnum
@@ -24,6 +23,7 @@ from extensions.ext_redis import redis_client
 from machinery.context import RequestContext
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.credentials.query_repository import CredentialQueryRepository
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.tools import builtin_tools_manage_service as service_module
 from services.tools.builtin_credentials import BuiltinToolCredentials

@@ -4,8 +4,8 @@ from unittest.mock import patch
 import pytest
 
 from adapters.tools.runtime_parameters import convert_tool_parameters
-from core.tools.entities.tool_entities import ToolParameter
 from graphon.runtime import VariablePool
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 def test_convert_tool_parameters_type_agent_and_workflow_branches() -> None:

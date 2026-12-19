@@ -8,11 +8,11 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.entities.common_entities import I18nObject
 from extensions.application_services.connection_store import build_connection_store
 from extensions.application_services.end_user_connections import allow_anonymous_connections
 from models.end_user_connection import EndUserConnection
 from models.workflow import Workflow
+from runtime_contracts.i18n import I18nObject
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.errors import ConnectionRevisionChangedError

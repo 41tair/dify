@@ -143,8 +143,8 @@ def test_serialized_tool_snapshot_preserves_definitions_without_current_provider
 def test_saved_provider_aliases_keep_distinct_definitions_for_the_same_source(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    from core.tools.entities.common_entities import I18nObject
     from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
+    from runtime_contracts.i18n import I18nObject
     from services.workflow_tool_source_service import (
         WorkflowToolDefinition,
         WorkflowToolSnapshot,

@@ -13,8 +13,9 @@ from yarl import URL
 
 from configs import dify_config
 from core.plugin.entities import OAuthSchema
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
+from core.tools.entities.tool_entities import ToolInvokeMessage
+from enums.tool import ToolLabelEnum
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.parameters import (
     PluginParameter,
     PluginParameterOption,

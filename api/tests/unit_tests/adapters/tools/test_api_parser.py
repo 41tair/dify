@@ -6,8 +6,9 @@ import pytest
 from yaml import YAMLError
 
 from adapters.tools.api_parser import ApiBasedToolSchemaParser
-from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolParameter
 from core.tools.errors import ToolApiSchemaError, ToolNotSupportedError, ToolProviderNotFoundError
+from enums.tool import ApiProviderSchemaType
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 def test_parse_openapi_to_tool_bundle_operation_id() -> None:

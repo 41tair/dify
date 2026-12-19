@@ -29,12 +29,12 @@ from operator import itemgetter
 from typing import Any, NotRequired, TypedDict
 
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolDescription
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from repositories.api_tool_catalogue import list_api_tool_metadata
 from repositories.mcp_tool_catalogue import list_mcp_tool_metadata
+from runtime_contracts.i18n import I18nObject
 
 logger = logging.getLogger(__name__)
 

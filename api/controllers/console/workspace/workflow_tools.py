@@ -32,18 +32,14 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user_id,
 )
-from core.tools.entities.api_entities import ToolApiEntity
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import alphanumeric, dump_response, uuid_value
 from libs.login import login_required
 from machinery.context import RequestContext
-from services.tools.workflow_contracts import (
-    ExistingWorkflowTool,
-    NewWorkflowTool,
-    WorkflowToolParameterConfiguration,
-    WorkflowToolSettings,
-)
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
+from services.tools.workflow_contracts import ExistingWorkflowTool, NewWorkflowTool, WorkflowToolSettings
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 
 

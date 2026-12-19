@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 from typing import Any, Literal, cast
 
-from core.tools.entities.tool_entities import ToolParameter
 from graphon.runtime import VariablePool
 from graphon.variables.template_resolution import convert_template
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 def convert_tool_parameters(

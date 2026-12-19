@@ -1,5 +1,5 @@
-from core.tools.entities.tool_entities import ToolLabel
 from core.tools.entities.values import default_tool_label_name_list, default_tool_labels
+from runtime_contracts.tools.labels import ToolLabel
 
 
 class ToolLabelsService:

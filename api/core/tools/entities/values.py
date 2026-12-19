@@ -1,5 +1,6 @@
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolLabel, ToolLabelEnum
+from enums.tool import ToolLabelEnum
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.labels import ToolLabel
 
 ICONS = {
     ToolLabelEnum.SEARCH: """<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">

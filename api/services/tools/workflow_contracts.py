@@ -5,20 +5,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
-from pydantic import BaseModel, Field
-
-from core.tools.entities.api_entities import ToolApiEntity
-from core.tools.entities.tool_entities import EmojiIconDict, ToolParameter
-
-
-class WorkflowToolParameterConfiguration(BaseModel):
-    """
-    Workflow tool configuration
-    """
-
-    name: str = Field(..., description="The name of the parameter")
-    description: str = Field(..., description="The description of the parameter")
-    form: ToolParameter.ToolParameterForm = Field(..., description="The form of the parameter")
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.labels import EmojiIconDict
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 
 
 class WorkflowToolMissingError(ValueError):

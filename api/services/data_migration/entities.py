@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, NotRequired, TypedDict
 
-from core.tools.entities.tool_entities import EmojiIconDict
+from runtime_contracts.tools.labels import EmojiIconDict
 
 
 class MigrationDataError(ValueError):

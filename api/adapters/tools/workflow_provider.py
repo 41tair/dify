@@ -7,19 +7,19 @@ from adapters.tools.workflow_tool import WorkflowTool
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolDescription,
     ToolEntity,
     ToolIdentity,
-    ToolParameter,
     ToolProviderEntity,
     ToolProviderIdentity,
 )
 from enums.app import AppMode
 from enums.tool import ToolProviderType
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.parameters import PluginParameterOption
+from runtime_contracts.tools.parameters import ToolParameter
 from services.tools.workflow_configuration import WorkflowToolConfigurationUtils
 from services.tools.workflow_contracts import WorkflowDefinition, WorkflowProviderRecord
 

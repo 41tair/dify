@@ -20,8 +20,8 @@ from core.agent.plugin_entities import (
     AgentStrategyProviderEntity,
     AgentStrategyProviderIdentity,
 )
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolIdentity, ToolProviderIdentity
+from runtime_contracts.i18n import I18nObject
 
 # =========================================================
 # Fixtures

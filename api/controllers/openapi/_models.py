@@ -26,11 +26,9 @@ from controllers.openapi._i18n import localized
 from controllers.openapi._upload import UploadPart, UploadParts
 from core.entities.mcp_provider import MCPAuthentication, MCPConfiguration
 from core.plugin.entities.plugin import PluginCategory
-from core.tools.entities.api_entities import ToolApiEntity
-from core.tools.entities.tool_entities import ApiProviderSchemaType
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from enums import DeploymentEdition, WebAppAccessMode
-from enums.tool import ToolProviderType
+from enums.tool import ApiProviderSchemaType, ToolProviderType
 from fields.workflow_run_fields import WorkflowRunPaginationResponse
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -41,13 +39,14 @@ from libs.helper import EmailStr, UUIDStr, UUIDStrOrEmpty, alphanumeric, to_time
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode, IconType
 from runtime_contracts.plugin.installation import PluginInstallTaskStatus
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.dsl_content import required_yaml_source
 from services.entities.app_entities import SupportedAppType
 from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
-from services.tools.workflow_contracts import WorkflowToolParameterConfiguration
 from services.workflow.graph_contracts import GraphIssue, WorkflowDiff
 
 # Server-side cap on `limit` query param for /openapi/v1/* list endpoints.

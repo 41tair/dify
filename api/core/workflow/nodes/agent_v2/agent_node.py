@@ -28,8 +28,6 @@ from clients.agent_backend import (
 )
 from core.agent.workspace import AgentWorkspaceNotFoundError
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
-from core.tools.entities.common_entities import I18nObjectDict
-from core.tools.entities.tool_entities import EmojiIconDict
 from core.workflow.agent_log_events import (
     AgentLogEvent,
     NodeRunAgentLogEvent,
@@ -67,6 +65,8 @@ from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
 from repositories.agent.workflow_binding import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObjectDict
+from runtime_contracts.tools.labels import EmojiIconDict
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
 

@@ -8,7 +8,7 @@ from pytest_mock import MockerFixture
 
 from core.agent.plugin_entities import AgentStrategyParameter
 from core.agent.strategy.plugin import PluginAgentStrategy
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 
 # ============================================================
 # Fixtures

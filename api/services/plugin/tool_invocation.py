@@ -9,12 +9,13 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
-from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolParameter
+from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage
 from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from enums.tool import ToolProviderType
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.tools.parameters import ToolParameter
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 if TYPE_CHECKING:

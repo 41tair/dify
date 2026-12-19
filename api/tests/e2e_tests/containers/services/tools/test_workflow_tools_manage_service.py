@@ -11,12 +11,8 @@ from extensions.application_services.tools import build_workflow_tools
 from models.model import App, AppMode
 from models.tools import ToolLabelBinding, WorkflowToolProvider
 from models.workflow import Workflow, WorkflowType
-from services.tools.workflow_contracts import (
-    ExistingWorkflowTool,
-    NewWorkflowTool,
-    WorkflowToolParameterConfiguration,
-    WorkflowToolSettings,
-)
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
+from services.tools.workflow_contracts import ExistingWorkflowTool, NewWorkflowTool, WorkflowToolSettings
 
 
 def test_workflow_tool_publication_transaction(db_session_with_containers: Session) -> None:

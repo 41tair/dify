@@ -19,14 +19,12 @@ from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackH
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
     ToolInvokeMessage,
     ToolInvokeMessageBinary,
     ToolInvokeMeta,
-    ToolParameter,
 )
 from core.tools.errors import (
     ToolEngineInvokeError,
@@ -39,6 +37,8 @@ from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageFile
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 @dataclass(eq=False, repr=False)

@@ -7,17 +7,17 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
-from core.tools.entities.tool_entities import EmojiIconDict
 from enums import IconType
 from enums.app import AppMode
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.helper import alphanumeric, uuid_value
 from runtime_contracts.plugin.dependencies import PluginDependency, PluginDependencyType
+from runtime_contracts.tools.labels import EmojiIconDict
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.dsl_version import check_version_compatibility
 from services.entities.app_list_entities import AppListMode, app_list_mode_includes
 from services.entities.dsl_import_status import ImportStatus
 from services.errors.app import AppImportListModeMismatchError
-from services.tools.workflow_contracts import WorkflowToolParameterConfiguration
 
 
 def dsl_app_mode(data: object) -> AppMode | None:

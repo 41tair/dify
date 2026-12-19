@@ -26,13 +26,13 @@ from controllers.console.workspace.plugin_catalog import (
     PluginReadmeApi,
 )
 from core.plugin.entities.plugin import PluginCategory, PluginDeclaration, PluginEntity, PluginInstallation
-from core.tools.entities.api_entities import ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from domain.plugins.catalog import CategoryFilter
 from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.plugin.catalog_contracts import CatalogPage, CatalogRequestError, CategoryPage, LatestPluginCache
 from services.plugin.catalog_gateway import builtin_tools
 from tests.helpers.unit.controllers.error_body import raised_error

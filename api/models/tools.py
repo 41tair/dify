@@ -12,11 +12,11 @@ from sqlalchemy import ForeignKey, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ApiProviderSchemaType
-from enums.tool import ToolProviderType
+from enums.tool import ApiProviderSchemaType, ToolProviderType
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.tools.api_bundle import ApiToolBundle
-from services.tools.workflow_contracts import WorkflowToolParameterConfiguration, parse_workflow_parameters
+from services.tools.workflow_contracts import parse_workflow_parameters
 
 from .base import TypeBase
 from .enums import PermissionEnum

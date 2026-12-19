@@ -19,8 +19,9 @@ import adapters.tools.parameter_cache as cache_module
 from core.helper import encrypter
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ApiProviderSchemaType, ToolEntity, ToolParameter
+from core.tools.entities.tool_entities import ToolEntity
 from core.tools.tool_manager import ToolManager
+from enums.tool import ApiProviderSchemaType
 from extensions.ext_database import db
 from graphon.variables import SecretVariable
 from models import Account, App
@@ -32,6 +33,7 @@ from models.tools import ApiToolProvider
 from models.workflow import Workflow, WorkflowType
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
 from runtime_contracts.agent_tool import AgentToolEntity
+from runtime_contracts.tools.parameters import ToolParameter
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime

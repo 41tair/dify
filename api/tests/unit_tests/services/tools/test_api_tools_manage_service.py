@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.tools.api_runtime import read_api_tool_provider
 from adapters.tools.api_tool import ApiTool
 from core.helper.provider_cache import NoOpProviderCredentialCache
-from core.tools.entities.tool_entities import ApiProviderSchemaType
+from enums.tool import ApiProviderSchemaType
 from extensions.application_services.tools import build_api_tools
 from models.tools import ApiToolProvider
 from services.tools.api_contracts import ApiToolProviderNotFoundError

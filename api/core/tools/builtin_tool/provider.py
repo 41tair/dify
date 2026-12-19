@@ -9,12 +9,12 @@ from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.tool import BuiltinTool
 from core.tools.entities.tool_entities import OAuthSchema, ToolEntity, ToolProviderEntity
-from core.tools.entities.values import ToolLabelEnum, default_tool_label_dict
+from core.tools.entities.values import default_tool_label_dict
 from core.tools.errors import (
     ToolProviderNotFoundError,
 )
 from core.tools.utils.yaml_utils import load_yaml_file_cached
-from enums.tool import ToolProviderType
+from enums.tool import ToolLabelEnum, ToolProviderType
 from runtime_contracts.provider_entities import ProviderConfig
 
 

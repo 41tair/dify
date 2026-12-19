@@ -2,7 +2,7 @@
 
 import pytest
 
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 from services.consumer_adapters import PluginConsumerConnectionProviders, SharedConsumerAppDiscovery
 from services.end_user_connections.errors import ConnectionCheckUnavailableError, ConnectionConfigurationError
 from services.enterprise.enterprise_service import EnterpriseService

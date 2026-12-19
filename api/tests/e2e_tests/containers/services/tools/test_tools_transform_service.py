@@ -7,14 +7,12 @@ from faker import Faker
 from sqlalchemy.orm import Session
 
 from core.plugin.plugin_service import PluginService
-from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import (
-    ToolParameter,
-    ToolProviderEntity,
-    ToolProviderIdentity,
-)
+from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from enums.tool import ToolProviderType
+from runtime_contracts.i18n import I18nObject
+from runtime_contracts.tools.api import ToolApiEntity
+from runtime_contracts.tools.parameters import ToolParameter
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool
 

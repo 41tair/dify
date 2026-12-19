@@ -1,4 +1,4 @@
-from core.datasource.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 
 
 def test_i18n_object_fallback() -> None:

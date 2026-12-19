@@ -87,7 +87,6 @@ from core.app.entities.queue_entities import (
     QueueRetrieverResourcesEvent,
 )
 from core.app.llm.model_access import ModelRuntimeProfile
-from core.tools.entities.common_entities import I18nObject, I18nObjectDict
 from core.workflow.nodes.agent_v2.dify_tools_builder import WorkflowAgentToolLayers
 from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
 from graphon.model_runtime.errors.invoke import InvokeRateLimitError
@@ -100,6 +99,7 @@ from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageAgentThought
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.i18n import I18nObject, I18nObjectDict
 
 
 @pytest.fixture(autouse=True)

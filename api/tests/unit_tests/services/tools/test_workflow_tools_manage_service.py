@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from extensions.application_services.tools import build_workflow_tools
 from models.model import AppMode
 from models.tools import ToolLabelBinding, WorkflowToolProvider
+from runtime_contracts.tools.parameters import WorkflowToolParameterConfiguration
 from services.tools.workflow_contracts import (
     ExistingWorkflowTool,
     NewWorkflowTool,
     WorkflowToolMissingError,
-    WorkflowToolParameterConfiguration,
     WorkflowToolSettings,
 )
 from tests.helpers.unit.model_factories import make_app, make_workflow

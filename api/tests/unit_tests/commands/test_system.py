@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session, scoped_session, sessionmaker
 
 import commands
 from commands import system as system_commands
-from core.tools.entities.tool_entities import ApiProviderSchemaType
 from enums import DeploymentEdition
+from enums.tool import ApiProviderSchemaType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.db_migration_lock import LockNotOwnedError, RedisError
 from models import Tenant as _reset_encrypt_key_pair_Tenant

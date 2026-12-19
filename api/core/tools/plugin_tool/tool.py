@@ -9,8 +9,9 @@ from core.plugin.impl.tool import PluginToolManager
 from core.plugin.utils.converter import convert_parameters_to_plugin_format
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage, ToolParameter
+from core.tools.entities.tool_entities import ToolEntity, ToolInvokeMessage
 from enums.tool import ToolProviderType
+from runtime_contracts.tools.parameters import ToolParameter
 
 
 class PluginTool(Tool):

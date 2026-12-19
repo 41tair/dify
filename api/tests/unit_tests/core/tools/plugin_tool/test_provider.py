@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 import core.plugin.impl.base as plugin_client_module
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
@@ -17,6 +16,7 @@ from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
 from enums.tool import ToolProviderType
+from runtime_contracts.i18n import I18nObject
 
 
 def _build_controller() -> PluginToolProviderController:

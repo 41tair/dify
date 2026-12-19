@@ -8,7 +8,7 @@ from flask import Flask
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session
 
-from core.tools.entities.api_entities import ToolProviderApiEntity
+from runtime_contracts.tools.providers import ToolProviderApiEntity
 from tests.e2e_tests.containers.controllers.console.helpers import (
     authenticate_console_client,
     create_console_account_and_tenant,

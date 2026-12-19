@@ -19,7 +19,6 @@ from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.provider_manager import ProviderManager
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolDescription,
     ToolEntity,
@@ -34,6 +33,7 @@ from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResultChunk,
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.instructions import ModelConfig
 from runtime_contracts.provider_entities import CustomProviderConfiguration, ProviderConfig, ProviderConfigType
 from services.workflow_generation.runner import WorkflowGenerator

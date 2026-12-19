@@ -26,7 +26,6 @@ from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers.time.time import WikiPediaProvider
 from core.tools.builtin_tool.providers.time.tools.current_time import CurrentTimeTool
 from core.tools.builtin_tool.tool import BuiltinTool
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolDescription,
     ToolEntity,
@@ -37,6 +36,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 
 

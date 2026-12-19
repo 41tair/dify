@@ -17,12 +17,7 @@ from adapters.tools.workflow_tool import WorkflowTool
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import (
-    ToolInvokeMessage,
-    ToolInvokeMessageBinary,
-    ToolInvokeMeta,
-    ToolParameter,
-)
+from core.tools.entities.tool_entities import ToolInvokeMessage, ToolInvokeMessageBinary, ToolInvokeMeta
 from core.tools.errors import (
     ToolEngineInvokeError,
     ToolInvokeError,
@@ -40,6 +35,7 @@ from libs.datetime_utils import utc_now
 from models.enums import MessageFileBelongsTo
 from models.model import Message, MessageFile
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.tools.parameters import ToolParameter
 
 logger = logging.getLogger(__name__)
 

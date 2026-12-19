@@ -49,7 +49,6 @@ from core.helper import encrypter
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
-from core.tools.entities.tool_entities import ToolParameter
 from core.tools.errors import ToolSSRFError
 from core.tools.tool_manager import ToolManager
 from domain.model_runtime.errors import (
@@ -109,6 +108,7 @@ from repositories.trial_app_repository import TrialAppRepository
 from runtime_contracts.agent_app import AgentAppNotPublishedError
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import GenerationResponse, InvokeFrom
+from runtime_contracts.tools.parameters import ToolParameter
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer import redact_published_agent_composer
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest

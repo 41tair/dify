@@ -4,7 +4,7 @@ import pytest
 
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.plugin.parameters import (
     PluginParameter,
     PluginParameterOption,

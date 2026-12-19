@@ -32,10 +32,11 @@ from core.datasource.entities.datasource_entities import (
     WebSiteInfo,
     WebSiteInfoDetail,
 )
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolInvokeMessage, ToolLabelEnum
+from core.tools.entities.tool_entities import ToolInvokeMessage
+from enums.tool import ToolLabelEnum
 from graphon.node_events import StreamCompletedEvent
 from graphon.runtime import VariablePool
+from runtime_contracts.i18n import I18nObject
 
 
 def test_online_drive_remote_metadata_survives_runtime_serialization() -> None:

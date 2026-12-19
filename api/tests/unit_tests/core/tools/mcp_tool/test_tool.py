@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from core.entities.mcp_provider import IdentityMode
 from core.tools.__base.tool_runtime import ToolRuntime
-from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from core.tools.mcp_tool.tool import MCPTool
@@ -21,6 +20,7 @@ from enums import DeploymentEdition
 from enums.tool import ToolProviderType
 from graphon.model_runtime.entities.llm_entities import LLMUsage
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.i18n import I18nObject
 from runtime_contracts.mcp.types import (
     AudioContent,
     BlobResourceContents,
