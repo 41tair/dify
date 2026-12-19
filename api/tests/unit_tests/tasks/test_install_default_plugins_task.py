@@ -139,7 +139,7 @@ def test_configure_default_models_task_retries_while_plugins_are_installing(
     monkeypatch.setattr(
         PluginLifecycleService,
         "fetch_install_task",
-        lambda *args: _installation(PluginInstallTaskStatus.Running),
+        lambda *_args: _installation(PluginInstallTaskStatus.Running),
     )
     retry = MagicMock(side_effect=Retry())
     monkeypatch.setattr(configure_default_models_task, "retry", retry)
