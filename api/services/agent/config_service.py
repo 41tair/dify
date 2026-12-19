@@ -27,10 +27,10 @@ from typing import Literal
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.file_runtime import DifyWorkflowFileRuntime
+from adapters.files.signature import bind_file_uri, sign_tool_file_uri
 from configs import dify_config
-from core.app.file_access.controller import DatabaseFileAccessController
-from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
-from core.tools.signature import bind_file_uri, sign_tool_file_uri
 from extensions.ext_storage import storage
 from models.agent_config_entities import (
     AgentConfigFileRefConfig,

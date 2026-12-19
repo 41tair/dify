@@ -18,8 +18,8 @@ from sqlalchemy import Engine, delete, select
 from sqlalchemy.pool import QueuePool
 from werkzeug.test import EnvironBuilder, TestResponse
 
+from adapters.files.file_runtime import create_dify_workflow_file_runtime
 from controllers.trigger import bp
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage

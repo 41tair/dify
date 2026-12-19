@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from models.account import TenantAccountJoin
 from models.model import EndUser
-from services.plugin_file_upload_service import PluginFileUploadOwnerQuery, PluginUploadUserFrom
+from services.entities.file_delivery import PluginUploadUserFrom
+from services.plugin_file_upload_service import PluginFileUploadOwnerQuery
 
 
 class SQLAlchemyPluginFileUploadOwnerRepository(PluginFileUploadOwnerQuery):

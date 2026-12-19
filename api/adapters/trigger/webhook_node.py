@@ -6,7 +6,6 @@ from pydantic import JsonValue
 from typing_extensions import TypedDict
 
 from constants.trigger import TRIGGER_WEBHOOK_NODE_TYPE
-from core.workflow.file_reference import resolve_file_record_id
 from core.workflow.variable_prefixes import SYSTEM_VARIABLE_NODE_ID
 from domain.workflow.webhook import ContentType, Method, WebhookBodyParameter, WebhookData, WebhookParameter
 from graphon.enums import NodeExecutionType, WorkflowNodeExecutionStatus
@@ -16,6 +15,7 @@ from graphon.nodes.base.node import Node
 from graphon.nodes.protocols import FileReferenceFactoryProtocol
 from graphon.variables.types import SegmentType
 from graphon.variables.variables import FileVariable
+from runtime_contracts.file_reference import resolve_file_record_id
 
 logger = logging.getLogger(__name__)
 

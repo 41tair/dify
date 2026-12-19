@@ -9,7 +9,6 @@ from adapters.external_agents.workflow_node import (
     task_parts,
 )
 from core.app.entities.app_invoke_entities import DifyRunContext
-from core.workflow.file_reference import build_file_reference
 from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.enums import BuiltinNodeTypes
@@ -17,6 +16,7 @@ from graphon.file import File
 from graphon.file.enums import FileTransferMethod
 from graphon.runtime import VariablePool
 from graphon.variable_loader import DUMMY_VARIABLE_LOADER, load_into_variable_pool
+from runtime_contracts.file_reference import build_file_reference
 from services.external_agents.io_contracts import ExternalIOError
 from services.external_agents.runtime_contracts import RuntimeError
 

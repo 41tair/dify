@@ -5,7 +5,7 @@ import pytest
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from constants import COOKIE_NAME_ACCESS_TOKEN
+from constants import COOKIE_NAME_ACCESS_TOKEN, IMAGE_EXTENSIONS
 from controllers.console import bp as console_bp
 from dify_app import DifyApp
 from enums import DeploymentEdition
@@ -98,6 +98,7 @@ def harness(
 
     storage = _StorageSpy()
     delivery = UploadFileDeliveryService(
+        image_extensions=IMAGE_EXTENSIONS,
         files=UploadFileDeliveryQueryRepository(session_factory=sqlite_session_factory),
         storage=storage,
         access=account_application_services.external_agents.test_file_access,

@@ -12,13 +12,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from adapters.files.access import DatabaseFileAccessController
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import (
-    DatabaseFileAccessController,
-    FileAccessScope,
-    bind_file_access_scope,
-    get_current_file_access_scope,
-)
 from core.rag.datasource import retrieval_service as retrieval_service_module
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.doc_type import DocType

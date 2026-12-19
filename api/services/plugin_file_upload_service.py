@@ -1,33 +1,9 @@
 """Application service for signed plugin file uploads."""
 
-from dataclasses import dataclass
-from typing import IO, Literal, Protocol
+from typing import IO, Protocol
 
-from core.tools.signature import verify_plugin_file_signature
-from services.errors.file import FileTooLargeError
-
-PluginUploadUserFrom = Literal["account", "end-user"] | None
-
-
-class PluginFileUploadAccessDeniedError(PermissionError):
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class PluginFileUploadResult:
-    id: str
-    reference: str
-    name: str
-    size: int
-    extension: str
-    mime_type: str
-    preview_url: str
-    source_url: str | None
-    original_url: str | None
-    user_id: str
-    tenant_id: str
-    conversation_id: str | None
-    file_key: str
+from services.entities.file_delivery import PluginFileUploadResult, PluginUploadUserFrom
+from services.errors.file import FileTooLargeError, PluginFileUploadAccessDeniedError
 
 
 class PluginFileUploadOwnerQuery(Protocol):
@@ -38,6 +14,25 @@ class PluginFileUploadOwnerQuery(Protocol):
         user_id: str,
         user_from: PluginUploadUserFrom,
     ) -> bool: ...
+
+
+class VerifyPluginUpload(Protocol):
+    def __call__(
+        self,
+        *,
+        filename: str,
+        mimetype: str,
+        tenant_id: str,
+        user_id: str,
+        user_from: PluginUploadUserFrom,
+        conversation_id: str | None,
+        timestamp: str,
+        nonce: str,
+        sign: str,
+        max_size: int | None,
+    ) -> bool:
+        """Validate all signed fields and expiry before any owner query or body read."""
+        ...
 
 
 class PluginFileUploadFiles(Protocol):
@@ -57,9 +52,11 @@ class PluginFileUploadService:
     def __init__(
         self,
         *,
+        verify: VerifyPluginUpload,
         owners: PluginFileUploadOwnerQuery,
         files: PluginFileUploadFiles,
     ) -> None:
+        self._verify = verify
         self._owners = owners
         self._files = files
 
@@ -78,7 +75,8 @@ class PluginFileUploadService:
         sign: str,
         max_size: int | None,
     ) -> PluginFileUploadResult:
-        if not verify_plugin_file_signature(
+        """Verify the ticket and live owner before reading. Store only within the signed byte limit."""
+        if not self._verify(
             filename=filename,
             mimetype=mimetype,
             tenant_id=tenant_id,

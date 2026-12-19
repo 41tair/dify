@@ -21,21 +21,21 @@ from fields.file_grant_fields import ResolvedFileResponse
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from services.entities.file_grant_entities import FileGrantMintRequest, FileGrantScope, FileKind, FileRef
-from services.file_grant_service import (
+from services.errors.file_grant import (
     AppNotFoundError,
     EndUserNotFoundError,
     TooManyFileRefsError,
 )
-from services.file_grant_service import (
+from services.errors.file_grant import (
     GrantedFileNotFoundError as ServiceGrantedFileNotFoundError,
 )
-from services.file_grant_service import (
+from services.errors.file_grant import (
     GrantTtlTooLongError as ServiceGrantTtlTooLongError,
 )
-from services.file_grant_service import (
+from services.errors.file_grant import (
     InvalidGrantRequestError as ServiceInvalidGrantRequestError,
 )
-from services.file_grant_service import (
+from services.errors.file_grant import (
     InvalidSubjectError as ServiceInvalidSubjectError,
 )
 

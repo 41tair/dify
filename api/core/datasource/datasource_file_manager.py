@@ -10,9 +10,9 @@ from uuid import uuid4
 
 import httpx
 
+from adapters.files import remote_fetcher
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.file import remote_fetcher
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType

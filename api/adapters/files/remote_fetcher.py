@@ -15,8 +15,6 @@ files.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import hmac
 import re
 import time
@@ -26,8 +24,9 @@ from typing import Any, Literal
 
 import httpx
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.signature import encode_signature
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
 from core.helper import ssrf_proxy
 from core.helper.ssrf_proxy import (
@@ -37,7 +36,7 @@ from core.helper.ssrf_proxy import (
     request_error,
 )
 from extensions.ext_storage import storage
-from models import ToolFile, UploadFile
+from services.entities.file_grant_entities import FileContentRecord
 
 _UPLOAD_FILE_PATH_PATTERN = re.compile(
     r"^/files/(?P<file_id>[a-fA-F0-9-]+)/(?P<preview_kind>file-preview|image-preview)$"
@@ -132,11 +131,19 @@ def _resolve_dify_signed_file_url(method: Literal["GET", "HEAD"], url: str) -> h
     ):
         return None
 
-    if signed_file_url.record_kind == "upload":
-        return _build_upload_file_response(method=method, url=url, file_id=signed_file_url.file_id)
-    if signed_file_url.record_kind == "tool":
-        return _build_tool_file_response(method=method, url=url, file_id=signed_file_url.file_id)
-    return _build_datasource_file_response(method=method, url=url, file_id=signed_file_url.file_id)
+    record = _read_signed_record(signed_file_url)
+    if record is None:
+        return _build_response(method=method, url=url, status_code=404)
+
+    return _build_response(
+        method=method,
+        url=url,
+        status_code=200,
+        content=b"" if method == "HEAD" else storage.load_once(record.storage_key),
+        content_length=record.size,
+        content_type=record.mime_type,
+        filename=record.name,
+    )
 
 
 def _parse_signed_file_path(path: str) -> _SignedFileUrl | None:
@@ -224,94 +231,21 @@ def _verify_signed_file_url(
         return False
 
     payload = f"{signed_file_url.preview_kind}|{signed_file_url.file_id}|{timestamp}|{nonce}"
-    recalculated = hmac.new(dify_config.SECRET_KEY.encode(), payload.encode(), hashlib.sha256).digest()
-    expected = base64.urlsafe_b64encode(recalculated).decode()
-    return hmac.compare_digest(sign, expected)
+    return hmac.compare_digest(sign, encode_signature(payload))
 
 
-def _build_upload_file_response(*, method: Literal["GET", "HEAD"], url: str, file_id: str) -> httpx.Response:
+def _read_signed_record(signed: _SignedFileUrl) -> FileContentRecord | None:
+    """After signature validation, close scoped reads before I/O. Datasource IDs prefer uploads."""
     with session_factory.create_session() as session:
-        upload_file = _file_access_controller.get_upload_file(session=session, file_id=file_id)
-    if upload_file is None:
-        return _build_response(method=method, url=url, status_code=404)
-
-    content = b"" if method == "HEAD" else storage.load_once(upload_file.key)
-    return _build_response(
-        method=method,
-        url=url,
-        status_code=200,
-        content=content,
-        content_length=upload_file.size,
-        content_type=upload_file.mime_type,
-        filename=upload_file.name,
-    )
-
-
-def _build_tool_file_response(*, method: Literal["GET", "HEAD"], url: str, file_id: str) -> httpx.Response:
-    with session_factory.create_session() as session:
-        tool_file = _file_access_controller.get_tool_file(session=session, file_id=file_id)
-    if tool_file is None:
-        return _build_response(method=method, url=url, status_code=404)
-
-    content = b"" if method == "HEAD" else storage.load_once(tool_file.file_key)
-    return _build_response(
-        method=method,
-        url=url,
-        status_code=200,
-        content=content,
-        content_length=tool_file.size,
-        content_type=tool_file.mimetype,
-        filename=tool_file.name,
-    )
-
-
-def _build_datasource_file_response(*, method: Literal["GET", "HEAD"], url: str, file_id: str) -> httpx.Response:
-    with session_factory.create_session() as session:
-        upload_file = _file_access_controller.get_upload_file(session=session, file_id=file_id)
-        if upload_file is not None:
-            return _build_upload_file_record_response(method=method, url=url, upload_file=upload_file)
-
-        tool_file = _file_access_controller.get_tool_file(session=session, file_id=file_id)
-        if tool_file is not None:
-            return _build_tool_file_record_response(method=method, url=url, tool_file=tool_file)
-
-    return _build_response(method=method, url=url, status_code=404)
-
-
-def _build_upload_file_record_response(
-    *,
-    method: Literal["GET", "HEAD"],
-    url: str,
-    upload_file: UploadFile,
-) -> httpx.Response:
-    content = b"" if method == "HEAD" else storage.load_once(upload_file.key)
-    return _build_response(
-        method=method,
-        url=url,
-        status_code=200,
-        content=content,
-        content_length=upload_file.size,
-        content_type=upload_file.mime_type,
-        filename=upload_file.name,
-    )
-
-
-def _build_tool_file_record_response(
-    *,
-    method: Literal["GET", "HEAD"],
-    url: str,
-    tool_file: ToolFile,
-) -> httpx.Response:
-    content = b"" if method == "HEAD" else storage.load_once(tool_file.file_key)
-    return _build_response(
-        method=method,
-        url=url,
-        status_code=200,
-        content=content,
-        content_length=tool_file.size,
-        content_type=tool_file.mimetype,
-        filename=tool_file.name,
-    )
+        if signed.record_kind != "tool":
+            upload = _file_access_controller.get_upload_file(session=session, file_id=signed.file_id)
+            if upload is not None:
+                return FileContentRecord(upload.name, upload.size, upload.mime_type, upload.key)
+        if signed.record_kind != "upload":
+            tool = _file_access_controller.get_tool_file(session=session, file_id=signed.file_id)
+            if tool is not None:
+                return FileContentRecord(tool.name, tool.size, tool.mimetype, tool.file_key)
+    return None
 
 
 def _build_response(

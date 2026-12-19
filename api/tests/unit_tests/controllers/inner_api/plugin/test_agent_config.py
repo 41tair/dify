@@ -16,9 +16,9 @@ from redis import Redis
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.signature import verify_tool_file_signature
 from controllers.console.wraps import _is_setup_completed
 from controllers.inner_api import bp
-from core.tools.signature import verify_tool_file_signature
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services
 from extensions.ext_database import db

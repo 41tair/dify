@@ -8,13 +8,8 @@ import pytest
 from httpx import Response
 from sqlalchemy.orm import Session
 
-from core.app.file_access import (
-    DatabaseFileAccessController,
-    FileAccessScope,
-    bind_file_access_scope,
-    grant_tool_file_access,
-)
-from core.workflow.file_reference import build_file_reference, parse_file_reference, resolve_file_record_id
+from adapters.files.access import DatabaseFileAccessController
+from context.file_access import FileAccessScope, bind_file_access_scope, grant_tool_file_access
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from factories.file_factory.builders import FileMappingInput, _resolve_file_type
@@ -32,6 +27,7 @@ from graphon.nodes.llm import llm_utils
 from graphon.nodes.llm.entities import LLMNodeChatModelMessage
 from graphon.runtime import VariablePool
 from models import ToolFile, UploadFile
+from runtime_contracts.file_reference import build_file_reference, parse_file_reference, resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom
 
 # Test Data

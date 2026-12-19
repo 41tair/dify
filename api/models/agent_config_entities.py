@@ -15,8 +15,8 @@ from pydantic import (
 )
 
 from core.tools.entities.tool_entities import ToolProviderType
-from core.workflow.file_reference import is_canonical_file_reference
 from graphon.file import FileTransferMethod, FileType
+from runtime_contracts.file_reference import is_canonical_file_reference
 from services.knowledge.entities.metadata import (
     ConditionValue,
     SupportedComparisonOperator,

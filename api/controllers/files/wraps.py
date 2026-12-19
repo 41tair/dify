@@ -7,7 +7,9 @@ from flask import request
 
 from extensions.ext_application_services import application_services
 from libs.exception import BaseHTTPException
-from services.entities.file_grant_entities import FileGrantClaims, FileGrantScope
+from services.entities.file_grant_entities import FileGrantContext, FileGrantScope
+from services.errors.file_grant import FileGrantScopeDeniedError as ScopeDenied
+from services.errors.file_grant import InvalidFileGrantError
 
 
 class FileGrantInvalidError(BaseHTTPException):
@@ -29,12 +31,12 @@ class GrantedFileNotFoundError(BaseHTTPException):
 
 
 def file_grant_required[**P, R](scope: FileGrantScope) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Require a valid file grant carrying ``scope`` and inject its claims."""
+    """Require a valid file grant carrying ``scope`` and inject its owner context."""
 
     def decorator(view: Callable[P, R]) -> Callable[P, R]:
         @wraps(view)
         def decorated(*args: P.args, **kwargs: P.kwargs) -> R:
-            kwargs["grant"] = _authenticated_claims(scope)
+            kwargs["grant"] = _authenticated_context(scope)
             return view(*args, **kwargs)
 
         return decorated
@@ -42,16 +44,15 @@ def file_grant_required[**P, R](scope: FileGrantScope) -> Callable[[Callable[P, 
     return decorator
 
 
-def _authenticated_claims(scope: FileGrantScope) -> FileGrantClaims:
+def _authenticated_context(scope: FileGrantScope) -> FileGrantContext:
+    """Parse Bearer credentials and map admission failures before any body reads."""
     scheme, _, token = request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise FileGrantInvalidError()
 
-    claims = application_services().file_grants.decode_grant(token)
-    if claims is None:
-        raise FileGrantInvalidError()
-
-    if scope not in claims.scopes:
-        raise FileGrantScopeDeniedError()
-
-    return claims
+    try:
+        return application_services().file_grants.authorize(token, scope=scope)
+    except InvalidFileGrantError as exc:
+        raise FileGrantInvalidError() from exc
+    except ScopeDenied as exc:
+        raise FileGrantScopeDeniedError() from exc

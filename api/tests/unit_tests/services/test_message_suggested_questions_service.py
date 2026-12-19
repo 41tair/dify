@@ -14,7 +14,7 @@ from flask import Flask
 from sqlalchemy import Connection, Engine, event, update
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.app.file_access import FileAccessScope, bind_file_access_scope
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.memory.token_buffer_memory import PreparedHistory
 from extensions.ext_database import db
 from extensions.ext_storage import storage

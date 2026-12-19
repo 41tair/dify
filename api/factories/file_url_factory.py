@@ -6,8 +6,8 @@ import hmac
 import re
 from urllib.parse import parse_qs, parse_qsl, quote, unquote_plus, urlsplit
 
+from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url
 from configs import dify_config
-from core.tools.signature import sign_tool_file, sign_upload_file_preview_url
 from graphon.file import helpers as file_helpers
 
 # Agent answers contain Markdown links, backticked links, and bare URLs. Keep

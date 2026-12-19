@@ -13,7 +13,6 @@ from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
-from core.workflow.file_reference import build_file_reference
 from core.workflow.system_variables import SystemVariableKey
 from core.workflow.variable_prefixes import (
     CONVERSATION_VARIABLE_NODE_ID,
@@ -45,6 +44,7 @@ from models.workflow import (
     WorkflowNodeExecutionModel,
     is_system_variable_editable,
 )
+from runtime_contracts.file_reference import build_file_reference
 from services.entities.upload_file import UploadFileRecord
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator

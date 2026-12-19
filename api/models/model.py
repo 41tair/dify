@@ -66,7 +66,7 @@ if TYPE_CHECKING:
 
 @lru_cache(maxsize=1)
 def _get_file_access_controller():
-    from core.app.file_access import DatabaseFileAccessController
+    from adapters.files.access import DatabaseFileAccessController
 
     return DatabaseFileAccessController()
 

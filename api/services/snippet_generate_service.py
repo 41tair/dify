@@ -26,9 +26,9 @@ from typing import Any, NotRequired, TypedDict, cast
 from pydantic import TypeAdapter, with_config
 from sqlalchemy.orm import Session, make_transient, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.file_access import DatabaseFileAccessController
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID
 from factories import file_factory
 from graphon.file import FileUploadConfig

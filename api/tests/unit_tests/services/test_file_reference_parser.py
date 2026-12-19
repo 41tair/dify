@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from core.workflow.file_reference import build_file_reference
+from runtime_contracts.file_reference import build_file_reference
 from services.file_reference_parser import (
     TextLinkedUploadFileId,
     added_trusted_upload_file_ids,

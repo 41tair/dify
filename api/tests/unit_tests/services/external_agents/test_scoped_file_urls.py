@@ -22,6 +22,7 @@ from adapters.external_agents.test_file_urls import DifyTestFileURLSigner
 from adapters.external_agents.test_files import ExternalTestFileUpload
 from adapters.external_agents.transport import BoundedTransport
 from configs import dify_config
+from constants import IMAGE_EXTENSIONS
 from controllers.files import bp as files_blueprint
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import Storage
@@ -223,7 +224,10 @@ def urls(
             account_application_services,
             external_agents=replace(account_application_services.external_agents, test_file_access=access),
             upload_file_delivery=UploadFileDeliveryService(
-                files=UploadFileDeliveryQueryRepository(session_factory=sessions), storage=storage, access=access
+                image_extensions=IMAGE_EXTENSIONS,
+                files=UploadFileDeliveryQueryRepository(session_factory=sessions),
+                storage=storage,
+                access=access,
             ),
         )
         app = Flask(__name__)

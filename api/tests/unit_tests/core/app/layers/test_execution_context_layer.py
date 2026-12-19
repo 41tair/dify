@@ -6,10 +6,10 @@ from typing import override
 import pytest
 from flask import current_app, g
 
+from adapters.files.file_runtime import create_dify_workflow_file_runtime, init_app
 from context.flask_app_context import capture_flask_context
 from core.app.layers import execution_context_layer as module
 from core.app.layers.execution_context_layer import ExecutionContextLayer
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime, init_app
 from core.workflow.workflow_tool_container_handler import WorkflowToolContainerHandler
 from dify_app import DifyApp
 from graphon.engine import Engine

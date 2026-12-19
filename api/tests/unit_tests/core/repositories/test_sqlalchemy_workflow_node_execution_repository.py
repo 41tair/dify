@@ -26,7 +26,6 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import (
     _InputsOutputsTruncationResult,
     _replace_or_append_offload,
 )
-from core.workflow.file_reference import build_file_reference
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from enums.creator import CreatorUserRole
 from graphon.entities import (
@@ -68,6 +67,7 @@ from models.workflow import WorkflowNodeExecutionModel as _workflow_node_executi
 from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom as _RepositoryTriggeredFrom,
 )
+from runtime_contracts.file_reference import build_file_reference
 from services.errors.file import UploadFileReferenceNotFoundError
 from services.file_adapters import build_file_service
 from tests.helpers.unit.model_factories import make_account, make_tenant, make_upload_file

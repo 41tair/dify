@@ -10,13 +10,13 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from commands import storage as storage_commands
-from core.workflow.file_reference import build_file_reference
 from models.agent import Agent, AgentKind, AgentScope, AgentSource, AgentStatus
 from models.enums import ExecutionOffLoadType
 from models.model import UploadFile
 from models.skill import AgentSkillBinding, Skill, SkillVersion, SkillVersionManifest
 from models.tools import ToolFile
 from models.workflow import Workflow, WorkflowNodeExecutionOffload, WorkflowType
+from runtime_contracts.file_reference import build_file_reference
 from tests.helpers.unit.model_factories import make_upload_file
 
 

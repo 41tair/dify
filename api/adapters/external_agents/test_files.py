@@ -5,7 +5,7 @@ from email.message import Message
 from urllib.parse import unquote, urlsplit, urlunsplit
 from uuid import uuid4
 
-from core.app.file_access import FileAccessScope, bind_file_access_scope
+from context.file_access import FileAccessScope, bind_file_access_scope
 from enums.creator import CreatorUserRole
 from machinery.context import RequestContext
 from runtime_contracts.generation import InvokeFrom, UserFrom

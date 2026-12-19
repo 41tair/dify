@@ -17,10 +17,9 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, Engine, delete, event, func, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.entities.provider_entities import QuotaUnit
 from core.hosting_configuration import HostingProvider, TrialHostingQuota
-from core.workflow.file_reference import resolve_file_record_id
 from extensions import ext_hosting_provider
 from extensions.ext_database import db
 from extensions.storage.storage_type import StorageType
@@ -31,6 +30,7 @@ from models import App, AppMode, AppModelConfig, Conversation, EndUser, Message,
 from models.enums import ConversationFromSource, CreatorUserRole, EndUserType, MessageFileBelongsTo
 from models.provider import Provider, ProviderModel, ProviderType
 from repositories.message_repository import MessageRepository
+from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.message_entities import MessageEndUser
 from services.message_more_like_this_generator import (

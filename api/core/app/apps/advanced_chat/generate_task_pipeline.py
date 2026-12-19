@@ -70,7 +70,6 @@ from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTas
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.base.tts import AppGeneratorTTSPublisher
 from core.db.session_factory import session_factory
-from core.workflow.file_reference import resolve_file_record_id
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from enums.creator import CreatorUserRole
@@ -87,6 +86,7 @@ from models.execution_extra_content import HumanInputContent
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowRun
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom
 from services.file_reference_parser import trusted_upload_file_ids
 

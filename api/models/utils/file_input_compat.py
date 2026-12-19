@@ -8,9 +8,9 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from core.workflow.file_reference import parse_file_reference
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.file.constants import FILE_MODEL_IDENTITY, maybe_file_object
+from runtime_contracts.file_reference import parse_file_reference
 
 _PERSISTED_FILE_VALUE_TYPES = frozenset(("file", "array[file]"))
 _UPLOAD_FILE_TRANSFER_METHODS = frozenset(
@@ -24,7 +24,7 @@ _UPLOAD_FILE_TRANSFER_METHODS = frozenset(
 
 @lru_cache(maxsize=1)
 def _get_file_access_controller():
-    from core.app.file_access import DatabaseFileAccessController
+    from adapters.files.access import DatabaseFileAccessController
 
     return DatabaseFileAccessController()
 

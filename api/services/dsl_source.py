@@ -6,7 +6,7 @@ framework-neutral slices must not import.
 
 from urllib.parse import urlparse
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from libs.url_utils import github_blob_to_raw_url
 from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 

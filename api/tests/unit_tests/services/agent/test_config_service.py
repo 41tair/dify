@@ -1728,7 +1728,7 @@ def test_push_normalizes_and_adopts_skill_tool_file_in_the_config_transaction(
 
     with (
         patch(f"{MODULE}.storage.load_once", side_effect=load_after_concurrent_config_change),
-        patch("core.tools.tool_file_manager.storage") as create_storage,
+        patch("adapters.files.tool_file_manager.storage") as create_storage,
     ):
         manifest = _service(sqlite_session).push(
             tenant_id=TENANT,
@@ -1805,7 +1805,7 @@ def test_push_does_not_adopt_normalized_skill_after_target_ownership_changes(
     with (
         patch(f"{MODULE}.storage.load_once", return_value=archive),
         patch(
-            "core.tools.tool_file_manager.storage.save",
+            "adapters.files.tool_file_manager.storage.save",
             side_effect=change_target_owner,
         ),
     ):
@@ -1846,7 +1846,7 @@ def test_upload_skill_for_console_persists_normalized_file(
     _persist_target(sqlite_session, _draft())
     archive = _zip_bytes({"SKILL.md": b"---\nname: research\ndescription: Research skill.\n---\n# Research\n"})
 
-    with patch("core.tools.tool_file_manager.storage") as create_storage:
+    with patch("adapters.files.tool_file_manager.storage") as create_storage:
         response = _service(sqlite_session).upload_skill_for_console(
             tenant_id=TENANT,
             agent_id=AGENT,

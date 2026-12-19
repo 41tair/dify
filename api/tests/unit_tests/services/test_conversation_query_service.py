@@ -17,9 +17,8 @@ from pydantic import JsonValue
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
+from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
 from core.helper import http_client_pooling
-from core.tools.signature import sign_tool_file, sign_upload_file_preview_url, verify_tool_file_signature
-from core.workflow.file_reference import build_file_reference, resolve_file_record_id
 from extensions.storage.storage_type import StorageType
 from fields.conversation_fields import ConversationMessageDetail
 from fields.conversation_fields import MessageFile as MessageFileResponse
@@ -30,6 +29,7 @@ from models.enums import ConversationFromSource, CreatorUserRole, EndUserType, I
 from models.model import App, AppMode, Conversation, EndUser, InstalledApp, Message
 from models.utils.file_input_compat import restore_input_files
 from repositories.conversation_repository import ConversationRepository
+from runtime_contracts.file_reference import build_file_reference, resolve_file_record_id
 from services.conversation_query_service import ConversationQueryService
 from services.entities.conversation_entities import (
     ConsoleCompletionConversationDetail,
@@ -680,7 +680,7 @@ def test_detail_signs_answer_urls_without_rewriting_stored_answer(
     path = f"/files/tools/{file_id}.pdf" if kind == "tool" else f"/files/{file_id}/{kind}"
     sign_file = sign_upload_file_preview_url if kind == "image-preview" else sign_tool_file
     with monkeypatch.context() as clock:
-        clock.setattr("core.tools.signature.time.time", lambda: 1)
+        clock.setattr("adapters.files.signature.time.time", lambda: 1)
         old_query = urlsplit(sign_file(file_id, ".pdf")).query
     original = shape.format(f"http://internal.example{path}?{old_query}&as_attachment=true")
     with sqlite_session_factory.begin() as session:

@@ -34,6 +34,7 @@ import controllers.console.remote_files as remote_module
 import controllers.console.wraps as console_wraps
 import libs.login as login_module
 import services.file_adapters as file_adapters_module
+from adapters.files import remote_fetcher
 from constants import COOKIE_NAME_CSRF_TOKEN, HEADER_NAME_CSRF_TOKEN
 from controllers.common.errors import UnauthorizedError
 from controllers.console import api as console_api
@@ -50,7 +51,6 @@ from core.errors.error import (
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
-from core.file import remote_fetcher
 from core.helper import encrypter
 from core.helper.ssrf_proxy import IDENTITY_ENCODING_HEADERS
 from core.plugin.plugin_service import PluginService

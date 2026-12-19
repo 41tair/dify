@@ -18,7 +18,7 @@ from sqlalchemy import Engine, delete, inspect, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
+from adapters.files.file_runtime import create_dify_workflow_file_runtime
 from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
 from extensions.ext_application_services import build_application_services

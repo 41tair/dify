@@ -21,15 +21,15 @@ from pytest_mock import MockerFixture
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.file_runtime import init_app
 from clients.agent_backend import FakeAgentBackendRunClient
 from context import capture_current_context
+from context.file_access import FileAccessScope, bind_file_access_scope
 from context.flask_app_context import capture_flask_context
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfig
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
-from core.app.file_access import FileAccessScope, bind_file_access_scope
 from core.app.layers import execution_context_layer as module
 from core.app.layers.execution_context_layer import ExecutionContextLayer
-from core.app.workflow.file_runtime import init_app
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.helper.code_executor.code_executor import CodeExecutionError
 from core.repositories.human_input_repository import (

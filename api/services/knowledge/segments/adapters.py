@@ -11,10 +11,10 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, Protocol
 
+from adapters.files.signature import bind_file_uri, sign_tool_file_uri
 from configs import dify_config
 from core.errors.error import LLMBadRequestError, ProviderTokenNotInitError
 from core.model_manager import ModelManager
-from core.tools.signature import bind_file_uri, sign_tool_file_uri
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.dataset import AttachmentItem, DocumentSegment
 from models.model import UploadFile

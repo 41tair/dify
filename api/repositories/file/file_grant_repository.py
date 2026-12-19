@@ -110,19 +110,6 @@ class FileGrantRepository:
                 is not None
             )
 
-    def get_end_user(self, context: FileGrantContext) -> EndUser | None:
-        with self._session_factory(expire_on_commit=False) as session:
-            return session.scalar(
-                select(EndUser)
-                .where(
-                    EndUser.id == context.end_user_id,
-                    EndUser.tenant_id == context.tenant_id,
-                    EndUser.app_id == context.app_id,
-                    EndUser.type == EndUserType.APP_DEPLOY,
-                )
-                .limit(1)
-            )
-
     def resolve_owned_files(
         self,
         *,

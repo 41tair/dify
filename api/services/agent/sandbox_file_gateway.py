@@ -8,9 +8,9 @@ from dify_agent.client import Client
 from dify_agent.layers.execution_context import DifyExecutionContextLayerConfig
 from dify_agent.protocol import BindingFileDownloadRequest, BindingFileListResponse, BindingFileReadResponse
 
+from adapters.files.signature import bind_file_uri
 from clients.agent_backend.factory import create_agent_backend_client
 from configs import dify_config
-from core.tools.signature import bind_file_uri
 from machinery.context import RequestContext
 from services.agent.sandbox_contracts import (
     AgentSandboxBinding,

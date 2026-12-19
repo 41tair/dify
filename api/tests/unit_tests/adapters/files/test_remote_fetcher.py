@@ -9,13 +9,12 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, Connection, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files import remote_fetcher
+from adapters.files.signature import sign_tool_file, sign_upload_file_preview_url
 from core.datasource.datasource_file_manager import DatasourceFileManager
-from core.file import remote_fetcher
-from core.tools.signature import sign_tool_file, sign_upload_file_preview_url
-from core.tools.tool_file_manager import ToolFileManager
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models import ToolFile, UploadFile
@@ -142,8 +141,7 @@ def _patch_ssrf_make_request(monkeypatch: pytest.MonkeyPatch, response: httpx.Re
 
 def _patch_signer_times(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("core.datasource.datasource_file_manager.time.time", lambda: 1700000000)
-    monkeypatch.setattr("core.tools.signature.time.time", lambda: 1700000000)
-    monkeypatch.setattr("core.tools.tool_file_manager.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
 
 
 def test_get_signed_upload_file_url_reads_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -192,8 +190,9 @@ def test_make_request_resolves_upload_preview_url_generated_by_signer(
     ssrf_make_request.assert_not_called()
 
 
+@pytest.mark.parametrize("external", [True, False])
 def test_make_request_resolves_sign_tool_file_url_with_empty_extension(
-    monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
+    monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase, external: bool
 ) -> None:
     _patch_signer_times(monkeypatch)
     file_database.tool_file.file_key = "tools/tenant/no-extension"
@@ -205,7 +204,7 @@ def test_make_request_resolves_sign_tool_file_url_with_empty_extension(
     monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
     ssrf_make_request = MagicMock()
     monkeypatch.setattr(remote_fetcher.ssrf_proxy, "make_request", ssrf_make_request)
-    url = sign_tool_file(TOOL_FILE_ID, "", for_external=True)
+    url = sign_tool_file(TOOL_FILE_ID, "", for_external=external)
 
     response = remote_fetcher.make_request("GET", url)
 
@@ -213,29 +212,6 @@ def test_make_request_resolves_sign_tool_file_url_with_empty_extension(
     assert response.content == b"tooldata"
     assert response.headers["Content-Type"] == "application/octet-stream"
     load_once.assert_called_once_with("tools/tenant/no-extension")
-    ssrf_make_request.assert_not_called()
-
-
-def test_make_request_resolves_tool_manager_url_with_empty_extension(
-    monkeypatch: pytest.MonkeyPatch, file_database: FileDatabase
-) -> None:
-    _patch_signer_times(monkeypatch)
-    file_database.tool_file.file_key = "tools/tenant/manager-file"
-    file_database.tool_file.name = "manager-file"
-    file_database.tool_file.mimetype = "application/octet-stream"
-    file_database.tool_file.size = 12
-    file_database.session.commit()
-    load_once = MagicMock(return_value=b"manager-data")
-    monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
-    ssrf_make_request = MagicMock()
-    monkeypatch.setattr(remote_fetcher.ssrf_proxy, "make_request", ssrf_make_request)
-    url = ToolFileManager.sign_file(TOOL_FILE_ID, "")
-
-    response = remote_fetcher.make_request("GET", url)
-
-    assert response.status_code == 200
-    assert response.content == b"manager-data"
-    load_once.assert_called_once_with("tools/tenant/manager-file")
     ssrf_make_request.assert_not_called()
 
 
@@ -640,9 +616,24 @@ def test_signed_tool_file_url_returns_404_when_record_missing(
     ssrf_make_request.assert_not_called()
 
 
-def test_get_signed_datasource_file_url_reads_upload_storage_without_ssrf(monkeypatch: pytest.MonkeyPatch) -> None:
-    load_once = MagicMock(return_value=b"data")
-    monkeypatch.setattr(remote_fetcher.storage, "load_once", load_once)
+def test_get_signed_datasource_file_url_reads_upload_storage_without_ssrf(
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_engine: Engine,
+) -> None:
+    active: set[Connection] = set()
+
+    def opened(connection: Connection) -> None:
+        active.add(connection)
+
+    def closed(connection: Connection) -> None:
+        active.discard(connection)
+
+    def read(key: str) -> bytes:
+        assert not active
+        assert key == "datasources/tenant/data.txt"
+        return b"data"
+
+    monkeypatch.setattr(remote_fetcher.storage, "load_once", read)
     ssrf_make_request = _patch_ssrf_make_request(monkeypatch)
     url = _signed_url(
         base_url="http://localhost:5001",
@@ -650,11 +641,16 @@ def test_get_signed_datasource_file_url_reads_upload_storage_without_ssrf(monkey
         payload=f"file-preview|{DATASOURCE_FILE_ID}",
     )
 
-    response = remote_fetcher.make_request("GET", url)
+    event.listen(sqlite_engine, "begin", opened)
+    event.listen(sqlite_engine, "rollback", closed)
+    try:
+        response = remote_fetcher.make_request("GET", url)
+    finally:
+        event.remove(sqlite_engine, "begin", opened)
+        event.remove(sqlite_engine, "rollback", closed)
 
     assert response.status_code == 200
     assert response.content == b"data"
-    load_once.assert_called_once_with("datasources/tenant/data.txt")
     ssrf_make_request.assert_not_called()
 
 

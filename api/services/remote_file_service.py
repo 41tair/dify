@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 import httpx
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from core.file.remote_file_metadata import FileInfo, InvalidRemoteFileMetadataError, guess_file_info_from_response
 from core.helper import ssrf_proxy
 from core.helper.ssrf_proxy import MaxRetriesExceededError

@@ -460,7 +460,7 @@ def test_directory_projects_avatar_from_captured_user(mocker: MockerFixture) -> 
     fixture = Path(__file__).parents[4] / "fixtures/im_provider/slack/sanitized_directory_user.json"
     client = FakeWebClient()
     mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             200,
             headers={"Content-Type": "image/jpeg; charset=binary"},

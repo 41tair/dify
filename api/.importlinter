@@ -617,8 +617,9 @@ source_modules =
     repositories.knowledge.metadata_filter
 forbidden_modules =
     core.rag.datasource.retrieval_service
-    core.tools.signature
-    core.app.file_access
+    adapters.files.signature
+    adapters.files.access
+    context.file_access
 
 [importlinter:contract:datasource-provider-persistence-boundary]
 name = Datasource provider service consumes injected persistence contracts
@@ -1002,6 +1003,10 @@ type = forbidden
 source_modules =
     services.upload_file_delivery_service
 forbidden_modules =
+    adapters
+    core
+    tasks
+    configs
     controllers
     extensions
     flask
@@ -1292,6 +1297,9 @@ source_modules =
     services.file_grant_service
     services.entities.file_grant_entities
 forbidden_modules =
+    adapters
+    core
+    tasks
     configs
     controllers
     extensions
@@ -1307,6 +1315,10 @@ type = forbidden
 source_modules =
     services.plugin_file_upload_service
 forbidden_modules =
+    adapters
+    core
+    tasks
+    configs
     controllers
     extensions
     flask
@@ -1484,6 +1496,10 @@ type = forbidden
 source_modules =
     services.tool_file_download_service
 forbidden_modules =
+    adapters
+    core
+    tasks
+    configs
     controllers
     extensions
     flask
@@ -3985,4 +4001,23 @@ forbidden_modules =
     models
     repositories
     sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:public-file-controllers]
+name = Public file handlers reach signing, storage and metadata only through application services
+type = forbidden
+source_modules =
+    controllers.files
+    controllers.inner_api.app.file_grants
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    models
+    repositories
+    sqlalchemy
+    tasks
 allow_indirect_imports = True

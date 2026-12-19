@@ -12,9 +12,10 @@ from urllib.parse import urlencode
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
+from services.entities.file_delivery import UploadPreviewKind
 from services.external_agents.contracts import ExternalAgentNotFoundError
 from services.external_agents.test_file_access import AuthorizedTestFile, TestFileGrant, TestFileGrantKind, TestFileURL
-from services.upload_file_delivery_service import UploadPreviewKind, is_scoped_upload_preview_nonce
+from services.upload_file_delivery_service import is_scoped_upload_preview_nonce
 
 _PREFIX = "byoa.v1."
 

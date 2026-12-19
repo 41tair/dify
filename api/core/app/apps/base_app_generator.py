@@ -7,15 +7,12 @@ from typing import TYPE_CHECKING, Any, final
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
+from adapters.files.access import DatabaseFileAccessController
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.app.apps.draft_variable_saver import (
     DraftVariableSaver,
     DraftVariableSaverFactory,
     NoopDraftVariableSaver,
-)
-from core.app.file_access import (
-    DatabaseFileAccessController,
-    FileAccessScope,
-    bind_file_access_scope,
 )
 from extensions.ext_database import db
 from factories import file_factory

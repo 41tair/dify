@@ -5,7 +5,6 @@ from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunC
 from core.datasource.datasource_manager import DatasourceManager
 from core.datasource.entities.datasource_entities import DatasourceProviderType
 from core.plugin.impl.exc import PluginDaemonClientSideError
-from core.workflow.file_reference import resolve_local_file_record_id
 from core.workflow.system_variables import SystemVariableKey, get_system_segment
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -16,6 +15,7 @@ from graphon.enums import (
 from graphon.node_events import NodeRunResult, StreamCompletedEvent
 from graphon.nodes.base.node import Node
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
+from runtime_contracts.file_reference import resolve_local_file_record_id
 
 from .entities import DatasourceNodeData, DatasourceParameter, OnlineDriveDownloadFileParam
 from .exc import DatasourceNodeError

@@ -76,8 +76,8 @@ from services import account_errors
 from services.authorization_server.contracts import MAX_SIGN_INS_PER_SERVER
 from services.entities.account_entities import AccountSnapshot
 from services.errors.billing import BillingUpstreamError
+from services.errors.file import UploadFileDeliveryNotFoundError
 from services.feature_service import FeatureService
-from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError
 
 
 class AccountInitPayload(BaseModel):

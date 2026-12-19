@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from core.app.file_access import DatabaseFileAccessController
+from adapters.files.access import DatabaseFileAccessController
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from extensions.storage.storage_type import StorageType

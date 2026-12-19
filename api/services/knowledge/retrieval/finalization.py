@@ -8,7 +8,8 @@ from dataclasses import replace
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access import (
+from adapters.files.signature import sign_upload_file_preview_url
+from context.file_access import (
     bind_file_access_scope,
     get_current_file_access_scope,
     grant_retriever_segment_access,
@@ -16,7 +17,6 @@ from core.app.file_access import (
 )
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.models.document import Document
-from core.tools.signature import sign_upload_file_preview_url
 from models.model import UploadFile
 from repositories.knowledge.retrieval_source_repository import (
     get_retrieval_source_datasets,

@@ -2,18 +2,23 @@
 
 import time
 from collections.abc import Callable
-from types import SimpleNamespace
+from dataclasses import dataclass
 from typing import cast
 
 import jwt
 import pytest
 from flask import Flask
+from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.files.wraps import FileGrantInvalidError, FileGrantScopeDeniedError, file_grant_required
+from extensions.application_services.files import build_file_grant_service
 from libs.passport import PassportService
-from services.entities.file_grant_entities import FileGrantClaims, FileGrantScope
+from repositories.file.file_grant_repository import FileGrantRepository
+from services.entities.file_grant_entities import FileGrantContext, FileGrantScope
+from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_GRANT_AUDIENCE
-from tests.helpers.unit.file_grant_test_utils import issue_file_grant, token_gateway
+from services.file_grant_service import FileGrantService
+from tests.helpers.unit.file_grant_test_utils import issue_file_grant
 
 SECRET_KEY = "file-grant-test-secret-long-enough-for-hs256"
 TENANT_ID = "11111111-1111-4111-8111-111111111111"
@@ -26,25 +31,35 @@ def granted_config(config_overrides: Callable[..., None]) -> None:
     config_overrides(SECRET_KEY=SECRET_KEY)
 
 
+@dataclass
+class Services:
+    file_grants: FileGrantService
+
+
 @pytest.fixture(autouse=True)
-def file_grant_service(granted_config: None, monkeypatch: pytest.MonkeyPatch) -> None:
+def file_grant_service(
+    granted_config: None, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     del granted_config
-    service = SimpleNamespace(decode_grant=token_gateway().decode_grant)
-    monkeypatch.setattr(
-        "controllers.files.wraps.application_services",
-        lambda: SimpleNamespace(file_grants=service),
+    services = Services(
+        build_file_grant_service(
+            database_client=sqlite_session_factory,
+            repository=FileGrantRepository(session_factory=sqlite_session_factory),
+            files=build_file_service(session_factory=sqlite_session_factory),
+        )
     )
+    monkeypatch.setattr("controllers.files.wraps.application_services", lambda: services)
 
 
 @file_grant_required(FileGrantScope.UPLOAD)
-def _view(grant: FileGrantClaims) -> FileGrantClaims:
+def _view(grant: FileGrantContext) -> FileGrantContext:
     return grant
 
 
-def _call(app: Flask, authorization: str | None) -> FileGrantClaims:
+def _call(app: Flask, authorization: str | None) -> FileGrantContext:
     headers: dict[str, str] = {"Authorization": authorization} if authorization is not None else {}
     with app.test_request_context("/", method="POST", headers=headers):
-        return cast(Callable[[], FileGrantClaims], _view)()
+        return cast(Callable[[], FileGrantContext], _view)()
 
 
 def _grant(*scopes: FileGrantScope, ttl_seconds: int = 600) -> str:
@@ -61,10 +76,9 @@ def _grant(*scopes: FileGrantScope, ttl_seconds: int = 600) -> str:
 def test_valid_grant_is_injected_into_the_view(app: Flask) -> None:
     claims = _call(app, f"Bearer {_grant(FileGrantScope.UPLOAD, FileGrantScope.RESOLVE)}")
 
-    assert claims.sub == END_USER_ID
+    assert claims.end_user_id == END_USER_ID
     assert claims.tenant_id == TENANT_ID
     assert claims.app_id == APP_ID
-    assert claims.scopes == [FileGrantScope.UPLOAD, FileGrantScope.RESOLVE]
 
 
 def test_missing_authorization_is_rejected(app: Flask) -> None:

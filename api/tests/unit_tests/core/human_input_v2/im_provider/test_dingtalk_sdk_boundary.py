@@ -224,7 +224,7 @@ def test_public_adapter_round_trips_fresh_credentials_directory_and_text(
     mocker: MockerFixture,
 ) -> None:
     mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             200,
             headers={"Content-Type": "image/png"},

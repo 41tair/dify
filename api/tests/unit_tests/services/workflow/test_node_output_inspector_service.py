@@ -15,7 +15,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy.orm import Session
 
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
@@ -43,6 +42,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from runtime_contracts.file_reference import build_file_reference
 from services.workflow.node_output_inspector_service import (
     NodeOutputInspectorError,
     NodeOutputInspectorService,

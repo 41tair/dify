@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.signature import sign_tool_file_uri
 from core.app.entities.task_entities import HumanInputRequiredResponse
-from core.tools.signature import sign_tool_file_uri
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import CreatorUserRole, MessageStatus
 from models.model import AppMode, ConversationFromSource, Message

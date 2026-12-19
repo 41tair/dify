@@ -3,17 +3,17 @@ from unittest.mock import patch
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session
 
-from core.tools.tool_file_manager import ToolFileManager
-from core.workflow.file_reference import build_file_reference
+from adapters.files.tool_file_manager import ToolFileManager
 from models.tools import ToolFile
+from runtime_contracts.file_reference import build_file_reference
+from services.entities.file_delivery import PluginFileUploadResult
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
-from services.plugin_file_upload_service import PluginFileUploadResult
 
 
 def test_store_adapts_tool_file_to_transport_neutral_result(sqlite_session: Session, mocker: MockerFixture) -> None:
     tool_files = ToolFileManager()
     create_file = mocker.spy(tool_files, "create_file_by_raw")
-    save = mocker.patch("core.tools.tool_file_manager.storage.save")
+    save = mocker.patch("adapters.files.tool_file_manager.storage.save")
     gateway = ToolFilePluginUploadGateway(tool_files=tool_files)
 
     with patch("services.plugin_file_upload_gateway.sign_tool_file", return_value="signed-url") as sign_file:
@@ -58,7 +58,7 @@ def test_store_adapts_tool_file_to_transport_neutral_result(sqlite_session: Sess
 
 
 def test_filename_extension_wins_over_generic_mimetype(sqlite_session: Session, mocker: MockerFixture) -> None:
-    save = mocker.patch("core.tools.tool_file_manager.storage.save")
+    save = mocker.patch("adapters.files.tool_file_manager.storage.save")
     gateway = ToolFilePluginUploadGateway(tool_files=ToolFileManager())
 
     with patch("services.plugin_file_upload_gateway.sign_tool_file", return_value="signed-url"):

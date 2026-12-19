@@ -22,8 +22,9 @@ from dify_agent.protocol.knowledge_fs import (
 from dify_agent.protocol.knowledge_investigation import KnowledgeInvestigationPayload
 from pydantic import JsonValue
 
+from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
+from context.file_access import FileAccessScope, bind_file_access_scope
 from factories.file_factory.builders import build_from_mapping
 from models.agent_config_entities import AgentSoulConfig
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType

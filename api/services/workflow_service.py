@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import and_, exists, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
 from constants.workflow_agent import WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY
 from core.app.apps.advanced_chat.app_config_manager import AdvancedChatAppConfigManager
 from core.app.apps.workflow.app_config_manager import WorkflowAppConfigManager
-from core.app.file_access import DatabaseFileAccessController
 from core.entities import PluginCredentialType
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
 from core.repositories.human_input_repository import FormCreateParams, HumanInputFormRepositoryImpl

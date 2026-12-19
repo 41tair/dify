@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from core.helper import ssrf_proxy
 from core.tools.errors import ToolSSRFError
 

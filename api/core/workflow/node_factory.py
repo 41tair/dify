@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
 
 from sqlalchemy import select
 
+from adapters.files import remote_fetcher
 from configs import dify_config
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
 from core.db.session_factory import get_session_maker, session_factory
-from core.file import remote_fetcher
 from core.helper.code_executor.code_executor import (
     CodeExecutionError,
     CodeExecutor,

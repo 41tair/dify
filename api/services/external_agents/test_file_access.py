@@ -11,7 +11,8 @@ from enum import StrEnum
 from typing import Protocol
 
 from machinery.context import RequestContext
-from services.upload_file_delivery_service import UploadFileDeliveryNotFoundError, UploadPreviewKind
+from services.entities.file_delivery import UploadPreviewKind
+from services.errors.file import UploadFileDeliveryNotFoundError
 
 from .contracts import ExternalAgentError, ExternalAgentForbiddenError, ExternalAssetAccess
 from .io_contracts import JsonObject, JsonValue

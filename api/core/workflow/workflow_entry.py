@@ -7,12 +7,12 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import uuid4
 
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.file_runtime import create_dify_workflow_file_runtime
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import build_dify_run_context
-from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.execution_context_layer import ExecutionContextLayer
-from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository

@@ -13,13 +13,14 @@ from flask import current_app
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.access import DatabaseFileAccessController
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.app.app_config.easy_ui_based_app.model_config.converter import ModelConfigConverter
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
-from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
 from extensions.ext_database import db
 from factories import file_factory
 from graphon.file import FileTransferMethod

@@ -10,11 +10,12 @@ from pydantic import ValidationError
 
 import controllers.files.plugin_file_upload as module
 from controllers.files import bp as files_blueprint
-from core.workflow.file_reference import build_file_reference
 from enums import DeploymentEdition
+from runtime_contracts.file_reference import build_file_reference
+from services.entities.file_delivery import PluginFileUploadResult
 from services.errors.file import FileTooLargeError as ServiceFileTooLargeError
+from services.errors.file import PluginFileUploadAccessDeniedError
 from services.errors.file import UnsupportedFileTypeError as ServiceUnsupportedFileTypeError
-from services.plugin_file_upload_service import PluginFileUploadAccessDeniedError, PluginFileUploadResult
 
 
 class DummyFile:

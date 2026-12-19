@@ -8,7 +8,7 @@ from itertools import batched
 
 import httpx
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from core.human_input_v2.im_integration.adapters.entities import Avatar
 from core.tools.errors import ToolSSRFError
 

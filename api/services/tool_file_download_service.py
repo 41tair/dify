@@ -1,37 +1,31 @@
 """Application service for signed ToolFile downloads."""
 
-from collections.abc import Iterator
-from typing import NamedTuple, Protocol
+from collections.abc import Callable, Iterator
+from typing import Protocol
 
-from core.tools.signature import verify_tool_file_signature
-from graphon.file import File
-
-
-class ToolFileDownloadAccessDeniedError(PermissionError):
-    pass
-
-
-class ToolFileDownloadNotFoundError(LookupError):
-    pass
+from services.entities.file_delivery import ToolFileDownload
+from services.entities.file_grant_entities import FileContentRecord, FileKind
+from services.errors.file import ToolFileDownloadAccessDeniedError, ToolFileDownloadNotFoundError
 
 
 class ToolFileDownloadSource(Protocol):
-    def get_file_generator_by_tool_file_id(
-        self,
-        tool_file_id: str,
-    ) -> tuple[Iterator[bytes] | None, File | None]: ...
-
-
-class ToolFileDownload(NamedTuple):
-    content: Iterator[bytes]
-    mime_type: str | None
-    filename: str | None
-    size: int
+    def get_content_record(self, *, file_id: str, kind: FileKind) -> FileContentRecord | None:
+        """Given a verified ID and kind, return detached metadata or None with no session held."""
+        ...
 
 
 class ToolFileDownloadService:
-    def __init__(self, *, tool_files: ToolFileDownloadSource) -> None:
-        self._tool_files = tool_files
+    def __init__(
+        self,
+        *,
+        files: ToolFileDownloadSource,
+        verify: Callable[[str, str, str, str], bool],
+        load_stream: Callable[[str], Iterator[bytes]],
+    ) -> None:
+        """Bind signature, metadata and stream capabilities without opening a file."""
+        self._files = files
+        self._verify = verify
+        self._load_stream = load_stream
 
     def get_signed_file(
         self,
@@ -41,21 +35,15 @@ class ToolFileDownloadService:
         nonce: str,
         sign: str,
     ) -> ToolFileDownload:
-        if not verify_tool_file_signature(
-            file_id=file_id,
-            timestamp=timestamp,
-            nonce=nonce,
-            sign=sign,
-        ):
+        """Validate first, then open only a known tool file. Propagate storage and database failures."""
+        if not self._verify(file_id, timestamp, nonce, sign):
             raise ToolFileDownloadAccessDeniedError
-
-        content, file = self._tool_files.get_file_generator_by_tool_file_id(tool_file_id=file_id)
-        if content is None or file is None:
+        file = self._files.get_content_record(file_id=file_id, kind=FileKind.TOOL)
+        if file is None:
             raise ToolFileDownloadNotFoundError
-
         return ToolFileDownload(
-            content=content,
+            content=self._load_stream(file.storage_key),
             mime_type=file.mime_type,
-            filename=file.filename,
+            filename=file.name,
             size=file.size,
         )

@@ -46,9 +46,9 @@ from core.plugin.entities.request import (
     RequestListModels,
     RequestRequestDownloadFile,
 )
-from core.workflow.file_reference import build_file_reference
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.file_reference import build_file_reference
 from services.file_request_service import DownloadFileRequestResult
 from services.plugin.app_invocation import PluginAppInvocationService
 from tests.helpers.unit.config_override import apply_config_overrides

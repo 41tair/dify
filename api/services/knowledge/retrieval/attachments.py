@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
-from core.app.file_access import get_current_file_access_scope
+from context.file_access import get_current_file_access_scope
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.models.document import Document as RetrievalDocument
 from models.dataset import Dataset, DocumentSegment, SegmentAttachmentBinding

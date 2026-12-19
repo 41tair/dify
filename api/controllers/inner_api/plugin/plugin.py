@@ -2,6 +2,7 @@ import re
 
 from flask_restx import Resource
 
+from adapters.files.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from configs import dify_config
 from controllers.console.wraps import setup_required
 from controllers.inner_api import inner_api_ns
@@ -32,7 +33,6 @@ from core.plugin.entities.request import (
     RequestRequestUploadFile,
 )
 from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.signature import bind_file_uri, get_signed_file_uri_for_plugin
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import (
     InvokeConnectionError,

@@ -4,8 +4,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from core.workflow.file_reference import build_file_reference
 from repositories.workflow.upload_file_references import lock_new_workflow_upload_file_references
+from runtime_contracts.file_reference import build_file_reference
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
 

@@ -4,7 +4,7 @@ import httpx
 import pytest
 from sqlalchemy.orm import Session
 
-from core.file import remote_fetcher
+from adapters.files import remote_fetcher
 from models import Account
 from services.app_dsl_service import AppDslService
 

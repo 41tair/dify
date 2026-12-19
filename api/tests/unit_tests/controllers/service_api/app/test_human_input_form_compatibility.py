@@ -22,8 +22,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.test import TestResponse
 
+from adapters.files import remote_fetcher
 from controllers.service_api.app import human_input_form as controller
-from core.file import remote_fetcher
 from core.human_input import ButtonStyle
 from core.human_input_v2.resolved_form import (
     FileInput,

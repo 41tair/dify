@@ -5,9 +5,9 @@ from urllib.parse import urlencode
 
 import pytest
 
+from adapters.files.tool_file_manager import ToolFileManager
 from configs import dify_config
 from core.helper.ssrf_proxy import ssrf_proxy
-from core.tools.tool_file_manager import ToolFileManager
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyFileReferenceFactory, build_knowledge_index_files
 from core.workflow.system_variables import build_system_variables

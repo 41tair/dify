@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
+from adapters.files.access import DatabaseFileAccessController
 from clients.agent_backend import (
     AgentBackendInternalEvent,
     AgentBackendInternalEventType,
@@ -10,8 +11,6 @@ from clients.agent_backend import (
     AgentBackendRunFailedInternalEvent,
     AgentBackendRunSucceededInternalEvent,
 )
-from core.app.file_access import DatabaseFileAccessController
-from core.workflow.file_reference import is_canonical_file_reference
 from factories.file_factory.builders import build_from_mapping
 from graphon.enums import WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
@@ -19,6 +18,7 @@ from graphon.model_runtime.entities.llm_entities import LLMUsage
 from graphon.node_events import NodeRunResult
 from graphon.variables.segments import ArrayFileSegment, FileSegment
 from models.agent_config_entities import DeclaredOutputConfig, DeclaredOutputType
+from runtime_contracts.file_reference import is_canonical_file_reference
 
 
 class ToolFileRebacker(Protocol):

@@ -17,7 +17,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.rag.index_processor.constant.built_in_field import BuiltInField
 from core.rag.index_processor.constant.index_type import IndexStructureType, IndexTechniqueType
-from core.workflow.file_reference import resolve_local_file_record_id
 from domain.website_crawl.job_ref import StoredWebsiteSource
 from domain.website_crawl.provider import WebsiteCrawlProvider, is_provider_instance_id
 from libs.datetime_utils import naive_utc_now
@@ -66,6 +65,7 @@ from repositories.knowledge.metadata_repository import (
 )
 from repositories.knowledge.pipeline_query_repository import get_pipeline_dataset
 from repositories.knowledge.summary_repository import get_documents_summary_index_status
+from runtime_contracts.file_reference import resolve_local_file_record_id
 from services.file_reference_parser import trusted_upload_file_ids
 from services.knowledge.document_sync import SyncDocumentRecord
 from services.knowledge.documents.contracts import (

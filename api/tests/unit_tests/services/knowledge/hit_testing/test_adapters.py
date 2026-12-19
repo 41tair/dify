@@ -9,13 +9,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.signature import verify_tool_file_signature
+from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
-from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from core.rag.datasource.retrieval_service import RetrievalService
 from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.constant.index_type import IndexStructureType
 from core.rag.models.document import Document as RetrievalDocument
-from core.tools.signature import verify_tool_file_signature
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from fields.hit_testing_fields import HitTestingRecord, HitTestingResponse

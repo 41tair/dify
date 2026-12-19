@@ -31,17 +31,18 @@ from controllers.files.appdeploy_files import (
     GrantedRemoteFileUploadApi,
     InvalidFileRequestError,
     ProducedFileApi,
+    _content_response,
 )
 from controllers.files.wraps import FileGrantInvalidError, GrantedFileNotFoundError
 from enums.creator import CreatorUserRole
-from extensions.ext_application_services import _build_file_grant_service
+from extensions.application_services.files import build_file_grant_service
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
 from models.enums import EndUserType
 from models.model import EndUser, UploadFile
 from models.tools import ToolFile
 from repositories.file.file_grant_repository import FileGrantRepository
-from services.entities.file_grant_entities import FileGrantContext, FileGrantScope, FileKind, RemoteFile
+from services.entities.file_grant_entities import FileContent, FileGrantContext, FileGrantScope, FileKind, RemoteFile
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
 from services.file_adapters import build_file_service
 from services.file_grant_gateways import FILE_CONTENT_AUDIENCE, FileGrantFileGateway
@@ -112,7 +113,8 @@ def granted_config(config_overrides: Callable[..., None]) -> None:
 @pytest.fixture
 def sqlite_db(sqlite_engine: Engine) -> Iterator[FileGrantService]:
     factory = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-    service = _build_file_grant_service(
+    service = build_file_grant_service(
+        database_client=factory,
         files=build_file_service(session_factory=factory),
         repository=FileGrantRepository(session_factory=factory),
     )
@@ -868,3 +870,22 @@ def test_content_rejects_a_file_grant_replayed_as_a_content_token(app: Flask, sq
     with app.test_request_context(f"/files/appdeploy/{tool_file.id}/content", query_string={"token": grant}):
         with pytest.raises(FileGrantInvalidError):
             GrantedFileContentApi().get(UUID(tool_file.id))
+
+
+def test_content_disconnect_closes_the_original_stream() -> None:
+    closed = False
+
+    def stream() -> Iterator[bytes]:
+        nonlocal closed
+        try:
+            yield b"first"
+            yield b"last"
+        finally:
+            closed = True
+
+    content = FileContent("example.txt", 9, "text/plain", stream())
+    response = _content_response(content)
+    assert next(iter(response.response)) == b"first"
+    assert not closed
+    response.close()
+    assert closed

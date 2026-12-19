@@ -29,7 +29,6 @@ from core.entities.provider_entities import (
 from core.plugin.entities.plugin_daemon import PluginDaemonBasicResponse, PluginModelSchemaEntity
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.provider_manager import ProviderManager
-from core.workflow.file_reference import resolve_file_record_id
 from extensions.storage.storage_type import StorageType
 from graphon.file import FileTransferMethod, FileType, FileUploadConfig
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -44,6 +43,7 @@ from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, Message
 from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
+from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

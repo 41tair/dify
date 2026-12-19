@@ -26,7 +26,6 @@ from core.datasource.online_document.online_document_provider import OnlineDocum
 from core.datasource.online_drive.online_drive_provider import OnlineDriveDatasourcePluginProviderController
 from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
 from core.tools.entities.common_entities import I18nObject
-from core.workflow.file_reference import parse_file_reference
 from core.workflow.nodes.datasource.entities import DatasourceParameter, OnlineDriveDownloadFileParam
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -36,6 +35,7 @@ from graphon.node_events import StreamChunkEvent, StreamCompletedEvent
 from graphon.runtime import VariablePool
 from models.model import UploadFile
 from models.tools import ToolFile
+from runtime_contracts.file_reference import parse_file_reference
 
 
 @pytest.fixture

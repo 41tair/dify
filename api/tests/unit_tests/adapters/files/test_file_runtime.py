@@ -13,10 +13,10 @@ import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access import DatabaseFileAccessController, FileAccessScope
-from core.app.workflow import file_runtime
-from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
-from core.workflow.file_reference import build_file_reference
+from adapters.files import file_runtime
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.file_runtime import DifyWorkflowFileRuntime
+from context.file_access import FileAccessScope
 from dify_app import DifyApp
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
@@ -24,6 +24,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.file.runtime import peek_workflow_file_runtime, use_workflow_file_runtime
 from models import ToolFile, UploadFile
 from models.base import TypeBase
+from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
 
 
@@ -202,8 +203,8 @@ def test_resolve_upload_file_url_signs_internal_urls_and_supports_attachments(
         FILES_URL="https://files.example.com",
         INTERNAL_FILES_URL="https://internal.example.com",
     )
-    monkeypatch.setattr("core.app.workflow.file_runtime.time.time", lambda: 1700000000)
-    monkeypatch.setattr("core.app.workflow.file_runtime.os.urandom", lambda _: b"\x01" * 16)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.os.urandom", lambda _: b"\x01" * 16)
 
     runtime = _build_runtime()
     url = runtime.resolve_upload_file_url(
@@ -224,7 +225,7 @@ def test_verify_preview_signature_validates_signature_and_expiration(
     monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
 ) -> None:
     config_overrides(SECRET_KEY="unit-secret", FILES_ACCESS_TIMEOUT=60)
-    monkeypatch.setattr("core.app.workflow.file_runtime.time.time", lambda: 1700000000)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000000)
     runtime = _build_runtime()
     payload = "file-preview|upload-file-id|1700000000|nonce"
     sign = base64.urlsafe_b64encode(hmac.new(b"unit-secret", payload.encode(), hashlib.sha256).digest()).decode()
@@ -250,7 +251,7 @@ def test_verify_preview_signature_validates_signature_and_expiration(
         is False
     )
 
-    monkeypatch.setattr("core.app.workflow.file_runtime.time.time", lambda: 1700000100)
+    monkeypatch.setattr("adapters.files.signature.time.time", lambda: 1700000100)
     assert (
         runtime.verify_preview_signature(
             preview_kind="file",
@@ -272,11 +273,11 @@ def test_load_file_bytes_returns_bytes_and_rejects_non_bytes(
         reference=build_file_reference(record_id="upload-file-id"),
     )
     _persist_upload_file(file_session)
-    monkeypatch.setattr(file_runtime.storage, "load", lambda *args, **kwargs: b"image-bytes")
+    monkeypatch.setattr(file_runtime.storage, "load", lambda *_args, **_kwargs: b"image-bytes")
 
     assert runtime.load_file_bytes(file=file) == b"image-bytes"
 
-    monkeypatch.setattr(file_runtime.storage, "load", lambda *args, **kwargs: "not-bytes")
+    monkeypatch.setattr(file_runtime.storage, "load", lambda *_args, **_kwargs: "not-bytes")
     with pytest.raises(ValueError, match="is not a bytes object"):
         runtime.load_file_bytes(file=file)
 
@@ -358,8 +359,8 @@ def test_resolve_storage_key_loads_database_records(
         (FileTransferMethod.TOOL_FILE, "Tool file tool-file-id not found"),
     ],
 )
+@pytest.mark.usefixtures("file_session")
 def test_resolve_storage_key_raises_when_records_are_missing(
-    file_session: Session,
     transfer_method: FileTransferMethod,
     expected_message: str,
 ) -> None:
@@ -374,9 +375,7 @@ def test_resolve_storage_key_raises_when_records_are_missing(
         runtime._resolve_storage_key(file=file)
 
 
-def test_runtime_helper_wrappers_delegate_to_config_and_io(
-    monkeypatch: pytest.MonkeyPatch, config_overrides: Callable[..., None]
-) -> None:
+def test_runtime_helper_wrappers_delegate_to_config_and_io(config_overrides: Callable[..., None]) -> None:
     config_overrides(MULTIMODAL_SEND_FORMAT="url")
     runtime = _build_runtime()
 

@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.repositories.celery_workflow_execution_repository import CeleryWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.workflow.file_reference import build_file_reference
 from enums.creator import CreatorUserRole as _sqlalchemy_workflow_execution_repository_CreatorUserRole
 from extensions.logstore.aliyun_logstore import AliyunLogStore
 from extensions.logstore.repositories.logstore_api_workflow_node_execution_repository import (
@@ -38,6 +37,7 @@ from repositories.entities.workflow_execution import (
 )
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow_run_control import apply_workflow_stop_to_node
+from runtime_contracts.file_reference import build_file_reference
 from services.file_adapters import build_file_service
 from tasks.workflow_execution_tasks import _update_workflow_run_from_execution
 

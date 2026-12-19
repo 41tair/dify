@@ -6,7 +6,7 @@ from typing import cast
 from pydantic import JsonValue
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access import DatabaseFileAccessController
+from adapters.files.access import DatabaseFileAccessController
 from factories import file_factory
 from graphon.file import FILE_MODEL_IDENTITY, FileTransferMethod
 from models.model import Message, MessageFileInfo

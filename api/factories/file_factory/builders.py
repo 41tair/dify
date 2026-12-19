@@ -10,11 +10,11 @@ from typing import Any, Literal, NotRequired, TypedDict, assert_never, cast
 
 from sqlalchemy import select
 
-from core.app.file_access import FileAccessControllerProtocol
+from adapters.files.access import FileAccessControllerProtocol
 from core.db.session_factory import session_factory
-from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, FileType, FileUploadConfig, helpers, standardize_file_type
 from models import ToolFile, UploadFile
+from runtime_contracts.file_reference import build_file_reference
 
 from .common import resolve_mapping_file_id
 from .remote import get_remote_file_info

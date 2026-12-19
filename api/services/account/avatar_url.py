@@ -2,9 +2,8 @@
 
 from uuid import UUID
 
+from adapters.files.access import DatabaseFileAccessController, require_scoped_upload_file_access
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
-from core.app.file_access.controller import require_scoped_upload_file_access
 from services.account_avatar_service import format_uploaded_avatar_url
 
 _file_access = DatabaseFileAccessController()

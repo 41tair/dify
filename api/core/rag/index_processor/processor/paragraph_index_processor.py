@@ -10,8 +10,8 @@ from typing import Any, TypedDict, cast, override
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from adapters.files.access import DatabaseFileAccessController
 from core.app.apps.exc import ModerationInvocationError
-from core.app.file_access import DatabaseFileAccessController
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.entities.knowledge_entities import PreviewDetail
@@ -29,7 +29,6 @@ from core.rag.index_processor.constant.index_type import IndexStructureType, Ind
 from core.rag.index_processor.index_processor_base import BaseIndexProcessor, SummaryIndexSettingDict
 from core.rag.models.document import AttachmentDocument, Document, MultimodalGeneralStructureChunk
 from core.tools.utils.text_processing_utils import remove_leading_symbols
-from core.workflow.file_reference import build_file_reference
 from extensions.ext_login import load_account
 from factories.file_factory import build_from_mapping
 from graphon.file import File, FileTransferMethod, FileType, file_manager
@@ -48,6 +47,7 @@ from models import UploadFile
 from models.account import Account
 from models.dataset import Dataset, DatasetProcessRule, DocumentSegment, SegmentAttachmentBinding
 from models.dataset import Document as DatasetDocument
+from runtime_contracts.file_reference import build_file_reference
 from services.knowledge.summaries.adapters import SummaryIndexAdapter
 
 logger = logging.getLogger(__name__)

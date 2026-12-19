@@ -1,21 +1,11 @@
 """Application service for delivering uploaded files through public file endpoints."""
 
 from collections.abc import Iterator
-from enum import StrEnum
-from typing import NamedTuple, Protocol
+from typing import Protocol
 
-from constants import IMAGE_EXTENSIONS
 from graphon.file import helpers as file_helpers
-from services.errors.file import UnsupportedFileTypeError
-
-
-class UploadPreviewKind(StrEnum):
-    FILE_PREVIEW = "file-preview"
-    IMAGE_PREVIEW = "image-preview"
-
-
-class UploadFileDeliveryNotFoundError(LookupError):
-    pass
+from services.entities.file_delivery import UploadFileDelivery, UploadFileDeliveryRecord, UploadPreviewKind
+from services.errors.file import UnsupportedFileTypeError, UploadFileDeliveryNotFoundError
 
 
 def is_scoped_upload_preview_nonce(nonce: str) -> bool:
@@ -25,14 +15,6 @@ def is_scoped_upload_preview_nonce(nonce: str) -> bool:
     versions require the live scoped-access service after signature validation.
     """
     return nonce.startswith("byoa.")
-
-
-class UploadFileDeliveryRecord(NamedTuple):
-    key: str
-    name: str
-    size: int
-    extension: str
-    mime_type: str | None
 
 
 class UploadFileDeliveryQuery(Protocol):
@@ -71,11 +53,6 @@ class SignedUploadFileAccess(Protocol):
         ...
 
 
-class UploadFileDelivery(NamedTuple):
-    content: bytes | Iterator[bytes]
-    file: UploadFileDeliveryRecord
-
-
 class UploadFileDeliveryService:
     def __init__(
         self,
@@ -83,10 +60,12 @@ class UploadFileDeliveryService:
         files: UploadFileDeliveryQuery,
         storage: UploadFileStorage,
         access: SignedUploadFileAccess,
+        image_extensions: frozenset[str],
     ) -> None:
         self._files = files
         self._storage = storage
         self._access = access
+        self._image_extensions = image_extensions
 
     def verify_and_authorize_preview(
         self,
@@ -186,7 +165,7 @@ class UploadFileDeliveryService:
             raise UploadFileDeliveryNotFoundError("File not found or signature is invalid")
         return file
 
-    @staticmethod
-    def _ensure_image(*, file: UploadFileDeliveryRecord) -> None:
-        if file.extension.lower() not in IMAGE_EXTENSIONS:
+    def _ensure_image(self, *, file: UploadFileDeliveryRecord) -> None:
+        """Reject unsupported extensions before opening image content."""
+        if file.extension.lower() not in self._image_extensions:
             raise UnsupportedFileTypeError()

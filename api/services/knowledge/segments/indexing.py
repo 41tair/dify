@@ -16,13 +16,13 @@ from core.rag.index_processor.constant.doc_type import DocType
 from core.rag.index_processor.processor.paragraph_index_processor import ParagraphIndexProcessor
 from core.rag.index_processor.processor.parent_child_index_processor import ParentChildIndexProcessor
 from core.rag.models.document import Document
-from core.workflow.file_reference import build_file_reference
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.model_runtime.entities.model_entities import ModelType
 from libs.datetime_utils import naive_utc_now
 from models.enums import SegmentType
 from repositories.knowledge.segment_repository import SegmentIndexingSnapshot, SQLAlchemySegmentRepository
 from repositories.knowledge.upload_file_repository import SQLAlchemyKnowledgeUploadRepository
+from runtime_contracts.file_reference import build_file_reference
 from services.knowledge.entities.resource_scope import DocumentRef, SegmentRef
 from services.knowledge.entities.segments import ChildChunkRecord
 from services.knowledge.segments.adapters import RedisSegmentClient

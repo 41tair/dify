@@ -1,6 +1,6 @@
 from typing import TypedDict
 
-from core.tools.signature import sign_tool_file
+from adapters.files.signature import sign_tool_file
 from graphon.file import FileTransferMethod
 from graphon.file import helpers as file_helpers
 from models.model import MessageFile, UploadFile

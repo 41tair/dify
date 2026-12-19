@@ -11,13 +11,12 @@ from flask.testing import FlaskClient
 from sqlalchemy import event
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access.controller import DatabaseFileAccessController
-from core.app.file_access.scope import FileAccessScope, bind_file_access_scope
-from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
+from adapters.files.access import DatabaseFileAccessController
+from adapters.files.file_runtime import DifyWorkflowFileRuntime
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.human_input_v2.entities import IMProvider
 from core.human_input_v2.resolved_form import ResolvedForm
 from core.human_input_v2.shared.values import RecipientId, TenantId
-from core.workflow.file_reference import build_file_reference
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
@@ -28,6 +27,7 @@ from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.im_channel_repository import IMChannelId
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_v2.email_otp_service import EmailOtpError
 from services.human_input_v2.form_service import AccountInitiator

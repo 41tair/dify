@@ -15,10 +15,9 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from core.app.file_access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
-from core.workflow.file_reference import parse_file_reference
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage
 from graphon.file import File, FileTransferMethod, FileType
@@ -26,6 +25,7 @@ from models import ToolFile
 from models.enums import ApiTokenType
 from models.model import ApiToken, UploadFile
 from repositories.file.upload_file_repository import get_upload_files_in_session
+from runtime_contracts.file_reference import parse_file_reference
 from services.knowledge_fs.errors import (
     QUERY_IMAGE_MAX_COUNT,
     QUERY_IMAGE_MAX_TOTAL_BYTES,

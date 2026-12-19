@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.app.file_access import grant_upload_file_access
+from context.file_access import grant_upload_file_access
 from factories.file_factory.common import resolve_mapping_file_id
 from graphon.file import FileTransferMethod
 from graphon.variables.input_entities import VariableEntity, VariableEntityType

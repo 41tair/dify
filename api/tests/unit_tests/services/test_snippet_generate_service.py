@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.access import FileAccessControllerProtocol
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.file_access import FileAccessControllerProtocol
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.snippet_start import SNIPPET_VIRTUAL_START_NODE_ID

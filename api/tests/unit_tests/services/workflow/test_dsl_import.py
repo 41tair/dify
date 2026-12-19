@@ -5,8 +5,8 @@ import httpx
 import pytest
 import yaml
 
+from adapters.files import remote_fetcher
 from constants import HIDDEN_VALUE
-from core.file import remote_fetcher
 from graphon.variables import VariableBase
 from machinery.context import RequestContext
 from services.app.console_service import ConsoleAppNotFoundError

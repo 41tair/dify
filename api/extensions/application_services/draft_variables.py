@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.file_access import DatabaseFileAccessController
+from adapters.files.access import DatabaseFileAccessController
 from domain.workflow.draft_variables import DraftOwnerKind
 from extensions.ext_storage import Storage
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository

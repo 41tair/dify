@@ -16,8 +16,8 @@ from urllib.parse import urlsplit
 from dify_agent.agent_stub.protocol import AgentStubFileMapping, format_media_observation
 
 from core.tools.entities.tool_entities import ToolInvokeMessage
-from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
 from graphon.file import File, FileTransferMethod
+from runtime_contracts.file_reference import build_file_reference, is_canonical_file_reference
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
 from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
 

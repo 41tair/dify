@@ -151,7 +151,7 @@ def _unsigned_token(claims: dict[str, object]) -> str:
 def _adapter_with_tokens(
     mocker: MockerFixture, *, graph_claims: dict[str, object], bot_claims: dict[str, object]
 ) -> tuple[ms_teams.MSTeamsIMProviderAdapter, MagicMock, MagicMock, MagicMock]:
-    mocker.patch("core.file.remote_fetcher.make_request", return_value=httpx.Response(404))
+    mocker.patch("adapters.files.remote_fetcher.make_request", return_value=httpx.Response(404))
     graph_credential = mocker.patch.object(ms_teams, "ClientSecretCredential", autospec=True).return_value
     graph_credential.get_token.return_value = AccessToken(expires_on=2000000000, token=_unsigned_token(graph_claims))
     graph_client = mocker.patch.object(ms_teams.httpx, "Client", autospec=True).return_value
@@ -623,7 +623,7 @@ def test_directory_reads_avatar_with_provider_authentication(mocker: MockerFixtu
         request=httpx.Request("GET", "https://graph.microsoft.com/v1.0/users"),
     )
     download = mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             status,
             headers={"Content-Type": "image/jpeg"},
@@ -672,7 +672,7 @@ def test_directory_reads_avatar_from_captured_graph_response(mocker: MockerFixtu
     captured = json.loads(fixture.read_text())
     image_bytes = base64.b64decode(captured["body"], validate=True)
     mocker.patch(
-        "core.file.remote_fetcher.make_request",
+        "adapters.files.remote_fetcher.make_request",
         return_value=httpx.Response(
             captured["status"],
             headers=captured["headers"],
@@ -719,7 +719,7 @@ def test_directory_batch_keeps_other_avatars_when_graph_returns_captured_image_n
             request=httpx.Request("GET", url),
         )
 
-    mocker.patch("core.file.remote_fetcher.make_request", side_effect=download)
+    mocker.patch("adapters.files.remote_fetcher.make_request", side_effect=download)
 
     result = adapter.directory.read_directory()
 

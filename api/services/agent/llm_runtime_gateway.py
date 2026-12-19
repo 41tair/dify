@@ -7,11 +7,11 @@ from urllib.parse import urlsplit
 from dify_agent.layers.read_media import normalize_media_mime
 from pydantic import JsonValue, TypeAdapter
 
-from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
+from adapters.files.access import DatabaseFileAccessController
+from context.file_access import FileAccessScope, bind_file_access_scope
 from core.entities.model_entities import ModelStatus
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-from core.workflow.file_reference import is_canonical_file_reference
 from factories.file_factory.builders import build_from_mapping
 from graphon.file import FileTransferMethod, FileType, file_manager
 from graphon.model_runtime.entities.message_entities import (
@@ -20,6 +20,7 @@ from graphon.model_runtime.entities.message_entities import (
     PromptMessageContentUnionTypes,
 )
 from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.file_reference import is_canonical_file_reference
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.agent_llm_inner import AgentLLMInvokeRequest
 from services.errors.agent_inner import AgentLLMModelNotFoundError
