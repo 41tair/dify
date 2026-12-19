@@ -4,6 +4,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from threading import Lock
 
 from domain.rbac.permissions import RBACPermission, RBACResourceScope, ResourceIdentity
 from machinery.context import RequestContext
@@ -58,6 +59,7 @@ class WorkflowCollaborationService:
         self._admission = admission
         self._entitled = entitled
         self._heartbeat_owner: str | None = None
+        self._heartbeat_lock = Lock()
 
     def connect(self, sid: str, token: str) -> bool:
         """Bind an authenticated editor without joining a room. Verification or storage errors propagate."""
@@ -101,9 +103,12 @@ class WorkflowCollaborationService:
         server_id = self._transport.server_id
         if self._heartbeat_owner == server_id:
             return
-        self._heartbeat_owner = server_id
+        # Let concurrent joins refresh the same key without holding a lock across Redis I/O.
         self._repository.refresh_server_heartbeat(server_id)
-        self._transport.start_heartbeat(self._refresh_server_sessions)
+        with self._heartbeat_lock:
+            if self._heartbeat_owner != server_id:
+                self._transport.start_heartbeat(self._refresh_server_sessions)
+                self._heartbeat_owner = server_id
 
     def authorize_and_join_workflow_room(
         self, workflow_id: str, sid: str, *, resume: WorkflowPageResume | None = None
@@ -227,7 +232,7 @@ class WorkflowCollaborationService:
             self.handle_leader_disconnect(workflow_id, sid)
             self.broadcast_online_users(workflow_id)
 
-    def relay_collaboration_event(self, sid: str, data: Mapping[str, object]) -> tuple[dict[str, object], int]:
+    def relay_collaboration_event(self, sid: str, data: object) -> tuple[dict[str, object], int]:
         """Require current room admission to route collaboration control events.
 
         Select leaders for save and graph resync under the same lock that updates room membership.
@@ -236,16 +241,18 @@ class WorkflowCollaborationService:
         if not mapping:
             return {"msg": "unauthorized"}, 401
 
+        if (
+            not isinstance(data, Mapping)
+            or not isinstance(event_type := data.get("type"), str)
+            or not event_type.strip()
+        ):
+            return {"msg": "invalid event type"}, 400
+
         workflow_id = mapping["workflow_id"]
         user_id = mapping["user_id"]
         self.refresh_session_state(workflow_id, sid)
-
-        event_type = data.get("type")
         event_data = data.get("data")
         timestamp = data.get("timestamp", int(time.time()))
-
-        if not event_type:
-            return {"msg": "invalid event type"}, 400
 
         if event_type == "graph_view_state":
             if not isinstance(event_data, Mapping):
