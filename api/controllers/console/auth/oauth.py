@@ -195,7 +195,6 @@ class OAuthCallback(Resource):
     @social_oauth_login_enabled
     @model_validate(OAuthCallbackQuery)
     def get(self, req_data: OAuthCallbackQuery, provider: str):
-        """Verify browser state before completing OAuth and attaching the issued session cookies."""
         mode = LoginMode.CONSOLE
         state_cookie = None
         if (req_data.state or "").startswith(ACCOUNT_OAUTH_STATE_PREFIX):
