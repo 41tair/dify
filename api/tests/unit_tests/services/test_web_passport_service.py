@@ -84,6 +84,10 @@ class PassportAuth(WebPassportAuthGateway):
         self.auth_type_calls: list[str] = []
         self.events: list[str] = []
 
+    def requires_permission_check(self, app_id: str) -> bool:
+        assert app_id == APP.app_id
+        return self.auth_type == WebAppAuthType.INTERNAL
+
     def get_access_mode(self, *, app_id: str | None, app_code: str | None) -> WebAppAccessMode:
         assert app_code == APP.app_code
         return self.get_configured_access_mode(app_id=app_id or APP.app_id)
@@ -158,6 +162,30 @@ def _service(
 
 def _request(*, user_session_id: str | None = None, access_token: str | None = None) -> WebPassportRequest:
     return WebPassportRequest(app_code="app-code", user_session_id=user_session_id, access_token=access_token)
+
+
+@pytest.mark.parametrize("auth_type", [WebAppAuthType.PUBLIC, WebAppAuthType.EXTERNAL])
+def test_permission_probe_skips_credentials_for_non_internal_apps(auth_type: WebAppAuthType) -> None:
+    """A probe without an internal policy must neither verify nor issue any credential."""
+    service, _, auth, tokens = _service()
+    auth.auth_type = auth_type
+
+    def unexpected_read() -> str:
+        raise AssertionError("unexpected credential read")
+
+    assert service.check_permission(app_id=APP.app_id, read_passport=unexpected_read)
+    assert tokens.verify_calls == tokens.issue_calls == []
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_permission_probe_verifies_one_internal_identity_without_issuing_credentials(allowed: bool) -> None:
+    """Respect the policy result only after verification and leave the user's session untouched."""
+    service, _, auth, tokens = _service()
+    auth.allowed = allowed
+    tokens.claims = {"auth_type": "internal", "user_id": ACCOUNT_ID}
+    assert service.check_permission(app_id=APP.app_id, read_passport=lambda: "signed") is allowed
+    assert tokens.verify_calls == ["signed"]
+    assert tokens.issue_calls == []
 
 
 def test_issue_creates_anonymous_user_and_standard_passport() -> None:

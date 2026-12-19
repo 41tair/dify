@@ -11,8 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from constants import COOKIE_NAME_WEBAPP_ACCESS_TOKEN
-from controllers.console.workspace import account as console_account
-from controllers.web import account_admission, bp
+from controllers.web import account_admission, account_email, bp
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
 from models.account import Account, AccountIntegrate, AccountStatus, TenantAccountJoin
@@ -72,7 +71,7 @@ def client(
     services = replace(
         account_application_services, accounts=replace(account_application_services.accounts, change_email=change_email)
     )
-    monkeypatch.setattr(console_account, "application_services", lambda: services)
+    monkeypatch.setattr(account_email, "application_services", lambda: services)
     monkeypatch.setattr(account_admission, "application_services", lambda: services)
     app = Flask(__name__)
     app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False)

@@ -17,6 +17,7 @@ from models.model import App, AppMode, EndUser, Site
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.web_passport_repository import web_passport_identity
+from services.app.parameter_settings import DeploymentParameterSettings
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
@@ -65,6 +66,7 @@ def client(
         return f"# Plugin documentation ({language})"
 
     definitions = AppDefinitionQueryService(
+        settings=DeploymentParameterSettings(),
         definitions=AppDefinitionQueryRepository(session_factory=harness.base.sessions),
         plugin_verified=lambda *_args: True,
         plugin_readme=plugin_readme,

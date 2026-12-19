@@ -1,8 +1,9 @@
-from collections.abc import Mapping
-from typing import Any, TypedDict
+"""Map published App features and deployment limits to public parameters without I/O."""
 
-from configs import dify_config
-from constants import DEFAULT_FILE_NUMBER_LIMITS
+from collections.abc import Mapping
+from typing import Any, Protocol, TypedDict
+
+from constants.app import DEFAULT_FILE_NUMBER_LIMITS
 
 
 class FeatureToggleDict(TypedDict):
@@ -15,6 +16,18 @@ class SystemParametersDict(TypedDict):
     audio_file_size_limit: int
     file_size_limit: int
     workflow_file_upload_limit: int
+
+
+class WebLoginSettings(TypedDict):
+    allow_anonymous_end_user_auth: bool
+    account_login_enabled: bool
+    console_web_url: str
+
+
+class AppParameterSettings(Protocol):
+    def system_parameters(self) -> SystemParametersDict: ...
+
+    def web_login(self) -> WebLoginSettings: ...
 
 
 class AppParametersDict(TypedDict):
@@ -34,7 +47,7 @@ class AppParametersDict(TypedDict):
 
 
 def get_parameters_from_feature_dict(
-    *, features_dict: Mapping[str, Any], user_input_form: list[dict[str, Any]]
+    *, features_dict: Mapping[str, Any], user_input_form: list[dict[str, Any]], system_parameters: SystemParametersDict
 ) -> AppParametersDict:
     """
     Map a feature mapping and input form to webapp parameters without mutating either.
@@ -66,11 +79,5 @@ def get_parameters_from_feature_dict(
                 }
             },
         ),
-        "system_parameters": {
-            "image_file_size_limit": dify_config.UPLOAD_IMAGE_FILE_SIZE_LIMIT,
-            "video_file_size_limit": dify_config.UPLOAD_VIDEO_FILE_SIZE_LIMIT,
-            "audio_file_size_limit": dify_config.UPLOAD_AUDIO_FILE_SIZE_LIMIT,
-            "file_size_limit": dify_config.UPLOAD_FILE_SIZE_LIMIT,
-            "workflow_file_upload_limit": dify_config.WORKFLOW_FILE_UPLOAD_LIMIT,
-        },
+        "system_parameters": system_parameters,
     }

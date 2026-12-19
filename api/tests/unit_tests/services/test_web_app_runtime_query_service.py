@@ -10,6 +10,7 @@ from services.app_definition_query_service import AppSiteConfiguration
 from services.entities.feature_entities import FeatureModel
 from services.file_adapters import build_file_service
 from services.file_service import FileService
+from services.system_feature_service import SystemFeatureService
 from services.web_app_runtime_query_service import (
     WebAppBootstrap,
     WebAppRuntimeQuery,
@@ -87,7 +88,9 @@ def _service(
         file_service=file_service,
         workspace_features=workspace_features,
         files_url=_FILES_URL,
-        deployment_edition=deployment_edition,
+        require_copyright_entitlement=SystemFeatureService.requires_webapp_copyright_entitlement(
+            deployment_edition=deployment_edition
+        ),
     )
 
 
@@ -99,7 +102,7 @@ def test_get_bootstrap_rejects_unavailable_runtime(
     runtime.get_runtime_record.return_value = record
 
     with pytest.raises(WebAppRuntimeUnavailableError, match="Site not found"):
-        _service(runtime, file_service=file_service).get_bootstrap("app-1")
+        _service(runtime, file_service=file_service).get_bootstrap("app-1", tenant_id="tenant-1")
 
 
 @pytest.mark.parametrize(
@@ -124,7 +127,7 @@ def test_get_bootstrap_applies_feature_and_branding_policy_after_record_load(
     record = _runtime_record()
     features = FeatureModel(can_replace_logo=True, webapp_copyright_enabled=copyright_enabled)
     events: list[str] = []
-    runtime.get_runtime_record.side_effect = lambda _app_id: events.append("record") or record
+    runtime.get_runtime_record.side_effect = lambda _app_id, **_kwargs: events.append("record") or record
     workspace_features.side_effect = lambda _tenant_id, **_kwargs: events.append("features") or features
     icon = mocker.spy(file_service, "get_icon_url")
     mocker.patch.object(
@@ -138,7 +141,7 @@ def test_get_bootstrap_applies_feature_and_branding_policy_after_record_load(
         file_service=file_service,
         workspace_features=workspace_features,
         deployment_edition=deployment_edition,
-    ).get_bootstrap("app-1")
+    ).get_bootstrap("app-1", tenant_id="tenant-1")
 
     assert result == WebAppBootstrap(
         app_id="app-1",
@@ -157,6 +160,7 @@ def test_get_bootstrap_applies_feature_and_branding_policy_after_record_load(
             "replace_webapp_logo": "https://files.example.com/files/workspaces/tenant-1/webapp-logo",
         },
     )
+    runtime.get_runtime_record.assert_called_once_with("app-1", tenant_id="tenant-1")
     assert events == ["record", "features", "icon"]
     workspace_features.assert_called_once_with("tenant-1")
     icon.assert_called_once_with("file-1", "tenant-1")
@@ -172,7 +176,9 @@ def test_get_bootstrap_skips_legacy_custom_config_when_branding_is_not_allowed(
 
     workspace_features.return_value = FeatureModel(can_replace_logo=False)
 
-    result = _service(runtime, file_service=file_service, workspace_features=workspace_features).get_bootstrap("app-1")
+    result = _service(runtime, file_service=file_service, workspace_features=workspace_features).get_bootstrap(
+        "app-1", tenant_id="tenant-1"
+    )
 
     assert result.site == {**record.site._asdict(), "icon_url": "https://icon"}
     assert result.can_replace_logo is False
@@ -189,7 +195,7 @@ def test_get_bootstrap_falls_back_when_site_icon_is_unavailable(
     sqlite_session.delete(file)
     sqlite_session.commit()
 
-    result = _service(runtime, file_service=file_service).get_bootstrap("app-1")
+    result = _service(runtime, file_service=file_service).get_bootstrap("app-1", tenant_id="tenant-1")
 
     assert result.site["icon_type"] == "emoji"
     assert result.site["icon"] == "🤖"

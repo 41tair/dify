@@ -3,8 +3,8 @@ from unittest.mock import MagicMock, create_autospec, patch
 import pytest
 
 import services.app_definition_query_service as module
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.tools.entities.common_entities import I18nObject
+from services.app.parameter_settings import DeploymentParameterSettings
 from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
     AppDefinitionQuery,
@@ -15,6 +15,7 @@ from services.app_definition_query_service import (
     AppToolIconSource,
 )
 from services.end_user_connections.revision import ConnectionProviderMetadata
+from services.errors.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 
 _BUILTIN_ICON_URL_PREFIX = "https://console.example/console/api/workspaces/current/tool-provider/builtin/"
 
@@ -25,6 +26,7 @@ def _service() -> tuple[AppDefinitionQueryService, MagicMock]:
     revisions.resolve.return_value = ("connection-revision", ())
     return (
         AppDefinitionQueryService(
+            settings=DeploymentParameterSettings(),
             definitions=definitions,
             plugin_verified=lambda *_args: False,
             plugin_readme=lambda *_args: "# Plugin documentation",
@@ -59,17 +61,11 @@ def test_get_parameters_maps_published_config() -> None:
         user_input_form=[{"text-input": {"variable": "query"}}],
     )
     definitions.get_published_parameter_config.return_value = config
-    mapped = {"mapped": True}
+    result = service.get_parameters("app-1")
 
-    with patch.object(module, "get_parameters_from_feature_dict", return_value=mapped) as map_parameters:
-        result = service.get_parameters("app-1")
-
-    assert result is mapped
+    assert result["opening_statement"] == "Hello"
+    assert result["user_input_form"] == config.user_input_form
     definitions.get_published_parameter_config.assert_called_once_with("app-1")
-    map_parameters.assert_called_once_with(
-        features_dict=config.features_dict,
-        user_input_form=config.user_input_form,
-    )
 
 
 def test_get_parameters_rejects_missing_config() -> None:
@@ -87,12 +83,10 @@ def test_get_public_parameters_maps_public_config() -> None:
         user_input_form=[{"text-input": {"variable": "query"}}],
     )
     definitions.get_published_parameter_config.return_value = config
-    mapped = {"mapped": True}
+    result = service.get_public_parameters("app-1")
 
-    with patch.object(module, "get_parameters_from_feature_dict", return_value=mapped):
-        result = service.get_public_parameters("app-1")
-
-    assert result is mapped
+    assert result["opening_statement"] == "Hello"
+    assert result["user_input_form"] == config.user_input_form
     definitions.get_published_parameter_config.assert_called_once_with("app-1", public_runtime=True)
 
 

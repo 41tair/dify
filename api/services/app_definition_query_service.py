@@ -6,10 +6,15 @@ from typing import Any, NamedTuple, Protocol
 
 from pydantic import Field
 
-from core.app.app_config.common.parameters_mapping import AppParametersDict, get_parameters_from_feature_dict
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
+from services.app.parameters import (
+    AppParametersDict,
+    AppParameterSettings,
+    WebLoginSettings,
+    get_parameters_from_feature_dict,
+)
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevisions
+from services.errors.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.workflow.tool_credentials import (
     ToolConnectionRequirement,
     get_tool_connection_requirements,
@@ -44,6 +49,10 @@ class WebAppParametersDict(AppParametersDict):
     connection_revision: str | None
     requires_end_user_connections: bool
     connection_requirements: tuple[WebAppConnectionRequirement, ...]
+
+
+class WebBootstrapParameters(WebAppParametersDict, WebLoginSettings):
+    """Only the Web parameters endpoint adds the deployment login settings."""
 
 
 class AppToolIconSource(NamedTuple):
@@ -121,6 +130,7 @@ class AppDefinitionQueryService:
         self,
         *,
         definitions: AppDefinitionQuery,
+        settings: AppParameterSettings,
         builtin_icon_url_prefix: str,
         connection_revisions: ConnectionRevisions,
         plugin_verified: Callable[[str, str], bool],
@@ -128,6 +138,7 @@ class AppDefinitionQueryService:
         plugin_asset: Callable[[str, str, str], bytes],
     ) -> None:
         self._definitions = definitions
+        self._settings = settings
         self._connection_revisions = connection_revisions
         self._builtin_icon_url_prefix = builtin_icon_url_prefix
         self._plugin_verified = plugin_verified
@@ -155,6 +166,11 @@ class AppDefinitionQueryService:
 
         return self._map_parameters(config)
 
+    def get_web_bootstrap_parameters(self, app_id: str, tenant_id: str) -> WebBootstrapParameters:
+        """Load published inputs first, then add login settings only for an admitted Web App."""
+        parameters = self.get_web_parameters(app_id, tenant_id)
+        return {**parameters, **self._settings.web_login()}
+
     def get_web_parameters(self, app_id: str, tenant_id: str) -> WebAppParametersDict:
         """Read inputs and connection requirements from one published definition."""
         try:
@@ -181,15 +197,15 @@ class AppDefinitionQueryService:
             for requirement in requirements:
                 metadata = providers_by_name[requirement.provider]
                 provider_labels = {
-                    "en-US": metadata.provider_label.en_US,
-                    "zh-Hans": metadata.provider_label.zh_Hans,
-                    "pt-BR": metadata.provider_label.pt_BR,
-                    "ja-JP": metadata.provider_label.ja_JP,
+                    locale.replace("_", "-"): label for locale, label in metadata.provider_label.to_dict().items()
                 }
+                label = provider_labels.get(config.default_language) or provider_labels["en-US"]
+                if not isinstance(label, str):
+                    raise AppDefinitionUnavailableError()
                 web_requirements.append(
                     WebAppConnectionRequirement(
                         **requirement.model_dump(),
-                        provider_label=provider_labels.get(config.default_language) or metadata.provider_label.en_US,
+                        provider_label=label,
                         plugin_unique_identifier=metadata.plugin_unique_identifier,
                         verified=verified_by_provider[requirement.provider],
                         icon=metadata.icon,
@@ -232,12 +248,13 @@ class AppDefinitionQueryService:
         ):
             raise AppDefinitionUnavailableError()
 
-    @staticmethod
-    def _map_parameters(config: AppParameterConfig | None) -> AppParametersDict:
+    def _map_parameters(self, config: AppParameterConfig | None) -> AppParametersDict:
+        """Reject missing definitions before reading deployment upload limits."""
         if config is None:
             raise AppDefinitionUnavailableError
 
         return get_parameters_from_feature_dict(
+            system_parameters=self._settings.system_parameters(),
             features_dict=config.features_dict,
             user_input_form=config.user_input_form,
         )

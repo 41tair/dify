@@ -29,6 +29,7 @@ from models.workflow import Workflow, WorkflowRun, WorkflowType
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from services.app.parameter_settings import DeploymentParameterSettings
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.entities.feature_entities import FeatureModel
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
@@ -161,6 +162,7 @@ def _harness(
             account_passports_enabled=False,
         ),
         app_definitions=AppDefinitionQueryService(
+            settings=DeploymentParameterSettings(),
             definitions=definitions,
             plugin_verified=base_services.app_definitions._plugin_verified,
             plugin_readme=base_services.app_definitions._plugin_readme,
@@ -173,7 +175,7 @@ def _harness(
             file_service=build_file_service(session_factory=factory),
             workspace_features=lambda _: FeatureModel(),
             files_url="https://files.example",
-            deployment_edition=DeploymentEdition.CLOUD,
+            require_copyright_entitlement=True,
         ),
     )
     metadata_calls = tuple(

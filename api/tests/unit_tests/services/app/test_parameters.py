@@ -2,8 +2,8 @@ from typing import Literal
 
 import pytest
 
-# Module under test
-from core.app.app_config.common import parameters_mapping
+from services.app import parameters
+from services.app.parameter_settings import DeploymentParameterSettings
 from tests.helpers.unit.config_override import apply_config_overrides
 
 type _DefaultedFeatureKey = Literal[
@@ -26,7 +26,11 @@ class TestGetParametersFromFeatureDict:
         [({}, False), ({"show_thoughts": None}, False), ({"show_thoughts": {"enabled": True}}, True)],
     )
     def test_show_thoughts_parameters(self, features: dict[str, object], enabled: bool) -> None:
-        result = parameters_mapping.get_parameters_from_feature_dict(features_dict=features, user_input_form=[])
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
+            features_dict=features,
+            user_input_form=[],
+        )
 
         assert result["show_thoughts"] == {"enabled": enabled}
 
@@ -45,7 +49,7 @@ class TestGetParametersFromFeatureDict:
     @pytest.fixture
     def mock_default_file_limits(self, monkeypatch: pytest.MonkeyPatch) -> int:
         """Mock DEFAULT_FILE_NUMBER_LIMITS constant"""
-        monkeypatch.setattr(parameters_mapping, "DEFAULT_FILE_NUMBER_LIMITS", 99)
+        monkeypatch.setattr(parameters, "DEFAULT_FILE_NUMBER_LIMITS", 99)
         return 99
 
     @pytest.fixture
@@ -79,7 +83,8 @@ class TestGetParametersFromFeatureDict:
         user_input = []
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=user_input,
         )
@@ -93,7 +98,8 @@ class TestGetParametersFromFeatureDict:
         features = {"opening_statement": "Hello"}
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=[],
         )
@@ -107,7 +113,8 @@ class TestGetParametersFromFeatureDict:
         features = {}
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=[],
         )
@@ -144,7 +151,8 @@ class TestGetParametersFromFeatureDict:
         user_input = [{"name": "field1"}]
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=user_input,
         )
@@ -161,7 +169,8 @@ class TestGetParametersFromFeatureDict:
         features = {}
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=[],
         )
@@ -180,7 +189,8 @@ class TestGetParametersFromFeatureDict:
         features = {}
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=[],
         )
@@ -206,7 +216,8 @@ class TestGetParametersFromFeatureDict:
     ) -> None:
         # Act & Assert
         with pytest.raises(AttributeError):
-            parameters_mapping.get_parameters_from_feature_dict(
+            parameters.get_parameters_from_feature_dict(
+                system_parameters=DeploymentParameterSettings.system_parameters(),
                 features_dict=features_dict,  # pyrefly: ignore[bad-argument-type]
                 user_input_form=user_input_form,
             )
@@ -221,7 +232,8 @@ class TestGetParametersFromFeatureDict:
         features = {}
 
         # Act
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=user_input_form,  # pyrefly: ignore[bad-argument-type]
         )
@@ -234,7 +246,8 @@ class TestGetParametersFromFeatureDict:
         features = {}
         user_input = []
 
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=user_input,
         )
@@ -248,7 +261,8 @@ class TestGetParametersFromFeatureDict:
             "speech_to_text": None,
         }
 
-        result = parameters_mapping.get_parameters_from_feature_dict(
+        result = parameters.get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(),
             features_dict=features,
             user_input_form=[],
         )

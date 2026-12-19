@@ -12,6 +12,7 @@ from services.entities.feature_entities import (
     LicenseStatus,
     SystemFeatureModel,
     VectorSpaceLimitationModel,
+    WebSystemFeatures,
 )
 
 _VALID_ENTERPRISE_LICENSE_STATUSES = frozenset({LicenseStatus.ACTIVE, LicenseStatus.EXPIRING})
@@ -80,6 +81,11 @@ class FeatureQueryService:
             **features.model_dump(),
             webapp_url=(self._features.app_web_url or self._features.console_web_url).rstrip("/"),
         )
+
+    def get_web_system_features(self) -> WebSystemFeatures:
+        """Read public deployment features without authentication and preserve the configured Console base path."""
+        features = self.get_public_system_features()
+        return WebSystemFeatures(**features.model_dump(), console_web_url=self._features.console_web_url.rstrip("/"))
 
     def get_workspace_features(self, workspace_id: str) -> FeatureModel:
         return self._features.get_workspace_features(workspace_id)

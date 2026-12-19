@@ -82,7 +82,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.remote_files import RemoteFileUploadPayload, upload_remote_file
 from controllers.console.wraps import cloud_edition_billing_resource_check, model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.apps.agent_app.errors import AgentAppGeneratorError
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -120,6 +119,7 @@ from services.app_preview_query_service import (
 )
 from services.entities.message_entities import MessageAccount
 from services.entities.upload_file import FileUploadActor
+from services.errors.agent_app import AgentAppGeneratorError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.llm import InvokeRateLimitError
 from services.errors.message import (

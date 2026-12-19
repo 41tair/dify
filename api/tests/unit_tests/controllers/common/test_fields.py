@@ -3,12 +3,15 @@ from unittest.mock import patch
 import pytest
 
 from controllers.common.fields import Parameters, Site
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from models.model import IconType
+from services.app.parameter_settings import DeploymentParameterSettings
+from services.app.parameters import get_parameters_from_feature_dict
 
 
 def test_parameters_model_round_trip() -> None:
-    parameters = get_parameters_from_feature_dict(features_dict={}, user_input_form=[])
+    parameters = get_parameters_from_feature_dict(
+        system_parameters=DeploymentParameterSettings.system_parameters(), features_dict={}, user_input_form=[]
+    )
 
     model = Parameters.model_validate(parameters)
 
@@ -18,14 +21,20 @@ def test_parameters_model_round_trip() -> None:
 @pytest.mark.parametrize("enabled", [False, True])
 def test_parameters_serializes_show_thoughts(enabled: bool) -> None:
     parameters = get_parameters_from_feature_dict(
-        features_dict={"show_thoughts": {"enabled": enabled}}, user_input_form=[]
+        system_parameters=DeploymentParameterSettings.system_parameters(),
+        features_dict={"show_thoughts": {"enabled": enabled}},
+        user_input_form=[],
     )
 
     assert Parameters.model_validate(parameters).model_dump(mode="json")["show_thoughts"] == {"enabled": enabled}
 
 
 def test_parameters_defaults_show_thoughts_for_legacy_payload() -> None:
-    parameters = dict(get_parameters_from_feature_dict(features_dict={}, user_input_form=[]))
+    parameters = dict(
+        get_parameters_from_feature_dict(
+            system_parameters=DeploymentParameterSettings.system_parameters(), features_dict={}, user_input_form=[]
+        )
+    )
     parameters.pop("show_thoughts")
 
     assert Parameters.model_validate(parameters).model_dump(mode="json")["show_thoughts"] == {"enabled": False}

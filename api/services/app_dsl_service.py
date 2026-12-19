@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from adapters.files import remote_fetcher
 from configs import dify_config
+from constants.app import DEFAULT_ICON, DEFAULT_ICON_TYPE
 from constants.dsl_version import CURRENT_APP_DSL_VERSION, UNVERSIONED_DSL_VERSION
 from constants.trigger import (
     TRIGGER_PLUGIN_NODE_TYPE,
@@ -107,11 +108,7 @@ from services.external_agents.contracts import ExternalAssetAccess
 from services.external_agents.workflow_portability import import_graph as import_external_graph
 from services.external_agents.workflow_portability import iter_external_nodes
 from services.feature_service import FeatureService
-from services.icon_configuration import (
-    DEFAULT_ICON,
-    DEFAULT_ICON_TYPE,
-    is_valid_image_icon,
-)
+from services.icon_configuration import is_valid_image_icon
 from services.knowledge_fs.knowledge_retrieval_v2.validation import missing_control_space_ids
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.workflow.agent_package_export import export_workflow_agent_packages

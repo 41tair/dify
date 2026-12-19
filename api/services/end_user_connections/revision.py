@@ -9,16 +9,21 @@ from typing import Any, NamedTuple, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from constants.end_user_connections import ConnectionRevisionAcceptanceReason, OAuthClientSource
-from core.tools.entities.common_entities import I18nObject
 from libs.uuid_utils import UUIDStr
 from services.end_user_connections.entities import AuthorizationRequirementSnapshot, WebConnectionContext
 
 ConnectionRevision = UUIDStr
 
 
+class ConnectionProviderLabel(Protocol):
+    """Localized provider text used by published Web App requirements."""
+
+    def to_dict(self) -> Mapping[str, object]: ...
+
+
 class ConnectionProviderMetadata(NamedTuple):
     provider: str
-    provider_label: I18nObject
+    provider_label: ConnectionProviderLabel
     plugin_unique_identifier: str
     icon: str
     icon_dark: str | None

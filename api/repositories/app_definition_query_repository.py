@@ -9,11 +9,9 @@ from sqlalchemy import ColumnElement, String, and_, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.apps.agent_app.app_feature_projection import merge_agent_app_features
-from core.app.apps.agent_app.app_variable_projection import agent_app_variables_to_user_input_form
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.agent import AgentScope, AgentStatus
+from models.agent_app_parameters import agent_app_variables_to_user_input_form, merge_agent_app_features
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import ApiTokenType, AppStatus
 from models.model import ApiToken, App, AppMode, AppModelConfig, Site, load_annotation_reply_config
@@ -50,6 +48,7 @@ from services.app_definition_query_service import (
 )
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageActor
+from services.errors.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 from services.workflow.entities import TriggerWorkflowSnapshot
@@ -596,22 +595,19 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
 
             return map_site_configuration(site)
 
-    def get_runtime_record(self, app_id: str) -> WebAppRuntimeRecord | None:
+    def get_runtime_record(self, app_id: str, *, tenant_id: str) -> WebAppRuntimeRecord | None:
+        """Resolve the admitted App, site and owning workspace in one read before external feature or icon lookups."""
         with self._session_factory() as session:
-            app = session.get(App, app_id)
-            if app is None:
+            row = session.execute(
+                select(App, Site, Tenant)
+                .join_from(App, Site, Site.app_id == App.id)
+                .join_from(App, Tenant, Tenant.id == App.tenant_id)
+                .where(App.id == app_id, App.tenant_id == tenant_id)
+                .limit(1)
+            ).one_or_none()
+            if row is None:
                 return None
-
-            site = session.scalar(select(Site).where(Site.app_id == app_id).limit(1))
-            if site is None:
-                return None
-
-            tenant = session.get(Tenant, app.tenant_id)
-            if tenant is None:
-                return None
-
-            app_id = app.id
-            tenant_id = app.tenant_id
+            app, site, tenant = row
             enable_site = app.enable_site
             site_configuration = map_site_configuration(site)
             plan = tenant.plan

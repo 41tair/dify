@@ -1,12 +1,11 @@
 from configs import dify_config
+from constants.app import DEFAULT_FILE_NUMBER_LIMITS as DEFAULT_FILE_NUMBER_LIMITS
 from constants.audio import AUDIO_EXTENSIONS as AUDIO_EXTENSIONS
 from libs.collection_utils import convert_to_lower_and_upper_set
 
 HIDDEN_VALUE = "[__HIDDEN__]"
 UNKNOWN_VALUE = "[__UNKNOWN__]"
 UUID_NIL = "00000000-0000-0000-0000-000000000000"
-
-DEFAULT_FILE_NUMBER_LIMITS = 3
 
 BYTES_PER_MIB = 1024 * 1024
 

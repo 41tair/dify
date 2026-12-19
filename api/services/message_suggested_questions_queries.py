@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.app_config.features.suggested_questions_after_answer.manager import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
-from core.app.apps.agent_app.app_feature_projection import merge_agent_app_features
 from core.memory.token_buffer_memory import PreparedHistory
 from models import AppMode
+from models.agent_app_parameters import merge_agent_app_features
 from models.agent_config_entities import AgentSoulConfig
 from models.model import AppModelConfig, load_annotation_reply_config
 from repositories.message_repository import MessageRepository, SuggestedQuestionsRecords

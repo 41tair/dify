@@ -95,6 +95,11 @@ class SystemFeatureService:
         return dify_config.ENABLE_CHANGE_EMAIL
 
     @staticmethod
+    def requires_webapp_copyright_entitlement(*, deployment_edition: DeploymentEdition) -> bool:
+        """Only Cloud workspaces need an entitlement to display custom WebApp copyright and placeholders."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
+    @staticmethod
     def is_webapp_auth_enabled(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Return whether deployment-level WebApp authentication integration is enabled."""
         edition = deployment_edition if deployment_edition is not None else dify_config.DEPLOYMENT_EDITION

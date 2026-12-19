@@ -44,7 +44,6 @@ from controllers.console.app import preview_admission as _trial_preview_admissio
 from controllers.console.app import preview_admission as _trial_preview_details_admission_module
 from controllers.console.explore import trial
 from core.agent.entities import AgentToolEntity
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -109,12 +108,14 @@ from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer import redact_published_agent_composer
 from services.app.audio.contracts import AudioAppRef, AudioOutput, AudioUpload, SpeechRequest
+from services.app.parameter_settings import DeploymentParameterSettings
 from services.app_definition_query_service import AppDefinitionQueryService, AppDefinitionUnavailableError
 from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_query_service import AppPreviewQueryService
 from services.end_user_connections.revision import ConnectionRevisions
 from services.entities.feature_entities import FeatureModel
 from services.entities.message_entities import MessageAccount
+from services.errors.agent_app import AgentAppNotPublishedError
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.audio import (
     AudioTextRequiredError,
@@ -2521,6 +2522,7 @@ class TestTrialPreviewCases:
                 redact_agent_composer=redact_published_agent_composer,
             ),
             app_definitions=AppDefinitionQueryService(
+                settings=DeploymentParameterSettings(),
                 definitions=AppDefinitionQueryRepository(session_factory=factory),
                 plugin_verified=lambda *_args: False,
                 plugin_readme=lambda *_args: "",

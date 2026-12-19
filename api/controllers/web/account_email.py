@@ -6,6 +6,16 @@ from flask import Response, make_response
 from flask_restx import Resource
 from werkzeug.exceptions import Forbidden
 
+from controllers.common.account_email import (
+    ChangeEmailResetPayload,
+    ChangeEmailSendPayload,
+    ChangeEmailValidityPayload,
+    CheckEmailUniquePayload,
+    check_change_email_available,
+    reset_change_email,
+    send_change_email_code,
+    verify_change_email_code,
+)
 from controllers.common.fields import SimpleResultDataResponse, SimpleResultResponse, VerificationTokenResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.auth.error import (
@@ -22,19 +32,10 @@ from controllers.console.error import (
     EmailDomainSuspendedError,
     EmailSendIpLimitError,
 )
-from controllers.console.workspace.account import (
-    ChangeEmailResetPayload,
-    ChangeEmailSendPayload,
-    ChangeEmailValidityPayload,
-    CheckEmailUniquePayload,
-    check_change_email_available,
-    reset_change_email,
-    send_change_email_code,
-    verify_change_email_code,
-)
 from controllers.web import web_ns
 from controllers.web.account import WebAccountResponse
 from controllers.web.account_admission import web_account_context
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from machinery.context import AccountRequestContext
@@ -72,7 +73,7 @@ class WebAccountChangeEmailSendApi(Resource):
         """Send an old/new-email challenge for the cookie Account; no profile changes occur."""
         context = _change_email_context()
         payload = ChangeEmailSendPayload.model_validate(web_ns.payload or {})
-        return _private_response(send_change_email_code(context, payload))
+        return _private_response(send_change_email_code(application_services().accounts.change_email, context, payload))
 
 
 @web_ns.route("/account/change-email/validity")
@@ -84,7 +85,9 @@ class WebAccountChangeEmailValidityApi(Resource):
         """Verify this Account's challenge and promote its token without changing identity."""
         context = _change_email_context()
         payload = ChangeEmailValidityPayload.model_validate(web_ns.payload or {})
-        return _private_response(verify_change_email_code(context, payload))
+        return _private_response(
+            verify_change_email_code(application_services().accounts.change_email, context, payload)
+        )
 
 
 @web_ns.route("/account/change-email/reset")
@@ -98,7 +101,7 @@ class WebAccountChangeEmailResetApi(Resource):
         """Change only the admitted Account's verified address; failures preserve identity and memberships."""
         context = _change_email_context()
         payload = ChangeEmailResetPayload.model_validate(web_ns.payload or {})
-        updated = reset_change_email(context, payload)
+        updated = reset_change_email(application_services().accounts.change_email, context, payload)
         return _private_response(WebAccountResponse.model_validate(updated, from_attributes=True))
 
 
@@ -111,4 +114,6 @@ class WebAccountCheckEmailUniqueApi(Resource):
         """Check email availability for an admitted Account; do not mutate accounts or tokens."""
         context = web_account_context()
         payload = CheckEmailUniquePayload.model_validate(web_ns.payload or {})
-        return _private_response(check_change_email_available(context, payload))
+        return _private_response(
+            check_change_email_available(application_services().accounts.change_email, context, payload)
+        )

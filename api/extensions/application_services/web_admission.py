@@ -61,19 +61,21 @@ def build_web_admission(
     )
     repository = WebPassportRepository(session_factory=database_client, generate_session_id=lambda: str(uuid4()))
     tokens = PassportTokenGateway(passport=PassportService())
+    passports = WebPassportService(
+        passports=repository,
+        auth=access,
+        tokens=tokens,
+        identities=identities,
+        account_passports_enabled=enabled,
+        now=lambda: datetime.now(UTC),
+        access_token_expire_minutes=dify_config.ACCESS_TOKEN_EXPIRE_MINUTES,
+    )
     return WebAdmissionServices(
         identities=identities,
         tokens=tokens,
-        passports=WebPassportService(
-            passports=repository,
-            auth=access,
-            tokens=tokens,
-            identities=identities,
-            account_passports_enabled=enabled,
-            now=lambda: datetime.now(UTC),
-            access_token_expire_minutes=dify_config.ACCESS_TOKEN_EXPIRE_MINUTES,
-        ),
+        passports=passports,
         handoff=WebLoginHandoffService(
+            passports=passports,
             grants=RedisWebLoginGrantStore(redis=redis),
             onboarding=accounts,
             apps=repository,

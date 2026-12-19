@@ -20,12 +20,13 @@ from controllers.service_api.app import site as site_controller
 from controllers.service_api.app.app import AppInfoApi, AppMetaApi, AppParameterApi
 from controllers.service_api.app.error import AgentNotPublishedError, AppUnavailableError
 from controllers.service_api.app.site import AppSiteApi
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
 from models.enums import ApiTokenType
 from models.model import ApiToken, App, AppMode
+from services.app.parameter_settings import DeploymentParameterSettings
+from services.app.parameters import get_parameters_from_feature_dict
 from services.app_definition_query_service import (
     AppDefinitionNotPublishedError,
     AppDefinitionSummary,
@@ -124,6 +125,7 @@ def test_get_parameters_queries_authenticated_app(
 ) -> None:
     app_definitions = Mock()
     app_definitions.get_public_parameters.return_value = get_parameters_from_feature_dict(
+        system_parameters=DeploymentParameterSettings.system_parameters(),
         features_dict={"opening_statement": "Hello"},
         user_input_form=[],
     )

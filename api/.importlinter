@@ -913,13 +913,18 @@ name = App definition query application service is framework and persistence neu
 type = forbidden
 source_modules =
     services.app_definition_query_service
+    services.app.parameters
+    services.errors.agent_app
 forbidden_modules =
+    configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:app-site-service-boundary]
@@ -1023,6 +1028,7 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
@@ -1030,6 +1036,7 @@ forbidden_modules =
     services.enterprise
     services.feature_service
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:web-authentication-service-boundary]
@@ -1041,11 +1048,13 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:web-authentication-adapters-persistence-boundary]
@@ -1062,13 +1071,14 @@ forbidden_modules =
     sqlalchemy
 
 [importlinter:contract:web-app-runtime-query-service-boundary]
-name = Web app runtime query application service does not directly depend on configuration, feature implementation, transport, or ORM modules
+name = Web app runtime query application service does not depend on configuration, feature implementation, transport, or ORM modules
 type = forbidden
 source_modules =
     services.web_app_runtime_query_service
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
@@ -1076,8 +1086,8 @@ forbidden_modules =
     services.feature_service
     services.feature_service_gateway
     sqlalchemy
+    tasks
     werkzeug
-allow_indirect_imports = True
 
 [importlinter:contract:feature-query-service-boundary]
 name = Feature query application service is framework and persistence neutral
@@ -1251,6 +1261,13 @@ forbidden_modules =
 name = Web passport handlers use application services for identity and access policy
 type = forbidden
 source_modules =
+    controllers.common.account
+    controllers.common.account_email
+    controllers.web.account
+    controllers.web.account_email
+    controllers.web.app
+    controllers.web.feature
+    controllers.web.site
     controllers.web.passport
     controllers.web.wraps
     controllers.web.account_admission
@@ -1266,7 +1283,10 @@ forbidden_modules =
     services.enterprise
     services.web_passport_gateways
     services.webapp_access_adapters
+    adapters.webapp.form_site
+    libs.passport
     sqlalchemy
+    tasks
 allow_indirect_imports = True
 
 [importlinter:contract:web-passport-service-boundary]

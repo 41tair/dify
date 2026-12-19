@@ -116,6 +116,7 @@ def handoff(
     accounts = SQLAlchemyAccountRepository(sqlite_session_factory)
     clock = [datetime.now(UTC)]
     handoff_service = WebLoginHandoffService(
+        passports=identity_flow.services.web_passport,
         grants=RedisWebLoginGrantStore(redis=redis),
         onboarding=accounts,
         apps=WebPassportRepository(session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())),
@@ -536,6 +537,27 @@ def test_wrong_proof_or_app_does_not_consume_grant(handoff: LoginHandoff) -> Non
         with pytest.raises(ValueError, match="Invalid or expired"):
             service.redeem(app_code=app_code, code=code, code_verifier=verifier)
     assert service.redeem(app_code="app-a", code=code, code_verifier=VERIFIER)
+
+
+def test_failed_passport_issuance_never_sets_a_cookie_or_reopens_the_grant(
+    handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a valid proof, an issuance failure must leave the grant consumed and the browser unauthenticated."""
+    callback = handoff.services.web_login_handoff.authorize(
+        WebLoginTarget(app_code="app-a", redirect_url=RETURN_URL, code_challenge=CHALLENGE), handoff.login
+    )
+    code = parse_qs(urlsplit(callback).query)["login_code"][0]
+    monkeypatch.setattr(handoff.services.web_passport, "_account_passports_enabled", False)
+    client = handoff.app.test_client()
+    for status in (403, 400):
+        response = client.post(
+            "/api/passport",
+            base_url="https://apps.example.net",
+            headers={"X-App-Code": "app-a"},
+            json={"login_code": code, "code_verifier": VERIFIER},
+        )
+        assert response.status_code == status
+        assert not response.headers.getlist("Set-Cookie")
 
 
 def test_expired_code_is_rejected(handoff: LoginHandoff) -> None:

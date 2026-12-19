@@ -6,7 +6,10 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
+from core.plugin.plugin_service import PluginService
+from enums import DeploymentEdition
 from extensions.ext_storage import storage
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
@@ -20,6 +23,7 @@ from repositories.app.dsl_import_repository import DslImportRepository
 from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
@@ -38,21 +42,30 @@ from services.app.discovery_gateway import EnterpriseAppDiscoveryAccess
 from services.app.enterprise_app_service import EnterpriseAppService
 from services.app.export_service import AppExportService
 from services.app.import_service import AppImportService
+from services.app.parameter_settings import DeploymentParameterSettings
 from services.app.query_service import AppDiscoveryService
+from services.app.response_gateway import AppResponseGateway
 from services.app.service_api_admission import ServiceApiAdmission
 from services.app.service_api_contracts import ServiceApiAppRecord
+from services.app_definition_query_service import AppDefinitionQueryService
 from services.app_dsl_service import AppDslService
 from services.app_package_service import AppPackageService
 from services.app_service import AppService
 from services.app_tracing_config_service import AppTracingConfigService
+from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
+from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
+from services.feature_service_gateway import FeatureServiceGateway
+from services.file_service import FileService
 from services.oauth_server_service import OAuthServerService
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.resource_access_token_service import ResourceAccessTokenService
+from services.system_feature_service import SystemFeatureService
 from services.trigger.app_trigger_service import AppTriggerPublicationService, AppTriggerService
 from services.trigger.app_trigger_store import AppTriggerStore
+from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.workflow.dsl_import import DslImportService
 
 
@@ -185,4 +198,45 @@ def build_app_api_key_service(*, database_client: sessionmaker[Session]) -> AppA
     return AppApiKeyService(
         keys=AppApiKeyRepository(session_factory=database_client),
         cache=ApiTokenCache,
+    )
+
+
+def build_app_definitions(
+    *,
+    database_client: sessionmaker[Session],
+    definitions: AppDefinitionQueryRepository,
+) -> AppDefinitionQueryService:
+    """Bind deployment settings and published connection readers without opening a database session."""
+    return AppDefinitionQueryService(
+        settings=DeploymentParameterSettings(),
+        definitions=definitions,
+        plugin_verified=PluginService.is_plugin_verified,
+        plugin_readme=PluginService.fetch_plugin_readme,
+        plugin_asset=AppResponseGateway.read_plugin_asset,
+        connection_revisions=PluginConnectionRevisions(
+            providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
+            snapshots=EndUserConnectionRepository(session_factory=database_client),
+        ),
+        builtin_icon_url_prefix=(
+            dify_config.CONSOLE_API_URL + "/console/api/workspaces/current/tool-provider/builtin/"
+        ),
+    )
+
+
+def build_web_app_runtime(
+    *,
+    definitions: AppDefinitionQueryRepository,
+    files: FileService,
+    features: FeatureServiceGateway,
+    deployment_edition: DeploymentEdition,
+) -> WebAppRuntimeQueryService:
+    """Compose public site reads using the existing definition repository and deployment capability."""
+    return WebAppRuntimeQueryService(
+        runtime=definitions,
+        file_service=files,
+        workspace_features=features.get_workspace_features,
+        files_url=dify_config.FILES_URL,
+        require_copyright_entitlement=SystemFeatureService.requires_webapp_copyright_entitlement(
+            deployment_edition=deployment_edition
+        ),
     )

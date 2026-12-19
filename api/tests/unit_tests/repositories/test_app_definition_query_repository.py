@@ -8,8 +8,6 @@ from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import InvalidRequestError, MultipleResultsFound
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
-from core.app.app_config.common.parameters_mapping import get_parameters_from_feature_dict
-from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
 from core.tools.entities.tool_entities import ApiProviderSchemaType
 from machinery.context import AppRequestContext
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole, TenantStatus
@@ -31,6 +29,8 @@ from repositories.app_definition_query_repository import (
     AppDefinitionQueryRepository,
     _get_public_agent_parameter_config,
 )
+from services.app.parameter_settings import DeploymentParameterSettings
+from services.app.parameters import get_parameters_from_feature_dict
 from services.app.service_api_contracts import ServiceApiAppRecord
 from services.app_definition_query_service import (
     AppDefinitionSummary,
@@ -39,6 +39,7 @@ from services.app_definition_query_service import (
     AppSiteConfiguration,
     AppToolIconSource,
 )
+from services.errors.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"
@@ -631,7 +632,8 @@ def test_get_runtime_record_maps_app_tenant_site_and_compatible_mode(
 
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_runtime_record(_APP_ID) == WebAppRuntimeRecord(
+    assert repository.get_runtime_record(_APP_ID, tenant_id="another-tenant") is None
+    assert repository.get_runtime_record(_APP_ID, tenant_id=_TENANT_ID) == WebAppRuntimeRecord(
         app_id=_APP_ID,
         tenant_id=_TENANT_ID,
         mode=expected_mode,
@@ -664,7 +666,7 @@ def test_get_runtime_record_returns_none_for_missing_app(
 ) -> None:
     repository = AppDefinitionQueryRepository(session_factory=sqlite_session_factory)
 
-    assert repository.get_runtime_record(_APP_ID) is None
+    assert repository.get_runtime_record(_APP_ID, tenant_id=_TENANT_ID) is None
 
 
 def _tool(provider_type: str, provider_id: str, tool_name: str) -> dict[str, object]:
@@ -975,7 +977,11 @@ def test_published_agent_app_parameters_use_soul_file_upload(
         app_model,
         session=sqlite_session,
     )
-    parameters = get_parameters_from_feature_dict(features_dict=features_dict, user_input_form=user_input_form)
+    parameters = get_parameters_from_feature_dict(
+        system_parameters=DeploymentParameterSettings.system_parameters(),
+        features_dict=features_dict,
+        user_input_form=user_input_form,
+    )
 
     assert parameters["opening_statement"] == (None if foreign_model_config else "Hi from legacy presentation config")
     assert parameters["file_upload"] == {

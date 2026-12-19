@@ -14,7 +14,6 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.plugin.impl.trigger import PluginTriggerClient
-from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition
@@ -39,8 +38,10 @@ from extensions.application_services.app import (
     AppServices,
     ServiceApiServices,
     build_app_api_key_service,
+    build_app_definitions,
     build_app_services,
     build_service_api_services,
+    build_web_app_runtime,
 )
 from extensions.application_services.authorization_server import (
     AuthorizationServerServices,
@@ -131,7 +132,6 @@ from repositories.conversation.message_file_preview_repository import MessageFil
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
-from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.explore_banner_query_repository import ExploreBannerQueryRepository
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.file_transfer_repository import SQLAlchemyFileTransferRepository
@@ -219,8 +219,6 @@ from services.conversation_variable_query import ConversationVariableQuery
 from services.credentials.query import CredentialQuery
 from services.credentials.runtime import RuntimeCredentialService
 from services.data_source.auth.provider_gateway import DatasourceCredentialManagementAccess
-from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
-from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.execution import ConnectionExecutionService
 from services.end_user_connections.management import ConnectionService
 from services.end_user_connections.oauth import OAuthConnectionService
@@ -596,19 +594,7 @@ def build_application_services(
     app_tasks = AppTaskControlService(redis_client=redis)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
-    app_definitions = AppDefinitionQueryService(
-        definitions=app_definition_repository,
-        plugin_verified=PluginService.is_plugin_verified,
-        plugin_readme=PluginService.fetch_plugin_readme,
-        plugin_asset=PluginService.extract_asset,
-        connection_revisions=PluginConnectionRevisions(
-            providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
-            snapshots=EndUserConnectionRepository(session_factory=database_client),
-        ),
-        builtin_icon_url_prefix=(
-            dify_config.CONSOLE_API_URL + "/console/api/workspaces/current/tool-provider/builtin/"
-        ),
-    )
+    app_definitions = build_app_definitions(database_client=database_client, definitions=app_definition_repository)
     webapp_auth_enabled = SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition)
     webapp_access_repository = WebAppAccessQueryRepository(session_factory=database_client)
     webapp_access = build_webapp_access(
@@ -1107,11 +1093,10 @@ def build_application_services(
             private_app_access_enabled=webapp_auth_enabled,
         ),
         installed_apps=installed_apps,
-        web_app_runtime=WebAppRuntimeQueryService(
-            runtime=app_definition_repository,
-            file_service=file_service,
-            workspace_features=feature_gateway.get_workspace_features,
-            files_url=dify_config.FILES_URL,
+        web_app_runtime=build_web_app_runtime(
+            definitions=app_definition_repository,
+            files=file_service,
+            features=feature_gateway,
             deployment_edition=deployment_edition,
         ),
         explore_banner_queries=ExploreBannerQueryService(

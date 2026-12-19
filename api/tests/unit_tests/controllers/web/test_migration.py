@@ -210,6 +210,7 @@ def harness(
             tasks=AppTaskControlService(redis_client=redis_transport[0]),
         ),
         web_login_handoff=WebLoginHandoffService(
+            passports=passports,
             grants=RedisWebLoginGrantStore(redis=redis_client),
             onboarding=accounts,
             apps=repository,
@@ -538,6 +539,7 @@ def test_login_is_exchanged_before_delayed_claim_confirmation(
     services = harness.services
     clock = [datetime.now(UTC)]
     services.web_login_handoff = WebLoginHandoffService(
+        passports=services.web_passport,
         grants=RedisWebLoginGrantStore(redis=redis),
         onboarding=SQLAlchemyAccountRepository(harness.oauth.base.sessions),
         apps=WebPassportRepository(

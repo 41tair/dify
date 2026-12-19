@@ -38,7 +38,6 @@ from controllers.web.error import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from controllers.web.wraps import WebApiResource
-from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
@@ -57,6 +56,7 @@ from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
 from services.end_user_connections.preflight import ConnectionId, NodeId
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
+from services.errors.agent_app import AgentAppNotPublishedError
 from services.errors.llm import InvokeRateLimitError
 
 logger = logging.getLogger(__name__)
