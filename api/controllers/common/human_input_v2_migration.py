@@ -7,11 +7,11 @@ from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
 from domain.human_input.node import HumanInputNodeDataFull
-from domain.human_input_v2.migration import LegacyNodeDataPreflight
+from domain.human_input_v2.migration import V1NodeDataPreflight
 from domain.human_input_v2.migration_preflight import parse_legacy_node_data
 
 
-class LegacyHITLv1NodeData(RootModel[LegacyNodeDataPreflight]):
+class LegacyHITLv1NodeData(RootModel[V1NodeDataPreflight]):
     """Refine historical wire aliases into the formal V1 model at HTTP ingress.
 
     Only delivery/default preflight is migration-specific. All authoring fields
@@ -20,7 +20,7 @@ class LegacyHITLv1NodeData(RootModel[LegacyNodeDataPreflight]):
 
     @model_validator(mode="before")
     @classmethod
-    def parse_v1(cls, value: object) -> LegacyNodeDataPreflight:
+    def parse_v1(cls, value: object) -> V1NodeDataPreflight:
         """Validate a v1 payload, retaining migration issues for the per-node response."""
         return parse_legacy_node_data(value)
 

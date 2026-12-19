@@ -72,7 +72,7 @@ class MigrationBlockerCode(enum.StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class LegacyDeliveryParseIssue:
+class V1DeliveryParseIssue:
     """One transport/preflight issue that did not become canonical v1 data."""
 
     code: MigrationBlockerCode
@@ -83,13 +83,13 @@ class LegacyDeliveryParseIssue:
 
 
 @dataclass(frozen=True, slots=True)
-class LegacyNodeDataPreflight:
+class V1NodeDataPreflight:
     """Canonical v1 value plus typed issues from the transport boundary."""
 
     node_data: HumanInputNodeDataFull
     method_positions: tuple[int, ...]
     recipient_positions: tuple[tuple[int, ...], ...]
-    issues: tuple[LegacyDeliveryParseIssue, ...]
+    issues: tuple[V1DeliveryParseIssue, ...]
 
 
 def _disabled_method_has_material_configuration(method: DeliveryChannelConfig) -> bool:

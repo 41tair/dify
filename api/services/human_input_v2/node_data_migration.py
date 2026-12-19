@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from domain.human_input.delivery import EmailDeliveryMethod, MemberRecipient
 from domain.human_input.node import HumanInputNodeDataFull
 from domain.human_input_v2.migration import (
-    LegacyDeliveryParseIssue,
-    LegacyNodeDataPreflight,
     MemberContactSnapshot,
     MigrationBlockerCode,
     NodeMigrationConversion,
     ResolvedMemberContact,
+    V1DeliveryParseIssue,
+    V1NodeDataPreflight,
     convert_legacy_human_input_node_data,
 )
 from domain.human_input_v2.node import HumanInputNodeData
@@ -32,10 +32,10 @@ class MigrationNode:
     node_data: HumanInputNodeDataFull
     method_positions: tuple[int, ...] = ()
     recipient_positions: tuple[tuple[int, ...], ...] = ()
-    preflight_issues: tuple[LegacyDeliveryParseIssue, ...] = ()
+    preflight_issues: tuple[V1DeliveryParseIssue, ...] = ()
 
     @classmethod
-    def from_preflight(cls, node_id: str, preflight: LegacyNodeDataPreflight) -> MigrationNode:
+    def from_preflight(cls, node_id: str, preflight: V1NodeDataPreflight) -> MigrationNode:
         return cls(
             node_id=node_id,
             node_data=preflight.node_data,

@@ -259,7 +259,7 @@ def test_preflight_returns_ordered_typed_issues_without_constructing_invalid_met
         ("unsupported-delivery-method", 1, "44444444-4444-4444-8444-444444444444", "future-channel"),
         ("invalid-email-configuration", 2, _EMAIL_METHOD_ID, "recipients"),
     ]
-    assert all(type(issue).__name__ == "LegacyDeliveryParseIssue" for issue in preflight.issues)
+    assert all(type(issue).__name__ == "V1DeliveryParseIssue" for issue in preflight.issues)
 
 
 def test_preflight_types_malformed_recipients_without_discarding_valid_recipient_state() -> None:

@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from domain.human_input.node import HumanInputNodeDataFull
 from domain.human_input_v2.migration import (
-    LegacyDeliveryParseIssue,
     MemberContactSnapshot,
     MigrationBlockerCode,
     NodeMigrationConversion,
+    V1DeliveryParseIssue,
     convert_legacy_human_input_node_data,
 )
 from domain.human_input_v2.migration_preflight import parse_legacy_node_data
@@ -231,7 +231,7 @@ def test_service_merges_typed_preflight_issues_and_discards_converted_data() -> 
             ],
         }
     )
-    issue = LegacyDeliveryParseIssue(
+    issue = V1DeliveryParseIssue(
         code=MigrationBlockerCode.UNSUPPORTED_DELIVERY_METHOD,
         method_position=0,
         method_id="33333333-3333-4333-8333-333333333333",
@@ -275,7 +275,7 @@ def test_service_preserves_method_order_when_merging_preflight_and_conversion_bl
             ],
         }
     )
-    issue = LegacyDeliveryParseIssue(
+    issue = V1DeliveryParseIssue(
         code=MigrationBlockerCode.UNSUPPORTED_DELIVERY_METHOD,
         method_position=1,
         method_id="33333333-3333-4333-8333-333333333333",
@@ -472,7 +472,7 @@ def test_service_orders_duplicate_method_ids_by_canonical_index_not_id() -> None
             ],
         }
     )
-    issue = LegacyDeliveryParseIssue(
+    issue = V1DeliveryParseIssue(
         code=MigrationBlockerCode.UNSUPPORTED_DELIVERY_METHOD,
         method_position=1,
         method_id="unsupported-between-duplicates",
@@ -511,13 +511,13 @@ def test_service_aggregates_real_im_and_disabled_unknown_method_blockers() -> No
         }
     )
     issues = (
-        LegacyDeliveryParseIssue(
+        V1DeliveryParseIssue(
             code=MigrationBlockerCode.UNSUPPORTED_DELIVERY_METHOD,
             method_position=0,
             method_id="im-1",
             value="im",
         ),
-        LegacyDeliveryParseIssue(
+        V1DeliveryParseIssue(
             code=MigrationBlockerCode.CONFIGURED_DISABLED_METHOD,
             method_position=1,
             method_id="future-1",

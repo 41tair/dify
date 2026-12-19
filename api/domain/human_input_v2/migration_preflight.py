@@ -16,9 +16,9 @@ from pydantic_core import PydanticCustomError
 from domain.human_input.delivery import EmailDeliveryMethod, WebAppDeliveryMethod, adapt_human_input_node_data_for_graph
 from domain.human_input.node import HumanInputNodeDataFull
 from domain.human_input_v2.migration import (
-    LegacyDeliveryParseIssue,
-    LegacyNodeDataPreflight,
     MigrationBlockerCode,
+    V1DeliveryParseIssue,
+    V1NodeDataPreflight,
 )
 from graphon.entities.base_node_data import DefaultValue
 from graphon.entities.exc import DefaultValueTypeError
@@ -83,7 +83,7 @@ def _transport_method_value(method: _TransportDeliveryMethod) -> dict[str, JsonV
 
 def _parse_default_values(
     raw_default_values: JsonValue,
-) -> tuple[list[DefaultValue] | None, tuple[LegacyDeliveryParseIssue, ...]]:
+) -> tuple[list[DefaultValue] | None, tuple[V1DeliveryParseIssue, ...]]:
     if raw_default_values is None:
         return None, ()
     if isinstance(raw_default_values, list):
@@ -94,7 +94,7 @@ def _parse_default_values(
     return (
         None,
         (
-            LegacyDeliveryParseIssue(
+            V1DeliveryParseIssue(
                 code=MigrationBlockerCode.INVALID_DEFAULT_VALUE,
                 value="default_value",
             ),
@@ -121,7 +121,7 @@ def _email_configuration_error_field(method: _TransportDeliveryMethod) -> str:
 
 type _ParsedMethod = tuple[
     EmailDeliveryMethod | WebAppDeliveryMethod | None,
-    tuple[LegacyDeliveryParseIssue, ...],
+    tuple[V1DeliveryParseIssue, ...],
     tuple[int, ...],
 ]
 
@@ -156,14 +156,14 @@ def _parse_method(raw_method: JsonValue, method_position: int) -> _ParsedMethod:
     try:
         method = _TransportDeliveryMethod.model_validate(raw_method)
     except ValidationError:
-        issue = LegacyDeliveryParseIssue(
+        issue = V1DeliveryParseIssue(
             code=MigrationBlockerCode.UNSUPPORTED_DELIVERY_METHOD, method_position=method_position
         )
         return None, (issue,), ()
 
     def rejected(code: MigrationBlockerCode, value: str) -> _ParsedMethod:
         """Preserve the submitted ID and position when a method cannot be converted."""
-        issue = LegacyDeliveryParseIssue(code=code, method_position=method_position, method_id=method.id, value=value)
+        issue = V1DeliveryParseIssue(code=code, method_position=method_position, method_id=method.id, value=value)
         return None, (issue,), ()
 
     if not _valid_method_id(method) or method.type not in {"email", "webapp"}:
@@ -191,7 +191,7 @@ def _parse_method(raw_method: JsonValue, method_position: int) -> _ParsedMethod:
 
     valid_items: list[JsonValue] = []
     valid_item_positions: list[int] = []
-    issues: list[LegacyDeliveryParseIssue] = []
+    issues: list[V1DeliveryParseIssue] = []
     for position, recipient in enumerate(raw_items):
         code = _recipient_error(recipient)
         if code is None:
@@ -199,7 +199,7 @@ def _parse_method(raw_method: JsonValue, method_position: int) -> _ParsedMethod:
             valid_item_positions.append(position)
         else:
             issues.append(
-                LegacyDeliveryParseIssue(
+                V1DeliveryParseIssue(
                     code=code,
                     method_position=method_position,
                     method_id=method.id,
@@ -226,7 +226,7 @@ def _parse_method(raw_method: JsonValue, method_position: int) -> _ParsedMethod:
         )
     except ValidationError:
         issues.append(
-            LegacyDeliveryParseIssue(
+            V1DeliveryParseIssue(
                 code=MigrationBlockerCode.INVALID_EMAIL_CONFIGURATION,
                 method_position=method_position,
                 method_id=method.id,
@@ -236,7 +236,7 @@ def _parse_method(raw_method: JsonValue, method_position: int) -> _ParsedMethod:
         return None, tuple(issues), ()
 
 
-def parse_legacy_node_data(raw_node_data: object) -> LegacyNodeDataPreflight:
+def parse_legacy_node_data(raw_node_data: object) -> V1NodeDataPreflight:
     """Normalize historical aliases and return typed issues, raising for invalid v1 authoring fields."""
     node_value = TypeAdapter(dict[str, JsonValue]).validate_python(raw_node_data)
     if node_value.get("version", "1") != "1":
@@ -272,7 +272,7 @@ def parse_legacy_node_data(raw_node_data: object) -> LegacyNodeDataPreflight:
             "delivery_methods": delivery_methods,
         }
     )
-    return LegacyNodeDataPreflight(
+    return V1NodeDataPreflight(
         node_data=canonical_node_data,
         method_positions=tuple(method_positions),
         recipient_positions=tuple(recipient_positions),
