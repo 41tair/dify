@@ -35,10 +35,10 @@ from services.app.service_api_contracts import ServiceApiAppRecord
 from services.app_definition_query_service import (
     AppDefinitionSummary,
     AppParameterConfig,
-    AppRuntimeIdentity,
     AppSiteConfiguration,
     AppToolIconSource,
 )
+from services.entities.app_runtime_identity import AppRuntimeIdentity
 from services.web_app_runtime_query_service import WebAppRuntimeRecord
 
 _APP_ID = "11111111-1111-1111-1111-111111111111"

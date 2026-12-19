@@ -17,7 +17,9 @@ from repositories.workspace.resource_cleanup_repository import WorkspaceResource
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
 from services.api_token_service import ApiTokenCache
+from services.app.console_gateway import delete_workspace_app, dispatch_app_cleanup
 from services.file_service import FileService
+from services.knowledge.datasets.task_gateway import dispatch_dataset_cleanup
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin.plugin_parameter_service import PluginParameterService, PluginParameterSubscriptions
 from services.plugin.plugin_permission_service import PluginPermissionService
@@ -46,6 +48,7 @@ from services.workspace.member_service import (
 from services.workspace.provisioning_service import WorkspaceProvisioningService
 from services.workspace.resource_cleanup_service import WorkspaceResourceCleanupService
 from services.workspace.service import WorkspaceQueryService, WorkspaceService
+from tasks.collect_agent_resources_task import enqueue_agent_resource_collection
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +135,11 @@ def build_workspace_services(
         ),
         identity=WorkspaceIdentityGateway(workspaces=workspaces),
         resource_cleanup=WorkspaceResourceCleanupService(
-            session_factory=database_client,
-            apps=ConsoleAppRepository(session_factory=database_client),
+            list_app_ids=ConsoleAppRepository(session_factory=database_client).list_workspace_app_ids,
+            delete_app=partial(delete_workspace_app, session_factory=database_client),
+            dispatch_app_cleanup=dispatch_app_cleanup,
+            collect_agent_resources=enqueue_agent_resource_collection,
+            dispatch_dataset_cleanup=dispatch_dataset_cleanup,
             datasets=SQLAlchemyDatasetRepository(
                 session_factory=database_client,
                 revoke_keys_after_commit=partial(ApiTokenCache.delete_after_commit, scope="dataset"),

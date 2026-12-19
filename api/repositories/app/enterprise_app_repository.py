@@ -1,62 +1,52 @@
-"""Own the read Session for the enterprise cross-workspace app reads.
+"""Read Studio-visible App state in one short session.
 
-Workflow runs are read through ``APIWorkflowRunRepository`` by the service,
-because deployments may keep them outside the database. The reads here that
-belong to other domains (workflows, Agents, sites, API tokens, MCP servers,
-triggers, messages) query those tables directly until each domain owns a
-repository that can serve them.
+Reuse Agent, key and MCP query predicates inside that session. Workflow runs
+and message statistics are read separately after this projection returns.
 """
 
 from collections.abc import Sequence
-from datetime import datetime
-from typing import override
 
 import sqlalchemy as sa
-from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import (
-    agent_has_workflow_callable_active_snapshot,
-    workflow_callable_active_snapshot_filter,
-)
 from libs.helper import escape_like_pattern
 from libs.pagination import PaginatedResult, clamp_pagination
 from libs.url_utils import normalize_api_base_url
 from models import Account, Tenant
 from models.agent import (
-    AGENT_APP_VERSION_OPERATIONS,
-    APP_BACKED_AGENT_SOURCES,
     Agent,
     AgentConfigRevision,
-    AgentConfigRevisionOperation,
     AgentConfigSnapshot,
-    AgentScope,
-    AgentSource,
-    AgentStatus,
 )
-from models.enums import ApiTokenType, AppStatus, AppTriggerType, InvokeFrom, MessageStatus
-from models.model import ApiToken, App, AppMCPServer, AppMode, Message, Site
+from models.enums import AppStatus, AppTriggerType
+from models.model import ApiToken, App, AppMCPServer, AppMode, Site
 from models.trigger import AppTrigger, WorkflowWebhookTrigger
 from models.workflow import Workflow
-from services.app.enterprise_app_service import (
+from repositories.agent.agent_app_queries import active_app_backed_agent_filter
+from repositories.agent.agent_version_queries import visible_version_ids
+from repositories.agent.publish_visibility import (
+    agent_has_workflow_callable_active_snapshot,
+    workflow_callable_active_snapshot_filter,
+)
+from repositories.app.api_key_repository import app_key_query
+from repositories.app.mcp_server_repository import app_mcp_server_query
+from services.entities.app_entities import RECENT_APP_MODES
+from services.entities.enterprise_app import (
     WORKFLOW_APP_MODES,
     EnterpriseAppApi,
     EnterpriseAppCreator,
     EnterpriseAppListEntry,
     EnterpriseAppListParams,
     EnterpriseAppMCPServer,
-    EnterpriseAppMessageStats,
     EnterpriseAppPublishedVersion,
     EnterpriseAppRecord,
     EnterpriseAppSite,
-    EnterpriseAppStore,
     EnterpriseAppSummary,
     EnterpriseAppTrigger,
 )
-from services.entities.app_entities import RECENT_APP_MODES
 
 # App modes a Studio user can open from the app list.
 ENTERPRISE_APP_LIST_MODES: tuple[AppMode, ...] = (*RECENT_APP_MODES, AppMode.AGENT)
-_NON_DEBUGGER_MESSAGE = Message.invoke_from != InvokeFrom.DEBUGGER
 
 # Outer joins: the workspace and creator columns are None at runtime when the row is missing.
 _SummaryRow = tuple[App, str, str, str, str]
@@ -69,19 +59,6 @@ def _creator(account_id: str | None, name: str | None, email: str | None) -> Ent
     return EnterpriseAppCreator(id=account_id, name=name, email=email)
 
 
-def _roster_agent_condition(
-    tenant_id: sa.ColumnElement[str] | InstrumentedAttribute[str] | str,
-    app_id: sa.ColumnElement[str] | InstrumentedAttribute[str] | str,
-) -> sa.ColumnElement[bool]:
-    """Match the active roster Agent an Agent App is bound to."""
-    return sa.and_(
-        Agent.tenant_id == tenant_id,
-        Agent.app_id == app_id,
-        Agent.scope == AgentScope.ROSTER,
-        Agent.status == AgentStatus.ACTIVE,
-    )
-
-
 def _studio_visible_condition() -> sa.ColumnElement[bool]:
     """Match Studio's app list across all workspaces.
 
@@ -89,15 +66,7 @@ def _studio_visible_condition() -> sa.ColumnElement[bool]:
     excludes the hidden runtime backing Apps of workflow-only Agents.
     """
     roster_agent = (
-        sa.exists()
-        .where(
-            Agent.tenant_id == App.tenant_id,
-            Agent.app_id == App.id,
-            Agent.scope == AgentScope.ROSTER,
-            Agent.source.in_(APP_BACKED_AGENT_SOURCES),
-            Agent.status == AgentStatus.ACTIVE,
-        )
-        .correlate(App)
+        sa.exists().where(active_app_backed_agent_filter(App.tenant_id), Agent.app_id == App.id).correlate(App)
     )
     return sa.and_(
         App.is_universal.is_(False),
@@ -114,7 +83,6 @@ def _summary_query() -> sa.Select[_SummaryRow]:
         sa.select(App, Tenant.name, Account.id, Account.name, Account.email)
         .outerjoin(Tenant, Tenant.id == App.tenant_id)
         .outerjoin(Account, Account.id == App.created_by)
-        .where(_studio_visible_condition())
     )
 
 
@@ -124,7 +92,7 @@ def _summary(row: sa.Row[_SummaryRow]) -> EnterpriseAppSummary:
         id=app.id,
         name=app.name,
         description=app.description,
-        mode=app.mode,
+        mode=app.mode.value,
         icon_type=app.icon_type,
         icon=app.icon,
         icon_background=app.icon_background,
@@ -136,19 +104,19 @@ def _summary(row: sa.Row[_SummaryRow]) -> EnterpriseAppSummary:
     )
 
 
-class EnterpriseAppRepository(EnterpriseAppStore):
+class EnterpriseAppRepository:
     def __init__(self, *, session_factory: sessionmaker[Session], app_web_url: str, service_api_url: str) -> None:
         self._session_factory = session_factory
         self._app_base_url = app_web_url.rstrip("/") or None
         self._api_base_url = normalize_api_base_url(service_api_url) if service_api_url else None
 
-    @override
     def list_apps(self, params: EnterpriseAppListParams) -> PaginatedResult[EnterpriseAppListEntry]:
+        """Return detached Studio-visible records and publication flags for a validated enterprise query."""
         filters = [_studio_visible_condition()]
         if params.workspace_ids:
             filters.append(App.tenant_id.in_(params.workspace_ids))
         if params.modes:
-            filters.append(App.mode.in_(params.modes))
+            filters.append(App.mode.in_([AppMode(mode) for mode in params.modes]))
         if params.name:
             filters.append(App.name.ilike(f"%{escape_like_pattern(params.name)}%", escape="\\"))
 
@@ -170,10 +138,10 @@ class EnterpriseAppRepository(EnterpriseAppStore):
             items = [EnterpriseAppListEntry(app=_summary(row), published=row[0].id in published) for row in rows]
         return PaginatedResult(items=items, total=total, page=page, per_page=limit)
 
-    @override
     def get_app(self, app_id: str) -> EnterpriseAppRecord | None:
+        """Project the visible App and its owned access points, or return None for hidden or missing Apps."""
         with self._session_factory() as session:
-            row = session.execute(_summary_query().where(App.id == app_id)).one_or_none()
+            row = session.execute(_summary_query().where(App.id == app_id, _studio_visible_condition())).one_or_none()
             if row is None:
                 return None
             app = row[0]
@@ -201,45 +169,17 @@ class EnterpriseAppRepository(EnterpriseAppStore):
                 triggers=self._triggers(session, app),
             )
 
-    @override
-    def get_message_stats_by_app_ids(
-        self, app_ids: Sequence[str], *, created_since: datetime
-    ) -> dict[str, EnterpriseAppMessageStats]:
-        # TODO: move to the message domain repository once it exists.
-        if not app_ids:
-            return {}
-        counts_stmt = (
-            sa.select(Message.app_id, Message.status, sa.func.count(Message.id))
-            .where(Message.app_id.in_(app_ids), _NON_DEBUGGER_MESSAGE, Message.created_at >= created_since)
-            .group_by(Message.app_id, Message.status)
-        )
-        # One LIMIT 1 lookup per app, so each stops at that app's newest message instead of scanning its history.
-        latest_messages = [
-            sa.select(Message.app_id, Message.created_at)
-            .where(Message.app_id == app_id, _NON_DEBUGGER_MESSAGE)
-            .order_by(Message.created_at.desc())
-            .limit(1)
-            .subquery()
-            for app_id in app_ids
-        ]
-        last_stmt = sa.union_all(*(sa.select(latest_message) for latest_message in latest_messages))
-        status_counts: dict[str, dict[MessageStatus, int]] = {}
-        with self._session_factory() as session:
-            for app_id, status, count in session.execute(counts_stmt):
-                status_counts.setdefault(app_id, {})[MessageStatus(status)] = int(count)
-            last_created_at: dict[str, datetime] = dict(session.execute(last_stmt).tuples().all())
-        return {
-            app_id: EnterpriseAppMessageStats(status_counts=status_counts.get(app_id, {}), last_created_at=created_at)
-            for app_id, created_at in last_created_at.items()
-        }
-
     @staticmethod
     def _published_trigger_entry(session: Session, app: App) -> bool:
         """Whether the published workflow starts from a trigger, matching AppGenerateService's run check."""
         # TODO: move to the workflow domain repository once it exists.
         if app.mode != AppMode.WORKFLOW or not app.workflow_id:
             return False
-        workflow = session.scalar(sa.select(Workflow).where(Workflow.id == app.workflow_id, Workflow.app_id == app.id))
+        workflow = session.scalar(
+            sa.select(Workflow).where(
+                Workflow.id == app.workflow_id, Workflow.app_id == app.id, Workflow.tenant_id == app.tenant_id
+            )
+        )
         return workflow is not None and workflow.has_trigger_node()
 
     @staticmethod
@@ -249,20 +189,13 @@ class EnterpriseAppRepository(EnterpriseAppStore):
 
     @staticmethod
     def _api_key_count(session: Session, app: App) -> int:
-        # TODO: move to AppApiKeyRepository once it can count keys without loading the tokens.
-        return (
-            session.scalar(
-                sa.select(sa.func.count())
-                .select_from(ApiToken)
-                .where(ApiToken.app_id == app.id, ApiToken.type == ApiTokenType.APP)
-            )
-            or 0
-        )
+        """Count only keys owned by this verified App, including unscoped historical keys."""
+        statement = app_key_query(app.tenant_id, app.id).with_only_columns(sa.func.count(ApiToken.id))
+        return session.scalar(statement) or 0
 
     @staticmethod
     def _published_app_ids(session: Session, apps: Sequence[App]) -> set[str]:
         """Batch form of the published_version check: ids whose detail reports a published version."""
-        # TODO: move to the workflow and Agent domain repositories once they exist.
         workflow_app_ids = [app.id for app in apps if app.mode in WORKFLOW_APP_MODES]
         agent_app_ids = [app.id for app in apps if app.mode == AppMode.AGENT]
         published: set[str] = set()
@@ -270,7 +203,14 @@ class EnterpriseAppRepository(EnterpriseAppStore):
             published.update(
                 session.scalars(
                     sa.select(App.id)
-                    .join(Workflow, sa.and_(Workflow.id == App.workflow_id, Workflow.app_id == App.id))
+                    .join(
+                        Workflow,
+                        sa.and_(
+                            Workflow.id == App.workflow_id,
+                            Workflow.app_id == App.id,
+                            Workflow.tenant_id == App.tenant_id,
+                        ),
+                    )
                     .where(App.id.in_(workflow_app_ids))
                 )
             )
@@ -278,12 +218,13 @@ class EnterpriseAppRepository(EnterpriseAppStore):
             published.update(
                 session.scalars(
                     sa.select(App.id)
-                    .join(Agent, _roster_agent_condition(App.tenant_id, App.id))
+                    .join(Agent, sa.and_(active_app_backed_agent_filter(App.tenant_id), Agent.app_id == App.id))
                     .join(
                         AgentConfigSnapshot,
                         sa.and_(
                             AgentConfigSnapshot.id == Agent.active_config_snapshot_id,
                             AgentConfigSnapshot.agent_id == Agent.id,
+                            AgentConfigSnapshot.tenant_id == Agent.tenant_id,
                         ),
                     )
                     .where(App.id.in_(agent_app_ids), workflow_callable_active_snapshot_filter())
@@ -330,7 +271,7 @@ class EnterpriseAppRepository(EnterpriseAppStore):
                 Account.email,
             )
             .outerjoin(Account, Account.id == Workflow.created_by)
-            .where(Workflow.id == app.workflow_id, Workflow.app_id == app.id)
+            .where(Workflow.id == app.workflow_id, Workflow.app_id == app.id, Workflow.tenant_id == app.tenant_id)
         ).one_or_none()
         if row is None:
             return None, count
@@ -350,28 +291,19 @@ class EnterpriseAppRepository(EnterpriseAppStore):
 
     @staticmethod
     def _published_agent_snapshot(session: Session, app: App) -> tuple[EnterpriseAppPublishedVersion | None, int]:
-        # TODO: move to the Agent domain repository once it exists.
-        agent = session.scalar(sa.select(Agent).where(_roster_agent_condition(app.tenant_id, app.id)).limit(1))
+        agent = session.scalar(
+            sa.select(Agent).where(active_app_backed_agent_filter(app.tenant_id), Agent.app_id == app.id).limit(1)
+        )
         if agent is None:
             return None, 0
         agent_id, snapshot_id = agent.id, agent.active_config_snapshot_id
-        operations = (
-            AGENT_APP_VERSION_OPERATIONS | {AgentConfigRevisionOperation.IMPORT_PACKAGE}
-            if agent.source == AgentSource.IMPORTED
-            else AGENT_APP_VERSION_OPERATIONS
-        )
+        visible = visible_version_ids(tenant_id=app.tenant_id, agent_id=agent_id, agent=agent)
         history = session.scalars(
             sa.select(AgentConfigSnapshot.id)
             .where(
                 AgentConfigSnapshot.tenant_id == app.tenant_id,
                 AgentConfigSnapshot.agent_id == agent_id,
-                AgentConfigSnapshot.id.in_(
-                    sa.select(AgentConfigRevision.current_snapshot_id).where(
-                        AgentConfigRevision.tenant_id == app.tenant_id,
-                        AgentConfigRevision.agent_id == agent_id,
-                        AgentConfigRevision.operation.in_(operations),
-                    )
-                ),
+                AgentConfigSnapshot.id.in_(sa.select(visible.c.current_snapshot_id)),
             )
             .order_by(AgentConfigSnapshot.version.asc())
         ).all()
@@ -423,11 +355,9 @@ class EnterpriseAppRepository(EnterpriseAppStore):
 
     @staticmethod
     def _mcp_server(session: Session, app: App) -> EnterpriseAppMCPServer | None:
-        # TODO: read through AppMCPServerRepository.find_server, which already returns status and server_code.
+        """Return the App's public MCP access point or None if its workspace has no matching server."""
         server = session.execute(
-            sa.select(AppMCPServer.status, AppMCPServer.server_code).where(
-                AppMCPServer.tenant_id == app.tenant_id, AppMCPServer.app_id == app.id
-            )
+            app_mcp_server_query(app.tenant_id, app.id).with_only_columns(AppMCPServer.status, AppMCPServer.server_code)
         ).one_or_none()
         return EnterpriseAppMCPServer(*server) if server else None
 

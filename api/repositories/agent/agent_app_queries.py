@@ -1,10 +1,9 @@
 """Session-scoped queries shared by Agent App persistence and legacy callers."""
 
 from sqlalchemy import Select, and_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
     Agent,
@@ -20,9 +19,10 @@ from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 
 
-def active_app_backed_agent_filter(tenant_id: str) -> ColumnElement[bool]:
+def active_app_backed_agent_filter(tenant_id: str | InstrumentedAttribute[str]) -> ColumnElement[bool]:
     """Restrict a query to active roster Agents from app-backed sources in this workspace."""
     return and_(
         Agent.tenant_id == tenant_id,

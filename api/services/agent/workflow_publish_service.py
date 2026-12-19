@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
 from models.account import TenantAccountJoin
 from models.agent import (
@@ -27,6 +26,7 @@ from models.agent_config_entities import (
     WorkflowPreviousNodeOutputRef,
 )
 from models.workflow import Workflow
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from repositories.external_agents.workflow_bindings import project_external_bindings, sync_external_bindings
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.agent.composer_validator import ComposerConfigValidator

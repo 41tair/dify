@@ -3,7 +3,7 @@
 import json
 from typing import override
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,6 +22,11 @@ from services.app.mcp_server_service import (
 )
 
 _SERVER_CODE_LENGTH = 16
+
+
+def app_mcp_server_query(workspace_id: str, app_id: str) -> Select[tuple[AppMCPServer]]:
+    """Scope server projections and mutations to one workspace's App."""
+    return select(AppMCPServer).where(AppMCPServer.tenant_id == workspace_id, AppMCPServer.app_id == app_id)
 
 
 class AppMCPServerRepository(AppMCPServerStore):
@@ -46,11 +51,7 @@ class AppMCPServerRepository(AppMCPServerStore):
     @override
     def find_server(self, *, workspace_id: str, app_id: str) -> AppMCPServerRecord | None:
         with self._session_factory() as session:
-            server = session.scalar(
-                select(AppMCPServer)
-                .where(AppMCPServer.tenant_id == workspace_id, AppMCPServer.app_id == app_id)
-                .limit(1)
-            )
+            server = session.scalar(app_mcp_server_query(workspace_id, app_id).limit(1))
             return self._to_record(server) if server is not None else None
 
     @override
@@ -102,10 +103,7 @@ class AppMCPServerRepository(AppMCPServerStore):
     @staticmethod
     def _require_server(session: Session, *, workspace_id: str, app_id: str, server_id: str | None) -> AppMCPServer:
         """Require the scoped ID, or the app's unique server when server_id is None for code rotation."""
-        statement = select(AppMCPServer).where(
-            AppMCPServer.tenant_id == workspace_id,
-            AppMCPServer.app_id == app_id,
-        )
+        statement = app_mcp_server_query(workspace_id, app_id)
         if server_id is not None:
             statement = statement.where(AppMCPServer.id == server_id)
         server = session.scalar(statement.limit(1))

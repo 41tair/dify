@@ -5,7 +5,6 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import WorkspaceOwnerScope
 from models.agent import (
     APP_BACKED_AGENT_SOURCES,
@@ -19,6 +18,7 @@ from models.agent import (
 from models.enums import AppStatus
 from models.model import App, AppMode
 from repositories.agent.agent_workspace_repository import AgentWorkspaceRepository, validate_binding_generation
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from services.agent.evaluation_target_store import AgentEvaluationTargetSnapshot
 from services.agent.workspace_binding_store import CreatedWorkspaceBinding, WorkspaceBindingTarget
 

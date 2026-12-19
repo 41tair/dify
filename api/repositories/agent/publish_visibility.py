@@ -1,4 +1,4 @@
-"""Publication visibility rules for calling roster Agents from Workflows.
+"""Shared SQL predicates for Agent publication, used by Studio, runtime and enterprise reads.
 
 ``Agent.active_config_is_published`` describes whether the editable shared
 draft still matches the active snapshot. It is false both before the first

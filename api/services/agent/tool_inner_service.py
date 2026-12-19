@@ -18,11 +18,11 @@ from dify_agent.agent_stub.protocol import AgentStubFileMapping, format_media_ob
 from core.tools.entities.tool_entities import ToolInvokeMessage
 from core.workflow.file_reference import build_file_reference, is_canonical_file_reference
 from graphon.file import File, FileTransferMethod
+from services.agent.inner_app import require_agent_app
 from services.entities.agent_tool_inner import AgentToolInvokeRequest, AgentToolInvokeResponse
-from services.errors.agent_inner import AgentInnerAppNotFoundError, AgentInnerAppTenantMismatchError
+from services.entities.app_runtime_identity import AppRuntimeIdentity
 
 if TYPE_CHECKING:
-    from services.app_definition_query_service import AppRuntimeIdentity
     from services.entities.file_access import ToolFileMetadata
 
 
@@ -65,11 +65,7 @@ class AgentToolInnerService:
         return commits the execution transaction; observation failure rolls it
         back. File metadata reads see independently committed transformed files.
         """
-        app = self._get_app_identity(request.caller.app_id)
-        if app is None:
-            raise AgentInnerAppNotFoundError("App not found.")
-        if app.tenant_id != request.caller.tenant_id:
-            raise AgentInnerAppTenantMismatchError("App does not belong to the caller tenant.")
+        require_agent_app(self._get_app_identity(request.caller.app_id), tenant_id=request.caller.tenant_id)
 
         with self._execute_tool(request) as transformed_messages:
             return AgentToolInvokeResponse(

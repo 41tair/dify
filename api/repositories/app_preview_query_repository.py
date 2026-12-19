@@ -8,7 +8,6 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.utils.uuid_utils import is_valid_uuid
 from models.account import Account, Tenant
@@ -17,6 +16,7 @@ from models.model import App, AppMode, AppModelConfig, Site, load_annotation_rep
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
 from repositories.agent.agent_app_composer_queries import read_composer_state
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.app_definition_query_repository import map_site_configuration
 from services.account_errors import AccountNotFoundError
 from services.agent.app_composer_store import AgentComposerSnapshotMissingError, AgentComposerState

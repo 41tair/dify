@@ -61,13 +61,6 @@ class AppDefinitionSummary(NamedTuple):
     author_name: str | None
 
 
-class AppRuntimeIdentity(NamedTuple):
-    """Detached App ownership and mode for trusted runtime callers."""
-
-    tenant_id: str
-    mode: str
-
-
 class AppSiteConfiguration(NamedTuple):
     title: str
     chat_color_theme: str | None

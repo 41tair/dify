@@ -30,6 +30,12 @@ from services.errors.workspace import WorkSpaceNotAllowedCreateError
 from tests.helpers.unit.account_domain import AccountDomain
 
 
+def test_reset_by_id_checks_existence_before_password_policy(account_domain: AccountDomain) -> None:
+    """A missing account cannot trigger validation or login-failure cleanup."""
+    with pytest.raises(AccountNotFoundError):
+        account_domain.accounts.reset_password_by_id("missing", "short")
+
+
 def test_creation_hashes_password_and_keeps_registration_ip(
     account_domain: AccountDomain, sqlite_session: Session
 ) -> None:

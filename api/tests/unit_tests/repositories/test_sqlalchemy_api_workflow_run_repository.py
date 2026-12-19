@@ -21,7 +21,6 @@ from models.enums import ConversationFromSource, MessageStatus, WorkflowRunTrigg
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.api_workflow_run_repository import AppWorkflowRunStats
 from repositories.sqlalchemy_api_workflow_run_repository import (
     DifyAPISQLAlchemyWorkflowRunRepository,
     WorkflowRunMessageRef,
@@ -31,6 +30,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     _build_human_input_required_reason,
     _PrivateWorkflowPauseEntity,
 )
+from services.entities.app_invocation_stats import AppWorkflowRunStats
 
 
 class _PauseStateStorage:

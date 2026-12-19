@@ -575,6 +575,21 @@ def notify_app_deleted(context: RequestContext, deleted: AppDeletion) -> None:
     AppService.notify_deleted_app(deleted, account_id=context.account_id)
 
 
+def delete_workspace_app(workspace_id: str, app_id: str, *, session_factory: sessionmaker[Session]) -> None:
+    """Delete only a matching App with the system actor, preserving the App lifecycle's commit and effects."""
+    with session_factory() as session:
+        app = AppService.get_app_in_workspace(tenant_id=workspace_id, app_id=app_id, session=session)
+        if app is not None:
+            AppService().delete_app(app, session=session, account_id=None)
+
+
+def dispatch_app_cleanup(workspace_id: str, app_id: str) -> None:
+    """Schedule related-data cleanup after Agent retirement, even if the backing App is gone."""
+    from tasks.remove_app_and_related_data_task import remove_app_and_related_data_task
+
+    remove_app_and_related_data_task.delay(tenant_id=workspace_id, app_id=app_id)
+
+
 class AppLifecycleGateway(AppLifecycle):
     """Integrate App persistence with existing Agent transaction participants.
 

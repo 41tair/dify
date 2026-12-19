@@ -21,23 +21,7 @@ from fields.file_grant_fields import ResolvedFileResponse
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from services.entities.file_grant_entities import FileGrantMintRequest, FileGrantScope, FileKind, FileRef
-from services.file_grant_service import (
-    AppNotFoundError,
-    EndUserNotFoundError,
-    TooManyFileRefsError,
-)
-from services.file_grant_service import (
-    GrantedFileNotFoundError as ServiceGrantedFileNotFoundError,
-)
-from services.file_grant_service import (
-    GrantTtlTooLongError as ServiceGrantTtlTooLongError,
-)
-from services.file_grant_service import (
-    InvalidGrantRequestError as ServiceInvalidGrantRequestError,
-)
-from services.file_grant_service import (
-    InvalidSubjectError as ServiceInvalidSubjectError,
-)
+from services.errors import file_grant as grant_errors
 
 
 class InvalidGrantRequestError(BaseHTTPException):
@@ -154,15 +138,15 @@ class EnterpriseFileGrantApi(Resource):
                     run_deadline=payload.run_deadline,
                 )
             )
-        except AppNotFoundError as exc:
+        except grant_errors.AppNotFoundError as exc:
             raise GrantAppNotFoundError() from exc
-        except ServiceGrantTtlTooLongError as exc:
+        except grant_errors.GrantTtlTooLongError as exc:
             raise GrantTtlTooLongError() from exc
-        except ServiceInvalidSubjectError as exc:
+        except grant_errors.InvalidSubjectError as exc:
             raise InvalidSubjectError() from exc
-        except (ServiceInvalidGrantRequestError, TooManyFileRefsError) as exc:
+        except (grant_errors.InvalidGrantRequestError, grant_errors.TooManyFileRefsError) as exc:
             raise InvalidGrantRequestError(str(exc)) from exc
-        except (EndUserNotFoundError, ServiceGrantedFileNotFoundError) as exc:
+        except (grant_errors.EndUserNotFoundError, grant_errors.GrantedFileNotFoundError) as exc:
             raise GrantedFileNotFoundError() from exc
 
         return FileGrantMintResponse(

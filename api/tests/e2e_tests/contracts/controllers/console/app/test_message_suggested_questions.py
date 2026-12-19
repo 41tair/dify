@@ -194,7 +194,9 @@ def harness(
         storage_backend=storage,
         store=SQLAlchemyAgentRosterRepository(session_factory=sqlite_session_factory),
     )
+    messages = MessageRepository(session_factory=sqlite_session_factory)
     app_services = build_app_services(
+        messages=messages,
         webapp_access=build_webapp_access(
             webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),
             webapp_auth_enabled=False,
@@ -219,9 +221,7 @@ def harness(
     flask_app = Flask(__name__)
     flask_app.config.update(TESTING=True, RESTX_ERROR_404_HELP=False, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
     db.init_app(flask_app)
-    queries = SuggestedQuestionsQuery(
-        session_factory=sqlite_session_factory, repository=MessageRepository(session_factory=sqlite_session_factory)
-    )
+    queries = SuggestedQuestionsQuery(session_factory=sqlite_session_factory, repository=messages)
     services = _Services(
         app_services,
         _Agents(

@@ -1870,6 +1870,96 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:inner-resource-controllers]
+name = Inner enterprise resources use detached records and composed services
+type = forbidden
+source_modules =
+    controllers.inner_api.account
+    controllers.inner_api.mail
+    controllers.inner_api.workspace.workspace
+    controllers.inner_api.app.app
+    controllers.inner_api.app.dsl
+    controllers.inner_api.app.file_grants
+forbidden_modules =
+    controllers.common.session
+    controllers.console.app.wraps
+    core.db
+    extensions.ext_database
+    libs.login
+    models
+    repositories
+    services.account.service
+    services.app.enterprise_app_service
+    services.app.export_service
+    services.app.import_service
+    services.file_grant_service
+    services.inner_mail_service
+    services.workspace.provisioning_service
+    services.workspace.resource_cleanup_service
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:inner-resource-services]
+name = Enterprise reads, Agent ownership and workspace cleanup depend on detached records and injected operations
+type = forbidden
+source_modules =
+    services.app.enterprise_app_service
+    services.entities.enterprise_app
+    services.entities.app_invocation_stats
+    services.entities.app_runtime_identity
+    services.agent.inner_app
+    services.workspace.resource_cleanup_service
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    flask_login
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:inner-dsl-services]
+name = App DSL import and export use injected capabilities for enterprise and console callers
+type = forbidden
+source_modules =
+    services.app.export_service
+    services.app.import_service
+forbidden_modules =
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.app.console_gateway
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:inner-resource-persistence]
+name = Enterprise projections and Agent persistence do not import transport, runtime or use cases
+type = forbidden
+source_modules =
+    repositories.app.enterprise_app_repository
+    repositories.agent.publish_visibility
+    repositories.workspace.resource_cleanup_repository
+forbidden_modules =
+    controllers
+    core
+    extensions
+    flask
+    services.app.enterprise_app_service
+    services.workspace.resource_cleanup_service
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:inner-agent-file-request-controllers]
 name = Agent file request handlers reach persistence through the composition root
 type = forbidden
@@ -3057,7 +3147,6 @@ forbidden_modules =
     clients
     configs
     controllers
-    core.agent.publish_visibility
     core.db
     extensions
     flask

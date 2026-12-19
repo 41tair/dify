@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from constants.model_template import default_app_templates
 from constants.resource_access_token import ResourceAccessTokenResourceType
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.agent.workspace import AgentWorkspaceBindingGenerationMismatchError, WorkspaceOwnerScope
 from events.app_event import app_model_config_was_updated
 from libs.datetime_utils import naive_utc_now
@@ -93,6 +92,7 @@ from repositories.agent.agent_workspace_repository import (
     has_owned_home_snapshot,
     validate_binding_generation,
 )
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.app.audio import speech_enabled, speech_source
 from repositories.app.console_repository import (
     ConsoleAppRepository,
