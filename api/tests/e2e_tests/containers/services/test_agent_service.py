@@ -1,14 +1,14 @@
 import json
+from decimal import Decimal
 from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 from faker import Faker
 from sqlalchemy.orm import Session
 
-from core.plugin.impl.exc import PluginDaemonClientSideError
 from enums.creator import CreatorUserRole
 from models import Account, AppMode
-from models.enums import ConversationFromSource, EndUserType, MessageFileBelongsTo
+from models.enums import ConversationFromSource, ConversationStatus, EndUserType, MessageFileBelongsTo
 from models.model import AppModelConfig, Conversation, EndUser, Message, MessageAgentThought
 from services.agent_service import AgentService
 from services.app_service import AppService, CreateAppParams
@@ -23,7 +23,6 @@ class TestAgentService:
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with (
-            patch("services.agent_service.PluginAgentClient", autospec=True) as mock_plugin_agent_client,
             patch("services.agent_service.ToolManager", autospec=True) as mock_tool_manager,
             patch("services.agent_service.AgentConfigManager", autospec=True) as mock_agent_config_manager,
             patch("services.agent_service.current_user", create_autospec(Account, instance=True)) as mock_current_user,
@@ -34,25 +33,6 @@ class TestAgentService:
                 "services.account.login_adapters.SystemFeatureService", autospec=True
             ) as mock_account_feature_service,
         ):
-            # Setup default mock returns for agent service
-            mock_plugin_agent_client_instance = mock_plugin_agent_client.return_value
-            mock_plugin_agent_client_instance.fetch_agent_strategy_providers.return_value = [
-                MagicMock(
-                    plugin_id="test_plugin",
-                    declaration=MagicMock(
-                        identity=MagicMock(name="test_provider"),
-                        strategies=[MagicMock(identity=MagicMock(name="test_strategy"))],
-                    ),
-                )
-            ]
-            mock_plugin_agent_client_instance.fetch_agent_strategy_provider.return_value = MagicMock(
-                plugin_id="test_plugin",
-                declaration=MagicMock(
-                    identity=MagicMock(name="test_provider"),
-                    strategies=[MagicMock(identity=MagicMock(name="test_strategy"))],
-                ),
-            )
-
             # Setup ToolManager mocks
             mock_tool_manager.get_tool_icon.return_value = "test_icon"
             mock_tool_manager.get_tool_label.return_value = MagicMock(
@@ -83,7 +63,6 @@ class TestAgentService:
             mock_model_instance.get_default_provider_model_name.return_value = ("openai", "gpt-3.5-turbo")
 
             yield {
-                "plugin_agent_client": mock_plugin_agent_client,
                 "tool_manager": mock_tool_manager,
                 "agent_config_manager": mock_agent_config_manager,
                 "current_user": mock_current_user,
@@ -119,6 +98,7 @@ class TestAgentService:
         )
         account_fixtures.create_owner_workspace(account, name=fake.company(), session=db_session_with_containers)
         tenant = account.current_tenant
+        assert tenant is not None
 
         # Create app with realistic data
         app_args = CreateAppParams(
@@ -166,8 +146,8 @@ class TestAgentService:
             from_end_user_id=None,
             name=fake.sentence(),
             _inputs={},
-            status="normal",
-            mode="chat",
+            status=ConversationStatus.NORMAL,
+            mode=AppMode.CHAT,
             from_source=ConversationFromSource.API,
         )
         db_session_with_containers.add(conversation)
@@ -202,9 +182,9 @@ class TestAgentService:
             message=[{"role": "user", "text": fake.text(max_nb_chars=100)}],
             answer=fake.text(max_nb_chars=200),
             message_tokens=100,
-            message_unit_price=0.001,
+            message_unit_price=Decimal("0.001"),
             answer_tokens=200,
-            answer_unit_price=0.001,
+            answer_unit_price=Decimal("0.001"),
             provider_response_latency=1.5,
             currency="USD",
             from_source=ConversationFromSource.API,
@@ -405,8 +385,8 @@ class TestAgentService:
             from_end_user_id=end_user.id,
             name=fake.sentence(),
             _inputs={},
-            status="normal",
-            mode="chat",
+            status=ConversationStatus.NORMAL,
+            mode=AppMode.CHAT,
             from_source=ConversationFromSource.API,
         )
         db_session_with_containers.add(conversation)
@@ -441,9 +421,9 @@ class TestAgentService:
             message=[{"role": "user", "text": fake.text(max_nb_chars=100)}],
             answer=fake.text(max_nb_chars=200),
             message_tokens=100,
-            message_unit_price=0.001,
+            message_unit_price=Decimal("0.001"),
             answer_tokens=200,
-            answer_unit_price=0.001,
+            answer_unit_price=Decimal("0.001"),
             provider_response_latency=1.5,
             currency="USD",
             from_source=ConversationFromSource.API,
@@ -477,8 +457,8 @@ class TestAgentService:
             from_end_user_id=None,
             name=fake.sentence(),
             _inputs={},
-            status="normal",
-            mode="chat",
+            status=ConversationStatus.NORMAL,
+            mode=AppMode.CHAT,
             from_source=ConversationFromSource.API,
         )
         db_session_with_containers.add(conversation)
@@ -513,9 +493,9 @@ class TestAgentService:
             message=[{"role": "user", "text": fake.text(max_nb_chars=100)}],
             answer=fake.text(max_nb_chars=200),
             message_tokens=100,
-            message_unit_price=0.001,
+            message_unit_price=Decimal("0.001"),
             answer_tokens=200,
-            answer_unit_price=0.001,
+            answer_unit_price=Decimal("0.001"),
             provider_response_latency=1.5,
             currency="USD",
             from_source=ConversationFromSource.API,
@@ -542,6 +522,7 @@ class TestAgentService:
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
         # Create agent thought with tool error
+        assert message.from_account_id is not None
         thought_with_error = MessageAgentThought(
             message_id=message.id,
             position=1,
@@ -621,8 +602,8 @@ class TestAgentService:
             from_end_user_id=None,
             name=fake.sentence(),
             _inputs={},
-            status="normal",
-            mode="chat",
+            status=ConversationStatus.NORMAL,
+            mode=AppMode.CHAT,
             from_source=ConversationFromSource.API,
             app_model_config_id=None,  # Explicitly set to None
         )
@@ -641,9 +622,9 @@ class TestAgentService:
             message=[{"role": "user", "text": fake.text(max_nb_chars=100)}],
             answer=fake.text(max_nb_chars=200),
             message_tokens=100,
-            message_unit_price=0.001,
+            message_unit_price=Decimal("0.001"),
             answer_tokens=200,
-            answer_unit_price=0.001,
+            answer_unit_price=Decimal("0.001"),
             provider_response_latency=1.5,
             currency="USD",
             from_source=ConversationFromSource.API,
@@ -673,70 +654,6 @@ class TestAgentService:
         with pytest.raises(ValueError, match="Agent config not found"):
             AgentService.get_agent_logs(app, conversation.id, message.id, db_session_with_containers)
 
-    def test_list_agent_providers_success(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test successful listing of agent providers.
-        """
-
-        # Create test data
-        app, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
-
-        # Execute the method under test
-        result = AgentService.list_agent_providers(account.id, app.tenant_id)
-
-        # Verify the result
-        assert result is not None
-        assert len(result) == 1
-        assert result[0].plugin_id == "test_plugin"
-
-        # Verify the mock was called correctly
-        mock_plugin_client = mock_external_service_dependencies["plugin_agent_client"].return_value
-        mock_plugin_client.fetch_agent_strategy_providers.assert_called_once_with(app.tenant_id)
-
-    def test_get_agent_provider_success(self, db_session_with_containers: Session, mock_external_service_dependencies):
-        """
-        Test successful retrieval of specific agent provider.
-        """
-
-        # Create test data
-        app, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
-
-        provider_name = "test_provider"
-
-        # Execute the method under test
-        result = AgentService.get_agent_provider(account.id, app.tenant_id, provider_name)
-
-        # Verify the result
-        assert result is not None
-        assert result.plugin_id == "test_plugin"
-
-        # Verify the mock was called correctly
-        mock_plugin_client = mock_external_service_dependencies["plugin_agent_client"].return_value
-        mock_plugin_client.fetch_agent_strategy_provider.assert_called_once_with(app.tenant_id, provider_name)
-
-    def test_get_agent_provider_plugin_error(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test error handling when plugin daemon client raises an error.
-        """
-
-        # Create test data
-        app, account = self._create_test_app_and_account(db_session_with_containers, mock_external_service_dependencies)
-
-        provider_name = "test_provider"
-        error_message = "Plugin not found"
-
-        # Mock PluginAgentClient to raise an error
-        mock_plugin_client = mock_external_service_dependencies["plugin_agent_client"].return_value
-        mock_plugin_client.fetch_agent_strategy_provider.side_effect = PluginDaemonClientSideError(error_message)
-
-        # Execute the method under test
-        with pytest.raises(ValueError, match=error_message):
-            AgentService.get_agent_provider(account.id, app.tenant_id, provider_name)
-
     def test_get_agent_logs_with_complex_tool_data(
         self, db_session_with_containers: Session, mock_external_service_dependencies
     ):
@@ -749,6 +666,7 @@ class TestAgentService:
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
         # Create agent thought with multiple tools
+        assert message.from_account_id is not None
         complex_thought = MessageAgentThought(
             message_id=message.id,
             position=1,
@@ -940,6 +858,7 @@ class TestAgentService:
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
         # Create agent thought with empty tool data
+        assert message.from_account_id is not None
         empty_thought = MessageAgentThought(
             message_id=message.id,
             position=1,
@@ -980,6 +899,7 @@ class TestAgentService:
         conversation, message = self._create_test_conversation_and_message(db_session_with_containers, app, account)
 
         # Create agent thought with malformed JSON
+        assert message.from_account_id is not None
         malformed_thought = MessageAgentThought(
             message_id=message.id,
             position=1,

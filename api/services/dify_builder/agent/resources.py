@@ -45,7 +45,6 @@ from runtime_contracts.builder.execution import canonical_digest
 from services.dify_builder import trace_diagnostics as diagnostics
 from services.dify_builder.api_tool_output_context import format_selected_plugin_tool_output_context
 from services.entities.model_provider_entities import ProviderWithModelsResponse
-from services.model_provider.service import ModelProviderService
 
 
 class OutputSchemaState(StrEnum):
@@ -101,7 +100,9 @@ class TenantResources:
 
 
 def _list_models(tenant_id: str) -> list[ProviderWithModelsResponse]:
-    return ModelProviderService().get_models_by_model_type(tenant_id=tenant_id, model_type="llm")
+    from extensions.application_services.model_catalog import model_listings
+
+    return model_listings.by_type(tenant_id=tenant_id, model_type="llm")
 
 
 def list_dataset_resources(

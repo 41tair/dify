@@ -11,11 +11,11 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
+from adapters.model_catalog.models import ProviderConfigurations
 from core import provider_manager as provider_manager_module
 from core.entities.model_entities import DefaultModelSetting
 from core.entities.provider_configuration import (
     ProviderConfiguration,
-    ProviderConfigurations,
     ProviderModelBundle,
 )
 from core.entities.provider_entities import (

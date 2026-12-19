@@ -12,14 +12,9 @@ from controllers.console.workspace.agent_providers import (
     AgentProviderResponse,
 )
 from core.agent.plugin_entities import AgentStrategyParameter
-from core.plugin.entities.plugin_daemon import PluginAgentProviderEntity
 from core.plugin.impl.exc import PluginNotFoundError
-from models.account import Account
-from tests.helpers.unit.model_factories import make_account
-
-
-def _account() -> Account:
-    return make_account(account_id="user1", name="Agent Provider Tester", email="agent-provider@example.com")
+from extensions.ext_application_services import ApplicationServices
+from services.entities.agent_provider import PluginAgentProviderEntity
 
 
 def _provider() -> PluginAgentProviderEntity:
@@ -63,38 +58,36 @@ class TestAgentProviderListApi:
         api = AgentProviderListApi()
         method = unwrap(api.get)
 
-        user = _account()
         tenant_id = "tenant1"
         provider = _provider()
 
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.agent_providers.AgentService.list_agent_providers",
+                "adapters.model_catalog.agents.AgentProviderClient.fetch_agent_strategy_providers",
                 return_value=[provider],
             ) as list_providers,
         ):
-            result = method(api, tenant_id, user)
+            result = method(api, tenant_id)
 
         assert result == [provider.model_dump(mode="json")]
         assert result[0]["declaration"]["identity"]["name"] == "langgenius/agent/agent"
-        list_providers.assert_called_once_with(user.id, tenant_id)
+        list_providers.assert_called_once_with(tenant_id)
 
     def test_get_empty_list(self, app: Flask) -> None:
         api = AgentProviderListApi()
         method = unwrap(api.get)
 
-        user = _account()
         tenant_id = "tenant1"
 
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.agent_providers.AgentService.list_agent_providers",
+                "adapters.model_catalog.agents.AgentProviderClient.fetch_agent_strategy_providers",
                 return_value=[],
             ),
         ):
-            result = method(api, tenant_id, user)
+            result = method(api, tenant_id)
 
         assert result == []
 
@@ -104,7 +97,6 @@ class TestAgentProviderApi:
         api = AgentProviderApi()
         method = unwrap(api.get)
 
-        user = _account()
         tenant_id = "tenant1"
         provider_name = "langgenius/agent/agent"
         provider = _provider()
@@ -112,11 +104,11 @@ class TestAgentProviderApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.agent_providers.AgentService.get_agent_provider",
+                "adapters.model_catalog.agents.AgentProviderClient.get_agent_provider",
                 return_value=provider,
             ) as get_provider,
         ):
-            result = method(api, tenant_id, user, provider_name)
+            result = method(api, tenant_id, provider_name)
 
         assert result == provider.model_dump(mode="json")
         assert result["meta"]["version"] is None
@@ -128,25 +120,24 @@ class TestAgentProviderApi:
         assert strategy["parameters"][0]["type"] == "array[tools]"
         assert strategy["parameters"][1]["default"] == 0
         assert strategy["parameters"][2]["default"] is False
-        get_provider.assert_called_once_with(user.id, tenant_id, provider_name)
+        get_provider.assert_called_once_with(tenant_id, provider_name)
 
     def test_get_provider_not_found(self, app: Flask) -> None:
         api = AgentProviderApi()
         method = unwrap(api.get)
 
-        user = _account()
         tenant_id = "tenant1"
         provider_name = "langgenius/missing/agent"
 
         with (
             app.test_request_context("/"),
             patch(
-                "services.agent_service.PluginAgentClient.fetch_agent_strategy_provider",
+                "adapters.model_catalog.agents.AgentProviderClient.fetch_agent_strategy_provider",
                 side_effect=PluginNotFoundError("Agent provider is not installed"),
             ),
         ):
             with pytest.raises(ValueError, match="Agent provider is not installed"):
-                method(api, tenant_id, user, provider_name)
+                method(api, tenant_id, provider_name)
 
 
 class TestAgentProviderResponseContract:
@@ -167,3 +158,10 @@ class TestAgentProviderResponseContract:
 
         with pytest.raises(ValidationError, match="array\\[tools\\]"):
             AgentProviderResponse.model_validate(provider_data)
+
+
+@pytest.fixture(autouse=True)
+def install_catalog(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)

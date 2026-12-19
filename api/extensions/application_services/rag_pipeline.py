@@ -6,9 +6,9 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.model_catalog.agents import AgentProviderClient
 from configs import dify_config
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
-from core.plugin.impl.agent import PluginAgentClient
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.impl.tool import PluginToolManager
@@ -132,7 +132,7 @@ def build_knowledge_pipeline_services(
     parameters = PluginParameterDeclarations(
         datasources.fetch_datasource_provider,
         PluginToolManager().fetch_tool_provider,
-        PluginAgentClient().fetch_agent_strategy_provider,
+        AgentProviderClient().fetch_agent_strategy_provider,
     )
     pipelines = SQLAlchemyPipelineDslRepository(session_factory=sessions)
     import_store = RedisPipelineDslImportStore(redis=redis)

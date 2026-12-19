@@ -12,6 +12,7 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
+from adapters.model_catalog.models import ProviderConfigurations
 from controllers.common.fields import SimpleResultResponse
 from controllers.console.workspace.models import (
     DefaultModelApi,
@@ -38,11 +39,12 @@ from controllers.console.workspace.models import (
 )
 from controllers.console.wraps import _is_setup_completed
 from core.entities.model_entities import DefaultModelSetting
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.provider_manager import ProviderManager
 from core.rbac import RBACPermission
 from extensions import ext_redis
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_key_provider import key_provider_manager
 from extensions.ext_storage import storage
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -110,6 +112,7 @@ def _raise_on_lb_config_insert(engine: Engine) -> Generator[None]:
 
 @pytest.fixture
 def lb_fixture(
+    application_service_graph: ApplicationServices,
     sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
@@ -128,6 +131,7 @@ def lb_fixture(
     ):
         monkeypatch.setenv("OPENDAL_FS_ROOT", storage_path)
         test_app = Flask(__name__)
+        test_app.extensions["application_services"] = application_service_graph
         test_app.config.update(TESTING=True, SQLALCHEMY_DATABASE_URI=str(sqlite_engine.url))
         db.init_app(test_app)
         storage.init_app(test_app)
@@ -217,9 +221,9 @@ class TestDefaultModelApi:
                 "/",
                 query_string={"model_type": ModelType.LLM},
             ),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
+            patch("controllers.console.workspace.models.application_services") as service_mock,
         ):
-            service_mock.return_value.get_default_model_of_model_type.return_value = {
+            service_mock.return_value.model_catalog.get_default_model_of_model_type.return_value = {
                 "model": "gpt-4",
                 "model_type": ModelType.LLM,
                 "provider": {
@@ -350,9 +354,9 @@ class TestDefaultModelApi:
 
         with (
             app.test_request_context("/", query_string={"model_type": ModelType.LLM}),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
+            patch("controllers.console.workspace.models.application_services") as service,
         ):
-            service.return_value.get_default_model_of_model_type.return_value = None
+            service.return_value.model_catalog.get_default_model_of_model_type.return_value = None
 
             result = method(api, ParserGetDefault(model_type=ModelType.LLM), "t1")
 
@@ -366,9 +370,9 @@ class TestModelProviderModelApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
+            patch("controllers.console.workspace.models.application_services") as service_mock,
         ):
-            service_mock.return_value.get_models_by_provider.return_value = list[object]()
+            service_mock.return_value.model_catalog.models.by_provider.return_value = list[object]()
 
             result = method(api, "tenant1", "openai")
 
@@ -452,9 +456,9 @@ class TestModelProviderModelApi:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
+            patch("controllers.console.workspace.models.application_services") as service,
         ):
-            service.return_value.get_models_by_provider.return_value = list[object]()
+            service.return_value.model_catalog.models.by_provider.return_value = list[object]()
 
             result = method(api, "t1", "openai")
 
@@ -784,9 +788,9 @@ class TestParameterAndAvailableModels:
 
         with (
             app.test_request_context("/", query_string={"model": "gpt-4"}),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
+            patch("controllers.console.workspace.models.application_services") as service_mock,
         ):
-            service_mock.return_value.get_model_parameter_rules.return_value = list[object]()
+            service_mock.return_value.model_catalog.providers.get_model_parameter_rules.return_value = list[object]()
 
             result = method(api, ParserParameter(model="gpt-4"), "tenant1", "openai")
 
@@ -798,9 +802,9 @@ class TestParameterAndAvailableModels:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service_mock,
+            patch("controllers.console.workspace.models.application_services") as service_mock,
         ):
-            service_mock.return_value.get_models_by_model_type.return_value = list[object]()
+            service_mock.return_value.model_catalog.models.by_type.return_value = list[object]()
 
             result = method(api, "tenant1", ModelType.LLM)
 
@@ -812,9 +816,9 @@ class TestParameterAndAvailableModels:
 
         with (
             app.test_request_context("/", query_string={"model": "gpt"}),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
+            patch("controllers.console.workspace.models.application_services") as service,
         ):
-            service.return_value.get_model_parameter_rules.return_value = list[object]()
+            service.return_value.model_catalog.providers.get_model_parameter_rules.return_value = list[object]()
 
             result = method(api, ParserParameter(model="gpt"), "t1", "openai")
 
@@ -826,9 +830,9 @@ class TestParameterAndAvailableModels:
 
         with (
             app.test_request_context("/"),
-            patch("controllers.console.workspace.models.ModelProviderService") as service,
+            patch("controllers.console.workspace.models.application_services") as service,
         ):
-            service.return_value.get_models_by_model_type.return_value = list[object]()
+            service.return_value.model_catalog.models.by_type.return_value = list[object]()
 
             result = method(api, "t1", ModelType.LLM)
 

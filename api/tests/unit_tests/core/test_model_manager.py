@@ -7,9 +7,10 @@ import pytest
 import redis
 from pytest_mock import MockerFixture
 
+from adapters.model_catalog.models import ProviderConfigurations, get_provider_models
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.entities.model_entities import ModelStatus
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
+from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.entities.provider_entities import (
     CustomConfiguration,
     CustomModelConfiguration,
@@ -303,7 +304,7 @@ def test_exhausted_hosted_pool_keeps_only_zero_credit_models_on_system(config_ov
     configuration.provider.models.extend(
         schema.model_copy(update={"model": name}) for name in ("gpt-4o", "custom-only")
     )
-    assert [m.model for m in configuration.get_provider_models(only_active=True)] == ["gpt-4"]
+    assert [m.model for m in get_provider_models(configuration, only_active=True)] == ["gpt-4"]
 
     configuration.using_provider_type = ProviderType.CUSTOM
     configuration.custom_configuration.provider = CustomProviderConfiguration(credentials={"api_key": "custom"})

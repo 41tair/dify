@@ -217,8 +217,7 @@ class DefaultModelApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserGetDefault)
     def get(self, req_data: ParserGetDefault, tenant_id: str):
-        model_provider_service = ModelProviderService()
-        default_model_entity = model_provider_service.get_default_model_of_model_type(
+        default_model_entity = application_services().model_catalog.get_default_model_of_model_type(
             tenant_id=tenant_id, model_type=req_data.model_type
         )
 
@@ -270,8 +269,7 @@ class ModelProviderModelApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def get(self, tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
-        models = model_provider_service.get_models_by_provider(tenant_id=tenant_id, provider=provider)
+        models = application_services().model_catalog.models.by_provider(tenant_id=tenant_id, provider=provider)
 
         return ProviderModelListResponse(data=models).model_dump(mode="json")
 
@@ -632,8 +630,7 @@ class ModelProviderModelParameterRuleApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserParameter)
     def get(self, req_data: ParserParameter, tenant_id: str, provider: str):
-        model_provider_service = ModelProviderService()
-        parameter_rules = model_provider_service.get_model_parameter_rules(
+        parameter_rules = application_services().model_catalog.providers.get_model_parameter_rules(
             tenant_id=tenant_id, provider=provider, model=req_data.model
         )
 
@@ -650,7 +647,6 @@ class ModelProviderAvailableModelApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def get(self, tenant_id: str, model_type: str):
-        model_provider_service = ModelProviderService()
-        models = model_provider_service.get_models_by_model_type(tenant_id=tenant_id, model_type=model_type)
+        models = application_services().model_catalog.models.by_type(tenant_id=tenant_id, model_type=model_type)
 
         return AvailableModelListResponse(data=models).model_dump(mode="json")

@@ -161,8 +161,9 @@ class ModelProviderListApi(Resource):
     @with_current_tenant_id
     @model_validate(ParserModelList)
     def get(self, args: ParserModelList, tenant_id: str):
-        model_provider_service = ModelProviderService()
-        provider_list = model_provider_service.get_provider_list(tenant_id=tenant_id, model_type=args.model_type)
+        provider_list = application_services().model_catalog.providers.get_provider_list(
+            tenant_id=tenant_id, model_type=args.model_type
+        )
 
         return ModelProviderListResponse(data=provider_list).model_dump(mode="json")
 
@@ -179,7 +180,7 @@ class ModelProviderSummaryListApi(Resource):
     @account_initialization_required
     @with_current_tenant_id
     def get(self, tenant_id: str):
-        providers, plugins = ModelProviderService().get_provider_summary_list(tenant_id=tenant_id)
+        providers, plugins = application_services().model_catalog.get_provider_summary_list(tenant_id=tenant_id)
         return dump_response(
             ModelProviderSummaryListResponse,
             {"data": providers, "plugins": plugins},
@@ -361,8 +362,7 @@ class ModelProviderIconApi(Resource):
         """
         # response-contract:ignore binary send_file response
         path = ModelProviderIconPath.model_validate({"tenant_id": tenant_id, "icon_type": icon_type})
-        model_provider_service = ModelProviderService()
-        icon, mimetype = model_provider_service.get_model_provider_icon(
+        icon, mimetype = application_services().model_catalog.providers.get_model_provider_icon(
             tenant_id=str(path.tenant_id),
             provider=provider,
             icon_type=path.icon_type,

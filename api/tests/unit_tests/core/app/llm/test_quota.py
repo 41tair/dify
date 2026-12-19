@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.model_catalog.models import ProviderConfigurations, get_provider_models
 from configs import dify_config
 from core.app.entities.app_invoke_entities import CreditUsageCreatedBy
 from core.app.llm.quota import (
@@ -23,7 +24,7 @@ from core.app.llm.quota import (
 )
 from core.credit_usage import CreditUsageAppType
 from core.entities.model_entities import ModelStatus
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import (
     CustomModelConfiguration,
     ModelSettings,
@@ -606,7 +607,7 @@ def test_llm_quota_requires_an_enabled_selected_bucket(
     )
     provider_manager = _provider_manager(provider_configuration)
 
-    assert not provider_configuration.get_provider_models(only_active=True)
+    assert not get_provider_models(provider_configuration, only_active=True)
     with (
         patch("core.app.llm.quota.create_plugin_provider_manager", return_value=provider_manager),
         patch("core.app.llm.quota.CreditPoolService.reserve_credits") as reserve,

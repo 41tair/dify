@@ -3975,3 +3975,56 @@ forbidden_modules =
     repositories
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:model-catalog-application]
+name = Model catalog policy uses application contracts for storage and runtime discovery
+type = forbidden
+source_modules =
+    services.model_provider.catalog
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.model_provider.service
+    sqlalchemy
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:model-catalog-controllers]
+name = Workspace catalog handlers use the application graph for discovery
+type = forbidden
+source_modules =
+    controllers.console.workspace.agent_providers
+    controllers.service_api.workspace.models
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.application_services
+    models
+    repositories
+    services.agent_service
+    services.model_provider.service
+    sqlalchemy
+allow_indirect_imports = True
+
+[importlinter:contract:model-catalog-mixed-handlers]
+name = Mixed model read and write resources cannot import catalog implementations
+type = forbidden
+source_modules =
+    controllers.console.workspace.model_providers
+    controllers.console.workspace.models
+    controllers.openapi.model_providers
+forbidden_modules =
+    adapters.model_catalog
+    extensions.application_services.model_catalog
+    repositories.model_catalog_repository
+    repositories.credentials.query_repository
+allow_indirect_imports = True

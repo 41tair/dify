@@ -4,7 +4,8 @@ import pytest
 from flask.testing import FlaskClient
 from sqlalchemy.orm import Session
 
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from adapters.model_catalog.models import ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.provider_manager import ProviderManager
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin

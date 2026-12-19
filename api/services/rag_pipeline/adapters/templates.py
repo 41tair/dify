@@ -8,7 +8,6 @@ from typing import Any
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.plugin.entities.plugin_daemon import (
-    PluginAgentProviderEntity,
     PluginDaemonInnerError,
     PluginDatasourceProviderEntity,
     PluginToolProviderEntity,
@@ -16,6 +15,7 @@ from core.plugin.entities.plugin_daemon import (
 from core.plugin.impl.exc import PluginDaemonError
 from repositories.knowledge.pipeline_query_repository import read_pipeline_export
 from repositories.knowledge.rag_pipeline_repository import pipeline_export_source
+from services.entities.agent_provider import PluginAgentProviderEntity
 from services.entities.knowledge_entities.rag_pipeline_entities import PublishedTemplateContent
 from services.errors.rag_pipeline import RagPipelineResourceNotFoundError
 from services.rag_pipeline.dsl.exporting import PipelineDslExportService

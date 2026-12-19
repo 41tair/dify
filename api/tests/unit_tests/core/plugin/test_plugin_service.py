@@ -1030,31 +1030,6 @@ class TestInstalledPluginIds:
 
 
 class TestPluginModelProviderCacheInvalidation:
-    def test_list_model_provider_bindings_reconciles_remote_provider_cache(self) -> None:
-        """The summary binding read owns the remote marker once the full category list leaves the first-load path."""
-        remote_binding = _build_remote_model_plugin()
-        client = MagicMock()
-        client.fetch_model_provider_bindings.return_value = [remote_binding]
-        remote_plugin_marker = "langgenius/debug-model:langgenius/debug-model:1.0.0"
-
-        with (
-            patch(
-                f"{MODULE}.PluginService._should_invalidate_model_provider_cache_for_remote_model_plugins",
-                return_value=True,
-            ) as should_invalidate,
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_model_provider_bindings("tenant-1", client=client)
-
-        assert result == [remote_binding]
-        client.fetch_model_provider_bindings.assert_called_once_with("tenant-1")
-        should_invalidate.assert_called_once_with("tenant-1", [remote_binding])
-        invalidate_cache.assert_called_once_with("tenant-1")
-        store_marker.assert_called_once_with("tenant-1", remote_plugin_marker)
-
     def test_get_debugging_key_does_not_invalidate_model_provider_cache(self) -> None:
         """Reading a debug key does not mean a debug runtime has registered a model provider."""
         with (

@@ -13,9 +13,10 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
+from adapters.model_catalog.models import ProviderConfigurations
 from configs import dify_config
 from core.entities.model_entities import DefaultModelEntity, DefaultModelProviderEntity, DefaultModelSetting
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations, ProviderModelBundle
+from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
 from core.entities.provider_entities import (
     CredentialConfiguration,
     CustomConfiguration,

@@ -51,7 +51,6 @@ from core.plugin.entities.plugin_daemon import (
     PluginInstallTaskStatus,
     PluginListResponse,
     PluginListWithoutTotalResponse,
-    PluginModelProviderBinding,
     PluginModelProviderDeclaration,
     PluginModelProviderEntity,
     PluginVerification,
@@ -789,20 +788,6 @@ class PluginService:
         """List all currently installed plugin IDs in one category through the daemon's lightweight query."""
         manager = PluginInstaller()
         return manager.list_installed_plugin_ids(tenant_id, category)
-
-    @staticmethod
-    def list_model_provider_bindings(
-        tenant_id: str, *, client: PluginModelClient | None = None
-    ) -> Sequence[PluginModelProviderBinding]:
-        """Return fresh model bindings and reconcile remote-debug provider metadata before it is read."""
-        model_client = client or PluginModelClient()
-        bindings = model_client.fetch_model_provider_bindings(tenant_id)
-        if PluginService._should_invalidate_model_provider_cache_for_remote_model_plugins(tenant_id, bindings):
-            PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-
-        marker = PluginService._get_remote_model_plugin_cache_marker(bindings)
-        PluginService._store_cached_remote_model_plugin_marker(tenant_id, marker)
-        return bindings
 
     @staticmethod
     def list_with_total(tenant_id: str, user_id: str, page: int, page_size: int) -> PluginListResponse:

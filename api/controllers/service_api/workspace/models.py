@@ -1,11 +1,11 @@
 from controllers.common.schema import register_response_schema_models
 from controllers.service_api import service_api_ns
 from controllers.service_api.flask_admission import DatasetApiResource
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from machinery.context import RequestContext
 from services.entities.model_provider_entities import ProviderWithModelsResponse
-from services.model_provider.service import ModelProviderService
 
 MODEL_TYPE_PARAM = {
     "description": "Type of model to retrieve.",
@@ -57,7 +57,6 @@ class ModelProviderAvailableModelApi(DatasetApiResource):
         """
         tenant_id = request_context.active_workspace_id
 
-        model_provider_service = ModelProviderService()
-        models = model_provider_service.get_models_by_model_type(tenant_id=tenant_id, model_type=model_type)
+        models = application_services().model_catalog.models.by_type(tenant_id=tenant_id, model_type=model_type)
 
         return jsonable_encoder({"data": models})

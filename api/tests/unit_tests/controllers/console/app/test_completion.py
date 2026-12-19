@@ -11,10 +11,10 @@ from flask.typing import ResponseReturnValue
 from flask_restx import Resource
 from sqlalchemy.orm import Session
 
+from adapters.model_catalog.models import ProviderConfigurations
 from controllers.console.app import completion as completion_module
 from core.app.app_config.easy_ui_based_app.model_config import manager as model_config_manager_module
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
-from core.entities.provider_configuration import ProviderConfigurations
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices

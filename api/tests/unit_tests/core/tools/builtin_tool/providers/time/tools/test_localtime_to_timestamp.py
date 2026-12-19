@@ -374,7 +374,7 @@ def test_asr_available_models_and_runtime_parameters(monkeypatch: pytest.MonkeyP
     asr = _build_builtin_tool(ASRTool)
     provider_model = type("PM", (), {"provider": "p", "models": [type("Model", (), {"model": "m"})()]})()
     monkeypatch.setattr(
-        "core.tools.builtin_tool.providers.audio.tools.asr.ModelProviderService.get_models_by_model_type",
+        "extensions.application_services.model_catalog.model_listings.by_type",
         lambda *a, **k: [provider_model],
     )
     assert asr.get_available_models() == [("p", "m")]
@@ -473,7 +473,7 @@ def test_tts_tool_get_available_models_and_runtime_parameters(monkeypatch: pytes
         )
     ]
     monkeypatch.setattr(
-        "core.tools.builtin_tool.providers.audio.tools.tts.ModelProviderService.get_models_by_model_type",
+        "extensions.application_services.model_catalog.model_listings.by_type",
         lambda *args, **kwargs: provider_models,
     )
 
