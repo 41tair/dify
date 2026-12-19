@@ -1707,7 +1707,9 @@ class TestWorkflowToolEventDeliveryCases:
                 pytest.fail("Binding resolution must wait for a persisted caller")
 
             monkeypatch.setattr(binding_resolver, "resolve", reject_resolution)
-            monkeypatch.setattr("core.workflow.node_factory.WorkflowAgentBindingResolver", lambda: binding_resolver)
+            monkeypatch.setattr(
+                "core.workflow.node_factory.WorkflowAgentBindingResolver", lambda _sessions: binding_resolver
+            )
             save = SQLAlchemyWorkflowNodeExecutionRepository.save
 
             def fail_caller_save(

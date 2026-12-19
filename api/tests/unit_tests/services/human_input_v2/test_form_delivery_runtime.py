@@ -4338,11 +4338,14 @@ def test_console_form_read_audits_only_successful_views(
 
     from flask import Flask
 
+    from configs import dify_config
     from controllers.console.human_input_v2.form import ConsoleHumanInputV2FormApi
+    from extensions.ext_application_services import build_application_services
+    from extensions.ext_redis import redis_client
+    from machinery.context import RequestContext
 
     form_id, token = console_approval
     with context.sessions.begin() as session:
-        account = session.get_one(Account, _ACCOUNT)
         if denial == "recipient":
             session.execute(sa.delete(TenantAccountJoin))
         elif denial == "expired":
@@ -4350,10 +4353,17 @@ def test_console_form_read_audits_only_successful_views(
         elif denial == "token":
             token = "unknown"
     app = Flask(__name__)
+    app.extensions["application_services"] = build_application_services(
+        database_client=context.sessions,
+        deployment_edition=dify_config.DEPLOYMENT_EDITION,
+        initialization_password="",
+        redis=redis_client,
+    )
+    request = RequestContext(request_id="request", trace_id="trace", account_id=_ACCOUNT, active_workspace_id=_TENANT)
     app.add_url_rule(
         "/form/<form_token>",
         endpoint="view",
-        view_func=partial(unwrap(ConsoleHumanInputV2FormApi.get), ConsoleHumanInputV2FormApi(), current_user=account),
+        view_func=partial(unwrap(ConsoleHumanInputV2FormApi.get), ConsoleHumanInputV2FormApi(), context=request),
     )
     response = app.test_client().get(f"/form/{token}", environ_overrides={"REMOTE_ADDR": remote_address})
     assert response.status_code == (200 if denial is None else 410 if denial == "expired" else 404)
