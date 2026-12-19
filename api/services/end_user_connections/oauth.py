@@ -189,9 +189,14 @@ class OAuthConnectionService:
             raise ConnectionRevisionChangedError()
         url = self._gateway.authorization_url(context, provider, client)
         self._revisions.require(context, provider, connection_revision, oauth_client_source=client.snapshot.source)
-        parsed = urlsplit(url)
-        states = parse_qs(parsed.query).get("state", [])
-        if parsed.scheme not in {"https", "http"} or not parsed.netloc or len(states) != 1 or not states[0]:
+        try:
+            parsed = urlsplit(url)
+            # urlsplit validates the port only when this property is accessed.
+            _ = parsed.port
+        except ValueError:
+            raise ConnectionOAuthError() from None
+        states = parse_qs(parsed.query, keep_blank_values=True).get("state", [])
+        if parsed.scheme not in {"https", "http"} or not parsed.hostname or len(states) != 1 or not states[0]:
             raise ConnectionOAuthError()
         attempt = ConnectionOAuthAttempt(
             context=context,

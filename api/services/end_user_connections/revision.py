@@ -10,23 +10,15 @@ from pydantic import BaseModel, ConfigDict
 
 from constants.end_user_connections import ConnectionRevisionAcceptanceReason, OAuthClientSource
 from libs.uuid_utils import UUIDStr
+from runtime_contracts.i18n import I18nObject
 from services.end_user_connections.entities import AuthorizationRequirementSnapshot, WebConnectionContext
 
 ConnectionRevision = UUIDStr
 
 
-class ProviderLabel(Protocol):
-    """Localized provider names consumed by the public connection response."""
-
-    en_US: str  # noqa: N815
-    zh_Hans: str | None  # noqa: N815
-    pt_BR: str | None  # noqa: N815
-    ja_JP: str | None  # noqa: N815
-
-
 class ConnectionProviderMetadata(NamedTuple):
     provider: str
-    provider_label: ProviderLabel
+    provider_label: I18nObject
     plugin_unique_identifier: str
     icon: str
     icon_dark: str | None

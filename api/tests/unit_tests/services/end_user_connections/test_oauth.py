@@ -40,6 +40,28 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
     return make_oauth_harness(sqlite_session_factory, monkeypatch)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://provider.example/authorize?state=active&state=",
+        "https://[invalid/authorize?state=active",
+        "https://:443/authorize?state=active",
+        "https://provider.example:invalid/authorize?state=active",
+    ],
+)
+def test_invalid_authorization_url_never_starts_a_browser_attempt(
+    harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setattr(harness.gateway, "authorization_url", lambda *_args: url)
+    before = harness.redis_values.copy()
+
+    with pytest.raises(ConnectionOAuthError):
+        harness.start()
+
+    assert harness.redis_values == before
+    assert harness.handler.exchanges == 0
+
+
 def test_authorization_persists_encrypted_grant_and_original_identity(harness: OAuthHarness) -> None:
     started = harness.start()
     assert started.model_dump() == {"authorization_url": started.authorization_url}
