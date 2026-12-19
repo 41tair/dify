@@ -197,7 +197,6 @@ class ConnectionClaimApi(Resource):
     )
     @model_validate(ConnectionClaimPayload)
     def post(self, payload: ConnectionClaimPayload):
-        """Submit validated Guest candidates and login proof. Return indexed outcomes or a preflight error."""
         with web_login_errors():
             try:
                 results = application_services().web_migration.claim(
@@ -288,7 +287,6 @@ class ClaimablePassportsApi(Resource):
     @web_ns.response(200, "Claimable browser Passports", web_ns.models[ClaimablePassportsResponse.__name__])
     @model_validate(ClaimablePassportsPayload)
     def post(self, payload: ClaimablePassportsPayload):
-        """Inspect validated Guest candidates without requiring an Account or changing ownership."""
         with web_login_errors():
             candidates = application_services().web_migration.claimable_passports(payload.passports)
         return (
