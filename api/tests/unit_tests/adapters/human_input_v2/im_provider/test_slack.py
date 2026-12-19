@@ -2,13 +2,13 @@
 
 import pytest
 
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.im_provider import (
     CorrelationToken,
     DynamicCardMessagingError,
     MessageAccepted,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput
 from tests.helpers.unit.core.human_input_v2.slack import (
     SlackApiServer,
     make_slack_adapter,

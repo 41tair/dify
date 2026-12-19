@@ -8,12 +8,13 @@ import sqlalchemy as sa
 from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.resolved_form import ResolvedForm
-from core.workflow.nodes.human_input.enums import HumanInputFormKind
+from domain.human_input.enums import HumanInputFormKind
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
-from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
+from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 
 

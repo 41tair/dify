@@ -7,7 +7,7 @@ from typing import Any, NotRequired
 from typing_extensions import TypedDict
 
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
-from core.workflow.nodes.human_input.enums import TimeoutUnit
+from domain.human_input.enums import TimeoutUnit
 from libs.datetime_utils import naive_utc_now
 
 

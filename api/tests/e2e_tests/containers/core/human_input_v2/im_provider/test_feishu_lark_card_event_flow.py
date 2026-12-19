@@ -17,8 +17,7 @@ from adapters.human_input_v2.im_provider import feishu_lark
 from adapters.human_input_v2.im_provider.feishu_lark import (
     FeishuIMProviderAdapter,
 )
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_credentials import FeishuCredentials
@@ -35,6 +34,7 @@ from domain.human_input_v2.im_provider import (
     UnrecognizedIMEvent,
     WebhookRequest,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
 
 _FIXTURE_DIRECTORY = Path(__file__).resolve().parents[5] / "unit_tests/adapters/human_input_v2/im_provider/fixtures"
 _WEBHOOK_FIXTURE = _FIXTURE_DIRECTORY / "feishu_lark_card_action_webhook.json"

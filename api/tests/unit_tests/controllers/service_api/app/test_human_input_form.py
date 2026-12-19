@@ -21,9 +21,9 @@ from controllers.service_api.app.human_input_form import (
 )
 from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from extensions.ext_application_services import ApplicationServices
-from machinery.context import AppRequestContext
+from machinery.context import AppRequestContext, ServiceApiEndUserContext
 from models.enums import EndUserType
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode, EndUser
@@ -225,7 +225,11 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_commands=replace(services.human_input_commands, service_v1=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.post)
         app_model = _app()
         end_user = _end_user()
@@ -236,7 +240,14 @@ class TestWorkflowHumanInputFormApi:
             json={"inputs": {"name": "Alice"}, "action": "approve", "user": "external-1"},
         ):
             payload = HumanInputFormSubmitPayload.model_validate(request.get_json() or {})
-            response, status = handler(api, payload, app_model=app_model, end_user=end_user, form_token="token-1")
+            response, status = handler(
+                api,
+                payload,
+                context=ServiceApiEndUserContext(
+                    tenant_id=app_model.tenant_id, app_id=app_model.id, app_mode=app_model.mode, end_user_id=end_user.id
+                ),
+                form_token="token-1",
+            )
 
         assert response == {}
         assert status == 200
@@ -256,7 +267,11 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_commands=replace(services.human_input_commands, service_v1=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.post)
         app_model = _app()
         end_user = _end_user()
@@ -287,7 +302,14 @@ class TestWorkflowHumanInputFormApi:
             json={"inputs": inputs, "action": "approve", "user": "external-1"},
         ):
             payload = HumanInputFormSubmitPayload.model_validate(request.get_json() or {})
-            response, status = handler(api, payload, app_model=app_model, end_user=end_user, form_token="token-1")
+            response, status = handler(
+                api,
+                payload,
+                context=ServiceApiEndUserContext(
+                    tenant_id=app_model.tenant_id, app_id=app_model.id, app_mode=app_model.mode, end_user_id=end_user.id
+                ),
+                form_token="token-1",
+            )
 
         assert response == {}
         assert status == 200
@@ -331,7 +353,11 @@ class TestWorkflowHumanInputFormApi:
         )
         service_mock = Mock()
         service_mock.get_form_by_token.return_value = form
-        api = WorkflowHumanInputFormApi(service=service_mock)
+        services = app.extensions["application_services"]
+        app.extensions["application_services"] = replace(
+            services, human_input_commands=replace(services.human_input_commands, service_v1=service_mock)
+        )
+        api = WorkflowHumanInputFormApi()
         handler = unwrap(api.post)
         app_model = _app()
         end_user = _end_user()
@@ -343,7 +369,17 @@ class TestWorkflowHumanInputFormApi:
         ):
             payload = HumanInputFormSubmitPayload.model_validate(request.get_json() or {})
             with pytest.raises(NotFound):
-                handler(api, payload, app_model=app_model, end_user=end_user, form_token="token-1")
+                handler(
+                    api,
+                    payload,
+                    context=ServiceApiEndUserContext(
+                        tenant_id=app_model.tenant_id,
+                        app_id=app_model.id,
+                        app_mode=app_model.mode,
+                        end_user_id=end_user.id,
+                    ),
+                    form_token="token-1",
+                )
 
         service_mock.submit_form_by_token.assert_not_called()
 
@@ -462,7 +498,12 @@ def test_post_submits_real_form_via_session_factory(
     ):
         payload = HumanInputFormSubmitPayload.model_validate(request.get_json() or {})
         response, status = handler(
-            api, payload, app_model=app_model, end_user=end_user, form_token="service-api-post-token"
+            api,
+            payload,
+            context=ServiceApiEndUserContext(
+                tenant_id=app_model.tenant_id, app_id=app_model.id, app_mode=app_model.mode, end_user_id=end_user.id
+            ),
+            form_token="service-api-post-token",
         )
 
     assert response == {}

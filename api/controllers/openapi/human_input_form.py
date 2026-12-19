@@ -7,11 +7,10 @@ from typing import Any, override
 
 from flask import Response, request
 from flask_restx import Resource
-from werkzeug.exceptions import BadRequest
 
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
-from controllers.common.human_input_reads import form_state_error, serialize_form_v1
+from controllers.common.human_input_reads import form_state_error, serialize_form_v1, submission_errors
 from controllers.common.human_input_v2_errors import (
     HumanInputV2AlreadySubmittedError,
     HumanInputV2ExpiredError,
@@ -42,7 +41,6 @@ from controllers.openapi.auth.requirements import (
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
 from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
-from core.db.session_factory import session_factory
 from domain.human_input_v2.values import AccountId, TenantId
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
@@ -51,11 +49,8 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
 from machinery.context import AppRequestContext
-from services.human_input_service import FormNotFoundError, HumanInputService
 from services.human_input_v2.form_contracts import FormDefinitionV1, FormSurfaceMismatchError, WebAppFormActor
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
-from services.human_input_v2.form_queries import belongs_to_app
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 logger = logging.getLogger(__name__)
 
@@ -82,11 +77,6 @@ class CheckFormSurface(Requirement):
             )
         except FormSurfaceMismatchError as error:
             raise RecipientSurfaceMismatch() from error
-
-
-def _ensure_form_belongs_to_app(form, app_model: AppCallerContext) -> None:
-    if not belongs_to_app(form, AppRequestContext(tenant_id=app_model.tenant_id, app_id=app_model.app_id)):
-        raise HumanInputFormNotFound()
 
 
 def _v2_actor(ctx: AppCallerContext) -> AccountId | WebAppFormActor:
@@ -225,50 +215,22 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
         HumanInputV2WorkflowNotActiveError,
     )
     def post(self, ctx: AppCallerContext, app_id: str, form_token: str, *, body: OpenApiFormSubmitPayload):
-        service = HumanInputService(session_factory.get_session_maker())
-        form = service.get_form_by_token(form_token)
-        if form is None:
-            v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
-            actor = _v2_actor(ctx)
-            try:
-                v2_form = v2_service.authorize_openapi_form(actor=actor, form_token=form_token)
-                _ensure_form_belongs_to_app(v2_form, ctx)
-                inputs = merge_files(body.inputs, body.files, uploader=ctx.uploader)
-                submitted_form = v2_service.submit_openapi_form(
-                    actor=actor, form_token=form_token, action=body.action, inputs=inputs
-                )
-            except HumanInputFormError as error:
-                raise _v2_form_error(error) from error
-            return _form_submit_response(app_id=ctx.app_id, workflow_run_id=submitted_form.workflow_run_id)
-
-        _ensure_form_belongs_to_app(form, ctx)
-
-        submission_user_id: str | None = None
-        submission_end_user_id: str | None = None
-        if ctx.caller_role is CreatorUserRole.ACCOUNT:
-            submission_user_id = ctx.caller_id
-        else:
-            submission_end_user_id = ctx.caller_id
-
-        if form.recipient_type is None:
-            logger.warning("Recipient type is None for form, form_token=%s", form_token)
-            raise BadRequest("Form recipient type is invalid")
-
-        inputs = merge_files(body.inputs, body.files, uploader=ctx.uploader)
+        def prepare_inputs():
+            """Merge uploads only if authorization succeeds for the app and the submitted token."""
+            return merge_files(body.inputs, body.files, uploader=ctx.uploader)
 
         try:
-            service.submit_form_by_token(
-                recipient_type=form.recipient_type,
-                form_token=form_token,
-                selected_action_id=body.action,
-                form_data=inputs,
-                submission_user_id=submission_user_id,
-                submission_end_user_id=submission_end_user_id,
-            )
-        except FormNotFoundError as caught_error:
-            raise HumanInputFormNotFound() from caught_error
-
-        return _form_submit_response(app_id=ctx.app_id, workflow_run_id=form.workflow_run_id)
+            with submission_errors():
+                run_id = application_services().human_input_commands.openapi(
+                    AppRequestContext(tenant_id=ctx.tenant_id, app_id=ctx.app_id),
+                    _v2_actor(ctx),
+                    form_token,
+                    body.action,
+                    prepare_inputs,
+                )
+        except HumanInputFormError as error:
+            raise _v2_form_error(error) from error
+        return _form_submit_response(app_id=ctx.app_id, workflow_run_id=run_id)
 
 
 def is_answerable_over_openapi(response: HumanInputRequiredResponse) -> bool:

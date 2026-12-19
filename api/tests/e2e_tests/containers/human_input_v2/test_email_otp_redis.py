@@ -14,10 +14,13 @@ import pytest
 from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.resolved_form import ResolvedForm
-from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
+from domain.human_input.enums import HumanInputFormKind
+from domain.human_input_v2.delivery import Delivery, DeliveryCreateParams, EmailTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import ContactId, NormalizedEmail, TenantId
+from extensions.application_services.human_input_otp import compose_email_proof
 from extensions.ext_redis import redis_client
 from extensions.redis_names import serialize_redis_name
 from libs.datetime_utils import naive_utc_now
@@ -33,13 +36,8 @@ from models.human_input_v2 import (
     OtpVerificationEvent,
 )
 from models.model import App, AppMode
-from repositories.human_input_v2.delivery_repository import (
-    Delivery,
-    DeliveryCreateParams,
-    EmailTargetSnapshot,
-    SubmissionAuthType,
-)
-from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
+from repositories.human_input_v2.email_proof import record_verified_submission
+from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.recipient_repository import (
     ContactRecipientSubject,
     EmailRecipientSubject,
@@ -50,8 +48,9 @@ from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchem
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
 from services.human_input_v2.contact_contracts import ExternalContact
-from services.human_input_v2.email_otp_service import EmailOtpService, OtpMail, VerifiedEmail
+from services.human_input_v2.email_otp_service import EmailOtpService
 from services.human_input_v2.form_errors import EmailOtpError, OtpFailure
+from services.human_input_v2.otp_contracts import OtpMail, VerifiedEmail
 
 pytestmark = pytest.mark.usefixtures("flask_app_with_containers")
 
@@ -204,7 +203,7 @@ class OtpCase:
     sent: list[tuple[str, str]]
 
     def service(self, send: Callable[[str, str], None] | None = None) -> EmailOtpService:
-        return EmailOtpService(
+        return compose_email_proof(
             session_factory=self.sessions,
             redis=redis_client,
             limiter=self.limiter,
@@ -327,7 +326,7 @@ def test_verified_challenges_accept_one_form_on_postgres(otp_case: OtpCase) -> N
                 normalized_submission_data={},
             )
             if isinstance(result, Form):
-                proof.add_submission_audit(session, ip_address=None)
+                record_verified_submission(session, proof, ip_address=None)
             return result
 
     with ThreadPoolExecutor(max_workers=2) as executor:

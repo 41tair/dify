@@ -12,7 +12,7 @@ from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now
 from models.execution_extra_content import HumanInputContent as HumanInputContentModel
 from models.human_input import HumanInputForm, HumanInputFormRecipient, RecipientType

@@ -6,16 +6,16 @@ from urllib.parse import urlsplit
 import pytest
 import sqlalchemy as sa
 
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import Contact, HumanInputNodeData
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import IMMessageType, IMUserTargetSnapshot, SubmissionAuthType
+from extensions.application_services.human_input_forms import build_submission_service
 from graphon.enums import WorkflowExecutionStatus
 from models.human_input_v2 import HumanInputDelivery, HumanInputForm
 from models.workflow import WorkflowPause, WorkflowRun
 from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-from repositories.human_input_v2.delivery_repository import IMMessageType, IMUserTargetSnapshot, SubmissionAuthType
 from services.human_input_v2.delivery_service import HumanInputDeliveryService
 from services.human_input_v2.form_service import CreatedForm
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from tests.helpers.unit.core.human_input_v2.slack import SlackApiServer, make_slack_adapter
 from tests.helpers.unit.services.human_input_v2.form_runtime import (
     ACCOUNT_ID,
@@ -107,7 +107,7 @@ def test_slack_markdown_limit_selects_delivery_and_preserves_approval(
             resumed.append(kwargs["payload"]["workflow_run_id"])
 
         monkeypatch.setattr(resume_app_execution, "apply_async", publish_resume)
-        HumanInputSubmissionService(session_factory=context.sessions).submit_console_form(
+        build_submission_service(session_factory=context.sessions).submit_console_form(
             account_id=ACCOUNT_ID, form_token=token, action="approve", inputs={"note": "Approved"}
         )
         with context.sessions() as session:

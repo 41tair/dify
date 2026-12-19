@@ -42,3 +42,11 @@ class EmailOtpError(Exception):
         super().__init__(reason.value)
         self.reason = reason
         self.retry_after = retry_after
+
+
+class WebAppDeliveryNotEnabledError(Exception):
+    """A v1 token disappeared or changed delivery type between checks."""
+
+
+class InvalidRecipientError(Exception):
+    """A v1 recipient record lacks a usable type."""

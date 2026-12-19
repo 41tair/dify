@@ -11,8 +11,8 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
-from core.workflow.nodes.human_input.enums import FormInputType, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.enums import FormInputType, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import HitlRequired, PauseReasonType  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
 from graphon.enums import WorkflowExecutionStatus, WorkflowType

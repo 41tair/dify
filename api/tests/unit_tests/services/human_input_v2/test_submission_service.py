@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import timedelta
+from functools import partial
 from hashlib import sha256
 from uuid import uuid4
 
@@ -13,17 +14,20 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
+from adapters.human_input_v2.submissions import grant_submitted_file_access
 from context.file_access import FileAccessScope, bind_file_access_scope
-from core.human_input_v2.resolved_form import ResolvedForm
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import DeliveryCreateParams
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import IMChannelId, RecipientId, TenantId
+from extensions.application_services.human_input_forms import build_submission_service
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables.segments import ArrayFileSegment, FileSegment, StringSegment
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
-from repositories.human_input_v2.delivery_repository import DeliveryCreateParams
-from repositories.human_input_v2.form_repository import Form, FormCreateParams
+from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from runtime_contracts.file_reference import build_file_reference
@@ -31,7 +35,8 @@ from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_v2.form_contracts import ServiceAPIFormActor, WebAppFormActor
 from services.human_input_v2.form_errors import EmailOtpError, HumanInputFormError
 from services.human_input_v2.form_service import AccountInitiator
-from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
+from services.human_input_v2.submission_contracts import IMFormActor
+from services.human_input_v2.submission_service import HumanInputSubmissionService
 from tests.helpers.unit.model_factories import make_upload_file
 from tests.unit_tests.services.human_input_v2.test_form_delivery_runtime import Context, PublicFormApproval
 
@@ -116,9 +121,8 @@ def test_restored_file_access_requires_an_accepted_submission_in_the_current_run
     scope = FileAccessScope(
         tenant_id="tenant", user_id="end-user", user_from=UserFrom.END_USER, invoke_from=InvokeFrom.WEB_APP
     )
-    service = HumanInputSubmissionService(session_factory=sqlite_session_factory)
     with bind_file_access_scope(scope):
-        service.grant_submitted_file_access(app_id="app", workflow_run_id="run")
+        grant_submitted_file_access(sqlite_session_factory, app_id="app", workflow_run_id="run")
         for record in (uploaded, list_uploaded):
             if accessible:
                 assert runtime.resolve_upload_file_uri(upload_file_id=record.id).startswith(
@@ -142,9 +146,7 @@ def test_restoring_file_access_outside_end_user_scope_does_not_read_storage(
         tenant_id="tenant", user_id="account", user_from=UserFrom.ACCOUNT, invoke_from=InvokeFrom.DEBUGGER
     )
     with bind_file_access_scope(scope) if account_scope else nullcontext():
-        HumanInputSubmissionService(session_factory=unbound_session_factory).grant_submitted_file_access(
-            app_id="app", workflow_run_id="run"
-        )
+        partial(grant_submitted_file_access, unbound_session_factory)(app_id="app", workflow_run_id="run")
 
 
 @pytest.fixture(params=[False, True], ids=["commit", "rollback-then-retry"])
@@ -157,7 +159,7 @@ def submission_service(context: Context, monkeypatch: pytest.MonkeyPatch) -> Hum
     from tasks.app_generate.workflow_execute_task import resume_app_execution
 
     monkeypatch.setattr(resume_app_execution, "apply_async", lambda **_kwargs: None)
-    return HumanInputSubmissionService(session_factory=context.sessions)
+    return build_submission_service(session_factory=context.sessions)
 
 
 def _assert_delivery_attribution(
@@ -284,15 +286,14 @@ def test_public_email_submission_records_authenticated_delivery(
     submission_service: HumanInputSubmissionService,
     fail_commit: bool,
 ) -> None:
-    from controllers.web.human_input_form_access_request import build_email_otp_service
-
     approval = public_form_approval
+    commands = approval.client.application.extensions["application_services"].human_input_commands
     _assert_delivery_attribution(
         context,
         approval.form_id,
         approval.token,
         lambda token: submission_service.submit_public_form(
-            email_otp_service=build_email_otp_service(),
+            email_otp_service=commands.proof("en-US"),
             form_token=token,
             action="approve",
             inputs={"note": "Approved"},

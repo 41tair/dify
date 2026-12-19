@@ -24,8 +24,11 @@ from werkzeug.test import TestResponse
 
 from adapters.files import remote_fetcher
 from controllers.service_api.app import human_input_form as controller
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import (
+from core.workflow.nodes.human_input.entities import FormDefinition
+from core.workflow.nodes.human_input_v2.entities import Initiator
+from domain.human_input.enums import ButtonStyle, HumanInputFormStatus, ValueSourceType
+from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
+from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
     MarkdownFragment,
@@ -35,9 +38,6 @@ from core.human_input_v2.resolved_form import (
     SelectInput,
     UserAction,
 )
-from core.workflow.nodes.human_input.entities import FormDefinition
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
-from core.workflow.nodes.human_input_v2.entities import Initiator
 from domain.human_input_v2.values import TenantId
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
@@ -59,7 +59,6 @@ from models.human_input_v2 import HumanInputForm as V2Form
 from models.human_input_v2 import HumanInputRecipient as V2Recipient
 from models.model import ApiToken, ApiTokenType, AppMode, EndUser, UploadFile
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
-from repositories.human_input_v2.delivery_repository import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
 from repositories.human_input_v2.form_repository import FormCreateParams
 from repositories.human_input_v2.recipient_repository import EndUserRecipientSubject, RecipientCreateParams
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
@@ -283,6 +282,7 @@ def approval(
     monkeypatch.setitem(service_app.extensions, "application_services", account_application_services)
     monkeypatch.setattr("services.human_input_service.naive_utc_now", lambda: _NOW)
     monkeypatch.setattr("services.human_input_v2.submission_service.naive_utc_now", lambda: _NOW)
+    monkeypatch.setattr("repositories.human_input_v2.submissions.naive_utc_now", lambda: _NOW)
     published: list[dict[str, object]] = []
 
     def publish(*, kwargs: dict[str, object]) -> None:

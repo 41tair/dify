@@ -7,8 +7,7 @@ from datetime import datetime
 import pytest
 
 from adapters.human_input_v2.im_provider.ms_teams import MSTeamsIMProviderAdapter, _MSTeamsCardCodec
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import (
@@ -20,6 +19,7 @@ from domain.human_input_v2.im_provider import (
     IMEventIngressKind,
     UnrecognizedIMEvent,
 )
+from domain.human_input_v2.resolved_form import MarkdownFragment, ParagraphInput, ResolvedForm, SelectInput, UserAction
 
 _RECEIVED_AT = datetime(2026, 8, 12, 2, 26, 40)
 

@@ -22,7 +22,7 @@ from core.workflow.nodes.human_input.entities import (
     SelectInputConfig,
     StringListSource,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext
 from models import Tenant
@@ -341,7 +341,10 @@ def test_create_upload_token_returns_token_and_form_expiration(
     """POST returns a HITL upload token for an active form token."""
 
     form = _public_form(recipient_type)
-    monkeypatch.setattr(human_input_module.HumanInputService, "get_form_by_token", lambda self, token: form)
+    forms = MagicMock()
+    forms.get_form_by_token.return_value = form
+    services = app.extensions["application_services"]
+    commands = replace(services.human_input_commands, v1=forms)
     expiration_time = datetime(2099, 1, 1, tzinfo=UTC)
     service_mock = MagicMock()
     service_mock.issue_upload_token.return_value = SimpleNamespace(
@@ -351,7 +354,7 @@ def test_create_upload_token_returns_token_and_form_expiration(
     monkeypatch.setattr(
         human_input_module,
         "application_services",
-        lambda: SimpleNamespace(human_input_file_uploads=service_mock),
+        lambda: replace(services, human_input_file_uploads=service_mock, human_input_commands=commands),
     )
 
     limiter_mock = MagicMock()
@@ -545,7 +548,10 @@ def test_submit_form_accepts_public_tokens(
     monkeypatch.setattr(human_input_module, "extract_remote_ip", lambda req: "203.0.113.10")
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = form
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_commands=replace(services.human_input_commands, v1=service_mock)
+    )
 
     with app.test_request_context(
         "/api/form/human_input/token-1",
@@ -577,7 +583,10 @@ def test_submit_form_rate_limited(monkeypatch: pytest.MonkeyPatch, app: Flask) -
 
     service_mock = MagicMock()
     service_mock.get_form_by_token.return_value = None
-    monkeypatch.setattr(human_input_module, "HumanInputService", lambda engine: service_mock)
+    services = app.extensions["application_services"]
+    app.extensions["application_services"] = replace(
+        services, human_input_commands=replace(services.human_input_commands, v1=service_mock)
+    )
 
     with app.test_request_context(
         "/api/form/human_input/token-1",
@@ -651,16 +660,13 @@ def test_public_mutations_reject_console_tokens(
     endpoint: str,
 ) -> None:
     form = _public_form(RecipientType.CONSOLE)
-    monkeypatch.setattr(human_input_module.HumanInputService, "get_form_by_token", lambda self, token: form)
-    monkeypatch.setattr(
-        human_input_module.HumanInputService,
-        "submit_form_by_token",
-        lambda *args, **kwargs: pytest.fail("Console tokens must not reach form submission"),
-    )
-    monkeypatch.setattr(
-        human_input_module,
-        "application_services",
-        lambda: pytest.fail("Console tokens must not reach upload-token issuance"),
+    forms = MagicMock()
+    forms.get_form_by_token.return_value = form
+    services = app.extensions["application_services"]
+    commands = replace(services.human_input_commands, v1=forms)
+    uploads = MagicMock()
+    app.extensions["application_services"] = replace(
+        services, human_input_commands=commands, human_input_file_uploads=uploads
     )
     for limiter in [human_input_module._FORM_SUBMIT_RATE_LIMITER, human_input_module._FORM_UPLOAD_TOKEN_RATE_LIMITER]:
         monkeypatch.setattr(limiter, "is_rate_limited", lambda address: False)
@@ -673,6 +679,8 @@ def test_public_mutations_reject_console_tokens(
         api = HumanInputFormApi() if endpoint == "submit" else HumanInputFormUploadTokenApi()
         with pytest.raises(NotFoundError):
             api.post("token-1")
+    forms.submit_form_by_token.assert_not_called()
+    uploads.issue_upload_token.assert_not_called()
 
 
 def test_form_site_rejects_missing_or_mismatched_app(

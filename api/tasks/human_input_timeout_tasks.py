@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from configs import dify_config
 from core.db.session_factory import session_factory as v2_session_factory
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from domain.human_input_v2.values import TenantId
 from extensions.ext_database import db
 from extensions.ext_storage import storage

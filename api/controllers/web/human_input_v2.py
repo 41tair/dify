@@ -19,7 +19,6 @@ from controllers.common.schema import register_response_schema_models, register_
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.wraps import WebApiResource
-from core.db.session_factory import session_factory
 from domain.human_input_v2.values import TenantId
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
@@ -29,7 +28,6 @@ from libs.helper import dump_response, extract_remote_ip, to_timestamp
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.human_input_v2.form_contracts import WebAppFormActor
 from services.human_input_v2.form_errors import HumanInputFormError
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 
 
 class WebAppHumanInputV2SubmitPayload(BaseModel):
@@ -112,9 +110,8 @@ class WebAppHumanInputV2FormApi(WebApiResource):
         form_token: str,
     ):
         actor = _web_app_actor(app_model, end_user)
-        service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
         try:
-            service.submit_web_app_form(
+            application_services().human_input_commands.frozen.submit_web_app_form(
                 actor=actor, form_token=form_token, action=payload.action, inputs=payload.inputs
             )
         except HumanInputFormError as exc:

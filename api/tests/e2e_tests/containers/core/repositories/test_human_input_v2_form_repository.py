@@ -8,11 +8,12 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
-from core.human_input_v2.resolved_form import ResolvedForm
+from domain.human_input_v2.form import Form
+from domain.human_input_v2.resolved_form import ResolvedForm
 from domain.human_input_v2.values import RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
 from models.human_input_v2 import HumanInputForm
-from repositories.human_input_v2.form_repository import Form, FormCreateParams, FormSubmissionFailure
+from repositories.human_input_v2.form_repository import FormCreateParams, FormSubmissionFailure
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from tests.helpers.db_containers import set_lock_timeout
 

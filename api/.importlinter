@@ -5546,6 +5546,14 @@ source_modules =
     controllers.web.human_input_v2
 forbidden_modules =
     adapters.human_input_runtime
+    adapters.human_input_v2.email_challenges
+    adapters.human_input_v2.submissions
+    extensions.application_services.human_input_forms
+    extensions.application_services.human_input_otp
+    services.human_input_v2.email_otp_service
+    services.human_input_v2.submission_service
+    services.human_input_v2.submission_contracts
+    services.human_input_v2.otp_contracts
     core.repositories.human_input_repository
     core.workflow.human_input_adapter
     extensions.ext_database
@@ -5880,3 +5888,30 @@ forbidden_modules =
     services.workflow_service
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:hitl-form-commands]
+name = Human Input decisions and email proof use only plain grants, transaction and challenge contracts
+type = forbidden
+source_modules =
+    services.human_input_v2.form_commands
+    services.human_input_v2.submission_contracts
+    services.human_input_v2.submission_service
+    services.human_input_v2.email_otp_service
+    services.human_input_v2.otp_contracts
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    factories
+    flask
+    kombu
+    models
+    redis
+    repositories
+    services.human_input_service
+    sqlalchemy
+    tasks
+    werkzeug

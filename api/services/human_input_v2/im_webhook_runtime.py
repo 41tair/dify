@@ -22,6 +22,7 @@ from domain.human_input_v2.im_provider import (
     WebhookResponse,
 )
 from domain.human_input_v2.values import IMChannelId, WorkspaceScope
+from extensions.application_services.human_input_forms import build_submission_service
 from extensions.ext_key_provider import key_provider_manager
 from libs.key_providers.base import BaseKeyProvider
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import SQLAlchemyIMWebhookChannelRepository
@@ -32,7 +33,7 @@ from services.human_input_v2.im_message_inbox.processor import IMInboxProcessor
 from services.human_input_v2.im_message_inbox.sink import IMMessageInboxSink
 from services.human_input_v2.im_message_inbox.storage import IMInboxStorage
 from services.human_input_v2.im_message_inbox.telemetry import OpenTelemetryIMInboxMetrics
-from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
+from services.human_input_v2.submission_contracts import IMFormActor
 from tasks.im_message_inbox_tasks import configure_im_inbox_task_runtime
 
 logger = logging.getLogger(__name__)
@@ -122,7 +123,7 @@ class IMCardSubmissionConsumer:
     """Authorize the saved delivery against the authenticated Provider actor."""
 
     def __init__(self, *, sessions: sessionmaker[Session]) -> None:
-        self._submission_service = HumanInputSubmissionService(session_factory=sessions)
+        self._submission_service = build_submission_service(session_factory=sessions)
 
     def consume(self, record: IMInboxRecord) -> None:
         decoder = _card_decoder(record.event.provider)

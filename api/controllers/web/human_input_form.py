@@ -11,25 +11,21 @@ from werkzeug.exceptions import Forbidden
 from configs import dify_config
 from controllers.common.errors import NotFoundError
 from controllers.common.human_input import HumanInputFormSubmitPayload
-from controllers.common.human_input_reads import form_state_error, serialize_form_v1
+from controllers.common.human_input_reads import form_state_error, serialize_form_v1, submission_errors
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.error import WebFormRateLimitExceededError
 from controllers.web.site import WebAppSiteResponse
-from core.db.session_factory import session_factory
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
-from domain.human_input.recipients import allows_public_link
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import RateLimiter, dump_response, extract_remote_ip, to_timestamp
 from services.human_input_service import (
-    Form,
     FormExpiredError,
     FormNotFoundError,
     FormSubmittedError,
-    HumanInputService,
     InvalidFormDataError,
 )
 from services.human_input_v2.form_contracts import FormSiteUnavailableError
@@ -114,10 +110,10 @@ class HumanInputFormUploadTokenApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_UPLOAD_TOKEN_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        _get_public_form_by_token(HumanInputService(session_factory.get_session_maker()), form_token)
         try:
+            application_services().human_input_commands.public_recipient(form_token)
             token = application_services().human_input_file_uploads.issue_upload_token(form_token)
-        except FormNotFoundError as caught_error:
+        except (FormNotFoundError, HumanInputFormError) as caught_error:
             raise NotFoundError("Form not found") from caught_error
 
         return HumanInputUploadTokenResponse(
@@ -215,37 +211,9 @@ class HumanInputFormApi(Resource):
             raise WebFormRateLimitExceededError()
         _FORM_SUBMIT_RATE_LIMITER.increment_rate_limit(ip_address)
 
-        service = HumanInputService(session_factory.get_session_maker())
-        form = _get_public_form_by_token(service, form_token)
-
-        if (recipient_type := form.recipient_type) is None:
-            logger.warning("Recipient type is None for form, form_id=%s", form.id)
-            raise AssertionError("Recipient type is None")
-
         try:
-            service.submit_form_by_token(
-                recipient_type=recipient_type,
-                form_token=form_token,
-                selected_action_id=payload.action,
-                form_data=payload.inputs,
-                submission_end_user_id=None,
-            )
-        except FormNotFoundError as caught_error:
-            raise NotFoundError("Form not found") from caught_error
-
+            with submission_errors():
+                application_services().human_input_commands.public_link(form_token, payload.action, payload.inputs)
+        except HumanInputFormError as error:
+            raise NotFoundError("Form not found") from error
         return HumanInputFormSubmitResponse().model_dump(mode="json"), 200
-
-
-def _get_public_form_by_token(service: HumanInputService, form_token: str) -> Form:
-    """Reject Console tokens before public form operations.
-
-    Email delivery links also use this Web API, so email recipients remain
-    allowed alongside standalone Web App recipients.
-
-    TODO(QuantumGhost): Remove temporary Backstage access once its authenticated
-    v1 form entry is available (#46236). Pause-details links currently use this page.
-    """
-    form = service.get_form_by_token(form_token)
-    if form is None or not allows_public_link(form.recipient_type):
-        raise NotFoundError("Form not found")
-    return form

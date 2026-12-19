@@ -20,8 +20,8 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.session_binding import SessionBinding
+from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from graphon.nodes.human_input.entities import Completed, Expired, HITLContext, PauseRequested
 from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool

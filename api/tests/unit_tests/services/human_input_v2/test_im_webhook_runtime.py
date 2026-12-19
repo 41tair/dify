@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
 from configs import dify_config
 from configs.deploy import IMEventTransportMode
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from dify_app import DifyApp
+from domain.human_input.enums import HumanInputFormStatus
+from domain.human_input_v2.delivery import DeliveryCreateParams, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.values import AccountId, ContactId, IMChannelId, IMIdentityId, TenantId
 from extensions import ext_blueprints
@@ -44,11 +45,6 @@ from models.human_input_v2 import (
     IMMessageEvent,
 )
 from models.workflow import WorkflowPause, WorkflowRun
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryCreateParams,
-    IMUserTargetSnapshot,
-    SubmissionAuthType,
-)
 from repositories.human_input_v2.recipient_repository import ContactRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
@@ -905,7 +901,8 @@ def test_verification_storage_failure_propagates_without_recording_rejection(
 ) -> None:
     from sqlalchemy.exc import OperationalError
 
-    from services.human_input_v2.submission_service import HumanInputSubmissionService, IMFormActor
+    from extensions.application_services.human_input_forms import build_submission_service
+    from services.human_input_v2.submission_contracts import IMFormActor
 
     form_id, channel_id = approval
 
@@ -915,7 +912,7 @@ def test_verification_storage_failure_propagates_without_recording_rejection(
         raise OperationalError("SELECT", {}, OSError("Storage unavailable"))
 
     monkeypatch.setattr(SQLAlchemyIMBindingRepository, "get_effective", fail_binding_read)
-    service = HumanInputSubmissionService(session_factory=context.sessions)
+    service = build_submission_service(session_factory=context.sessions)
     with pytest.raises(OperationalError):
         service.submit_im_form(
             actor=IMFormActor(

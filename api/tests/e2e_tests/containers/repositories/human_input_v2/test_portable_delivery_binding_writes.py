@@ -13,6 +13,13 @@ from sqlalchemy.orm import ORMExecuteState, Session
 from testcontainers.community.mysql import MySqlContainer
 from testcontainers.community.postgres import PostgresContainer
 
+from domain.human_input_v2.delivery import (
+    DeliveryCreateParams,
+    IMMessageType,
+    IMUserTargetSnapshot,
+    InitiatorSnapshot,
+    SubmissionAuthType,
+)
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import MessageLocator
 from domain.human_input_v2.values import ContactId, IMBindingId, IMChannelId, IMIdentityId, RecipientId, TenantId
@@ -23,13 +30,6 @@ from models.human_input_v2 import (
     HumanInputIMBindingWorkspaceOverride,
     HumanInputIMIdentity,
     IMIdentityRawPayload,
-)
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryCreateParams,
-    IMMessageType,
-    IMUserTargetSnapshot,
-    InitiatorSnapshot,
-    SubmissionAuthType,
 )
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository

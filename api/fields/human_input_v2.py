@@ -4,8 +4,8 @@ from typing import Annotated, Literal, assert_never
 
 from pydantic import Field
 
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import (
+from domain.human_input.enums import ButtonStyle, ValueSourceType
+from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
     FormPart,
@@ -13,10 +13,9 @@ from core.human_input_v2.resolved_form import (
     ParagraphInput,
     SelectInput,
 )
-from core.human_input_v2.resolved_form import (
+from domain.human_input_v2.resolved_form import (
     ResolvedForm as FormSnapshot,
 )
-from core.workflow.nodes.human_input.enums import ValueSourceType
 from fields.base import ResponseModel
 from graphon.file.enums import FileTransferMethod, FileType
 

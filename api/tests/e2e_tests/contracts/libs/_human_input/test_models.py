@@ -9,7 +9,7 @@ import pytest
 from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
 )
-from core.workflow.nodes.human_input.enums import (
+from domain.human_input.enums import (
     TimeoutUnit,
 )
 from libs.datetime_utils import naive_utc_now

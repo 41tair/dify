@@ -34,7 +34,6 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session, load_only, selectinload, sessionmaker
 
 from core.workflow.nodes.human_input.entities import FormDefinition
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
 )
@@ -42,6 +41,7 @@ from core.workflow.nodes.human_input.pause_reason import (
     PauseReason as DifyPauseReason,
 )
 from core.workflow.nodes.human_input.session_binding import default_session_binding
+from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input.recipients import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import storage

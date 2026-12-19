@@ -16,15 +16,15 @@ from core.workflow.nodes.human_input.entities import (
     FileListInputConfig,
     FormDefinition,
     FormInputConfig,
-    HumanInputSubmissionValidationError,
     ParagraphInputConfig,
     SelectInputConfig,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.entities import (
-    validate_human_input_submission as graphon_validate_human_input_submission,
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input.submission import (
+    HumanInputSubmissionValidationError,
+    validate_human_input_submission,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from factories.file_factory import build_from_mapping, build_from_mappings
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FileUploadConfig
@@ -36,7 +36,6 @@ from models.human_input import RecipientType
 from models.model import App, AppMode
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord, HumanInputFormSubmissionRepository
-from services.errors.human_input import FormAlreadyHandledError
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormErrorCode
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 
@@ -129,10 +128,6 @@ class InvalidFormDataError(BaseHTTPException, HumanInputError):
         BaseHTTPException.__init__(self, description=description)
 
 
-class WebAppDeliveryNotEnabledError(HumanInputError, BaseException):
-    pass
-
-
 class FormExpiredError(BaseHTTPException, HumanInputError):
     error_code = "human_input_form_expired"
     code = 412
@@ -196,51 +191,6 @@ class HumanInputService:
             for form_input in inputs
         ]
 
-    def submit_form_by_token(
-        self,
-        recipient_type: RecipientType,
-        form_token: str,
-        selected_action_id: str,
-        form_data: Mapping[str, JsonValue],
-        submission_end_user_id: str | None = None,
-        submission_user_id: str | None = None,
-    ):
-        form = self.get_form_by_token(form_token)
-        if form is None or form.recipient_type != recipient_type:
-            raise WebAppDeliveryNotEnabledError()
-
-        try:
-            self.ensure_form_active(form)
-        except FormStateError as error:
-            if error.code is HumanInputFormErrorCode.ALREADY_SUBMITTED:
-                raise FormSubmittedError(form.id) from error
-            raise FormExpiredError(form.id) from error
-        normalized_form_data = self._validate_submission(
-            form=form,
-            selected_action_id=selected_action_id,
-            form_data=form_data,
-        )
-
-        try:
-            result = self._form_repository.mark_submitted(
-                form_id=form.id,
-                recipient_id=form.recipient_id,
-                selected_action_id=selected_action_id,
-                form_data=normalized_form_data,
-                submission_user_id=submission_user_id,
-                submission_end_user_id=submission_end_user_id,
-            )
-        except FormAlreadyHandledError as exc:
-            if exc.status == HumanInputFormStatus.SUBMITTED:
-                raise FormSubmittedError(form.id) from exc
-            raise FormExpiredError(form.id) from exc
-
-        if result.form_kind != HumanInputFormKind.RUNTIME:
-            return
-        # Runtime Human Input forms resume their owning workflow run.
-        if result.workflow_run_id is not None:
-            self.enqueue_resume(result.workflow_run_id)
-
     def ensure_form_active(self, form: Form) -> None:
         """Check an owned v1 token without writing. Submission takes precedence over either timeout."""
         if form.submitted:
@@ -251,23 +201,21 @@ class HumanInputService:
         if ensure_naive_utc(form.expiration_time) <= now or self._is_globally_expired(form, now=now):
             raise FormStateError(HumanInputFormErrorCode.EXPIRED, form_id=form.id)
 
-    def _validate_submission(
+    def normalize_form(
         self,
         form: Form,
         selected_action_id: str,
         form_data: Mapping[str, Any],
     ) -> dict[str, JsonValue]:
+        """Resolve current runtime options before validating an admitted v1 action and its inputs."""
         definition = form.get_definition()
         definition = definition.model_copy(update={"inputs": self.resolve_form_inputs(form)})
-        try:
-            return self.validate_and_normalize_submission(
-                tenant_id=form.tenant_id,
-                form_definition=definition,
-                selected_action_id=selected_action_id,
-                form_data=form_data,
-            )
-        except HumanInputSubmissionValidationError as exc:
-            raise InvalidFormDataError(str(exc)) from exc
+        return self.validate_and_normalize_submission(
+            tenant_id=form.tenant_id,
+            form_definition=definition,
+            selected_action_id=selected_action_id,
+            form_data=form_data,
+        )
 
     def enqueue_resume(self, workflow_run_id: str) -> None:
         workflow_run_repo = WorkflowRepositoryFactory.create_api_workflow_run_repository(self._session_factory)
@@ -335,17 +283,14 @@ class HumanInputService:
         form_data: Mapping[str, Any],
     ) -> dict[str, JsonValue]:
         """
-        Normalize Dify-owned runtime payloads before delegating shape validation to graphon.
-
-        graphon owns the form schema and validation rules, while Dify owns tenant-aware file
-        reconstruction and persistence compatibility for submitted payloads.
+        Normalize tenant-owned files and values before validating the v1 action and input names.
         """
         normalized_form_data = cls.normalize_submission_data(
             tenant_id=tenant_id,
             form_definition=form_definition,
             form_data=form_data,
         )
-        graphon_validate_human_input_submission(
+        validate_human_input_submission(
             inputs=form_definition.inputs,
             user_actions=form_definition.user_actions,
             selected_action_id=selected_action_id,

@@ -43,7 +43,6 @@ from core.workflow.nodes.human_input.callback import (
     resolve_default_values,
 )
 from core.workflow.nodes.human_input.entities import FormInputConfig, HumanInputNodeData
-from core.workflow.nodes.human_input.enums import HumanInputFormKind
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import (
     SystemVariableKey,
@@ -54,6 +53,7 @@ from core.workflow.system_variables import (
 )
 from core.workflow.variable_pool_initializer import add_node_inputs_to_pool, add_variables_to_pool
 from core.workflow.workflow_entry import WorkflowEntry
+from domain.human_input.enums import HumanInputFormKind
 from domain.workflow.agent_execution import (
     WORKFLOW_AGENT_INPUT_TEXT_TRUNCATIONS_KEY,
     recover_agent_input_text_truncations,

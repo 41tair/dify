@@ -27,8 +27,8 @@ from core.workflow.nodes.human_input.entities import (
     SelectInputConfig,
     StringListSource,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus, ValueSourceType
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.human_input.enums import HumanInputFormStatus, ValueSourceType
 from domain.human_input.recipients import FormDisposition, HumanInputSurface, RecipientType
 from enums.creator import CreatorUserRole
 from graphon.entities.pause_reason import ExternalWait

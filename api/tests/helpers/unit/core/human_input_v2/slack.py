@@ -19,10 +19,10 @@ from slack_sdk.web import WebClient
 
 from adapters.human_input_v2.im_provider import slack as slack_adapter_module
 from adapters.human_input_v2.im_provider.slack import SlackIMProviderAdapter
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import FormPart, MarkdownFragment, ResolvedForm, UserAction
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_credentials import SlackCredentials
+from domain.human_input_v2.resolved_form import FormPart, MarkdownFragment, ResolvedForm, UserAction
 
 SIGNING_SECRET = "sanitized-signing-material"
 

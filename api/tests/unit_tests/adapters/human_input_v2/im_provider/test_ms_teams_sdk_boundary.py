@@ -28,17 +28,7 @@ from msrest.authentication import BasicTokenAuthentication
 
 from adapters.files import remote_fetcher
 from adapters.human_input_v2.im_provider import ms_teams
-from core.human_input import ButtonStyle
-from core.human_input_v2.resolved_form import (
-    FileInput,
-    FileListInput,
-    FormPart,
-    MarkdownFragment,
-    ParagraphInput,
-    ResolvedForm,
-    SelectInput,
-    UserAction,
-)
+from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.credential_test import (
     CredentialTestFailure,
     CredentialTestFailureKind,
@@ -61,6 +51,16 @@ from domain.human_input_v2.im_provider import (
     ReplacementErrorKind,
     StaticCardIntent,
     WebhookRequest,
+)
+from domain.human_input_v2.resolved_form import (
+    FileInput,
+    FileListInput,
+    FormPart,
+    MarkdownFragment,
+    ParagraphInput,
+    ResolvedForm,
+    SelectInput,
+    UserAction,
 )
 
 _PUBLIC_SERVICE_URL = "https://smba.trafficmanager.net/teams/"

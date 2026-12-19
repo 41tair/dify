@@ -27,13 +27,20 @@ from sqlalchemy import orm
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.human_input_v2.im_message_inbox import IM_INBOX_PROVIDER_METADATA_MAX_LENGTH
-from core.human_input_v2.resolved_form import ResolvedForm
-from core.workflow.nodes.human_input.enums import (
+from core.workflow.nodes.human_input_v2.entities import RecipientConfig
+from domain.human_input.enums import (
     HumanInputFormKind,
     HumanInputFormStatus,
 )
-from core.workflow.nodes.human_input_v2.entities import RecipientConfig
 from domain.human_input_v2.channel_credentials import ChannelEncryptedCredentials as _ChannelEncryptedCredentials
+from domain.human_input_v2.delivery import (
+    DeliveryTargetType,
+    EmailTargetSnapshot,
+    IMUserTargetSnapshot,
+    InitiatorSnapshot,
+    SubmissionAuthType,
+    TargetSnapshot,
+)
 from domain.human_input_v2.entities import (
     EmailProviderType as _EmailProviderType,
 )
@@ -58,17 +65,10 @@ from domain.human_input_v2.im_integration.change_log import (
 from domain.human_input_v2.im_provider import (
     IMEventIngressKind as _IMEventIngressKind,
 )
+from domain.human_input_v2.resolved_form import ResolvedForm
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryTargetType,
-    EmailTargetSnapshot,
-    IMUserTargetSnapshot,
-    InitiatorSnapshot,
-    SubmissionAuthType,
-    TargetSnapshot,
-)
 from services.human_input_v2.im_channel_contracts import IMChannelStatus
 
 from .base import DefaultFieldsDCMixin, TypeBase

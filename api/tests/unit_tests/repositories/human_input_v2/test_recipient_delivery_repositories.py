@@ -25,6 +25,15 @@ from core.workflow.nodes.human_input_v2.entities import (
     Initiator,
     OnetimeEmail,
 )
+from domain.human_input_v2.delivery import (
+    DeliveryCreateParams,
+    EmailTargetSnapshot,
+    IMMessageType,
+    IMUserTargetSnapshot,
+    InitiatorSnapshot,
+    SubmissionAuthType,
+    TargetSnapshot,
+)
 from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.im_provider import MessageLocator
 from domain.human_input_v2.values import ContactId, IMBindingId, NormalizedEmail, RecipientId, TenantId
@@ -37,15 +46,6 @@ from models.human_input_v2 import (
     RecipientSubjectType,
 )
 from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
-from repositories.human_input_v2.delivery_repository import (
-    DeliveryCreateParams,
-    EmailTargetSnapshot,
-    IMMessageType,
-    IMUserTargetSnapshot,
-    InitiatorSnapshot,
-    SubmissionAuthType,
-    TargetSnapshot,
-)
 from repositories.human_input_v2.recipient_repository import (
     ContactRecipientSubject,
     EmailRecipientSubject,

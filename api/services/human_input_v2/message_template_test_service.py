@@ -14,6 +14,7 @@ from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
 from adapters.human_input_v2.resend_channel import ResendProviderGateway
 from core.workflow.human_input_adapter import EmailDeliveryConfig
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
+from domain.human_input_v2.delivery import EmailTargetSnapshot, IMMessageType, IMUserTargetSnapshot
 from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.email_channel import ResendCandidate
 from domain.human_input_v2.entities import DebugChannel
@@ -23,7 +24,6 @@ from graphon.runtime import VariablePool
 from graphon.runtime.runtime_state_protocol import ReadOnlyVariablePool
 from graphon.variables.template_resolution import VARIABLE_PATTERN, convert_template
 from models.workflow import NodeNotFoundError, Workflow, WorkflowDataError
-from repositories.human_input_v2.delivery_repository import EmailTargetSnapshot, IMMessageType, IMUserTargetSnapshot
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
 from repositories.human_input_v2.sqlalchemy_im_channel_repository import (

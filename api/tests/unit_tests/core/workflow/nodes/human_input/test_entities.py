@@ -74,17 +74,17 @@ from core.workflow.nodes.human_input.entities import (
     StringSource,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import (
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from core.workflow.nodes.human_input.session_binding import SessionBinding
+from core.workflow.system_variables import build_system_variables
+from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
+from domain.human_input.enums import (
     ButtonStyle,
     FormInputType,
     HumanInputFormStatus,
     TimeoutUnit,
     ValueSourceType,
 )
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
-from core.workflow.nodes.human_input.session_binding import SessionBinding
-from core.workflow.system_variables import build_system_variables
-from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
 from graphon.engine import Engine
 from graphon.engine.command import InMemoryChannel
 from graphon.engine.filter import EngineEventFilterContext, filter_engine_events

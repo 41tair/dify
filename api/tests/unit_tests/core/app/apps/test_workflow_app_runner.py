@@ -65,10 +65,10 @@ from core.workflow.nodes.human_input.entities import (
     ParagraphInputConfig,
     UserActionConfig,
 )
-from core.workflow.nodes.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import default_system_variables
 from core.workflow.workflow_entry import WorkflowEntry, iter_dify_graph_engine_events
+from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from extensions.storage.storage_type import StorageType
 from graphon.engine import Engine
 from graphon.engine.layer import Layer

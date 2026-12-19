@@ -7,6 +7,7 @@ from typing import override
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from domain.human_input_v2.delivery import Delivery, DeliveryCreateParams, DeliveryTargetType, IMUserTargetSnapshot
 from domain.human_input_v2.im_provider import MessageLocator
 from domain.human_input_v2.values import RecipientId, TenantId
 from libs.datetime_utils import naive_utc_now
@@ -14,11 +15,7 @@ from libs.uuid_utils import uuidv7
 from models.human_input_v2 import HumanInputDelivery
 
 from .delivery_repository import (
-    Delivery,
-    DeliveryCreateParams,
     DeliveryRepository,
-    DeliveryTargetType,
-    IMUserTargetSnapshot,
 )
 
 

@@ -13,16 +13,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
-from core.workflow.nodes.human_input.enums import HumanInputFormKind
+from domain.human_input.enums import HumanInputFormKind
+from domain.human_input_v2.form import Form
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import to_utc_timestamp
-from repositories.human_input_v2.form_repository import Form
 from repositories.human_input_v2.sqlalchemy_file_upload_repository import SQLAlchemyFileUploadRepository
+from repositories.human_input_v2.submissions import SQLAlchemyFormTransactions
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from services.entities.upload_file import FileUploadActor
 from services.file_service import FileService
 from services.human_input_file_upload_service import HumanInputUploadToken, InvalidUploadTokenError
-from services.human_input_v2.submission_service import HumanInputSubmissionService
 from services.remote_file_service import RemoteFileService, RemoteFileUploadResult
 
 V2_UPLOAD_TOKEN_PREFIX = "hitl_v2_upload_"
@@ -46,7 +46,7 @@ class HumanInputV2FileUploadService:
         self, *, session_factory: sessionmaker[Session], files: FileService, remote_files: RemoteFileService
     ) -> None:
         self._sessions = session_factory
-        self._forms = HumanInputSubmissionService(session_factory=session_factory)
+        self._forms = SQLAlchemyFormTransactions(session_factory=session_factory)
         self._files = files
         self._remote_files = remote_files
 
