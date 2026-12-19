@@ -142,20 +142,34 @@ class SQLAlchemyFormTransactions:
 
     def _resolve(self, session: Session, grant: Grant | ServiceAPIFormActor, token_hash: str) -> _AuthorizedForm:
         """Verify the current recipient using the caller's specific authority inside the supplied transaction."""
-        if isinstance(grant, OpenAPIInitiator):
-            return self._authorize_openapi(session, actor=grant.actor, token_hash=token_hash)
         if isinstance(grant, ServiceSubmission | ServiceAPIFormActor):
             actor = grant.actor if isinstance(grant, ServiceSubmission) else grant
             return self._authorize_service_api(session, actor=actor, token_hash=token_hash)
         if isinstance(grant, EmailSubmission):
             return self._authorize_public(session, verified=grant.verified)
-        if isinstance(grant, WebAppFormActor):
-            return self._authorize_web_app(session, actor=grant, token_hash=token_hash)
         if isinstance(grant, IMFormActor):
             authorized = self._authorize_im_form(session, actor=grant, token_hash=token_hash)
             _ensure_form_waiting(authorized.form)
             return authorized
-        return self._authorize_console(session, account_id=grant, token_hash=token_hash)
+
+        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+        if delivery is None:
+            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+        # Global accounts can belong to multiple workspaces. Scope OpenAPI to
+        # the admitted app before reading state or auditing an initiator view.
+        app_id = None
+        if isinstance(grant, OpenAPIInitiator):
+            if delivery.tenant_id != grant.context.tenant_id or not isinstance(
+                delivery.target_snapshot, InitiatorSnapshot
+            ):
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            app_id = grant.context.app_id
+            grant = grant.actor
+        if isinstance(grant, WebAppFormActor):
+            if app_id is not None and grant.app_id != app_id:
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            return self._authorize_web_app(session, actor=grant, delivery=delivery)
+        return self._authorize_console(session, account_id=grant, delivery=delivery, app_id=app_id)
 
     def resolve(self, grant: Grant | ServiceAPIFormActor, token_hash: str) -> Form:
         """Read the current frozen form without holding a transaction across input reconstruction."""
@@ -237,21 +251,6 @@ class SQLAlchemyFormTransactions:
             raise HumanInputFormError(verification.code)
 
     @staticmethod
-    def _authorize_openapi(session: Session, *, actor: AccountId | WebAppFormActor, token_hash: str) -> _AuthorizedForm:
-        """Authorize initiator entries using the existing Console or EndUser rules.
-
-        Notification and Email-proof tokens are not OpenAPI approval authority.
-        Account identity is global; the Console rule resolves its current Contact
-        in the delivery's workspace. EndUsers retain their app-owned context.
-        """
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
-        if delivery is None or not isinstance(delivery.target_snapshot, InitiatorSnapshot):
-            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
-        if isinstance(actor, WebAppFormActor):
-            return SQLAlchemyFormTransactions._authorize_web_app(session, actor=actor, token_hash=token_hash)
-        return SQLAlchemyFormTransactions._authorize_console(session, account_id=actor, token_hash=token_hash)
-
-    @staticmethod
     def _authorize_service_api(
         session: Session,
         *,
@@ -289,13 +288,17 @@ class SQLAlchemyFormTransactions:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_console(session: Session, *, account_id: AccountId, token_hash: str) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
-        if delivery is None or delivery.auth_type != SubmissionAuthType.CONSOLE:
+    def _authorize_console(
+        session: Session, *, account_id: AccountId, delivery: Delivery, app_id: str | None
+    ) -> _AuthorizedForm:
+        if delivery.auth_type != SubmissionAuthType.CONSOLE:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
-        app_id = SQLAlchemyFormRepository.find_app_id(session, tenant_id=delivery.tenant_id, form_id=delivery.form_id)
         if app_id is None:
-            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            app_id = SQLAlchemyFormRepository.find_app_id(
+                session, tenant_id=delivery.tenant_id, form_id=delivery.form_id
+            )
+            if app_id is None:
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, delivery.tenant_id, app_id).get_form_by_id(delivery.form_id)
         if form is None:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
@@ -311,13 +314,8 @@ class SQLAlchemyFormTransactions:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_web_app(session: Session, *, actor: WebAppFormActor, token_hash: str) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
-        if (
-            delivery is None
-            or delivery.auth_type != SubmissionAuthType.WEB_APP
-            or delivery.tenant_id != actor.tenant_id
-        ):
+    def _authorize_web_app(session: Session, *, actor: WebAppFormActor, delivery: Delivery) -> _AuthorizedForm:
+        if delivery.auth_type != SubmissionAuthType.WEB_APP or delivery.tenant_id != actor.tenant_id:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, actor.tenant_id, actor.app_id).get_form_by_id(delivery.form_id)
         if form is None:

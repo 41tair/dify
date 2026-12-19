@@ -462,7 +462,7 @@ def test_get_reads_real_form_via_session_factory(
     assert parsed.form_content == "Please review {{#$output.note#}}"
     assert parsed.resolved_default_values == {"note": "ready"}
     assert [action.id for action in parsed.user_actions] == ["approve"]
-    assert parsed.expiration_time == int(expiration.replace(tzinfo=None).timestamp())
+    assert parsed.expiration_time == int(expiration.timestamp())
 
 
 def test_post_submits_real_form_via_session_factory(

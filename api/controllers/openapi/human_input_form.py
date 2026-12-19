@@ -44,9 +44,10 @@ from domain.human_input_v2.values import AccountId, TenantId
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation
+from libs.datetime_utils import to_utc_timestamp
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
-from libs.helper import extract_remote_ip, to_timestamp
+from libs.helper import extract_remote_ip
 from machinery.context import AppRequestContext
 from runtime_contracts.generation_events import HumanInputRequiredResponse, StreamEvent
 from services.human_input_v2.form_contracts import FormDefinitionV1, FormSurfaceMismatchError, WebAppFormActor
@@ -164,7 +165,7 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
             inputs=presentation.inputs,
             resolved_default_values=presentation.resolved_default_values,
             user_actions=presentation.user_actions,
-            expiration_time=to_timestamp(form.expiration_time),
+            expiration_time=to_utc_timestamp(form.expiration_time),
         )
 
 

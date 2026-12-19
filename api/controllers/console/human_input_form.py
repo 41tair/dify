@@ -25,6 +25,7 @@ from controllers.console import console_ns
 from controllers.console.flask_admission import console_account_admission, console_initialized_workspace
 from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
+from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
 from machinery.context import RequestContext
 from services.human_input_v2.form_contracts import ForeignConsoleFormError, FormDefinitionV1, FormSurfaceMismatchError
@@ -51,7 +52,7 @@ register_response_schema_models(
 
 def _jsonify_form_definition(form: FormDefinitionV1) -> Response:
     """Serialize resolved v1 inputs and the historical integer expiration timestamp."""
-    payload = {**form.payload, "expiration_time": int(form.expiration_time.timestamp())}
+    payload = {**form.payload, "expiration_time": to_utc_timestamp(form.expiration_time)}
     return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
 
 

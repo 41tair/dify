@@ -185,11 +185,9 @@ class FormCommands[F: SubmissionTargetV1]:
         """Run the admitted upload callback only after ownership is proven. Return the committed run for hints."""
         form = self.v1.get_form_by_token(token)
         if form is None:
-            snapshot = self.frozen.authorize_openapi_form(actor=actor, form_token=token)
-            if not belongs_to_app(snapshot, context):
-                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            self.frozen.authorize_openapi_form(context=context, actor=actor, form_token=token)
             return self.frozen.submit_openapi_form(
-                actor=actor, form_token=token, action=action, inputs=prepare_inputs()
+                context=context, actor=actor, form_token=token, action=action, inputs=prepare_inputs()
             ).workflow_run_id
         if not belongs_to_app(form, context):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)

@@ -22,6 +22,7 @@ from graphon.file import File, FileUploadConfig
 from graphon.variables.factory import build_segment
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from libs.datetime_utils import naive_utc_now
+from machinery.context import AppRequestContext
 from services.human_input_v2.email_otp_service import EmailOtpService
 from services.human_input_v2.form_contracts import ServiceAPIFormActor, WebAppFormActor
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
@@ -57,6 +58,7 @@ class HumanInputSubmissionService:
     def get_openapi_form(
         self,
         *,
+        context: AppRequestContext,
         actor: AccountId | WebAppFormActor,
         form_token: str,
         ip_address: str | None = None,
@@ -66,18 +68,20 @@ class HumanInputSubmissionService:
         Reject unknown tokens, other owners, and terminal forms before recording
         a view. Successful reads retain the frozen presentation and refresh URLs.
         """
-        form = self.authorize_openapi_form(actor=actor, form_token=form_token)
+        form = self.authorize_openapi_form(context=context, actor=actor, form_token=form_token)
         self.transactions.record_form_view(form, ip_address=ip_address)
         return replace(form, resolved_form=self.refresh(form.resolved_form))
 
-    def authorize_openapi_form(self, *, actor: AccountId | WebAppFormActor, form_token: str) -> Form:
+    def authorize_openapi_form(
+        self, *, context: AppRequestContext, actor: AccountId | WebAppFormActor, form_token: str
+    ) -> Form:
         """Authorize an active initiator form before OpenAPI stores uploaded files.
 
         Return its authorized snapshot without audit writes or resume. Unknown,
         unauthorized, terminal, and expired forms fail without external effects.
         """
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
-        form = self.transactions.resolve(OpenAPIInitiator(actor), token_hash)
+        form = self.transactions.resolve(OpenAPIInitiator(context, actor), token_hash)
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         return form
@@ -85,6 +89,7 @@ class HumanInputSubmissionService:
     def submit_openapi_form(
         self,
         *,
+        context: AppRequestContext,
         actor: AccountId | WebAppFormActor,
         form_token: str,
         action: str,
@@ -97,7 +102,7 @@ class HumanInputSubmissionService:
         """
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
-        form = self._submit_form(OpenAPIInitiator(actor), token_hash, action, inputs)
+        form = self._submit_form(OpenAPIInitiator(context, actor), token_hash, action, inputs)
         self.resume(form)
         return form
 

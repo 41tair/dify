@@ -10,6 +10,7 @@ from domain.human_input_v2.entities import IMProvider
 from domain.human_input_v2.form import Form
 from domain.human_input_v2.values import AccountId, IMChannelId
 from graphon.variables.segments import Segment
+from machinery.context import AppRequestContext
 from services.human_input_v2.form_contracts import ServiceAPIFormActor, WebAppFormActor
 from services.human_input_v2.otp_contracts import VerifiedEmail
 
@@ -26,6 +27,9 @@ class IMFormActor:
 
 @dataclass(frozen=True, slots=True)
 class OpenAPIInitiator:
+    """The admitted app and the caller must both own the initiator delivery."""
+
+    context: AppRequestContext
     actor: AccountId | WebAppFormActor
 
 

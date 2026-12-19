@@ -234,6 +234,7 @@ def test_get_form_definition_reads_real_form_via_session_factory(
     parsed = FormDefinition.model_validate_json(response.get_data(as_text=True))
     assert parsed.form_content == "# Approve release"
     assert parsed.rendered_content == "# Approve release"
+    assert parsed.expiration_time == expiration
     assert [action.id for action in parsed.user_actions] == ["approve"]
 
     with app.test_request_context("/console/api/form/human_input/console-get-token", method="GET"):

@@ -3,7 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, timedelta
 from hashlib import sha256
 from io import BytesIO
 from uuid import uuid4
@@ -33,6 +33,8 @@ from models import Account, App
 from models.enums import CreatorUserRole, EndUserType, WorkflowRunTriggeredFrom
 from models.human_input_v2 import (
     ContactSubjectType,
+    FormViewEvent,
+    HumanInputAuditEvent,
     HumanInputContactIdentity,
     HumanInputDelivery,
     HumanInputForm,
@@ -156,6 +158,12 @@ def test_account_reads_and_submits_v2_form_once(
     assert read.json["inputs"][0]["output_variable_name"] == "note"
     assert read.json["resolved_default_values"] == {"note": "Draft"}
     assert read.json["user_actions"][0]["id"] == "approve"
+    with sqlite_session_factory() as session:
+        audit = session.scalars(select(HumanInputAuditEvent)).one()
+        assert audit.form_id == approval.form_id
+        assert isinstance(audit.payload, FormViewEvent)
+        deadline = session.get_one(HumanInputForm, approval.form_id).expiration_time
+        assert read.json["expiration_time"] == int(deadline.replace(tzinfo=UTC).timestamp())
 
     submitted = client.post(
         f"{url}:submit", headers=headers, json={"action": "approve", "inputs": {"note": "Accepted"}}
@@ -177,15 +185,8 @@ def test_account_reads_and_submits_v2_form_once(
         assert json.loads(stored.raw_submission_inputs) == {"note": "Accepted"}
 
 
-@pytest.mark.parametrize(
-    ("mismatch", "status"),
-    [
-        (mismatch, status)
-        for mismatch in ["account", "tenant", "notification", "email_otp"]
-        for status in [HumanInputFormStatus.WAITING, HumanInputFormStatus.TIMEOUT]
-    ]
-    + [("app", HumanInputFormStatus.WAITING)],
-)
+@pytest.mark.parametrize("mismatch", ["account", "tenant", "app", "notification", "email_otp"])
+@pytest.mark.parametrize("status", [HumanInputFormStatus.WAITING, HumanInputFormStatus.TIMEOUT])
 def test_v2_tokens_require_the_current_initiator_and_owning_app(
     admitted_bearer: AdmittedWorld,
     approval: Approval,
@@ -230,6 +231,7 @@ def test_v2_tokens_require_the_current_initiator_and_owning_app(
     assert resumed == []
     with sqlite_session_factory() as session:
         assert session.get_one(HumanInputForm, approval.form_id).status == status
+        assert session.scalar(select(HumanInputAuditEvent)) is None
 
 
 @pytest.mark.parametrize("expired", [False, True])
@@ -256,14 +258,19 @@ def test_v2_form_failures_do_not_change_or_resume_the_run(
         assert session.get_one(HumanInputForm, approval.form_id).status == HumanInputFormStatus.WAITING
 
 
+@pytest.mark.parametrize("mismatch", ["account", "app"])
 def test_unauthorized_v2_form_cannot_store_uploaded_files(
+    mismatch: str,
     admitted_bearer: AdmittedWorld,
     approval: Approval,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with sqlite_session_factory.begin() as session:
-        session.scalars(select(HumanInputRecipient)).one().subject_value = str(uuid4())
+        if mismatch == "account":
+            session.scalars(select(HumanInputRecipient)).one().subject_value = str(uuid4())
+        else:
+            session.get_one(HumanInputForm, approval.form_id).app_id = str(uuid4())
 
     def reject_upload(*_args: object, **_kwargs: object) -> None:
         pytest.fail("An unauthorized form must not store uploaded files")
