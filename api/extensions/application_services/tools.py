@@ -11,6 +11,7 @@ from core.db.session_factory import get_session_maker
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from domain.plugins.provider_id import tool_credential_provider_names
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from models.provider_ids import ToolProviderID
 from repositories.credentials.builtin_tools import BuiltinCredentialRepository
@@ -28,12 +29,7 @@ def resolve_tool_credentials(
     *, controller: BuiltinToolProviderController, provider_id: str, workspace_id: str, credential_id: str | None
 ) -> tuple[Mapping[str, object], CredentialType, str]:
     if isinstance(controller, PluginToolProviderController):
-        provider = ToolProviderID(provider_id)
-        providers = (
-            (str(provider), provider.provider_name)
-            if str(ToolProviderID(provider.provider_name)) == str(provider)
-            else (str(provider),)
-        )
+        providers = tool_credential_provider_names(str(ToolProviderID(provider_id)))
     else:
         providers = (provider_id,)
     runtime = ProviderToolCredentialRuntime(
