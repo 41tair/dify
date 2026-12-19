@@ -64,6 +64,16 @@ class ProviderToolCredentialRuntime:
         self._provider_id = provider_id
         self._console_api_url = console_api_url
 
+    @property
+    def provider_names(self) -> tuple[str, ...]:
+        """Accept a legacy short name only when it resolves to this exact plugin provider."""
+        if not isinstance(self._controller, PluginToolProviderController):
+            return (self._provider_id,)
+        provider = ToolProviderID(self._provider_id)
+        if str(ToolProviderID(provider.provider_name)) == str(provider):
+            return str(provider), provider.provider_name
+        return (str(provider),)
+
     def resolve(
         self, *, service: ToolCredentialService, workspace_id: str, credential_id: str | None
     ) -> tuple[Mapping[str, object], CredentialType, str]:

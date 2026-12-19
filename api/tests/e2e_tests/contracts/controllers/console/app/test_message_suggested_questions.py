@@ -46,6 +46,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.enums import ConversationFromSource
 from models.model import App, AppMode, AppModelConfig, Conversation, DifySetup, Message
 from models.provider import Provider, TenantDefaultModel
+from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_roster_repository import SQLAlchemyAgentRosterRepository
 from repositories.app.console_repository import ConsoleAppRepository
@@ -54,6 +55,8 @@ from repositories.app_definition_query_repository import AppDefinitionQueryRepos
 from repositories.message_repository import MessageRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
+from repositories.workflow.factory import WorkflowRepositoryFactory
+from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent.agent_app_service import AgentAppAccessService
 from services.agent.roster_package import RosterAgentPackageExporter
 from services.app_tracing_config_service import AppTracingConfigService
@@ -197,6 +200,11 @@ def harness(
     )
     messages = MessageRepository(session_factory=sqlite_session_factory)
     app_services = build_app_services(
+        accounts=SQLAlchemyAccountRepository(sqlite_session_factory),
+        workspaces=WorkspaceRepository(sqlite_session_factory),
+        workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(
+            session_maker=sqlite_session_factory
+        ),
         messages=messages,
         webapp_access=build_webapp_access(
             webapp_access_repository=WebAppAccessQueryRepository(session_factory=sqlite_session_factory),

@@ -22,7 +22,7 @@ from tests.unit_tests.web_identity_fakes import ACCOUNT_ID, web_identities, weba
 def token_gateway(*, limited: bool = False) -> tuple[TokenManagerWebAuthenticationGateway, MagicMock]:
     limiter = MagicMock()
     limiter.reserve.return_value.__enter__.return_value = not limited
-    limiter.time_window = 600
+    limiter.retry_after_minutes = 10
     return (
         TokenManagerWebAuthenticationGateway(
             reset_password_rate_limiter=limiter,

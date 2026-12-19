@@ -15,11 +15,16 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
 from core.provider_manager import ProviderConfigurationCacheSource
 from enums import DeploymentEdition
-from extensions.application_services.plugin import build_plugin_catalog, build_plugin_management
+from extensions.application_services.plugin import (
+    build_plugin_catalog,
+    build_plugin_management,
+    build_remote_model_cache,
+)
 from extensions.ext_redis import RedisClientWrapper
 from libs.plugin_errors import PluginDaemonClientSideError
 from models import ProviderType
 from models.provider import Provider, ProviderCredential, TenantPreferredModelProvider
+from repositories.model_provider.catalog import ModelCatalogRepository
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.plugin.installation import PluginInstallTask, PluginInstallTaskStatus, PluginVerification
 from services.entities.feature_entities import (
@@ -62,7 +67,10 @@ def _build_install_task(*, task_id: str = "task-1", status: PluginInstallTaskSta
 def _lifecycle(session: Session | None = None) -> PluginLifecycleService:
     """Compose after installing the daemon fakes, with the same connection as the test workspace."""
     factory = sessionmaker(bind=session.get_bind() if session is not None else None)
-    return build_plugin_management(factory, build_plugin_catalog(RedisClientWrapper())).lifecycle
+    redis = RedisClientWrapper()
+    return build_plugin_management(
+        factory, build_plugin_catalog(redis, build_remote_model_cache(redis)), ModelCatalogRepository(factory)
+    ).lifecycle
 
 
 @pytest.fixture(autouse=True)

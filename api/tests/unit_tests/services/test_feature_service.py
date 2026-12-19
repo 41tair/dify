@@ -9,6 +9,7 @@ from pytest_mock import MockerFixture
 from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
 from services import feature_service as feature_service_module
 from services.account_education_service import EDUCATION_EDITIONS
+from services.annotation_import_service import AnnotationImportQuota
 from services.billing_client import billing, transport
 from services.entities.feature_entities import FeatureModel, LimitationModel, Quota
 from services.errors.billing import BillingUpstreamInvalidResponseError, BillingUpstreamUnavailableError
@@ -16,6 +17,19 @@ from services.feature_service import FeatureService, ProviderCatalogBilling
 from services.system_feature_service import SystemFeatureService
 from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from tests.helpers import billing_builders as builders
+
+
+def test_annotation_import_reads_only_the_current_cloud_workspace_quota(config_overrides: Callable[..., None]) -> None:
+    features = FeatureModel(annotation_quota_limit=LimitationModel(size=7, limit=12))
+    with patch.object(FeatureService, "get_features", return_value=features) as get_features:
+        for edition in (DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE):
+            config_overrides(DEPLOYMENT_EDITION=edition)
+            assert FeatureService.get_annotation_import_quota(tenant_id="local") is None
+        get_features.assert_not_called()
+
+        config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.CLOUD)
+        assert FeatureService.get_annotation_import_quota(tenant_id="team") == AnnotationImportQuota(size=7, limit=12)
+        get_features.assert_called_once_with("team", exclude_vector_space=True)
 
 
 @pytest.mark.parametrize("edition", [DeploymentEdition.COMMUNITY, DeploymentEdition.ENTERPRISE])

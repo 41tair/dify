@@ -23,6 +23,7 @@ from models.model import App, EndUser
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_package_resources import SQLAlchemyAgentPackageResourceRepository
+from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.app.api_key_repository import AppApiKeyRepository
 from repositories.app.console_repository import ConsoleAppRepository
 from repositories.app.dsl_import_repository import DslImportRepository
@@ -34,7 +35,6 @@ from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.message_repository import MessageRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
-from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.agent.classic_logs import ClassicAgentLogs
 from services.agent.package_resource import AgentPackageResourceImporter
@@ -172,6 +172,9 @@ def build_roster_agent_package_importer(
 
 def build_app_services(
     *,
+    accounts: SQLAlchemyAccountRepository,
+    workspaces: WorkspaceRepository,
+    workflow_runs: APIWorkflowRunRepository,
     database_client: sessionmaker[Session],
     oauth: OAuthServerService,
     recommended_packages: RecommendedAppPackageService,
@@ -213,16 +216,14 @@ def build_app_services(
             provider=audio_provider_gateway,
             access=webapp_access,
         ),
-        imports=AppImportService(
-            accounts=SQLAlchemyAccountRepository(database_client), definitions=transfers, rules=dsl_imports
-        ),
+        imports=AppImportService(accounts=accounts, definitions=transfers, rules=dsl_imports),
         exports=AppExportService(
             apps=AppExportRepository(session_factory=database_client), serialize=AppDslService.serialize_export_data
         ),
         dsl_imports=dsl_imports,
         discovery=AppDiscoveryService(
             apps=repository,
-            workspaces=WorkspaceRepository(database_client),
+            workspaces=workspaces,
             access=EnterpriseAppDiscoveryAccess(),
         ),
         console=ConsoleAppService(
@@ -243,7 +244,7 @@ def build_app_services(
                 app_web_url=dify_config.APP_WEB_URL,
                 service_api_url=dify_config.SERVICE_API_URL,
             ),
-            workflow_runs=WorkflowRepositoryFactory.create_api_workflow_run_repository(session_maker=database_client),
+            workflow_runs=workflow_runs,
             now=naive_utc_now,
         ),
         triggers=triggers,

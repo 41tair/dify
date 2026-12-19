@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from adapters.app.generation import AppGenerateService
 from adapters.conversation.naming import CONVERSATION_TITLE_PROMPT
 from adapters.explore_generation import AppGenerateServiceRuntime as InstalledAppGenerateServiceRuntime
+from adapters.model_catalog.runtime import PluginCatalog
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_context import get_credit_usage_metadata, use_credit_usage_metadata
 from core.plugin.impl import base as plugin_http
@@ -75,6 +76,7 @@ from repositories.knowledge.document_repository import SQLAlchemyDocumentReposit
 from repositories.knowledge.external_repository import SQLAlchemyExternalKnowledgeRepository
 from repositories.knowledge.pipeline_dsl_import_store import RedisPipelineDslImportStore
 from repositories.knowledge.rag_pipeline_repository import SQLAlchemyPipelineDslRepository
+from repositories.model_provider.catalog import ModelCatalogRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
@@ -100,7 +102,7 @@ from services.account.forgot_password_adapters import (
     RedisForgotPasswordSecurityGateway,
     RedisForgotPasswordTokenGateway,
 )
-from services.account.login_adapters import RedisConsoleAuthSecurityGateway
+from services.account.login_adapters import RedisConsoleAuthSecurityGateway, RedisResetPasswordEmailGateway
 from services.account.oauth_adapters import (
     AccountActivationOAuthInvitationGateway,
     AccountLifecycleOAuthRegistrationGateway,
@@ -183,6 +185,7 @@ from services.network_access_group_gateway import (
 )
 from services.network_access_group_service import NetworkAccessGroupAccessDeniedError, NetworkAccessGroupService
 from services.oauth_device_application_service import OAuthDeviceApplicationService
+from services.plugin.catalog_gateway import DaemonCatalog
 from services.plugin.plugin_parameter_gateway import DaemonPluginParameterGateway
 from services.plugin_file_upload_gateway import ToolFilePluginUploadGateway
 from services.plugin_file_upload_service import PluginFileUploadService
@@ -473,6 +476,15 @@ def test_build_application_services_preserves_composed_boundaries(
     assert isinstance(services.oauth_device, OAuthDeviceApplicationService)
     assert register_script.call_args_list.count(call(_RECORD_RATE_LIMIT_REQUEST_LUA)) == 1
     assert services.conversation_queries._files is services.message_queries._files
+    assert services.api_tools(None) is services.tool_providers._api_tools
+    assert services.workflow_tools is services.tool_providers._workflow_tools
+    assert isinstance(services.model_catalog.queries, ModelCatalogRepository)
+    assert services.plugins.lifecycle.remove_credentials == services.model_catalog.queries.remove_plugin_credentials
+    assert isinstance(services.plugin_catalog.source, DaemonCatalog)
+    assert isinstance(services.model_catalog.providers, PluginCatalog)
+    assert (
+        services.model_catalog.providers._bindings._reconcile == services.plugin_catalog.source._remote_models.reconcile
+    )
 
     assert isinstance(services.installed_apps.generation, InstalledAppGenerationService)
     installed_apps = services.installed_apps.access._installed_apps
@@ -801,6 +813,12 @@ def test_build_application_services_wires_web_authentication_boundary(
     assert isinstance(services.web_authentication._security, AccountWebAuthenticationSecurityGateway)
     assert isinstance(services.web_authentication._security._password_security, RedisForgotPasswordSecurityGateway)
     assert isinstance(services.web_authentication._security._login_security, RedisConsoleAuthSecurityGateway)
+    assert services.web_authentication._security._login_security is services.accounts.authentication._security
+    assert services.web_authentication._security._password_security is services.accounts.forgot_password._security
+    assert (
+        services.web_authentication._tokens._reset_password_rate_limiter
+        is services.accounts.forgot_password._send_limits
+    )
     assert isinstance(services.web_authentication._app_sessions, PassportWebAppSessionGateway)
     assert services.web_authentication._app_sessions._sessions is services.webapp_access._access
     assert isinstance(services.webapp_access._policy, EnterpriseWebAppAccessPolicyGateway)
@@ -884,6 +902,9 @@ def test_build_application_services_wires_app_statistic_boundary(
         redis=_redis(),
     )
 
+    assert services.apps.imports._accounts is services.accounts.profile._accounts
+    assert services.apps.discovery._workspaces is services.workspaces.queries._workspaces
+    assert services.apps.enterprise._workflow_runs is services.app_statistics.workflows
     assert services.app_statistics.admission is services.apps.admission
     assert isinstance(services.app_statistics.messages, AppStatisticQueryRepository)
     assert services.app_statistics.messages._session_factory is sqlite_session_factory
@@ -1077,6 +1098,9 @@ def test_build_application_services_wires_account_profile_repository(
     assert services.accounts.password._accounts is accounts
     assert services.accounts.authentication._passwords is services.accounts.password._passwords
     forgot_password = services.accounts.forgot_password
+    reset_emails = services.accounts.authentication._reset_password_emails
+    assert isinstance(reset_emails, RedisResetPasswordEmailGateway)
+    assert reset_emails._rate_limiter is forgot_password._send_limits
     assert forgot_password._accounts is accounts
     assert forgot_password._passwords is services.accounts.password._passwords
     tokens = cast(RedisForgotPasswordTokenGateway, forgot_password._tokens)
@@ -1100,6 +1124,10 @@ def test_build_application_services_wires_account_profile_repository(
     assert email_registration._accounts is accounts
     assert isinstance(email_registration._tokens, TokenManagerEmailRegistrationTokenGateway)
     assert isinstance(email_registration._security, RedisEmailRegistrationSecurityGateway)
+    assert email_registration._security._login_security is services.accounts.authentication._security
+    assert services.accounts.lifecycle._security is services.accounts.authentication._security
+    assert services.accounts.lifecycle._sessions is services.accounts.authentication._sessions
+    assert email_registration._send_limits.retry_after_minutes == 1
     assert isinstance(email_registration._account_policy, BillingAccountRegistrationPolicyGateway)
     assert isinstance(email_registration._registration, AccountLifecycleRegistrationGateway)
     assert email_registration._registration._accounts is services.accounts.lifecycle

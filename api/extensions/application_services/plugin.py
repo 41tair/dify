@@ -31,9 +31,9 @@ def build_remote_model_cache(redis: RedisClientWrapper) -> RemoteModelCache:
     )
 
 
-def build_plugin_catalog(redis: RedisClientWrapper) -> PluginCatalogService:
+def build_plugin_catalog(redis: RedisClientWrapper, model_cache: RemoteModelCache) -> PluginCatalogService:
     """Bind one stateless catalog and the shared metadata cache without issuing requests."""
-    daemon = DaemonCatalog(build_remote_model_cache(redis))
+    daemon = DaemonCatalog(model_cache)
     return PluginCatalogService(
         source=daemon, content=daemon, preview=daemon, versions=MarketplaceVersions(redis).latest, search=search_plugins
     )
@@ -46,7 +46,9 @@ class PluginManagement:
     upgrades: UpgradeSettingsService
 
 
-def build_plugin_management(database_client: sessionmaker[Session], catalog: PluginCatalogService) -> PluginManagement:
+def build_plugin_management(
+    database_client: sessionmaker[Session], catalog: PluginCatalogService, model_queries: ModelCatalogRepository
+) -> PluginManagement:
     """Bind daemon operations and local transactions without opening a session or calling the daemon."""
     return PluginManagement(
         endpoints=PluginEndpointClient(),
@@ -64,7 +66,7 @@ def build_plugin_management(database_client: sessionmaker[Session], catalog: Plu
             record_install=marketplace.record_install_plugin_event,
             retain_version=installation.retain_version,
             invalidate=PluginService.invalidate_plugin_model_providers_cache,
-            remove_credentials=ModelCatalogRepository(database_client).remove_plugin_credentials,
+            remove_credentials=model_queries.remove_plugin_credentials,
             invalidate_credentials=installation.invalidate_credentials,
             get_debugging_key=PluginDebuggingClient().get_debugging_key,
             debugging_host=dify_config.PLUGIN_REMOTE_INSTALL_HOST,

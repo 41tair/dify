@@ -764,8 +764,8 @@ class RedisChangeEmailSecurityGateway(RedisAccountEmailSecurityGateway, ChangeEm
         *,
         redis: RedisClientWrapper,
         email_send_ip_limit_per_minute: int,
-        verification_failure_limit: int,
         verification_lockout_duration: int,
+        verification_failure_limit: int = 5,
     ) -> None:
         super().__init__(
             redis=redis,

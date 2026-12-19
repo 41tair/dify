@@ -9,7 +9,7 @@ from adapters.tools.api_runtime import read_api_tool_provider
 from adapters.tools.api_tool import ApiTool
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from enums.tool import ApiProviderSchemaType
-from extensions.application_services.tools import build_api_tools
+from extensions.application_services.tools import build_api_tools, build_tool_providers
 from models.tools import ApiToolProvider
 from services.tools.api_contracts import ApiToolProviderNotFoundError
 from services.tools.api_tools_manage_service import ApiProviderMissingError
@@ -60,6 +60,18 @@ _SCHEMA = json.dumps(
     }
 )
 _ICON = {"background": "#252525", "content": "🌤"}
+
+
+def test_mixed_catalog_shares_default_readers_without_leaking_the_request_environment() -> None:
+    providers = build_tool_providers(sessionmaker())
+    default = providers.api(None)
+    prod = providers.api("prod")
+    assert prod._providers is default._providers
+    assert providers.catalog._api_tools is default
+    assert providers.catalog._workflow_tools is providers.workflow
+    assert prod.parser_api_schema(_SCHEMA)["parameters_schema"][0]["server_url"] == "https://prod.example.org/lookup"
+    assert default.parser_api_schema(_SCHEMA)["parameters_schema"][0]["server_url"] == "https://dev.example.org/lookup"
+    assert providers.api(None) is default
 
 
 def test_provider_lifecycle_scopes_reads_restores_secrets_and_releases_sessions(

@@ -156,8 +156,10 @@ class CeleryEmailRegistrationNotificationGateway(EmailRegistrationNotificationGa
 
 
 class RateLimiterEmailRegistrationSendLimiter(EmailRegistrationSendLimiter):
-    def __init__(self, *, rate_limiter: RateLimiter) -> None:
-        self._rate_limiter = rate_limiter
+    def __init__(self, *, redis: RedisClientWrapper) -> None:
+        self._rate_limiter = RateLimiter(
+            prefix="email_register_rate_limit", max_attempts=1, time_window=60, redis_client=redis
+        )
 
     @override
     def is_limited(self, email: str) -> bool:
@@ -179,8 +181,8 @@ class RedisEmailRegistrationSecurityGateway(RedisAccountEmailSecurityGateway, Em
         *,
         redis: RedisClientWrapper,
         login_security: ConsoleAuthSecurityGateway,
-        verification_failure_limit: int,
         verification_lockout_duration: int,
+        verification_failure_limit: int = 5,
     ) -> None:
         super().__init__(
             redis=redis,

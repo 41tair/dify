@@ -5,9 +5,9 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, override
 
-from libs.helper import RateLimiter, TokenManager
+from libs.helper import TokenManager
 from libs.passport import PassportService
-from services.account.forgot_password_service import ForgotPasswordSecurityGateway
+from services.account.forgot_password_service import ForgotPasswordSecurityGateway, ForgotPasswordSendLimiter
 from services.account.login_service import ConsoleAuthSecurityGateway
 from services.enterprise.enterprise_service import EnterpriseService
 from services.entities.auth_audit_entities import LoginFailureReason
@@ -33,7 +33,7 @@ class TokenManagerWebAuthenticationGateway(WebAuthenticationTokenGateway):
     def __init__(
         self,
         *,
-        reset_password_rate_limiter: RateLimiter,
+        reset_password_rate_limiter: ForgotPasswordSendLimiter,
         access_token_expire_minutes: int,
         identities: WebIdentityService,
     ) -> None:
@@ -101,7 +101,7 @@ class TokenManagerWebAuthenticationGateway(WebAuthenticationTokenGateway):
             if not acquired:
                 raise WebEmailDeliveryRateLimitError(
                     flow="reset_password",
-                    retry_after_minutes=int(limiter.time_window / 60),
+                    retry_after_minutes=limiter.retry_after_minutes,
                 )
             code = self._generate_code()
             token = TokenManager.generate_token(

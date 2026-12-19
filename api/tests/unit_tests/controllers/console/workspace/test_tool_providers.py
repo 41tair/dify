@@ -4,7 +4,6 @@ import builtins
 import importlib
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from functools import partial
 from inspect import unwrap
 from types import ModuleType
 from typing import NamedTuple
@@ -60,7 +59,6 @@ from core.plugin.entities.plugin_daemon import PluginOAuthCredentialsResponse
 from enums import DeploymentEdition
 from extensions.application_services.tools import (
     BuiltinTools,
-    build_api_tools,
     build_builtin_tools,
     build_tool_providers,
 )
@@ -275,9 +273,10 @@ class _CredentialRegistry(NamedTuple):
 
 
 def _credential_registry(factory: sessionmaker[Session]) -> _CredentialRegistry:
+    providers = build_tool_providers(factory)
     return _CredentialRegistry(
-        tool_providers=build_tool_providers(factory),
-        api_tools=partial(build_api_tools, factory),
+        tool_providers=providers.catalog,
+        api_tools=providers.api,
         builtin_tools=build_builtin_tools(
             database_client=factory,
             queries=CredentialQueryRepository(session_factory=factory),

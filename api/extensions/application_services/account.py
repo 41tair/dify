@@ -94,7 +94,11 @@ from services.account_avatar_service import AccountAvatarService
 from services.account_change_email_service import AccountChangeEmailService
 from services.account_deletion_feedback_service import AccountDeletionFeedbackService
 from services.account_deletion_service import AccountDeletionService
-from services.account_education_service import AccountEducationService
+from services.account_education_service import (
+    EDUCATION_RATE_LIMIT_ATTEMPTS,
+    EDUCATION_RATE_LIMIT_WINDOW_SECONDS,
+    AccountEducationService,
+)
 from services.account_initialization_service import AccountInitializationService
 from services.account_integration_service import AccountIntegrationService
 from services.account_password_hasher import DefaultAccountPasswordHasher
@@ -141,7 +145,8 @@ def build_console_login_handoff(*, accounts: AccountServices, web: WebLoginHando
 
 def _build_account_oauth_service(
     *,
-    deployment_edition: DeploymentEdition,
+    billing_enabled: bool,
+    defer_workspace_creation: bool,
     redis: RedisClientWrapper,
     accounts: SQLAlchemyAccountRepository,
     integrations: SQLAlchemyAccountIntegrationRepository,
@@ -171,10 +176,6 @@ def _build_account_oauth_service(
             ),
         )
 
-    billing_enabled = SystemFeatureService.has_account_billing(deployment_edition=deployment_edition)
-    defer_workspace_creation = SystemFeatureService.requires_first_workspace_activation(
-        deployment_edition=deployment_edition
-    )
     policy = DeploymentOAuthPolicyGateway(billing_enabled=billing_enabled)
     return AccountOAuthService(
         providers=providers,
@@ -201,6 +202,9 @@ def build_account_services(
     database_client: sessionmaker[Session],
     deployment_edition: DeploymentEdition,
     redis: RedisClientWrapper,
+    login_security: RedisConsoleAuthSecurityGateway,
+    password_security: RedisForgotPasswordSecurityGateway,
+    reset_password_send_limits: RateLimiterForgotPasswordSendLimiter,
     accounts: SQLAlchemyAccountRepository,
     integrations: SQLAlchemyAccountIntegrationRepository,
     workspace_repository: WorkspaceRepository,
@@ -215,13 +219,14 @@ def build_account_services(
         deployment_edition=deployment_edition
     )
     turnstile_enabled = SystemFeatureService.uses_console_signin_turnstile(deployment_edition=deployment_edition)
+    sessions = RedisAccountSessionGateway(redis=redis)
     lifecycle = AccountService(
-        security=RedisConsoleAuthSecurityGateway(redis=redis),
+        security=login_security,
         accounts=accounts,
         policies=DeploymentAccountLifecyclePolicy(),
         passwords=passwords,
         workspaces=workspace_provisioning,
-        sessions=RedisAccountSessionGateway(redis=redis),
+        sessions=sessions,
         now=naive_utc_now,
     )
     activation = AccountActivationService(
@@ -264,19 +269,19 @@ def build_account_services(
             policies=DeploymentConsoleAuthPolicyGateway(
                 billing_enabled=billing_enabled,
             ),
-            security=RedisConsoleAuthSecurityGateway(redis=redis),
+            security=login_security,
             passwords=passwords,
             human_verification=TurnstileHumanVerificationGateway(),
-            sessions=RedisAccountSessionGateway(redis=redis),
+            sessions=sessions,
             account_provisioning=workspace_provisioning,
             account_registration=lifecycle,
             workspace_provisioning=workspace_provisioning,
             email_codes=RedisEmailCodeGateway(redis=redis),
-            reset_password_emails=RedisResetPasswordEmailGateway(redis=redis),
+            reset_password_emails=RedisResetPasswordEmailGateway(rate_limiter=reset_password_send_limits),
             audit=LoggingConsoleAuthAuditGateway(),
             now=naive_utc_now,
             turnstile_enabled=turnstile_enabled,
-            turnstile_verify_required=(turnstile_enabled and dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED),
+            turnstile_verify_required=dify_config.TURNSTILE_EMAIL_CODE_VERIFY_REQUIRED,
             defer_workspace_creation=defer_workspace_creation,
         ),
         avatar=AccountAvatarService(
@@ -293,7 +298,6 @@ def build_account_services(
             security=RedisChangeEmailSecurityGateway(
                 redis=redis,
                 email_send_ip_limit_per_minute=dify_config.EMAIL_SEND_IP_LIMIT_PER_MINUTE,
-                verification_failure_limit=5,
                 verification_lockout_duration=dify_config.CHANGE_EMAIL_LOCKOUT_DURATION,
             ),
             email_policy=BillingAccountEmailPolicyGateway(
@@ -305,18 +309,10 @@ def build_account_services(
             tokens=TokenManagerEmailRegistrationTokenGateway(redis=redis),
             codes=SecureEmailRegistrationCodeGenerator(),
             notifications=CeleryEmailRegistrationNotificationGateway(),
-            send_limits=RateLimiterEmailRegistrationSendLimiter(
-                rate_limiter=RateLimiter(
-                    prefix="email_register_rate_limit",
-                    max_attempts=1,
-                    time_window=60,
-                    redis_client=redis,
-                )
-            ),
+            send_limits=RateLimiterEmailRegistrationSendLimiter(redis=redis),
             security=RedisEmailRegistrationSecurityGateway(
                 redis=redis,
-                login_security=RedisConsoleAuthSecurityGateway(redis=redis),
-                verification_failure_limit=5,
+                login_security=login_security,
                 verification_lockout_duration=dify_config.EMAIL_REGISTER_LOCKOUT_DURATION,
             ),
             account_policy=BillingAccountRegistrationPolicyGateway(
@@ -342,14 +338,14 @@ def build_account_services(
             education=BillingAccountEducationGateway(),
             verification_rate_limiter=RateLimiter(
                 prefix="edu_verification_rate_limit",
-                max_attempts=10,
-                time_window=60,
+                max_attempts=EDUCATION_RATE_LIMIT_ATTEMPTS,
+                time_window=EDUCATION_RATE_LIMIT_WINDOW_SECONDS,
                 redis_client=redis,
             ),
             activation_rate_limiter=RateLimiter(
                 prefix="edu_activation_rate_limit",
-                max_attempts=10,
-                time_window=60,
+                max_attempts=EDUCATION_RATE_LIMIT_ATTEMPTS,
+                time_window=EDUCATION_RATE_LIMIT_WINDOW_SECONDS,
                 redis_client=redis,
             ),
         ),
@@ -362,22 +358,21 @@ def build_account_services(
             ),
             codes=SecureForgotPasswordCodeGenerator(),
             notifications=CeleryForgotPasswordNotificationGateway(),
-            send_limits=RateLimiterForgotPasswordSendLimiter(redis=redis),
-            security=RedisForgotPasswordSecurityGateway(
-                redis=redis,
-                email_send_ip_limit_per_minute=dify_config.EMAIL_SEND_IP_LIMIT_PER_MINUTE,
-                verification_lockout_duration=dify_config.FORGOT_PASSWORD_LOCKOUT_DURATION,
-            ),
+            send_limits=reset_password_send_limits,
+            security=password_security,
             registration=SystemFeatureServiceForgotPasswordRegistrationPolicy(),
         ),
         initialization=AccountInitializationService(
             accounts=accounts,
-            invitation_required=deployment_edition == DeploymentEdition.CLOUD,
+            invitation_required=SystemFeatureService.requires_account_initialization_invitation(
+                deployment_edition=deployment_edition
+            ),
             now=naive_utc_now,
         ),
         integrations=AccountIntegrationService(integrations=integrations),
         oauth=_build_account_oauth_service(
-            deployment_edition=deployment_edition,
+            billing_enabled=billing_enabled,
+            defer_workspace_creation=defer_workspace_creation,
             redis=redis,
             accounts=accounts,
             integrations=integrations,

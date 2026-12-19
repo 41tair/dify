@@ -12,6 +12,7 @@ from libs.helper import RateLimiter, TokenManager
 from libs.passport import PassportService
 from libs.token import generate_csrf_token
 from services import account_errors
+from services.account.forgot_password_service import ForgotPasswordSendLimiter
 from services.account.login_service import (
     AccountSessionGateway,
     ConsoleAuthAuditGateway,
@@ -60,8 +61,6 @@ _EMAIL_CODE_LOGIN_RATE_LIMIT_ATTEMPTS = 3
 _EMAIL_CODE_LOGIN_RATE_LIMIT_SECONDS = 5 * 60
 _LOGIN_FAILURE_LIMIT = 5
 _REFRESH_TOKEN_PREFIX = "refresh_token:"
-_RESET_PASSWORD_RATE_LIMIT_ATTEMPTS = 1
-_RESET_PASSWORD_RATE_LIMIT_SECONDS = 60
 
 
 class AccountActivationConsoleAuthInvitationGateway(ConsoleAuthInvitationGateway):
@@ -306,21 +305,7 @@ class RedisEmailCodeGateway(EmailCodeGateway):
 
 
 class RedisResetPasswordEmailGateway(ResetPasswordEmailGateway):
-    def __init__(
-        self,
-        *,
-        redis: RedisClientWrapper | None = None,
-        rate_limiter: RateLimiter | None = None,
-    ) -> None:
-        if rate_limiter is None:
-            if redis is None:
-                raise ValueError("redis is required when rate_limiter is not provided")
-            rate_limiter = RateLimiter(
-                prefix="reset_password_rate_limit",
-                max_attempts=_RESET_PASSWORD_RATE_LIMIT_ATTEMPTS,
-                time_window=_RESET_PASSWORD_RATE_LIMIT_SECONDS,
-                redis_client=redis,
-            )
+    def __init__(self, *, rate_limiter: ForgotPasswordSendLimiter) -> None:
         self._rate_limiter = rate_limiter
 
     @override
@@ -334,7 +319,7 @@ class RedisResetPasswordEmailGateway(ResetPasswordEmailGateway):
     ) -> str:
         with self._rate_limiter.reserve(email) as acquired:
             if not acquired:
-                raise account_errors.ResetPasswordEmailRateLimitError(int(self._rate_limiter.time_window / 60))
+                raise account_errors.ResetPasswordEmailRateLimitError(self._rate_limiter.retry_after_minutes)
 
             code = "".join(str(secrets.randbelow(exclusive_upper_bound=10)) for _ in range(6))
             token = TokenManager.generate_token(

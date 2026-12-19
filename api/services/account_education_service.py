@@ -13,6 +13,8 @@ from services.entities.account_entities import (
     AccountEducationVerification,
 )
 
+EDUCATION_RATE_LIMIT_ATTEMPTS = 10
+EDUCATION_RATE_LIMIT_WINDOW_SECONDS = 60
 EDUCATION_EDITIONS: frozenset[DeploymentEdition] = frozenset({DeploymentEdition.CLOUD})
 """Editions running the education program: the Console admission gate and `education.enabled` share it."""
 

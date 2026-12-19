@@ -1,6 +1,6 @@
 """Compose built-in tool management and workflow credential resolution."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -11,12 +11,11 @@ from configs import dify_config
 from core.db.session_factory import get_session_maker
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
-from core.tools.plugin_tool.provider import PluginToolProviderController
 from extensions.ext_redis import RedisClientWrapper, redis_client
-from models.provider_ids import ToolProviderID
 from repositories.credentials.builtin_tools import BuiltinCredentialRepository
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.credentials.tool_oauth import ToolOAuthClientRepository
+from repositories.tools.mcp_providers import MCPProviders
 from services.credentials.redis_refresh_lock import RedisCredentialRefreshLock
 from services.credentials.tool_runtime import ToolCredentialService
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
@@ -34,15 +33,6 @@ if TYPE_CHECKING:
 def resolve_tool_credentials(
     *, controller: BuiltinToolProviderController, provider_id: str, workspace_id: str, credential_id: str | None
 ) -> tuple[Mapping[str, object], CredentialType, str]:
-    if isinstance(controller, PluginToolProviderController):
-        provider = ToolProviderID(provider_id)
-        providers = (
-            (str(provider), provider.provider_name)
-            if str(ToolProviderID(provider.provider_name)) == str(provider)
-            else (str(provider),)
-        )
-    else:
-        providers = (provider_id,)
     from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
     factory = get_session_maker()
@@ -57,7 +47,7 @@ def resolve_tool_credentials(
         credentials=queries,
         runtime=runtime,
         refresh_lock=RedisCredentialRefreshLock(client=redis_client),
-        providers=providers,
+        providers=runtime.provider_names,
     )
     return runtime.resolve(service=service, workspace_id=workspace_id, credential_id=credential_id)
 
@@ -94,13 +84,21 @@ def build_builtin_tools(
 
 def build_api_tools(database_client: sessionmaker[Session], request_env: str | None = None) -> "ApiToolManageService":
     """Bind schema environment explicitly. Migration callers have no HTTP headers."""
+    return _api_tool_factory(database_client)(request_env)
+
+
+def _api_tool_factory(database_client: sessionmaker[Session]) -> Callable[[str | None], "ApiToolManageService"]:
+    """Bind one detached reader while keeping schema selection local to each runtime."""
     from adapters.tools.api_runtime import ApiToolRuntime
     from repositories.tools.api_tool_providers import ApiToolProviderRepository
     from services.tools.api_tools_manage_service import ApiToolManageService
 
-    return ApiToolManageService(
-        ApiToolProviderRepository(database_client), ApiToolRuntime(database_client, request_env)
-    )
+    providers = ApiToolProviderRepository(database_client)
+
+    def bind(request_env: str | None) -> ApiToolManageService:
+        return ApiToolManageService(providers, ApiToolRuntime(database_client, request_env))
+
+    return bind
 
 
 def build_workflow_tools(database_client: sessionmaker[Session]) -> "WorkflowToolManageService":
@@ -112,13 +110,26 @@ def build_workflow_tools(database_client: sessionmaker[Session]) -> "WorkflowToo
     return WorkflowToolManageService(WorkflowToolRepository(database_client), WorkflowToolRuntime())
 
 
-def build_tool_providers(database_client: sessionmaker[Session]) -> "ToolCommonService":
-    """Bind scoped API and MCP readers for the mixed catalogue."""
-    from repositories.tools.mcp_providers import MCPProviders
+@dataclass(frozen=True, slots=True)
+class ToolProviders:
+    mcp: MCPProviders
+    catalog: "ToolCommonService"
+    workflow: "WorkflowToolManageService"
+    api: Callable[[str | None], "ApiToolManageService"]
+
+
+def build_tool_providers(database_client: sessionmaker[Session]) -> ToolProviders:
+    """Share stateless catalog readers. Never retain a request-supplied environment in the application."""
     from services.tools.tools_manage_service import ToolCommonService
 
-    return ToolCommonService(
-        build_api_tools(database_client),
-        build_workflow_tools(database_client),
-        MCPProviders(database_client).catalog_entries,
+    workflow = build_workflow_tools(database_client)
+    bind_api = _api_tool_factory(database_client)
+    default_api = bind_api(None)
+
+    def api(request_env: str | None) -> "ApiToolManageService":
+        return default_api if request_env is None else bind_api(request_env)
+
+    mcp = MCPProviders(database_client)
+    return ToolProviders(
+        mcp=mcp, catalog=ToolCommonService(default_api, workflow, mcp.catalog_entries), workflow=workflow, api=api
     )

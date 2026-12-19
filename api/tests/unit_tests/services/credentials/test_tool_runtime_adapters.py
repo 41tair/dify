@@ -2,14 +2,17 @@
 
 import json
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 
+from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from services.credentials.query import ToolRuntimeCredential
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.credentials.tool_runtime_adapters import ProviderToolCredentialRuntime
+from services.tools.builtin_tools_manage_service import BuiltinToolManageService
 
 
 class CredentialCacheRedis:
@@ -53,6 +56,35 @@ def _controller() -> PluginToolProviderController:
     )
 
 
+@pytest.mark.parametrize(
+    ("provider_id", "expected"),
+    [
+        ("jina", ("langgenius/jina_tool/jina", "jina")),
+        ("langgenius/search/search", ("langgenius/search/search", "search")),
+        ("langgenius/other/search", ("langgenius/other/search",)),
+        ("thirdparty/search/search", ("thirdparty/search/search",)),
+    ],
+)
+def test_plugin_credential_aliases_require_an_exact_provider_match(provider_id: str, expected: tuple[str, ...]) -> None:
+    runtime = ProviderToolCredentialRuntime(
+        catalog=Mock(spec=BuiltinToolManageService),
+        controller=_controller(),
+        provider_id=provider_id,
+        console_api_url="",
+    )
+    assert runtime.provider_names == expected
+
+
+def test_builtin_credential_lookup_preserves_the_stored_name() -> None:
+    runtime = ProviderToolCredentialRuntime(
+        catalog=Mock(spec=BuiltinToolManageService),
+        controller=Mock(spec=BuiltinToolProviderController),
+        provider_id="jina",
+        console_api_url="",
+    )
+    assert runtime.provider_names == ("jina",)
+
+
 @pytest.mark.parametrize("invalidate_from", ["runtime", "management"])
 def test_oauth_cache_reuses_only_matching_snapshots_and_invalidates_both_entries(
     monkeypatch: pytest.MonkeyPatch, invalidate_from: str
@@ -67,10 +99,6 @@ def test_oauth_cache_reuses_only_matching_snapshots_and_invalidates_both_entries
         return f"plain:{value}"
 
     monkeypatch.setattr("core.helper.encrypter.decrypt_token", decrypt)
-    from unittest.mock import Mock
-
-    from services.tools.builtin_tools_manage_service import BuiltinToolManageService
-
     runtime = ProviderToolCredentialRuntime(
         catalog=Mock(spec=BuiltinToolManageService),
         controller=_controller(),

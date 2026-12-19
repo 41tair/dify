@@ -65,6 +65,10 @@ from tests.unit_tests.services.account.test_login_service import Dependencies
 
 
 class FakeRateLimiter(RateLimiter):
+    @property
+    def retry_after_minutes(self) -> int:
+        return self.time_window // 60
+
     def __init__(self, *, limited: bool = False, time_window: int = 300) -> None:
         self.limited = limited
         self.time_window = time_window
@@ -798,7 +802,9 @@ def test_reset_password_gateway_releases_reservation_after_failure(
 ) -> None:
     redis, commands = redis_transport
     commands.return_value = 1
-    limiter = RateLimiter(prefix="reset", max_attempts=1, time_window=60, redis_client=redis)
+    from services.account.forgot_password_adapters import RateLimiterForgotPasswordSendLimiter
+
+    limiter = RateLimiterForgotPasswordSendLimiter(redis=redis)
     gateway = adapters.RedisResetPasswordEmailGateway(rate_limiter=limiter)
 
     def generate_token(**_kwargs: object) -> str:
@@ -817,7 +823,7 @@ def test_reset_password_gateway_releases_reservation_after_failure(
         gateway.send(account_id=account_id, email="user@example.com", language="en-US", registration_allowed=True)
 
     assert commands.call_args_list[0].args[0] == "EVALSHA"
-    assert commands.call_args_list[-1].args[:2] == ("ZREM", "reset:user@example.com")
+    assert commands.call_args_list[-1].args[:2] == ("ZREM", "reset_password_rate_limit:user@example.com")
 
 
 class _OpenCapacity:

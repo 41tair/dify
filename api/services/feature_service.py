@@ -1,6 +1,7 @@
 import logging
 from dataclasses import dataclass
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from configs import dify_config
 from enums import CloudPlan, DeploymentEdition, HostedTrialProvider
@@ -19,6 +20,9 @@ from services.errors.evaluation import (
 )
 from services.knowledge_fs.feature_service import get_knowledge_fs_features
 from services.workflow.publication_contracts import WorkflowPublishEntitlement
+
+if TYPE_CHECKING:
+    from services.annotation_import_service import AnnotationImportQuota
 
 logger = logging.getLogger(__name__)
 
@@ -277,6 +281,16 @@ class FeatureService:
         without mutating state.
         """
         return cls._can_use_paid_cloud_workspace_feature(tenant_id)
+
+    @classmethod
+    def get_annotation_import_quota(cls, *, tenant_id: str) -> "AnnotationImportQuota | None":
+        """Read the current workspace import allowance only where hosted quotas apply."""
+        if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
+            return None
+        from services.annotation_import_service import AnnotationImportQuota
+
+        quota = cls.get_features(tenant_id, exclude_vector_space=True).annotation_quota_limit
+        return AnnotationImportQuota(limit=quota.limit, size=quota.size)
 
     @classmethod
     def get_features(cls, tenant_id: str, exclude_vector_space: bool = False) -> feature_entities.FeatureModel:

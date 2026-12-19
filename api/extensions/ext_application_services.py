@@ -4,7 +4,6 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from functools import partial
 from typing import cast
 
 from flask import Flask, current_app
@@ -121,7 +120,12 @@ from extensions.application_services.model_catalog import build_model_catalog
 from extensions.application_services.model_settings import build_model_settings
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
-from extensions.application_services.plugin import PluginManagement, build_plugin_catalog, build_plugin_management
+from extensions.application_services.plugin import (
+    PluginManagement,
+    build_plugin_catalog,
+    build_plugin_management,
+    build_remote_model_cache,
+)
 from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
 from extensions.application_services.public_generation import build_public_generation
 from extensions.application_services.rbac import RBACServices, build_rbac_services
@@ -136,10 +140,8 @@ from extensions.application_services.system import (
 )
 from extensions.application_services.tools import (
     BuiltinTools,
-    build_api_tools,
     build_builtin_tools,
     build_tool_providers,
-    build_workflow_tools,
 )
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
@@ -185,6 +187,7 @@ from repositories.explore_banner_query_repository import ExploreBannerQueryRepos
 from repositories.file.file_grant_repository import FileGrantRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
 from repositories.message_repository import MessageRepository
+from repositories.model_provider.catalog import ModelCatalogRepository
 from repositories.network_access_group_repository import SQLAlchemyNetworkAccessGroupAppRepository
 from repositories.oauth.device_token_repository import SQLAlchemyOAuthDeviceTokenRepository
 from repositories.oauth_server_repository import RedisOAuthServerTokenRepository, SQLAlchemyOAuthServerRepository
@@ -195,7 +198,6 @@ from repositories.saved_message_repository import SQLAlchemySavedMessageReposito
 from repositories.snippet.store import SnippetRepository
 from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourStateRepository
 from repositories.tag_repository import TagRepository
-from repositories.tools.mcp_providers import MCPProviders
 from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
@@ -203,11 +205,9 @@ from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.account.adapters import RedisInvitationTokenStore
-from services.account.forgot_password_adapters import RedisForgotPasswordSecurityGateway
-from services.account.forgot_password_service import (
-    FORGOT_PASSWORD_SEND_RATE_LIMIT_MAX_ATTEMPTS,
-    FORGOT_PASSWORD_SEND_RATE_LIMIT_PREFIX,
-    FORGOT_PASSWORD_SEND_RATE_LIMIT_WINDOW_SECONDS,
+from services.account.forgot_password_adapters import (
+    RateLimiterForgotPasswordSendLimiter,
+    RedisForgotPasswordSecurityGateway,
 )
 from services.account.login_adapters import RedisConsoleAuthSecurityGateway
 from services.account.login_handoff import ConsoleLoginHandoff
@@ -227,7 +227,7 @@ from services.agent.tool_inner_service import AgentToolInnerService
 from services.agent.version_service import AgentVersionService
 from services.agent.workflow_composer import WorkflowComposer
 from services.annotation_command_service import AnnotationCommandService
-from services.annotation_import_service import AnnotationImportLimits, AnnotationImportQuota, AnnotationImportService
+from services.annotation_import_service import AnnotationImportLimits, AnnotationImportService
 from services.annotation_query import AnnotationQuery
 from services.annotation_reply_service import AnnotationReplyService
 from services.api_based_extension_adapters import APIBasedExtensionPingProbe, WorkspaceTokenCipher
@@ -620,13 +620,6 @@ def _build_oauth_device_service(
     )
 
 
-def _get_annotation_import_quota(*, tenant_id: str) -> AnnotationImportQuota | None:
-    if dify_config.DEPLOYMENT_EDITION != DeploymentEdition.CLOUD:
-        return None
-    quota = FeatureService.get_features(tenant_id, exclude_vector_space=True).annotation_quota_limit
-    return AnnotationImportQuota(limit=quota.limit, size=quota.size)
-
-
 def build_application_services(
     *,
     database_client: sessionmaker[Session],
@@ -637,7 +630,10 @@ def build_application_services(
     app_tasks = AppTaskControlService(redis_client=redis)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
-    plugin_catalog = build_plugin_catalog(redis)
+    model_cache = build_remote_model_cache(redis)
+    model_queries = ModelCatalogRepository(database_client)
+    plugin_catalog = build_plugin_catalog(redis, model_cache)
+    tool_providers = build_tool_providers(database_client)
     app_definitions = build_app_definitions(
         database_client=database_client, definitions=app_definition_repository, content=plugin_catalog.content
     )
@@ -714,7 +710,13 @@ def build_application_services(
     )
     messages = MessageRepository(session_factory=database_client)
     app_sites = build_app_sites(database_client=database_client)
+    workflow_run_query_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(
+        session_maker=database_client
+    )
     apps = build_app_services(
+        accounts=accounts,
+        workspaces=workspace_repository,
+        workflow_runs=workflow_run_query_repository,
         messages=messages,
         webapp_access=webapp_access,
         definitions=app_definition_repository,
@@ -774,13 +776,9 @@ def build_application_services(
         app_access=webapp_access,
         identities=admission.identities,
     )
+    reset_password_send_limits = RateLimiterForgotPasswordSendLimiter(redis=redis)
     web_authentication_tokens = TokenManagerWebAuthenticationGateway(
-        reset_password_rate_limiter=RateLimiter(
-            prefix=FORGOT_PASSWORD_SEND_RATE_LIMIT_PREFIX,
-            max_attempts=FORGOT_PASSWORD_SEND_RATE_LIMIT_MAX_ATTEMPTS,
-            time_window=FORGOT_PASSWORD_SEND_RATE_LIMIT_WINDOW_SECONDS,
-            redis_client=redis,
-        ),
+        reset_password_rate_limiter=reset_password_send_limits,
         access_token_expire_minutes=dify_config.ACCESS_TOKEN_EXPIRE_MINUTES,
         identities=admission.identities,
     )
@@ -792,14 +790,20 @@ def build_application_services(
     run_services = build_workflow_runs(
         sessions=database_client, nodes=workflow_node_execution_repository, resources=rbac.queries
     )
-    workflow_run_query_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(
-        session_maker=database_client
-    )
     workflow_service = WorkflowService(session_maker=database_client)
     workflow_drafts = build_workflow_drafts(
         database_client=database_client, redis=redis, retirement=workflow_agent_retirement
     )
+    login_security = RedisConsoleAuthSecurityGateway(redis=redis)
+    password_security = RedisForgotPasswordSecurityGateway(
+        redis=redis,
+        email_send_ip_limit_per_minute=dify_config.EMAIL_SEND_IP_LIMIT_PER_MINUTE,
+        verification_lockout_duration=dify_config.FORGOT_PASSWORD_LOCKOUT_DURATION,
+    )
     account_services = build_account_services(
+        reset_password_send_limits=reset_password_send_limits,
+        login_security=login_security,
+        password_security=password_security,
         database_client=database_client,
         deployment_edition=deployment_edition,
         redis=redis,
@@ -961,7 +965,7 @@ def build_application_services(
             apps=annotations,
             jobs=RedisAnnotationImportJobRepository(redis=redis),
             publish=batch_import_annotations_task.delay,
-            quota=_get_annotation_import_quota,
+            quota=FeatureService.get_annotation_import_quota,
             file_size_limit_mb=lambda: dify_config.ANNOTATION_IMPORT_FILE_SIZE_LIMIT,
             limits=AnnotationImportLimits(
                 min_records=dify_config.ANNOTATION_IMPORT_MIN_RECORDS,
@@ -991,15 +995,15 @@ def build_application_services(
         accounts=account_services,
         apps=apps,
         credential_queries=credential_queries,
-        tool_providers=build_tool_providers(database_client),
-        workflow_tools=build_workflow_tools(database_client),
-        api_tools=partial(build_api_tools, database_client),
         mcp_providers=MCPProviderService(
-            providers=MCPProviders(database_client),
+            providers=tool_providers.mcp,
             remote=MCPRemote(),
             forwarding_enabled=FeatureService.is_mcp_identity_forwarding_enabled,
             callback_url=f"{dify_config.CONSOLE_WEB_URL}/oauth-callback",
         ),
+        tool_providers=tool_providers.catalog,
+        workflow_tools=tool_providers.workflow,
+        api_tools=tool_providers.api,
         builtin_tools=build_builtin_tools(database_client=database_client, queries=credential_queries, redis=redis),
         agent_file_requests=inner_api.agent_files,
         agent_llm=build_agent_llm_inner_service(apps=app_definition_repository),
@@ -1016,7 +1020,7 @@ def build_application_services(
             providers=data_sources.providers,
         ),
         plugin_catalog=plugin_catalog,
-        plugins=build_plugin_management(database_client, plugin_catalog),
+        plugins=build_plugin_management(database_client, plugin_catalog, model_queries),
         plugin_apps=PluginAppInvocationService(
             parameter_limits=app_parameter_limits,
             session_factory=database_client,
@@ -1046,7 +1050,7 @@ def build_application_services(
         app_generation=app_generation,
         workflow_composer=workflow_composer,
         runtime_credentials=build_runtime_credentials(credential_queries),
-        model_catalog=build_model_catalog(database_client, credential_queries, redis),
+        model_catalog=build_model_catalog(model_queries, credential_queries, model_cache),
         model_settings=build_model_settings(database_client, credential_queries),
         workflow_test_credentials=build_workflow_test_credentials(
             definitions=app_definition_repository, queries=credential_queries
@@ -1145,12 +1149,8 @@ def build_application_services(
             passwords=passwords,
             tokens=web_authentication_tokens,
             security=AccountWebAuthenticationSecurityGateway(
-                password_security=RedisForgotPasswordSecurityGateway(
-                    redis=redis,
-                    email_send_ip_limit_per_minute=dify_config.EMAIL_SEND_IP_LIMIT_PER_MINUTE,
-                    verification_lockout_duration=dify_config.FORGOT_PASSWORD_LOCKOUT_DURATION,
-                ),
-                login_security=RedisConsoleAuthSecurityGateway(redis=redis),
+                password_security=password_security,
+                login_security=login_security,
             ),
             app_access=webapp_access,
             app_sessions=web_app_sessions,

@@ -17,6 +17,7 @@ from core.db.session_factory import session_factory
 from core.hosting_configuration import FreeHostingQuota, HostingConfiguration, HostingProvider, TrialHostingQuota
 from enums import CloudPlan, DeploymentEdition
 from extensions.application_services.model_catalog import build_catalog_providers, build_model_catalog
+from extensions.application_services.plugin import build_remote_model_cache
 from extensions.ext_redis import redis_client
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import (
@@ -39,6 +40,7 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.model_provider.catalog import ModelCatalogRepository
 from runtime_contracts.model_entities import ModelStatus, ModelWithProviderEntity
 from runtime_contracts.plugin.dependencies import PluginInstallationSource
 from runtime_contracts.provider_entities import (
@@ -54,10 +56,14 @@ from tests.helpers.billing_builders import subscription_info
 
 def _catalog() -> ModelCatalogService:
     factory = session_factory.get_session_maker()
-    return build_model_catalog(factory, CredentialQueryRepository(session_factory=factory), redis_client)
+    return build_model_catalog(
+        ModelCatalogRepository(factory),
+        CredentialQueryRepository(session_factory=factory),
+        build_remote_model_cache(redis_client),
+    )
 
 
-def _create_catalog_with_fake_manager(monkeypatch: pytest.MonkeyPatch):
+def _create_catalog_with_fake_manager(monkeypatch: pytest.MonkeyPatch) -> tuple[ModelCatalogService, SimpleNamespace]:
     service = _catalog()
     manager = SimpleNamespace(get_configurations=lambda _tenant_id: manager.configurations)
     monkeypatch.setattr(service.providers, "_get_provider_manager", lambda _tenant_id: manager)
@@ -797,7 +803,7 @@ class TestModelCatalog:
         expected_count: int,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        service = build_catalog_providers(redis_client)
+        service = build_catalog_providers(build_remote_model_cache(redis_client))
         provider_configuration = MagicMock()
         provider_configuration.get_current_credentials.return_value = credentials
         provider_configuration.get_model_schema.return_value = schema
@@ -927,7 +933,7 @@ class TestModelCatalog:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        service = build_catalog_providers(redis_client)
+        service = build_catalog_providers(build_remote_model_cache(redis_client))
         factory_instance = MagicMock()
         factory_instance.get_provider_icon.return_value = (
             b"icon-bytes",
@@ -1018,7 +1024,7 @@ class TestModelProviderServiceSanitizationCases:
             def get_configurations(self, _tenant_id: str) -> _FakeConfigurations:
                 return _FakeConfigurations(fake_provider_configuration)
 
-        svc = build_catalog_providers(redis_client)
+        svc = build_catalog_providers(build_remote_model_cache(redis_client))
         monkeypatch.setattr(svc, "_get_provider_manager", lambda _tenant_id: _FakeProviderManager())
         return svc
 

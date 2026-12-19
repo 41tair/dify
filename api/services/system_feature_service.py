@@ -116,6 +116,11 @@ class SystemFeatureService:
         return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
 
     @staticmethod
+    def requires_account_initialization_invitation(*, deployment_edition: DeploymentEdition) -> bool:
+        """Return whether initial account setup must be backed by an invitation."""
+        return deployment_edition == DeploymentEdition.CLOUD
+
+    @staticmethod
     def requires_first_workspace_activation(*, deployment_edition: DeploymentEdition | None = None) -> bool:
         """Return whether Builder workspace creation is deferred until explicit activation."""
         return (deployment_edition or dify_config.DEPLOYMENT_EDITION) == DeploymentEdition.CLOUD
