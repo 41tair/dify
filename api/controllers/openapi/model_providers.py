@@ -101,7 +101,7 @@ def _form(schemas: Sequence[CredentialFormSchema], language: str | None) -> list
 
 def _provider(workspace_id: str, provider: str) -> ProviderResponse:
     with _model_provider_errors():
-        return ModelProviderService().get_provider(workspace_id, provider)
+        return application_services().model_catalog.providers.get_provider(workspace_id, provider)
 
 
 def _active(response: ProviderResponse) -> CredentialRef | None:
@@ -224,18 +224,16 @@ class ModelProviderApi(Resource):
         returns=(HTTPStatus.OK, ModelProviderDetailResponse, "Model provider"),
     )
     def get(self, ctx: Context, workspace_id: str, provider: str):
-        response = _provider(ctx.workspace.id, provider)
+        with _model_provider_errors():
+            response, visible = application_services().model_catalog.describe_provider(
+                ctx.workspace.id, provider, ctx.account.id
+            )
         language = ctx.account.interface_language
         form = _form(
             response.provider_credential_schema.credential_form_schemas if response.provider_credential_schema else [],
             language,
         )
-        credentials = [
-            CredentialRef(id=c.credential_id, name=c.credential_name)
-            for c in ModelProviderService().get_provider_available_credentials(
-                ctx.workspace.id, provider, ctx.account, credential_query=application_services().credential_queries
-            )
-        ]
+        credentials = [CredentialRef(id=c.id, name=c.name) for c in visible]
         model_schema = response.model_credential_schema
         hints = (
             []
@@ -392,7 +390,7 @@ class ModelsApi(Resource):
         returns=(HTTPStatus.OK, ModelListResponse, "Models"),
     )
     def get(self, ctx: Context, workspace_id: str, *, query: ModelListQuery):
-        models = ModelProviderService().list_models(
+        models = application_services().model_catalog.providers.list_models(
             ctx.workspace.id, provider=query.provider, model_type=query.model_type
         )
         rows = model_rows(models, words=query.query, language=ctx.account.interface_language)
@@ -666,7 +664,7 @@ class DefaultModelApi(Resource):
         `model_type` answers 422.
         """
         kind = _model_type(model_type)
-        entity = ModelProviderService().get_default_model_of_model_type(ctx.workspace.id, kind.value)
+        entity = application_services().model_catalog.get_default_model_of_model_type(ctx.workspace.id, kind.value)
         return DefaultModelResponse(
             model_type=kind.value,
             provider=entity.provider.provider if entity else None,

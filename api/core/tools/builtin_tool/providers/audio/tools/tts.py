@@ -13,7 +13,6 @@ from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from runtime_contracts.audio_mime import get_model_audio_mime_type, inspect_audio_stream
-from services.model_provider.service import ModelProviderService
 
 
 class TTSTool(BuiltinTool):
@@ -60,9 +59,10 @@ class TTSTool(BuiltinTool):
     def get_available_models(self) -> list[tuple[str, str, list[Any]]]:
         if not self.runtime:
             raise ValueError("Runtime is required")
-        model_provider_service = ModelProviderService()
+        from extensions.application_services.model_catalog import model_listings
+
         tid: str = self.runtime.tenant_id or ""
-        models = model_provider_service.get_models_by_model_type(tenant_id=tid, model_type="tts")
+        models = model_listings.by_type(tenant_id=tid, model_type="tts")
         items = []
         for provider_model in models:
             provider = provider_model.provider

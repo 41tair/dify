@@ -87,6 +87,7 @@ from extensions.application_services.knowledge_agent import (
     build_knowledge_agent_services,
 )
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
+from extensions.application_services.model_catalog import build_model_catalog
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.plugin import build_plugin_catalog
@@ -264,6 +265,7 @@ from services.message_query_service import MessageQueryService
 from services.message_suggested_questions_generator import SuggestedQuestionsGenerator
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import MessageSuggestedQuestions, MessageSuggestedQuestionsService
+from services.model_provider.catalog import ModelCatalogService
 from services.moderation_service import ModerationService
 from services.network_access_group_gateway import (
     BillingNetworkAccessGroupEntitlementGateway,
@@ -421,6 +423,7 @@ class ApplicationServices:
     credential_queries: CredentialQuery
     builtin_tools: BuiltinTools
     runtime_credentials: RuntimeCredentialService
+    model_catalog: ModelCatalogService
     workflow_test_credentials: WorkflowTestCredentialService
     accounts: AccountServices
     app_api_keys: AppApiKeyService
@@ -975,6 +978,7 @@ def build_application_services(
         workflow_composer_store=workflow_composer_store,
         workflow_composer=workflow_composer,
         runtime_credentials=build_runtime_credentials(credential_queries),
+        model_catalog=build_model_catalog(database_client, credential_queries),
         workflow_test_credentials=WorkflowTestCredentialService(
             drafts=AppDefinitionQueryRepository(session_factory=database_client),
             access=BuilderTestAccessGateway(

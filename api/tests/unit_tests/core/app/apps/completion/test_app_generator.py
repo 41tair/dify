@@ -15,12 +15,13 @@ from sqlalchemy.orm import Session, sessionmaker
 import core.app.app_config.easy_ui_based_app.model_config.converter as model_config_converter_module
 import core.app.apps.completion.app_generator as module
 import core.plugin.impl.base as plugin_client_module
+from adapters.model_catalog.models import ProviderConfigurations
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import (
     CustomConfiguration,
     CustomProviderConfiguration,

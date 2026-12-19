@@ -11,8 +11,9 @@ import pytest
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.model_catalog.models import ProviderConfigurations
 from constants import HIDDEN_VALUE
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager

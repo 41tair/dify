@@ -312,7 +312,7 @@ class CredentialQueryRepository(CredentialQuery):
         if provider_id.is_langgenius():
             names.append(provider_id.provider_name if "/" in provider else str(provider_id))
         query = (
-            select(ProviderCredential)
+            select(ProviderCredential.id, ProviderCredential.credential_name)
             .where(ProviderCredential.tenant_id == workspace_id, ProviderCredential.provider_name.in_(names))
             .order_by(ProviderCredential.created_at.desc())
         )
@@ -327,7 +327,7 @@ class CredentialQueryRepository(CredentialQuery):
                 actor_id=actor_id,
             )
         with self._session_factory() as session:
-            return [ModelCredentialRecord(row.id, row.credential_name) for row in session.scalars(query)]
+            return [ModelCredentialRecord(row.id, row.credential_name) for row in session.execute(query)]
 
     @staticmethod
     def _datasource_queries(

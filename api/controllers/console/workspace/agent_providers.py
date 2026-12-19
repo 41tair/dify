@@ -7,14 +7,12 @@ from controllers.console.wraps import (
     account_initialization_required,
     setup_required,
     with_current_tenant_id,
-    with_current_user,
 )
-from core.plugin.entities.plugin_daemon import PluginAgentProviderEntity
+from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.helper import dump_response
 from libs.login import login_required
-from models import Account
-from services.agent_service import AgentService
+from services.entities.agent_provider import PluginAgentProviderEntity
 
 
 class AgentProviderResponse(PluginAgentProviderEntity, ResponseModel):
@@ -40,10 +38,9 @@ class AgentProviderListApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
     @with_current_tenant_id
-    def get(self, current_tenant_id: str, current_user: Account):
-        providers = AgentService.list_agent_providers(current_user.id, current_tenant_id)
+    def get(self, current_tenant_id: str):
+        providers = application_services().model_catalog.agents.fetch_agent_strategy_providers(current_tenant_id)
         return AgentProviderListResponse.model_validate(providers, from_attributes=True).model_dump(mode="json")
 
 
@@ -60,8 +57,7 @@ class AgentProviderApi(Resource):
     @setup_required
     @login_required
     @account_initialization_required
-    @with_current_user
     @with_current_tenant_id
-    def get(self, current_tenant_id: str, current_user: Account, provider_name: str):
-        provider = AgentService.get_agent_provider(current_user.id, current_tenant_id, provider_name)
+    def get(self, current_tenant_id: str, provider_name: str):
+        provider = application_services().model_catalog.agents.get_agent_provider(current_tenant_id, provider_name)
         return dump_response(AgentProviderResponse, provider)

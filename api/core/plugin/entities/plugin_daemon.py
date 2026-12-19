@@ -7,7 +7,6 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
 
-from core.agent.plugin_entities import AgentProviderEntityWithPlugin
 from core.datasource.entities.datasource_entities import DatasourceProviderEntityWithPlugin
 from core.plugin.entities.base import BasePluginEntity
 from core.plugin.entities.parameters import PluginParameterOption
@@ -111,14 +110,6 @@ class PluginDatasourceProviderEntity(BaseModel):
     declaration: DatasourceProviderEntityWithPlugin
 
 
-class PluginAgentProviderEntity(BaseModel):
-    provider: str
-    plugin_unique_identifier: str
-    plugin_id: str
-    declaration: AgentProviderEntityWithPlugin
-    meta: PluginDeclaration.Meta
-
-
 class PluginBasicBooleanResponse(BaseModel):
     """
     Basic boolean response from plugin daemon.
@@ -152,19 +143,6 @@ class PluginModelProviderEntity(BaseModel):
         default=None, description="The plugin installation source."
     )
     declaration: ProviderEntity = Field(description="The declaration of the model provider.")
-
-
-class PluginModelProviderBinding(BaseModel):
-    """Lightweight installation metadata for one model provider."""
-
-    provider: str
-    installation_id: str
-    plugin_id: str
-    plugin_unique_identifier: str
-    runtime_type: str
-    source: PluginInstallationSource
-    version: str
-    verified: bool = False
 
 
 class PluginTextEmbeddingNumTokensResponse(BaseModel):

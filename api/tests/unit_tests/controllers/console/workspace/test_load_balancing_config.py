@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden
 
+from adapters.model_catalog.models import ProviderConfigurations
 from constants import HIDDEN_VALUE
 from controllers.console.workspace.load_balancing_config import (
     LoadBalancingConfigCredentialsValidateApi,
@@ -24,7 +25,7 @@ from controllers.console.workspace.load_balancing_config import (
     LoadBalancingCredentialValidateResponse,
 )
 from controllers.console.wraps import _is_setup_completed
-from core.entities.provider_configuration import ProviderConfiguration, ProviderConfigurations
+from core.entities.provider_configuration import ProviderConfiguration
 from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager

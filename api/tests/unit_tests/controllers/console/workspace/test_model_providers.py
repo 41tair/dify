@@ -39,6 +39,7 @@ from controllers.console.workspace.tool_providers import (
 )
 from core.entities.provider_entities import CredentialConfiguration
 from enums import CloudPlan, DeploymentEdition
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod
@@ -238,7 +239,7 @@ class TestModelProviderListApi:
         with (
             app.test_request_context("/?model_type=llm"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_list",
+                "adapters.model_catalog.runtime.PluginCatalog.get_provider_list",
                 return_value=[provider],
             ) as get_provider_list,
         ):
@@ -254,7 +255,7 @@ class TestModelProviderListApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_list",
+                "adapters.model_catalog.runtime.PluginCatalog.get_provider_list",
                 return_value=[],
             ) as get_provider_list,
         ):
@@ -311,7 +312,7 @@ class TestModelProviderSummaryListApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_provider_summary_list",
+                "services.model_provider.catalog.ModelCatalogService.get_provider_summary_list",
                 return_value=([provider], {"langgenius/openai": plugin}),
             ) as get_provider_summary_list,
         ):
@@ -627,7 +628,7 @@ class TestModelProviderIconApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_model_provider_icon",
+                "adapters.model_catalog.runtime.PluginCatalog.get_model_provider_icon",
                 return_value=(b"123", "image/png"),
             ) as get_model_provider_icon,
         ):
@@ -646,7 +647,7 @@ class TestModelProviderIconApi:
         with (
             app.test_request_context("/"),
             patch(
-                "controllers.console.workspace.model_providers.ModelProviderService.get_model_provider_icon",
+                "adapters.model_catalog.runtime.PluginCatalog.get_model_provider_icon",
                 return_value=(None, None),
             ),
         ):
@@ -823,3 +824,10 @@ class TestModelValidateDecorator:
 
         assert exc_info.value.code == 422
         service.assert_not_called()
+
+
+@pytest.fixture(autouse=True)
+def install_catalog(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)

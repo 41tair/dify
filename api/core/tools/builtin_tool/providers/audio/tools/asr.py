@@ -14,7 +14,6 @@ from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
 from graphon.file import FileType
 from graphon.file.file_manager import download
 from graphon.model_runtime.entities.model_entities import ModelType
-from services.model_provider.service import ModelProviderService
 
 
 class ASRTool(BuiltinTool):
@@ -52,10 +51,9 @@ class ASRTool(BuiltinTool):
     def get_available_models(self) -> list[tuple[str, str]]:
         if not self.runtime:
             raise ValueError("Runtime is required")
-        model_provider_service = ModelProviderService()
-        models = model_provider_service.get_models_by_model_type(
-            tenant_id=self.runtime.tenant_id, model_type="speech2text"
-        )
+        from extensions.application_services.model_catalog import model_listings
+
+        models = model_listings.by_type(tenant_id=self.runtime.tenant_id, model_type="speech2text")
         items = []
         for provider_model in models:
             provider = provider_model.provider

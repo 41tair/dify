@@ -5,10 +5,10 @@ from unittest.mock import patch
 import pytest
 from pytest_mock import MockerFixture
 
+from adapters.model_catalog.models import ProviderConfigurations
 from core.app.app_config.easy_ui_based_app.model_config.manager import ModelConfigManager
 from core.app.app_config.entities import ModelConfigEntity
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
-from core.entities.provider_configuration import ProviderConfigurations
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType

@@ -3,12 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from json import JSONDecodeError
-from typing import Any, Self, override
+from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, model_validator
+from pydantic import BaseModel, ConfigDict, PrivateAttr, ValidationInfo, model_validator
 from sqlalchemy import String, func, literal, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import BindParameter
@@ -16,12 +15,11 @@ from sqlalchemy.sql.elements import BindParameter
 from configs import dify_config
 from constants import HIDDEN_VALUE
 from core.entities import PluginCredentialType
-from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
+from core.entities.model_entities import ModelWithProviderEntity
 from core.entities.provider_entities import (
     CustomConfiguration,
     ModelSettings,
     QuotaConfiguration,
-    RestrictModel,
     SystemConfiguration,
     SystemConfigurationStatus,
     current_quota_configuration,
@@ -34,7 +32,7 @@ from core.helper.model_provider_cache import (
 )
 from core.plugin.impl.model_runtime_factory import create_model_type_instance, create_plugin_model_assembly
 from domain.plugins.model_credentials import configured_provider_names, secret_variables
-from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelType
 from graphon.model_runtime.entities.provider_entities import (
     ConfigurateMethod,
     CredentialFormSchema,
@@ -1763,7 +1761,9 @@ class ProviderConfiguration(BaseModel):
         :param only_active: return active model only
         :return:
         """
-        provider_models = self.get_provider_models(model_type, only_active, model)
+        from adapters.model_catalog.models import get_provider_models
+
+        provider_models = get_provider_models(self, model_type, only_active, model)
 
         for provider_model in provider_models:
             if provider_model.model == model:
@@ -1784,7 +1784,9 @@ class ProviderConfiguration(BaseModel):
         allowed_names = quota.allowed_model_names
         if allowed_names is not None and model not in allowed_names:
             return False
-        schemas = self._system_model_schemas((model_type,), self._get_provider_schema(), {model}, quota)
+        from adapters.model_catalog.models import system_model_schemas
+
+        schemas = system_model_schemas(self, (model_type,), self._get_provider_schema(), {model}, quota)
         return next(schemas, None) is not None
 
     def require_enabled_system_model(self, model_type: ModelType, model: str) -> None:
@@ -1792,385 +1794,6 @@ class ProviderConfiguration(BaseModel):
         if not self._system_offers_model(self.require_current_system_quota(), model_type, model):
             raise ModelCurrentlyNotSupportError(f"System model {model_type.value}/{model} is not allowed.")
         self._require_model_enabled(model_type, model)
-
-    def get_provider_models(
-        self, model_type: ModelType | None = None, only_active: bool = False, model: str | None = None
-    ) -> list[ModelWithProviderEntity]:
-        """
-        Get provider models. A catalog listing includes zero-credit hosted models even
-        when the rest of the provider has fallen back to Custom. Named lookups use
-        the supplied route and honor the same enablement and allowlist rules.
-        :param model_type: model type
-        :param only_active: only active models
-        :param model: model name
-        :return:
-        """
-        provider_schema = self._get_provider_schema()
-
-        model_types: list[ModelType] = []
-        if model_type:
-            model_types.append(model_type)
-        else:
-            model_types = list(provider_schema.supported_model_types)
-
-        model_setting_map: defaultdict[ModelType, dict[str, ModelSettings]] = defaultdict(dict)
-        for setting in self.model_settings:
-            model_setting_map[setting.model_type][setting.model] = setting
-
-        if self.using_provider_type == ProviderType.SYSTEM:
-            provider_models = self._get_system_provider_models(
-                model_types=model_types,
-                provider_schema=provider_schema,
-                model_setting_map=model_setting_map,
-                model_names={model} if model else None,
-                quota=current_quota_configuration(self.system_configuration),
-            )
-        else:
-            provider_models = self._get_custom_provider_models(
-                model_types=model_types,
-                provider_schema=provider_schema,
-                model_setting_map=model_setting_map,
-                model=model,
-            )
-            if model is None and (quota := _exhausted_hosted_credit_fallback(self)) is not None:
-                candidates = quota.allowed_model_names or {schema.model for schema in provider_schema.models}
-                hosted_names = {name for name in candidates if quota.hosted_credit_cost(name) == 0}
-                if hosted_names:
-                    hosted = {
-                        (entry.model_type, entry.model): entry
-                        for entry in self._get_system_provider_models(
-                            model_types, provider_schema, model_setting_map, hosted_names, quota
-                        )
-                    }
-                    # Replace in place: an unpositioned catalog's first active model can become the workspace default.
-                    custom_keys = {(entry.model_type, entry.model) for entry in provider_models}
-                    provider_models = [hosted.get((entry.model_type, entry.model), entry) for entry in provider_models]
-                    provider_models.extend(entry for key, entry in hosted.items() if key not in custom_keys)
-
-        if only_active:
-            provider_models = [m for m in provider_models if m.status == ModelStatus.ACTIVE]
-
-        # resort provider_models
-        # Optimize sorting logic: first sort by provider.position order, then by model_type.value
-        # Get the position list for model types (retrieve only once for better performance)
-        model_type_positions = {}
-        if hasattr(self.provider, "position") and self.provider.position:
-            model_type_positions = self.provider.position
-
-        def get_sort_key(model: ModelWithProviderEntity):
-            # Get the position list for the current model type
-            positions = model_type_positions.get(model.model_type.value, [])
-
-            # If the model name is in the position list, use its index for sorting
-            # Otherwise use a large value (list length) to place undefined models at the end
-            position_index = positions.index(model.model) if model.model in positions else len(positions)
-
-            # Return composite sort key: (model_type value, model position index)
-            return (model.model_type.value, position_index)
-
-        # Deduplicate
-        provider_models = list({(m.model, m.model_type, m.fetch_from): m for m in provider_models}.values())
-
-        # Sort using the composite sort key
-        return sorted(provider_models, key=get_sort_key)
-
-    def _get_system_provider_models(
-        self,
-        model_types: Sequence[ModelType],
-        provider_schema: ProviderEntity,
-        model_setting_map: dict[ModelType, dict[str, ModelSettings]],
-        model_names: set[str] | None,
-        quota: QuotaConfiguration | None,
-    ) -> list[ModelWithProviderEntity]:
-        """Build the System catalog for the selected bucket, types, and optional exact names.
-
-        Bucket allowlists are name-based. Model identity comes from the provider schema (or an
-        explicitly hosted deployment's schema), not from a matching name in workspace credentials.
-        """
-        if not self.system_configuration.enabled or quota is None:
-            return []
-        allowed_names = quota.allowed_model_names
-        entries = []
-        for schema in self._system_model_schemas(model_types, provider_schema, model_names, quota):
-            setting = model_setting_map.get(schema.model_type, {}).get(schema.model)
-            status = ModelStatus.DISABLED if setting is not None and not setting.enabled else ModelStatus.ACTIVE
-            if allowed_names is not None:
-                if schema.model not in allowed_names:
-                    status = ModelStatus.NO_PERMISSION
-                elif not quota.is_valid and quota.hosted_credit_cost(schema.model) != 0:
-                    status = ModelStatus.QUOTA_EXCEEDED
-            entries.append(
-                ModelWithProviderEntity(
-                    model=schema.model,
-                    label=schema.label,
-                    model_type=schema.model_type,
-                    features=schema.features,
-                    fetch_from=schema.fetch_from,
-                    model_properties=schema.model_properties,
-                    deprecated=schema.deprecated,
-                    provider=SimpleModelProviderEntity(self.provider),
-                    status=status,
-                )
-            )
-        return entries
-
-    def _system_model_schemas(
-        self,
-        model_types: Sequence[ModelType],
-        provider_schema: ProviderEntity,
-        model_names: set[str] | None,
-        quota: QuotaConfiguration,
-    ) -> Iterator[AIModelEntity]:
-        """Yield matching provider schemas for discovery or invocation, without using workspace credentials."""
-
-        def matches(schema: AIModelEntity) -> bool:
-            return schema.model_type in model_types and (model_names is None or schema.model in model_names)
-
-        yield from filter(matches, provider_schema.models)
-        if self._get_original_provider_configurate_methods() == [ConfigurateMethod.CUSTOMIZABLE_MODEL]:
-            for deployment in quota.restrict_models:
-                if model_names is None or deployment.model in model_names:
-                    schema = self._get_hosted_deployment_schema(deployment)
-                    if schema is not None and matches(schema):
-                        yield schema
-
-    def _get_hosted_deployment_schema(self, deployment: RestrictModel) -> AIModelEntity | None:
-        """Resolve a customizable provider's declared deployment with hosted credentials; omit unavailable schemas."""
-        credentials = dict(self.system_configuration.credentials or {})
-        if deployment.base_model_name:
-            credentials["base_model_name"] = deployment.base_model_name
-        try:
-            schema = self.get_model_schema(
-                model_type=deployment.model_type, model=deployment.model, credentials=credentials
-            )
-        except Exception as ex:
-            logger.warning("get custom model schema failed, %s", ex)
-            return None
-        return schema.model_copy(update={"fetch_from": FetchFrom.PREDEFINED_MODEL}) if schema else None
-
-    def _get_custom_provider_models(
-        self,
-        model_types: Sequence[ModelType],
-        provider_schema: ProviderEntity,
-        model_setting_map: dict[ModelType, dict[str, ModelSettings]],
-        model: str | None = None,
-    ) -> list[ModelWithProviderEntity]:
-        """
-        Get custom provider models.
-
-        :param model_types: model types
-        :param provider_schema: provider schema
-        :param model_setting_map: model setting map
-        :return:
-        """
-        provider_models = []
-
-        credentials = None
-        if self.custom_configuration.provider:
-            credentials = self.custom_configuration.provider.credentials
-
-        requested_predefined_model = False
-        if model:
-            requested_predefined_model = any(
-                predefined_model.model_type in model_types and predefined_model.model == model
-                for predefined_model in provider_schema.models
-            )
-
-        for model_type in model_types:
-            if model_type not in self.provider.supported_model_types:
-                continue
-
-            for m in provider_schema.models:
-                if m.model_type != model_type:
-                    continue
-                if requested_predefined_model and model and m.model != model:
-                    continue
-
-                status = ModelStatus.ACTIVE if credentials else ModelStatus.NO_CONFIGURE
-                load_balancing_enabled = False
-                has_invalid_load_balancing_configs = False
-                if m.model_type in model_setting_map and m.model in model_setting_map[m.model_type]:
-                    model_setting = model_setting_map[m.model_type][m.model]
-                    if model_setting.enabled is False:
-                        status = ModelStatus.DISABLED
-
-                    provider_model_lb_configs = [
-                        config
-                        for config in model_setting.load_balancing_configs
-                        if config.credential_source_type != CredentialSourceType.CUSTOM_MODEL
-                    ]
-
-                    load_balancing_enabled = model_setting.load_balancing_enabled
-                    # when the user enable load_balancing but available configs are less than 2 display warning
-                    has_invalid_load_balancing_configs = load_balancing_enabled and len(provider_model_lb_configs) < 2
-
-                provider_models.append(
-                    ModelWithProviderEntity(
-                        model=m.model,
-                        label=m.label,
-                        model_type=m.model_type,
-                        features=m.features,
-                        fetch_from=m.fetch_from,
-                        model_properties=m.model_properties,
-                        deprecated=m.deprecated,
-                        provider=SimpleModelProviderEntity(self.provider),
-                        status=status,
-                        load_balancing_enabled=load_balancing_enabled,
-                        has_invalid_load_balancing_configs=has_invalid_load_balancing_configs,
-                    )
-                )
-
-        # custom models
-        for model_configuration in self.custom_configuration.models:
-            if model_configuration.model_type not in model_types:
-                continue
-            if model_configuration.unadded_to_model_list:
-                continue
-            if model and model != model_configuration.model:
-                continue
-            try:
-                custom_model_schema = self.get_model_schema(
-                    model_type=model_configuration.model_type,
-                    model=model_configuration.model,
-                    credentials=model_configuration.credentials,
-                )
-            except Exception as ex:
-                logger.warning("get custom model schema failed, %s", ex)
-                continue
-
-            if not custom_model_schema:
-                continue
-
-            status = ModelStatus.ACTIVE
-            load_balancing_enabled = False
-            has_invalid_load_balancing_configs = False
-            if (
-                custom_model_schema.model_type in model_setting_map
-                and custom_model_schema.model in model_setting_map[custom_model_schema.model_type]
-            ):
-                model_setting = model_setting_map[custom_model_schema.model_type][custom_model_schema.model]
-                if model_setting.enabled is False:
-                    status = ModelStatus.DISABLED
-
-                custom_model_lb_configs = [
-                    config
-                    for config in model_setting.load_balancing_configs
-                    if config.credential_source_type != CredentialSourceType.PROVIDER
-                ]
-
-                load_balancing_enabled = model_setting.load_balancing_enabled
-                # when the user enable load_balancing but available configs are less than 2 display warning
-                has_invalid_load_balancing_configs = load_balancing_enabled and len(custom_model_lb_configs) < 2
-
-            if len(model_configuration.available_model_credentials) > 0 and not model_configuration.credentials:
-                status = ModelStatus.CREDENTIAL_REMOVED
-
-            provider_models.append(
-                ModelWithProviderEntity(
-                    model=custom_model_schema.model,
-                    label=custom_model_schema.label,
-                    model_type=custom_model_schema.model_type,
-                    features=custom_model_schema.features,
-                    fetch_from=FetchFrom.CUSTOMIZABLE_MODEL,
-                    model_properties=custom_model_schema.model_properties,
-                    deprecated=custom_model_schema.deprecated,
-                    provider=SimpleModelProviderEntity(self.provider),
-                    status=status,
-                    load_balancing_enabled=load_balancing_enabled,
-                    has_invalid_load_balancing_configs=has_invalid_load_balancing_configs,
-                )
-            )
-
-        return provider_models
-
-
-class ProviderConfigurations(BaseModel):
-    """
-    Model class for provider configuration dict.
-    """
-
-    tenant_id: str
-    configurations: dict[str, ProviderConfiguration] = Field(default_factory=dict)
-
-    def __init__(self, tenant_id: str):
-        super().__init__(tenant_id=tenant_id)
-
-    def get_models(
-        self, provider: str | None = None, model_type: ModelType | None = None, only_active: bool = False
-    ) -> list[ModelWithProviderEntity]:
-        """
-        Get available models.
-
-        If preferred provider type is `system`:
-          Get the current **system mode** if provider supported,
-          if all system modes are not available (no quota), it is considered to be the **custom credential mode**.
-          If there is no model configured in custom mode, it is treated as no_configure.
-        system > custom > no_configure
-
-        If preferred provider type is `custom`:
-          If custom credentials are configured, it is treated as custom mode.
-          Otherwise, get the current **system mode** if supported,
-          If all system modes are not available (no quota), it is treated as no_configure.
-        custom > system > no_configure
-
-        If real mode is `system`, use system credentials to get models,
-          paid quotas > provider free quotas > system free quotas
-          include pre-defined models (exclude GPT-4, status marked as `no_permission`).
-        If real mode is `custom`, use workspace custom credentials to get models,
-          include pre-defined models, custom models(manual append).
-        If real mode is `no_configure`, only return pre-defined models from `model runtime`.
-          (model status marked as `no_configure` if preferred provider type is `custom` otherwise `quota_exceeded`)
-        model status marked as `active` is available.
-
-        :param provider: provider name
-        :param model_type: model type
-        :param only_active: only active models
-        :return:
-        """
-        all_models = []
-        for provider_configuration in self.values():
-            if provider and provider_configuration.provider.provider != provider:
-                continue
-
-            all_models.extend(provider_configuration.get_provider_models(model_type, only_active))
-
-        return all_models
-
-    def to_list(self) -> list[ProviderConfiguration]:
-        """
-        Convert to list.
-
-        :return:
-        """
-        return list(self.values())
-
-    def __getitem__(self, key):
-        if "/" not in key:
-            key = str(ModelProviderID(key))
-
-        return self.configurations[key]
-
-    def __setitem__(self, key, value):
-        self.configurations[key] = value
-
-    def __contains__(self, key):
-        if "/" not in key:
-            key = str(ModelProviderID(key))
-        return key in self.configurations
-
-    @override
-    def __iter__(self):
-        # Return an iterator of (key, value) tuples to match BaseModel's __iter__
-        yield from self.configurations.items()
-
-    def values(self) -> Iterator[ProviderConfiguration]:
-        return iter(self.configurations.values())
-
-    def get(self, key, default=None) -> ProviderConfiguration | None:
-        if "/" not in key:
-            key = str(ModelProviderID(key))
-
-        return self.configurations.get(key, default)
 
 
 class ProviderModelBundle(BaseModel):

@@ -32,6 +32,11 @@ class ProviderCatalogBilling:
 
     tenant_id: str
 
+    @staticmethod
+    def prefer_hosted_catalog() -> bool:
+        """Resolve the default provider preference when no explicit choice exists."""
+        return dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
+
     @cached_property
     def subscription(self) -> billing.GetSubscriptionInfoReply | None:
         """Return the Cloud subscription if available; other editions never call Billing."""

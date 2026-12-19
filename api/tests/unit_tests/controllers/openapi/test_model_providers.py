@@ -33,6 +33,7 @@ from controllers.openapi.model_providers import (
 )
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity, SimpleModelProviderEntity
 from core.entities.provider_entities import CredentialConfiguration, CustomModelConfiguration
+from enums.credentials import PermissionEnum
 from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import FetchFrom, ModelPropertyKey, ModelType
@@ -42,6 +43,8 @@ from graphon.model_runtime.entities.provider_entities import (
     FormType,
     ProviderCredentialSchema,
 )
+from models.provider import ProviderCredential
+from services.credentials.query import ModelCredentialRecord
 from services.entities.model_provider_entities import (
     CustomConfigurationResponse,
     CustomConfigurationStatus,
@@ -304,8 +307,13 @@ def test_describe_asks_for_credentials_only_while_the_provider_is_not_configured
     visible: list[CredentialConfiguration],
     asks: bool,
 ) -> None:
-    monkeypatch.setattr(ModelProviderService, "get_provider_available_credentials", lambda *_args, **_kwargs: visible)
-    monkeypatch.setattr(model_providers, "_provider", lambda *_args: _describable_provider(status))
+    catalog = account_application_services.model_catalog
+    monkeypatch.setattr(catalog.providers, "get_provider", lambda *_args: _describable_provider(status))
+    monkeypatch.setattr(
+        catalog.credentials,
+        "list_models",
+        lambda **_kwargs: [ModelCredentialRecord(c.credential_id, c.credential_name) for c in visible],
+    )
     monkeypatch.setattr(model_providers, "application_services", lambda: account_application_services)
 
     api = ModelProviderApi()
@@ -593,10 +601,11 @@ def _default_entity() -> ServiceDefaultModelResponse:
 
 
 def test_default_model_describe_reads_the_saved_default(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
 ) -> None:
+    monkeypatch.setattr(model_providers, "application_services", lambda: application_service_graph)
     monkeypatch.setattr(
-        ModelProviderService, "get_default_model_of_model_type", lambda _self, *_a, **_k: _default_entity()
+        application_service_graph.model_catalog, "get_default_model_of_model_type", lambda *_a, **_k: _default_entity()
     )
 
     api = DefaultModelApi()
@@ -607,9 +616,12 @@ def test_default_model_describe_reads_the_saved_default(
 
 
 def test_default_model_describe_answers_nulls_while_unset(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
 ) -> None:
-    monkeypatch.setattr(ModelProviderService, "get_default_model_of_model_type", lambda *_a, **_k: None)
+    monkeypatch.setattr(model_providers, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(
+        application_service_graph.model_catalog, "get_default_model_of_model_type", lambda *_a, **_k: None
+    )
 
     api = DefaultModelApi()
     with app.test_request_context("/openapi/v1/workspaces/ws/default-models/llm"):
@@ -836,3 +848,53 @@ def test_model_settings_put_translates_entries_and_replaces_the_whole_list(
         {"name": "cred-3", "credential_id": "cred-3", "enabled": True},
     ]
     assert enabled_models == [{"tenant_id": "ws", "provider": _OPENAI, "model": "llama3", "model_type": "llm"}]
+
+
+def test_provider_details_scope_saved_names_to_actor_and_workspace(
+    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = _context(sqlite_session)
+    actor = ctx.account.id
+    for workspace, user, name in [("ws", actor, "mine"), ("ws", "other", "private"), ("other", actor, "outside")]:
+        sqlite_session.add(
+            ProviderCredential(
+                tenant_id=workspace,
+                provider_name="openai",
+                user_id=user,
+                visibility=PermissionEnum.ONLY_ME,
+                credential_name=name,
+                encrypted_config="never read",
+            )
+        )
+    sqlite_session.commit()
+    monkeypatch.setattr(model_providers, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(
+        application_service_graph.model_catalog.providers,
+        "get_provider",
+        lambda *_args: _describable_provider(CustomConfigurationStatus.ACTIVE),
+    )
+    api = ModelProviderApi()
+    with app.test_request_context("/"):
+        response = cast(_DescribeView, api.get).__handler__(api, ctx, "ws", _OPENAI)
+    assert [c.name for c in response.credentials] == ["mine"]
+
+
+def test_model_list_uses_workspace_filters_and_only_hints_for_visible_unready_models(
+    app: Flask, sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def models(tenant_id: str, *, provider: str, model_type: ModelType) -> list[ModelWithProviderEntity]:
+        assert (tenant_id, provider, model_type) == ("ws", _OPENAI, ModelType.LLM)
+        return [
+            _model("retired", deprecated=True),
+            _model("current").model_copy(update={"status": ModelStatus.NO_CONFIGURE}),
+        ]
+
+    monkeypatch.setattr(model_providers, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(application_service_graph.model_catalog.providers, "list_models", models)
+    api = model_providers.ModelsApi()
+    query = ModelListQuery.model_validate({"provider": _OPENAI, "model_type": "llm"})
+    with app.test_request_context("/"):
+        response = _handler(api.get)(api, _context(sqlite_session), "ws", query=query)
+    assert isinstance(response, model_providers.ModelListResponse)
+    assert [row.model for row in response.data] == ["current"]
+    assert [hint.input for hint in response.hints] == [{"workspace_id": "ws", "provider": _OPENAI}]

@@ -39,7 +39,6 @@ from core.plugin.entities.plugin_daemon import (
     PluginDecodeResponse,
     PluginInstallTask,
     PluginInstallTaskStatus,
-    PluginModelProviderBinding,
     PluginModelProviderDeclaration,
     PluginModelProviderEntity,
 )
@@ -58,7 +57,6 @@ from services.enterprise.plugin_manager_service import (
 )
 from services.errors.plugin import PluginInstallationForbiddenError
 from services.plugin import installation
-from services.plugin.remote_model_cache import RemoteModelCache
 
 logger = logging.getLogger(__name__)
 _provider_entities_adapter: TypeAdapter[list[PluginModelProviderDeclaration]] = TypeAdapter(
@@ -519,19 +517,6 @@ class PluginService:
         manager = PluginDebuggingClient()
         return manager.get_debugging_key(tenant_id)
 
-    @staticmethod
-    def list_model_provider_bindings(
-        tenant_id: str, *, client: PluginModelClient | None = None
-    ) -> Sequence[PluginModelProviderBinding]:
-        """Return fresh model bindings and reconcile remote-debug provider metadata before it is read."""
-        model_client = client or PluginModelClient()
-        bindings = model_client.fetch_model_provider_bindings(tenant_id)
-        RemoteModelCache(
-            redis_client,
-            PluginService.cached_model_provider_plugin_ids,
-            PluginService.invalidate_plugin_model_providers_cache,
-        ).reconcile(tenant_id, bindings)
-        return bindings
 
     @classmethod
     def get_plugin_icon_url(cls, tenant_id: str, filename: str) -> str:
