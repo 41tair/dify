@@ -532,7 +532,6 @@ class PluginUploadFileRequestApi(Resource):
         }
     )
     def post(self, user_id: str, tenant_id: str, payload: RequestRequestUploadFile):
-        """Return a signed internal URL for the admitted plugin user."""
         url = application_services().plugin_bridge.files.upload(tenant_id, user_id, payload)
         return PluginResponse(data={"url": url}).model_dump()
 
@@ -552,7 +551,13 @@ class PluginDownloadFileRequestApi(Resource):
         }
     )
     def post(self, payload: RequestRequestDownloadFile):
-        """Map the authorized download to the daemon envelope without provisioning an EndUser."""
+        """Adapt a shared file request result to the Plugin backward contract.
+
+        ``FileRequestService`` rebuilds the caller's ``FileAccessScope`` and
+        resolves one origin-free signed URI. This controller binds that URI to
+        the Plugin-selected external or internal files base URL, then returns
+        the existing backward-invocation envelope.
+        """
         result = application_services().plugin_bridge.files.download(payload)
         return PluginResponse(
             data={
