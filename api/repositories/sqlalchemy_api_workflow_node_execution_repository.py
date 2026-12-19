@@ -163,9 +163,6 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
         """
         Get the most recent execution for a specific node.
 
-        This method replicates the query pattern from WorkflowService.get_node_last_run()
-        using SQLAlchemy 2.0 style syntax.
-
         Args:
             tenant_id: The tenant identifier
             app_id: The application identifier

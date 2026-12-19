@@ -3,7 +3,6 @@ from __future__ import annotations
 import inspect
 import json
 from contextlib import contextmanager, nullcontext
-from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 from typing import NoReturn
@@ -25,7 +24,6 @@ from core.helper import encrypter
 from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from events.app_event import app_draft_workflow_was_synced
 from extensions.ext_application_services import ApplicationServices
-from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.variables import RAGPipelineVariable
 from machinery.context import AppRequestContext, RequestContext
@@ -44,24 +42,6 @@ def _identity_workflow_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(encrypter, "encrypt_token", lambda *, tenant_id, token: token)
     monkeypatch.setattr(encrypter, "decrypt_token", lambda *, tenant_id, token: token)
-
-
-class _AppGenerationBoundary:
-    def generate(self, **_kwargs: object) -> object:
-        raise AssertionError("the test must install its generation behavior")
-
-
-@dataclass(frozen=True)
-class _AppGenerationServices:
-    app_generation: _AppGenerationBoundary
-
-
-@pytest.fixture
-def app_generation(monkeypatch: pytest.MonkeyPatch) -> _AppGenerationBoundary:
-    generator = _AppGenerationBoundary()
-    services = _AppGenerationServices(app_generation=generator)
-    monkeypatch.setattr(workflow_module, "application_services", lambda: services)
-    return generator
 
 
 def _account() -> Account:
@@ -370,34 +350,6 @@ def test_delete_workflow_retires_candidates_only_after_transaction_exit(
             agent_ids=["inline-agent"],
             account_id=current_user.id,
         )
-
-
-def test_parse_file_no_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(workflow_module.FileUploadConfigManager, "convert", lambda *_args, **_kwargs: None)
-    workflow = _make_workflow(features_dict={})
-
-    assert workflow_module._parse_file(workflow, files=[{"id": "f"}]) == []
-
-
-def test_parse_file_with_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = object()
-    file_list = [
-        File(
-            tenant_id="t1",
-            file_type=FileType.IMAGE,
-            transfer_method=FileTransferMethod.REMOTE_URL,
-            remote_url="http://u",
-        )
-    ]
-    build_mock = Mock(return_value=file_list)
-    monkeypatch.setattr(workflow_module.FileUploadConfigManager, "convert", lambda *_args, **_kwargs: config)
-    monkeypatch.setattr(workflow_module.file_factory, "build_from_mappings", build_mock)
-
-    workflow = _make_workflow(features_dict={})
-    result = workflow_module._parse_file(workflow, files=[{"id": "f"}])
-
-    assert result == file_list
-    build_mock.assert_called_once()
 
 
 @pytest.fixture
@@ -733,81 +685,6 @@ def test_draft_workflow_get_projects_agent_node_job_to_graph(
     assert response["graph"] == projected_graph
 
 
-def test_advanced_chat_run_conversation_not_exists(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    app_generation: _AppGenerationBoundary,
-) -> None:
-    generate_call: dict[str, object] = {}
-
-    def generate(**kwargs: object) -> None:
-        generate_call.update(kwargs)
-        raise workflow_module.services.errors.conversation.ConversationNotExistsError()
-
-    monkeypatch.setattr(app_generation, "generate", generate)
-
-    api = workflow_module.AdvancedChatDraftWorkflowRunApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/advanced-chat/workflows/draft/run",
-        method="POST",
-        json={"inputs": {}},
-    ):
-        payload = workflow_module.AdvancedChatWorkflowRunPayload.model_validate({"inputs": {}})
-        with pytest.raises(NotFound):
-            handler(api, payload, unbound_session, _account(), app_model=_app())
-
-    assert "external_retrieval" not in generate_call
-
-
-@pytest.mark.parametrize(
-    ("resource", "payload_model", "payload"),
-    [
-        (
-            workflow_module.DraftWorkflowTriggerRunApi,
-            workflow_module.DraftWorkflowTriggerRunPayload,
-            {"node_id": "node-1"},
-        ),
-        (
-            workflow_module.DraftWorkflowTriggerRunAllApi,
-            workflow_module.DraftWorkflowTriggerRunAllPayload,
-            {"node_ids": ["node-1"]},
-        ),
-    ],
-)
-def test_trigger_run_loads_draft_with_request_session(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    unbound_session: Session,
-    resource: type,
-    payload_model: type,
-    payload: dict[str, object],
-) -> None:
-    get_draft_workflow = Mock(return_value=None)
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(get_draft_workflow=get_draft_workflow),
-    )
-    session = unbound_session
-    app_model = _app(app_id="app-1")
-    handler = inspect.unwrap(resource.post)
-
-    with app.test_request_context("/", method="POST", json=payload):
-        with pytest.raises(ValueError, match="Workflow not found"):
-            handler(
-                resource(),
-                payload_model.model_validate(payload),
-                session,
-                _account(),
-                app_model,
-            )
-
-    get_draft_workflow.assert_called_once_with(app_model, session=session)
-
-
 def test_workflow_online_users_filters_inaccessible_workflow(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
@@ -1104,75 +981,3 @@ def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
     }
     resolve_current_avatars.assert_called_once_with(account_ids=("user-1", "user-2"))
     pipeline_factory.assert_called_once_with(transaction=False)
-
-
-@pytest.mark.parametrize(
-    ("resource", "model", "mode", "method"),
-    [
-        (
-            workflow_module.AdvancedChatDraftRunLoopNodeApi,
-            workflow_module.LoopNodeRunPayload,
-            AppMode.ADVANCED_CHAT,
-            "generate_single_loop",
-        ),
-        (
-            workflow_module.WorkflowDraftRunLoopNodeApi,
-            workflow_module.LoopNodeRunPayload,
-            AppMode.WORKFLOW,
-            "generate_single_loop",
-        ),
-        (
-            workflow_module.AdvancedChatDraftRunIterationNodeApi,
-            workflow_module.IterationNodeRunPayload,
-            AppMode.ADVANCED_CHAT,
-            "generate_single_iteration",
-        ),
-        (
-            workflow_module.WorkflowDraftRunIterationNodeApi,
-            workflow_module.IterationNodeRunPayload,
-            AppMode.WORKFLOW,
-            "generate_single_iteration",
-        ),
-    ],
-)
-@pytest.mark.parametrize("inputs", [None, {}, {"items": [1]}])
-def test_draft_container_forwards_only_admitted_inputs(
-    app: Flask,
-    application_service_graph: ApplicationServices,
-    unbound_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    resource: type,
-    model: type,
-    mode: AppMode,
-    method: str,
-    inputs: dict[str, object] | None,
-) -> None:
-    """The admitted app and account reach the correct stream even before input validation."""
-    account = _account()
-    target = _app()
-    target.mode = mode
-    calls: list[dict[str, object]] = []
-
-    def generate(**kwargs: object) -> list[str]:
-        """Record the admitted execution and return a single server-sent event."""
-        calls.append(kwargs)
-        return ["data: ok\n\n"]
-
-    monkeypatch.setattr(workflow_module, "application_services", lambda: application_service_graph)
-    monkeypatch.setattr(workflow_module.db, "session", lambda: unbound_session)
-    monkeypatch.setattr(application_service_graph.app_generation, method, generate)
-    payload = model.model_validate({"inputs": inputs, "trace_session_id": "untrusted"})
-    with app.test_request_context("/", method="POST"):
-        response = inspect.unwrap(resource.post)(resource(), payload, account, target, "node")
-        assert response.mimetype == "text/event-stream"
-        assert response.get_data(as_text=True) == "data: ok\n\n"
-    assert calls == [
-        {
-            "app_model": target,
-            "user": account,
-            "node_id": "node",
-            "args": {"inputs": inputs},
-            "session": unbound_session,
-            "streaming": True,
-        }
-    ]

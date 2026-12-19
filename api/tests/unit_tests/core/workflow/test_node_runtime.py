@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import Engine, Table, event
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.human_input_runtime import apply_dify_debug_email_recipient
 from adapters.tools.parameters import ToolParameterConfigurationManager
 from context.file_access import FileAccessScope, bind_file_access_scope, grant_retriever_segment_access
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
@@ -60,7 +61,6 @@ from core.workflow.node_runtime import (
     DifyToolFileManager,
     DifyToolNodeRuntime,
     _WorkflowToolRuntimeBinding,
-    apply_dify_debug_email_recipient,
     build_dify_llm_file_saver,
     resolve_dify_run_context,
 )

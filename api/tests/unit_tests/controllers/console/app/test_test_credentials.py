@@ -4,7 +4,7 @@ import pytest
 from flask import Flask
 
 from controllers.console.app import test_credentials as controller
-from controllers.console.app.workflow import (
+from controllers.console.app.workflow_debug import (
     AdvancedChatWorkflowRunPayload,
     DraftWorkflowNodeRunPayload,
     DraftWorkflowRunPayload,

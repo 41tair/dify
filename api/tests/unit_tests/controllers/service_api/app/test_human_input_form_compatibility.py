@@ -474,7 +474,6 @@ def test_preserves_paragraph_json_values_and_ignores_extra_input_fields(approval
     ],
 )
 def test_paragraph_submission_resumes_the_node(approval: Approval, note: JsonValue, rendered_note: str) -> None:
-    from core.repositories.human_input_repository import HumanInputFormRepositoryImpl
     from core.workflow.nodes.human_input.callback import DifyHITLCallback
     from core.workflow.nodes.human_input.constants import OUTPUT_FIELD_RENDERED_CONTENT
     from core.workflow.nodes.human_input.entities import HumanInputNodeData
@@ -484,6 +483,7 @@ def test_paragraph_submission_resumes_the_node(approval: Approval, note: JsonVal
     from graphon.nodes.human_input.human_input_node import HumanInputNode
     from graphon.runtime import RuntimeState, VariablePool
     from graphon.runtime.init_params import InitParams
+    from repositories.workflow.human_input.runtime_forms import HumanInputFormRepositoryImpl
 
     response = approval.submit(inputs={"note": note, "choice": "Yes"})
     assert response.status_code == 200, response.json

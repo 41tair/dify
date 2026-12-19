@@ -1,6 +1,5 @@
 import json
 import logging
-from collections.abc import Sequence
 from typing import Any, Literal
 
 from flask import abort, request
@@ -11,36 +10,29 @@ from pydantic import (
     RootModel,
     field_validator,
 )
-from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound, ServiceUnavailable
+from sqlalchemy.orm import sessionmaker
+from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
-import services
-from adapters.app.features.file_upload import FileUploadConfigManager
-from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
-from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
 from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
-from controllers.common.fields import GeneratedAppResponse, NewAppResponse, SimpleResultResponse
+from controllers.common.fields import NewAppResponse, SimpleResultResponse
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import (
     query_params_from_model,
-    register_response_schema_model,
     register_response_schema_models,
     register_schema_models,
 )
-from controllers.common.trace_headers import get_external_trace_id
 from controllers.console import console_ns
+from controllers.console.app.admission import console_app_admission
 from controllers.console.app.error import (
-    ConversationCompletedError,
     TriggerNodeLimitExceededError,
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
-from controllers.console.app.test_credentials import test_credential_errors
 from controllers.console.app.workflow_versions import PublishedWorkflowQuery
-from controllers.console.app.wraps import get_app_model, with_session
+from controllers.console.app.wraps import get_app_model
 from controllers.console.error import PaidPlanRequiredError
+from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     account_initialization_required,
@@ -52,41 +44,28 @@ from controllers.console.wraps import (
     with_current_tenant_id,
     with_current_user,
 )
-from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.db.session_factory import session_factory
-from core.plugin.impl.exc import PluginInvokeError
-from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
 from extensions.ext_redis import redis_client
-from factories import file_factory
 from fields.base import ResponseModel
 from fields.conversation_variable_fields import WorkflowConversationVariableResponse
-from fields.workflow_run_fields import (
-    WorkflowRunNodeExecutionResponse,
-    node_execution_response_source,
-)
 from fields.workflow_version_fields import (
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
     WorkflowResponse,
     WorkflowResponseSource,
 )
-from graphon.enums import NodeType
-from graphon.file import File
-from graphon.model_runtime.utils.encoders import jsonable_encoder
-from libs import helper
 from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
-from libs.helper import TimestampField, dump_response, uuid_value
+from libs.helper import TimestampField, dump_response
 from libs.login import login_required
+from machinery.context import AppRequestContext, RequestContext
 from models import Account, App
 from models.model import AppMode
-from models.workflow import Workflow, WorkflowKind
+from models.workflow import WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
-from runtime_contracts.generation import InvokeFrom
 from services.app.access import resolve_app_access_filter
-from services.app_task_service import AppTaskService
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from services.errors.app import WorkflowNotFoundError
 from services.errors.evaluation import (
@@ -94,8 +73,6 @@ from services.errors.evaluation import (
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.errors.llm import InvokeRateLimitError
-from services.trigger.debug_service import TriggerDebugEvent
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 from services.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError, WorkflowService
@@ -103,46 +80,9 @@ from services.workflow_variable_reference_validator import advisory_variable_ref
 
 logger = logging.getLogger(__name__)
 
-_file_access_controller = DatabaseFileAccessController()
-LISTENING_RETRY_IN = 2000
 
 MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS = 1000
 WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE = 50
-
-
-class BaseWorkflowRunPayload(BaseModel):
-    files: list[dict[str, Any]] | None = Field(default=None)
-
-
-class AdvancedChatWorkflowRunPayload(BaseWorkflowRunPayload):
-    inputs: dict[str, Any] | None = Field(default=None)
-    query: str = ""
-    conversation_id: str | None = None
-    parent_message_id: str | None = None
-
-    @field_validator("conversation_id", "parent_message_id")
-    @classmethod
-    def validate_uuid(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        return uuid_value(value)
-
-
-class IterationNodeRunPayload(BaseModel):
-    inputs: dict[str, Any] | None = Field(default=None)
-
-
-class LoopNodeRunPayload(BaseModel):
-    inputs: dict[str, Any] | None = Field(default=None)
-
-
-class DraftWorkflowRunPayload(BaseWorkflowRunPayload):
-    inputs: dict[str, Any]
-
-
-class DraftWorkflowNodeRunPayload(BaseWorkflowRunPayload):
-    inputs: dict[str, Any]
-    query: str = ""
 
 
 class PublishWorkflowPayload(BaseModel):
@@ -168,13 +108,6 @@ class WorkflowOnlineUsersPayload(BaseModel):
     @classmethod
     def normalize_app_ids(cls, app_ids: list[str]) -> list[str]:
         return list(dict.fromkeys(app_id.strip() for app_id in app_ids if app_id.strip()))
-
-
-class WorkflowTriggerRunErrorResponse(ResponseModel):
-    """400 body when a draft trigger run fails; ``error`` is omitted when there is nothing user-facing to say."""
-
-    status: Literal["error"]
-    error: str | SkipJsonSchema[None] = None
 
 
 class WorkflowOnlineUser(ResponseModel):
@@ -222,55 +155,17 @@ class DefaultBlockConfigResponse(RootModel[dict[str, Any]]):
     root: dict[str, Any]
 
 
-class HumanInputFormPreviewResponse(ResponseModel):
-    form_id: str
-    node_id: str
-    node_title: str
-    form_content: str
-    inputs: list[FormInputConfig] = Field(default_factory=list)
-    actions: list[UserActionConfig] = Field(default_factory=list)
-    display_in_ui: bool | None = None
-    form_token: str | None = None
-    resolved_default_values: dict[str, Any] = Field(default_factory=dict)
-    expiration_time: int | None = None
-
-
-class HumanInputFormSubmitResponse(RootModel[dict[str, Any]]):
-    root: dict[str, Any]
-
-
-class EmptyObjectResponse(RootModel[dict[str, Any]]):
-    root: dict[str, Any]
-
-
-class DraftWorkflowTriggerRunPayload(BaseModel):
-    node_id: str
-
-
-class DraftWorkflowTriggerRunAllPayload(BaseModel):
-    node_ids: list[str]
-
-
 register_schema_models(
     console_ns,
-    AdvancedChatWorkflowRunPayload,
-    IterationNodeRunPayload,
-    LoopNodeRunPayload,
-    DraftWorkflowRunPayload,
-    DraftWorkflowNodeRunPayload,
     PublishWorkflowPayload,
     DefaultBlockConfigQuery,
     ConvertToWorkflowPayload,
     WorkflowKindConvertQuery,
     WorkflowUpdatePayload,
     WorkflowOnlineUsersPayload,
-    DraftWorkflowTriggerRunPayload,
-    DraftWorkflowTriggerRunAllPayload,
 )
-register_response_schema_model(console_ns, WorkflowRunNodeExecutionResponse)
 register_response_schema_models(
     console_ns,
-    WorkflowTriggerRunErrorResponse,
     WorkflowConversationVariableResponse,
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
@@ -282,611 +177,9 @@ register_response_schema_models(
     WorkflowKindConvertResponse,
     DefaultBlockConfigsResponse,
     DefaultBlockConfigResponse,
-    HumanInputFormPreviewResponse,
-    HumanInputFormSubmitResponse,
-    EmptyObjectResponse,
-    GeneratedAppResponse,
     NewAppResponse,
     SimpleResultResponse,
 )
-
-
-# TODO(QuantumGhost): Refactor existing node run API to handle file parameter parsing
-# at the controller level rather than in the workflow logic. This would improve separation
-# of concerns and make the code more maintainable.
-def _parse_file(workflow: Workflow, files: list[dict] | None = None) -> Sequence[File]:
-    files = files or []
-
-    file_extra_config = FileUploadConfigManager.convert(workflow.features_dict, is_vision=False)
-    file_objs: Sequence[File] = []
-    if file_extra_config is None:
-        return file_objs
-    file_objs = file_factory.build_from_mappings(
-        mappings=files,
-        tenant_id=workflow.tenant_id,
-        config=file_extra_config,
-        access_controller=_file_access_controller,
-    )
-    return file_objs
-
-
-@console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/run")
-class AdvancedChatDraftWorkflowRunApi(Resource):
-    @error_responses(InvokeRateLimitHttpError)
-    @console_ns.doc("run_advanced_chat_draft_workflow")
-    @console_ns.doc(description="Run draft workflow for advanced chat application")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[AdvancedChatWorkflowRunPayload.__name__])
-    @console_ns.response(200, "Workflow run started successfully", console_ns.models[GeneratedAppResponse.__name__])
-    @console_ns.response(400, "Invalid request parameters")
-    @console_ns.response(403, "Permission denied")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @with_current_user
-    @edit_permission_required
-    @with_session
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
-    @model_validate(AdvancedChatWorkflowRunPayload)
-    @test_credential_errors
-    def post(self, payload: AdvancedChatWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
-        """
-        Run draft workflow
-        """
-        args = payload.model_dump(exclude_none=True)
-
-        external_trace_id = get_external_trace_id(request)
-        if external_trace_id:
-            args["external_trace_id"] = external_trace_id
-
-        try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=current_user,
-                args=args,
-                invoke_from=InvokeFrom.DEBUGGER,
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
-
-
-@console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/iteration/nodes/<string:node_id>/run")
-class AdvancedChatDraftRunIterationNodeApi(Resource):
-    @console_ns.doc("run_advanced_chat_draft_iteration_node")
-    @console_ns.doc(description="Run draft workflow iteration node for advanced chat")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[IterationNodeRunPayload.__name__])
-    @console_ns.response(
-        200,
-        "Iteration node run started successfully",
-        console_ns.models[GeneratedAppResponse.__name__],
-    )
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(404, "Node not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(IterationNodeRunPayload)
-    @test_credential_errors
-    def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Run draft workflow iteration node
-        """
-        try:
-            response = application_services().app_generation.generate_single_iteration(
-                app_model=app_model,
-                user=current_user,
-                node_id=node_id,
-                args={"inputs": payload.inputs},
-                session=db.session(),
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/iteration/nodes/<string:node_id>/run")
-class WorkflowDraftRunIterationNodeApi(Resource):
-    @console_ns.doc("run_workflow_draft_iteration_node")
-    @console_ns.doc(description="Run draft workflow iteration node")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[IterationNodeRunPayload.__name__])
-    @console_ns.response(
-        200,
-        "Workflow iteration node run started successfully",
-        console_ns.models[GeneratedAppResponse.__name__],
-    )
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(404, "Node not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(IterationNodeRunPayload)
-    @test_credential_errors
-    def post(self, payload: IterationNodeRunPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Run draft workflow iteration node
-        """
-        try:
-            response = application_services().app_generation.generate_single_iteration(
-                app_model=app_model,
-                user=current_user,
-                node_id=node_id,
-                args={"inputs": payload.inputs},
-                session=db.session(),
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
-
-
-@console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/loop/nodes/<string:node_id>/run")
-class AdvancedChatDraftRunLoopNodeApi(Resource):
-    @console_ns.doc("run_advanced_chat_draft_loop_node")
-    @console_ns.doc(description="Run draft workflow loop node for advanced chat")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[LoopNodeRunPayload.__name__])
-    @console_ns.response(200, "Loop node run started successfully", console_ns.models[GeneratedAppResponse.__name__])
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(404, "Node not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(LoopNodeRunPayload)
-    @test_credential_errors
-    def post(self, payload: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Run draft workflow loop node
-        """
-
-        try:
-            response = application_services().app_generation.generate_single_loop(
-                app_model=app_model,
-                user=current_user,
-                node_id=node_id,
-                args={"inputs": payload.inputs},
-                session=db.session(),
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/loop/nodes/<string:node_id>/run")
-class WorkflowDraftRunLoopNodeApi(Resource):
-    @console_ns.doc("run_workflow_draft_loop_node")
-    @console_ns.doc(description="Run draft workflow loop node")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[LoopNodeRunPayload.__name__])
-    @console_ns.response(
-        200,
-        "Workflow loop node run started successfully",
-        console_ns.models[GeneratedAppResponse.__name__],
-    )
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(404, "Node not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(LoopNodeRunPayload)
-    @test_credential_errors
-    def post(self, payload: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Run draft workflow loop node
-        """
-
-        try:
-            response = application_services().app_generation.generate_single_loop(
-                app_model=app_model,
-                user=current_user,
-                node_id=node_id,
-                args={"inputs": payload.inputs},
-                session=db.session(),
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
-            raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
-            raise ConversationCompletedError() from caught_error
-        except ValueError as e:
-            raise e
-        except Exception as caught_error:
-            logger.exception("internal server error.")
-            raise InternalServerError() from caught_error
-
-
-class HumanInputFormPreviewPayload(BaseModel):
-    inputs: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Values used to fill missing upstream variables referenced in form_content",
-    )
-
-
-class HumanInputFormPreviewSubmitPayload(BaseModel):
-    form_inputs: dict[str, Any] = Field(
-        ...,
-        description="Values the user provides for the form's own fields",
-    )
-    inputs: dict[str, Any] = Field(
-        ...,
-        description="Values used to fill missing upstream variables referenced in form_content",
-    )
-    action: str = Field(..., description="Selected action ID")
-
-
-class HumanInputDeliveryTestPayload(BaseModel):
-    delivery_method_id: str = Field(..., description="Delivery method ID")
-    inputs: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Values used to fill missing upstream variables referenced in form_content",
-    )
-
-
-register_schema_models(
-    console_ns,
-    HumanInputFormPreviewPayload,
-    HumanInputFormPreviewSubmitPayload,
-    HumanInputDeliveryTestPayload,
-)
-
-
-@console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/human-input/nodes/<string:node_id>/form/preview")
-class AdvancedChatDraftHumanInputFormPreviewApi(Resource):
-    @console_ns.doc("get_advanced_chat_draft_human_input_form")
-    @console_ns.doc(description="Get human input form preview for advanced chat workflow")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[HumanInputFormPreviewPayload.__name__])
-    @console_ns.response(200, "Human input form preview", console_ns.models[HumanInputFormPreviewResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @model_validate(HumanInputFormPreviewPayload)
-    def post(self, args: HumanInputFormPreviewPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Preview human input form content and placeholders
-        """
-        inputs = args.inputs
-
-        workflow_service = WorkflowService()
-        preview = workflow_service.get_human_input_form_preview(
-            app_model=app_model,
-            account=current_user,
-            node_id=node_id,
-            inputs=inputs,
-            session=db.session(),
-        )
-        return dump_response(HumanInputFormPreviewResponse, preview)
-
-
-@console_ns.route("/apps/<uuid:app_id>/advanced-chat/workflows/draft/human-input/nodes/<string:node_id>/form/run")
-class AdvancedChatDraftHumanInputFormRunApi(Resource):
-    @console_ns.doc("submit_advanced_chat_draft_human_input_form")
-    @console_ns.doc(description="Submit human input form preview for advanced chat workflow")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[HumanInputFormPreviewSubmitPayload.__name__])
-    @console_ns.response(
-        200,
-        "Human input form submission result",
-        console_ns.models[HumanInputFormSubmitResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(HumanInputFormPreviewSubmitPayload)
-    def post(self, args: HumanInputFormPreviewSubmitPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Submit human input form preview
-        """
-        workflow_service = WorkflowService()
-        result = workflow_service.submit_human_input_form_preview(
-            app_model=app_model,
-            account=current_user,
-            node_id=node_id,
-            form_inputs=args.form_inputs,
-            inputs=args.inputs,
-            action=args.action,
-            session=db.session(),
-        )
-        return jsonable_encoder(result)
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/human-input/nodes/<string:node_id>/form/preview")
-class WorkflowDraftHumanInputFormPreviewApi(Resource):
-    @console_ns.doc("get_workflow_draft_human_input_form")
-    @console_ns.doc(description="Get human input form preview for workflow")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[HumanInputFormPreviewPayload.__name__])
-    @console_ns.response(200, "Human input form preview", console_ns.models[HumanInputFormPreviewResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @model_validate(HumanInputFormPreviewPayload)
-    def post(self, args: HumanInputFormPreviewPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Preview human input form content and placeholders
-        """
-        inputs = args.inputs
-
-        workflow_service = WorkflowService()
-        preview = workflow_service.get_human_input_form_preview(
-            app_model=app_model,
-            account=current_user,
-            node_id=node_id,
-            inputs=inputs,
-            session=db.session(),
-        )
-        return dump_response(HumanInputFormPreviewResponse, preview)
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/human-input/nodes/<string:node_id>/form/run")
-class WorkflowDraftHumanInputFormRunApi(Resource):
-    @console_ns.doc("submit_workflow_draft_human_input_form")
-    @console_ns.doc(description="Submit human input form preview for workflow")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[HumanInputFormPreviewSubmitPayload.__name__])
-    @console_ns.response(
-        200,
-        "Human input form submission result",
-        console_ns.models[HumanInputFormSubmitResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(HumanInputFormPreviewSubmitPayload)
-    def post(self, args: HumanInputFormPreviewSubmitPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Submit human input form preview
-        """
-        workflow_service = WorkflowService()
-        result = workflow_service.submit_human_input_form_preview(
-            app_model=app_model,
-            account=current_user,
-            node_id=node_id,
-            form_inputs=args.form_inputs,
-            inputs=args.inputs,
-            action=args.action,
-            session=db.session(),
-        )
-        return jsonable_encoder(result)
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/human-input/nodes/<string:node_id>/delivery-test")
-class WorkflowDraftHumanInputDeliveryTestApi(Resource):
-    @console_ns.doc("test_workflow_draft_human_input_delivery")
-    @console_ns.doc(description="Test human input delivery for workflow")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[HumanInputDeliveryTestPayload.__name__])
-    @console_ns.response(200, "Human input delivery test result", console_ns.models[EmptyObjectResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_app_model(mode=[AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @model_validate(HumanInputDeliveryTestPayload)
-    def post(self, args: HumanInputDeliveryTestPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Test human input delivery
-        """
-        workflow_service = WorkflowService()
-        workflow_service.test_human_input_delivery(
-            app_model=app_model,
-            account=current_user,
-            node_id=node_id,
-            delivery_method_id=args.delivery_method_id,
-            inputs=args.inputs,
-            session=db.session(),
-        )
-        return jsonable_encoder({})
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/run")
-class DraftWorkflowRunApi(Resource):
-    @error_responses(InvokeRateLimitHttpError)
-    @console_ns.doc("run_draft_workflow")
-    @console_ns.doc(description="Run draft workflow")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[DraftWorkflowRunPayload.__name__])
-    @console_ns.response(
-        200,
-        "Draft workflow run started successfully",
-        console_ns.models[GeneratedAppResponse.__name__],
-    )
-    @console_ns.response(403, "Permission denied")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @with_current_user
-    @edit_permission_required
-    @with_session
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @model_validate(DraftWorkflowRunPayload)
-    @test_credential_errors
-    def post(self, payload: DraftWorkflowRunPayload, session: Session, current_user: Account, app_model: App):
-        """
-        Run draft workflow
-        """
-        args = payload.model_dump(exclude_none=True)
-
-        external_trace_id = get_external_trace_id(request)
-        if external_trace_id:
-            args["external_trace_id"] = external_trace_id
-
-        try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=current_user,
-                args=args,
-                invoke_from=InvokeFrom.DEBUGGER,
-                streaming=True,
-            )
-
-            return helper.compact_generate_response(response)
-        except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflow-runs/tasks/<string:task_id>/stop")
-class WorkflowTaskStopApi(Resource):
-    @console_ns.doc("stop_workflow_task")
-    @console_ns.doc(description="Stop running workflow task")
-    @console_ns.doc(params={"app_id": "Application ID", "task_id": "Task ID"})
-    @console_ns.response(200, "Task stopped successfully", console_ns.models[SimpleResultResponse.__name__])
-    @console_ns.response(404, "Task not found")
-    @console_ns.response(403, "Permission denied")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def post(self, app_model: App, task_id: str):
-        """
-        Stop workflow task
-        """
-        AppTaskService.stop_workflow_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            app_mode=AppMode.value_of(app_model.mode),
-            owner=None,
-        )
-
-        return {"result": "success"}
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/run")
-class DraftWorkflowNodeRunApi(Resource):
-    @console_ns.doc("run_draft_workflow_node")
-    @console_ns.doc(description="Run draft workflow node")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.expect(console_ns.models[DraftWorkflowNodeRunPayload.__name__])
-    @console_ns.response(
-        200,
-        "Node run started successfully",
-        console_ns.models[WorkflowRunNodeExecutionResponse.__name__],
-    )
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(404, "Node not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @model_validate(DraftWorkflowNodeRunPayload)
-    @test_credential_errors
-    def post(self, payload: DraftWorkflowNodeRunPayload, current_user: Account, app_model: App, node_id: str):
-        """
-        Run draft workflow node
-        """
-        args = payload.model_dump(exclude_none=True)
-
-        user_inputs = payload.inputs
-        if user_inputs is None:
-            raise ValueError("missing inputs")
-
-        workflow_srv = WorkflowService()
-        # fetch draft workflow by app_model
-        draft_workflow = workflow_srv.get_draft_workflow(app_model=app_model, session=db.session())
-        if not draft_workflow:
-            raise ValueError("Workflow not initialized")
-        files = _parse_file(draft_workflow, args.get("files"))
-        workflow_service = WorkflowService()
-
-        workflow_node_execution = workflow_service.run_draft_workflow_node(
-            knowledge_retrieval=application_services().knowledge.retrieval,
-            app_model=app_model,
-            draft_workflow=draft_workflow,
-            node_id=node_id,
-            user_inputs=user_inputs,
-            account=current_user,
-            query=args.get("query", ""),
-            files=files,
-        )
-
-        return WorkflowRunNodeExecutionResponse.model_validate(
-            node_execution_response_source(workflow_node_execution, session=db.session()), from_attributes=True
-        ).model_dump(mode="json")
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/publish")
@@ -1049,19 +342,15 @@ class DefaultBlockConfigsApi(Resource):
         "Default block configurations retrieved successfully",
         console_ns.models[DefaultBlockConfigsResponse.__name__],
     )
-    @setup_required
-    @login_required
-    @account_initialization_required
+    @console_account_admission()
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, app_model: App):
+    @console_app_admission(modes=(AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))
+    def get(self, context: RequestContext, app: AppRequestContext):
         """
         Get default block config
         """
-        # Get default block configs
-        workflow_service = WorkflowService()
-        return workflow_service.get_default_block_configs()
+        return application_services().workflow_debug.blocks.get_default_block_configs()
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/default-workflow-block-configs/<string:block_type>")
@@ -1076,14 +365,12 @@ class DefaultBlockConfigApi(Resource):
     )
     @console_ns.response(404, "Block type not found")
     @console_ns.doc(params=query_params_from_model(DefaultBlockConfigQuery))
-    @setup_required
-    @login_required
-    @account_initialization_required
+    @console_account_admission()
     @edit_permission_required
     @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    @console_app_admission(modes=(AppMode.ADVANCED_CHAT, AppMode.WORKFLOW))
     @model_validate(DefaultBlockConfigQuery)
-    def get(self, args: DefaultBlockConfigQuery, app_model: App, block_type: str):
+    def get(self, args: DefaultBlockConfigQuery, context: RequestContext, app: AppRequestContext, block_type: str):
         """
         Get default block config
         """
@@ -1095,9 +382,9 @@ class DefaultBlockConfigApi(Resource):
             except json.JSONDecodeError as caught_error:
                 raise ValueError("Invalid filters") from caught_error
 
-        # Get default block configs
-        workflow_service = WorkflowService()
-        return workflow_service.get_default_block_config(node_type=block_type, filters=filters)
+        return application_services().workflow_debug.blocks.get_default_block_config(
+            node_type=block_type, filters=filters
+        )
 
 
 @console_ns.route("/apps/<uuid:app_id>/convert-to-workflow")
@@ -1229,271 +516,6 @@ class WorkflowByIdApi(Resource):
             account_id=current_user.id,
         )
         return None, 204
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/last-run")
-class DraftWorkflowNodeLastRunApi(Resource):
-    @console_ns.doc("get_draft_workflow_node_last_run")
-    @console_ns.doc(description="Get last run result for draft workflow node")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.response(
-        200,
-        "Node last run retrieved successfully",
-        console_ns.models[WorkflowRunNodeExecutionResponse.__name__],
-    )
-    @console_ns.response(404, "Node last run not found")
-    @console_ns.response(403, "Permission denied")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, app_model: App, node_id: str):
-        srv = WorkflowService()
-        workflow = srv.get_draft_workflow(app_model, session=db.session())
-        if not workflow:
-            raise NotFound("Workflow not found")
-        node_exec = srv.get_node_last_run(
-            app_model=app_model,
-            workflow=workflow,
-            node_id=node_id,
-        )
-        if node_exec is None:
-            raise NotFound("last run not found")
-        return WorkflowRunNodeExecutionResponse.model_validate(
-            node_execution_response_source(node_exec, session=db.session()), from_attributes=True
-        ).model_dump(mode="json")
-
-
-# TODO(workflow runtime): These three trigger-debug endpoints still share the
-# WorkflowService/AppGenerateService caller session. Release it before polling
-# and execution once draft queries return detached graphs and generation separates
-# model preparation from invocation; closing it here can break legacy ORM consumers.
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/trigger/run")
-class DraftWorkflowTriggerRunApi(Resource):
-    """
-    Full workflow debug - Polling API for trigger events
-    Path: /apps/<uuid:app_id>/workflows/draft/trigger/run
-    """
-
-    @error_responses(InvokeRateLimitHttpError)
-    @console_ns.doc("poll_draft_workflow_trigger_run")
-    @console_ns.doc(description="Poll for trigger events and execute full workflow when event arrives")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[DraftWorkflowTriggerRunPayload.__name__])
-    @console_ns.response(
-        200,
-        "Trigger event received and workflow executed successfully",
-        console_ns.models[GeneratedAppResponse.__name__],
-    )
-    @console_ns.response(400, "Trigger run failed", console_ns.models[WorkflowTriggerRunErrorResponse.__name__])
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(500, "Internal server error")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @with_current_user
-    @edit_permission_required
-    @with_session
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @model_validate(DraftWorkflowTriggerRunPayload)
-    def post(self, args: DraftWorkflowTriggerRunPayload, session: Session, current_user: Account, app_model: App):
-        """
-        Poll for trigger events and execute full workflow when event arrives
-        """
-        node_id = args.node_id
-        workflow_service = WorkflowService()
-        draft_workflow = workflow_service.get_draft_workflow(app_model, session=session)
-        if not draft_workflow:
-            raise ValueError("Workflow not found")
-
-        node_config = draft_workflow.get_node_config_by_id(node_id=node_id)
-        event: TriggerDebugEvent | None = None
-        try:
-            event = application_services().triggers.debug.poll(
-                node_config=node_config,
-                tenant_id=app_model.tenant_id,
-                user_id=current_user.id,
-                app_id=app_model.id,
-            )
-            if not event:
-                return jsonable_encoder({"status": "waiting", "retry_in": LISTENING_RETRY_IN})
-            return helper.compact_generate_response(
-                application_services().app_generation.generate(
-                    session=session,
-                    app_model=app_model,
-                    user=current_user,
-                    args=event.workflow_args,
-                    invoke_from=InvokeFrom.DEBUGGER,
-                    streaming=True,
-                    root_node_id=node_id,
-                )
-            )
-        except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-        except PluginInvokeError as e:
-            return jsonable_encoder({"status": "error", "error": e.to_user_friendly_error()}), 400
-        except Exception as e:
-            logger.exception("Error polling trigger debug event")
-            raise e
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/trigger/run")
-class DraftWorkflowTriggerNodeApi(Resource):
-    """
-    Single node debug - Polling API for trigger events
-    Path: /apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/trigger/run
-    """
-
-    @console_ns.doc("poll_draft_workflow_trigger_node")
-    @console_ns.doc(description="Poll for trigger events and execute single node when event arrives")
-    @console_ns.doc(params={"app_id": "Application ID", "node_id": "Node ID"})
-    @console_ns.response(
-        200,
-        "Trigger event received and node executed successfully",
-        console_ns.models[GeneratedAppResponse.__name__],
-    )
-    @console_ns.response(400, "Trigger run failed", console_ns.models[WorkflowTriggerRunErrorResponse.__name__])
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(500, "Internal server error")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    def post(self, current_user: Account, app_model: App, node_id: str):
-        """
-        Poll for trigger events and execute single node when event arrives
-        """
-
-        workflow_service = WorkflowService()
-        draft_workflow = workflow_service.get_draft_workflow(app_model, session=db.session())
-        if not draft_workflow:
-            raise ValueError("Workflow not found")
-
-        node_config = draft_workflow.get_node_config_by_id(node_id=node_id)
-        if not node_config:
-            raise ValueError("Node data not found for node %s", node_id)
-        node_type: NodeType = draft_workflow.get_node_type_from_node_config(node_config)
-        event: TriggerDebugEvent | None = None
-        # for schedule trigger, when run single node, just execute directly
-        if node_type == TRIGGER_SCHEDULE_NODE_TYPE:
-            event = TriggerDebugEvent(
-                workflow_args={},
-                node_id=node_id,
-            )
-        # for other trigger types, poll for the event
-        else:
-            try:
-                event = application_services().triggers.debug.poll(
-                    node_config=node_config,
-                    tenant_id=app_model.tenant_id,
-                    user_id=current_user.id,
-                    app_id=app_model.id,
-                )
-            except PluginInvokeError as e:
-                return jsonable_encoder({"status": "error", "error": e.to_user_friendly_error()}), 400
-            except Exception as e:
-                logger.exception("Error polling trigger debug event")
-                raise e
-        if not event:
-            return jsonable_encoder({"status": "waiting", "retry_in": LISTENING_RETRY_IN})
-
-        raw_files = event.workflow_args.get("files")
-        files = _parse_file(draft_workflow, raw_files if isinstance(raw_files, list) else None)
-        try:
-            node_execution = workflow_service.run_draft_workflow_node(
-                knowledge_retrieval=application_services().knowledge.retrieval,
-                app_model=app_model,
-                draft_workflow=draft_workflow,
-                node_id=node_id,
-                user_inputs=event.workflow_args.get("inputs") or {},
-                account=current_user,
-                query="",
-                files=files,
-            )
-            return jsonable_encoder(node_execution)
-        except Exception:
-            logger.exception("Error running draft workflow trigger node")
-            return jsonable_encoder(
-                {"status": "error", "error": "An unexpected error occurred while running the node."}
-            ), 400
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/draft/trigger/run-all")
-class DraftWorkflowTriggerRunAllApi(Resource):
-    """
-    Full workflow debug - Polling API for trigger events
-    Path: /apps/<uuid:app_id>/workflows/draft/trigger/run-all
-    """
-
-    @error_responses(InvokeRateLimitHttpError)
-    @console_ns.doc("draft_workflow_trigger_run_all")
-    @console_ns.doc(description="Full workflow debug when the start node is a trigger")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.expect(console_ns.models[DraftWorkflowTriggerRunAllPayload.__name__])
-    @console_ns.response(200, "Workflow executed successfully", console_ns.models[GeneratedAppResponse.__name__])
-    @console_ns.response(400, "Trigger run failed", console_ns.models[WorkflowTriggerRunErrorResponse.__name__])
-    @console_ns.response(403, "Permission denied")
-    @console_ns.response(500, "Internal server error")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp()))
-    @with_session
-    @get_app_model(mode=[AppMode.WORKFLOW])
-    @model_validate(DraftWorkflowTriggerRunAllPayload)
-    def post(self, args: DraftWorkflowTriggerRunAllPayload, session: Session, current_user: Account, app_model: App):
-        """
-        Full workflow debug when the start node is a trigger
-        """
-
-        node_ids = args.node_ids
-        workflow_service = WorkflowService()
-        draft_workflow = workflow_service.get_draft_workflow(app_model, session=session)
-        if not draft_workflow:
-            raise ValueError("Workflow not found")
-
-        try:
-            trigger_debug_event = application_services().triggers.debug.select_events(
-                node_configs=(draft_workflow.get_node_config_by_id(node_id) for node_id in node_ids),
-                tenant_id=app_model.tenant_id,
-                app_id=app_model.id,
-                user_id=current_user.id,
-            )
-        except PluginInvokeError as e:
-            return jsonable_encoder({"status": "error", "error": e.to_user_friendly_error()}), 400
-        except Exception as e:
-            logger.exception("Error polling trigger debug event")
-            raise e
-        if trigger_debug_event is None:
-            return jsonable_encoder({"status": "waiting", "retry_in": LISTENING_RETRY_IN})
-
-        try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=current_user,
-                args=trigger_debug_event.workflow_args,
-                invoke_from=InvokeFrom.DEBUGGER,
-                streaming=True,
-                root_node_id=trigger_debug_event.node_id,
-            )
-            return helper.compact_generate_response(response)
-        except InvokeRateLimitError as ex:
-            raise InvokeRateLimitHttpError(ex.description) from ex
-        except Exception:
-            logger.exception("Error running draft workflow trigger run-all")
-            return jsonable_encoder(
-                {
-                    "status": "error",
-                }
-            ), 400
 
 
 @console_ns.route("/apps/workflows/online-users")

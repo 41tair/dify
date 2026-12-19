@@ -135,6 +135,7 @@ from extensions.application_services.trial_app import TrialAppServices, build_tr
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
 from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
+from extensions.application_services.workflow_debug import build_workflow_debug
 from extensions.application_services.workflow_draft import build_workflow_drafts
 from extensions.application_services.workflow_runs import build_workflow_runs
 from extensions.application_services.workflow_versions import build_workflow_versions
@@ -371,6 +372,7 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.debug import WorkflowDebug
 from services.workflow.draft import WorkflowDraftService
 from services.workflow.events import WorkflowEventService
 from services.workflow.node_output_inspector_service import NodeOutputInspectorService
@@ -539,6 +541,7 @@ class ApplicationServices:
     webhook_requests: WebhookRequestService
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
+    workflow_debug: WorkflowDebug
     workflow_drafts: WorkflowDraftService
     workflow_comments: WorkflowCommentService
     file_requests: FileRequestService
@@ -1255,6 +1258,14 @@ def build_application_services(
         webhook_requests=build_webhook_requests(triggers),
         workflow_app_logs=workflow_app_logs,
         workflow_log_exports=retention.workflows,
+        workflow_debug=build_workflow_debug(
+            sessions=database_client,
+            generation=app_generation,
+            retrieval=knowledge.retrieval,
+            admission=apps.admission,
+            tasks=app_tasks,
+            triggers=triggers.debug,
+        ),
         workflow_drafts=build_workflow_drafts(
             database_client=database_client, redis=redis, retirement=workflow_agent_retirement
         ),
