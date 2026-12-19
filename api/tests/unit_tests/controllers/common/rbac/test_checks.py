@@ -21,8 +21,6 @@ import pytest
 from flask import Flask, request
 from werkzeug.exceptions import Forbidden, NotFound
 
-import controllers.console  # noqa: F401  -- importing the package registers every console route
-import controllers.openapi  # noqa: F401  -- same for the user-scoped OpenAPI routes
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.rbac import (
     RBAC_CHECKS_ATTR,

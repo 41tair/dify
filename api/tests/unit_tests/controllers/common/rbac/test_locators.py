@@ -81,32 +81,34 @@ def test_binding_cache_is_tenant_scoped_and_expires_with_request(
 
     event.listen(sqlite_engine, "before_cursor_execute", record_query)
     try:
-        with app.app_context(), app.test_request_context():
-            assert locators.agent_binding("workspace", "app") is None
-            reads = len(queries)
-            assert reads > 0
-            assert locators.agent_binding("workspace", "app") is None
-            assert len(queries) == reads
-            assert locators.agent_binding("other-workspace", "app") is None
-            assert len(queries) > reads
+        # A single application context can host multiple requests with different binding snapshots.
+        with app.app_context():
+            with app.test_request_context():
+                assert locators.agent_binding("workspace", "app") is None
+                reads = len(queries)
+                assert reads > 0
+                assert locators.agent_binding("workspace", "app") is None
+                assert len(queries) == reads
+                assert locators.agent_binding("other-workspace", "app") is None
+                assert len(queries) > reads
 
-        with rbac_domain.sessions.begin() as session:
-            session.add(
-                Agent(
-                    id="agent",
-                    tenant_id="workspace",
-                    name="Agent",
-                    scope=AgentScope.ROSTER,
-                    source=AgentSource.AGENT_APP,
-                    app_id="app",
-                    status=AgentStatus.ACTIVE,
+            with rbac_domain.sessions.begin() as session:
+                session.add(
+                    Agent(
+                        id="agent",
+                        tenant_id="workspace",
+                        name="Agent",
+                        scope=AgentScope.ROSTER,
+                        source=AgentSource.AGENT_APP,
+                        app_id="app",
+                        status=AgentStatus.ACTIVE,
+                    )
                 )
-            )
-        with app.app_context(), app.test_request_context():
-            binding = locators.agent_binding("workspace", "app")
-            assert binding is not None
-            assert binding.id == "agent"
-            assert locators.agent_binding("other-workspace", "app") is None
+            with app.test_request_context():
+                binding = locators.agent_binding("workspace", "app")
+                assert binding is not None
+                assert binding.id == "agent"
+                assert locators.agent_binding("other-workspace", "app") is None
     finally:
         event.remove(sqlite_engine, "before_cursor_execute", record_query)
 
