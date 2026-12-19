@@ -21,7 +21,7 @@ from services.entities.message_entities import (
     SavedMessageRecord,
 )
 from services.errors.message import LastMessageNotExistsError, MessageNotExistsError
-from services.saved_message_service import SavedMessageService
+from services.saved_message_service import SavedMessageStore
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
 _INPUT_FILE_URL = "https://example.com/input.pdf"
@@ -128,13 +128,13 @@ class _SavedMessages:
 
 @dataclass(frozen=True)
 class _Services:
-    saved_messages: SavedMessageService
+    saved_messages: SavedMessageStore
 
 
 @pytest.fixture
 def saved_messages(app: Flask, monkeypatch: pytest.MonkeyPatch) -> _SavedMessages:
     records = _SavedMessages()
-    monkeypatch.setitem(app.extensions, "application_services", _Services(SavedMessageService(saved_messages=records)))
+    monkeypatch.setitem(app.extensions, "application_services", _Services(records))
     return records
 
 

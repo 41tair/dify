@@ -45,7 +45,7 @@ from services.entities.explore import InstalledAppRef
 from services.entities.message_entities import SavedMessageActor, SavedMessagePage, SavedMessageRecord
 from services.explore.runtime import ExploreTasks
 from services.installed_app_access_service import InstalledAppAccessService, WebAppUserAccessCheck
-from services.saved_message_service import SavedMessageService
+from services.saved_message_service import SavedMessageStore
 from services.webapp_access_query_service import WebAppAccessUnavailableError
 from tests.unit_tests.services.test_app_task_service import _AppTaskServiceStopredis as _StopRedis
 
@@ -473,7 +473,7 @@ class _AppDefinitions:
 
 @dataclass(frozen=True)
 class _HandlerServices:
-    saved_messages: SavedMessageService
+    saved_messages: SavedMessageStore
     app_definitions: _AppDefinitions
 
 
@@ -512,7 +512,7 @@ def test_migrated_saved_message_and_parameter_handlers_dispatch_through_full_adm
     parameters.update(connection_revision=None, requires_end_user_connections=False, connection_requirements=[])
     store = _SavedMessageStore()
     handler_services = _HandlerServices(
-        saved_messages=SavedMessageService(saved_messages=store),
+        saved_messages=store,
         app_definitions=_AppDefinitions(app_id=harness.target_app.id, parameters=parameters),
     )
     monkeypatch.setattr(saved_message_module, "application_services", lambda: handler_services)

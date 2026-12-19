@@ -197,7 +197,6 @@ from repositories.oauth_server_repository import RedisOAuthServerTokenRepository
 from repositories.recommended_app_catalog_repository import DatabaseRecommendedAppCatalogRepository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
-from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
 from repositories.snippet.store import SnippetRepository
 from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourStateRepository
 from repositories.tag_repository import TagRepository
@@ -350,7 +349,7 @@ from services.retention.log_export_task import LogExportTaskService
 from services.retention.workflow_run.archive_log_service import WorkflowRunArchiveService
 from services.run_job import RunJobService
 from services.run_job.generation import OpenApiRunService
-from services.saved_message_service import SavedMessageService
+from services.saved_message_service import SavedMessageStore
 from services.schema_definition_service import SchemaDefinitionService
 from services.setup_service import SetupService
 from services.skills.assistant import SkillAssistant
@@ -540,7 +539,7 @@ class ApplicationServices:
     input_file_limits: Callable[[int], dict[str, int]]
     upload_limits: Callable[[str], dict[str, int]]
     remote_files: RemoteFileService
-    saved_messages: SavedMessageService
+    saved_messages: SavedMessageStore
     app_tasks: AppTaskControlService
     openapi_runs: OpenApiRunService
     explore_tasks: ExploreTasks
@@ -1213,9 +1212,7 @@ def build_application_services(
         recommended_app_queries=recommended_app_queries,
         recommended_app_packages=recommended_app_packages,
         remote_files=remote_file_service,
-        saved_messages=SavedMessageService(
-            saved_messages=SQLAlchemySavedMessageRepository(session_factory=database_client),
-        ),
+        saved_messages=conversation_services.saved_messages,
         app_tasks=app_tasks,
         openapi_runs=OpenApiRunService(
             runtime=OpenApiGenerationRuntime(

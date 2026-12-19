@@ -1,6 +1,6 @@
 from typing import cast, override
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
@@ -33,19 +33,13 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
         last_id: str | None,
         limit: int,
     ) -> SavedMessagePage:
+        """Filter bookmarks in the database. A cursor is irrelevant when this actor has no bookmarks."""
         with self._session_factory() as session:
-            message_ids = session.scalars(
-                select(SavedMessage.message_id)
-                .where(
-                    SavedMessage.app_id == app_id,
-                    SavedMessage.created_by_role == actor.role,
-                    SavedMessage.created_by == actor.id,
-                )
-                .order_by(SavedMessage.created_at.desc())
-            ).all()
-            if not message_ids:
-                return SavedMessagePage(limit=limit, has_more=False, data=())
-
+            message_ids = select(SavedMessage.message_id).where(
+                SavedMessage.app_id == app_id,
+                SavedMessage.created_by_role == actor.role,
+                SavedMessage.created_by == actor.id,
+            )
             stmt = select(Message).where(
                 Message.id.in_(message_ids),
                 Message.app_id == app_id,
@@ -59,6 +53,8 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
             if last_id:
                 last_message = session.scalar(stmt.where(Message.id == last_id).limit(1))
                 if last_message is None:
+                    if session.scalar(message_ids.limit(1)) is None:
+                        return SavedMessagePage(limit=limit, has_more=False, data=())
                     raise LastMessageNotExistsError("The last_id cursor does not belong to the current saved messages.")
                 stmt = stmt.where(
                     or_(
@@ -82,20 +78,8 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
 
     @override
     def save(self, *, app_id: str, actor: SavedMessageActor, message_id: str) -> None:
+        """Check current ownership before treating an existing bookmark as a successful retry."""
         with self._session_factory() as session:
-            saved_message = session.scalar(
-                select(SavedMessage)
-                .where(
-                    SavedMessage.app_id == app_id,
-                    SavedMessage.message_id == message_id,
-                    SavedMessage.created_by_role == actor.role,
-                    SavedMessage.created_by == actor.id,
-                )
-                .limit(1)
-            )
-            if saved_message is not None:
-                return
-
             message_query = (
                 select(Message)
                 .join(Conversation, Conversation.id == Message.conversation_id)
@@ -116,6 +100,19 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
             if message is None:
                 raise MessageNotExistsError()
 
+            saved_message = session.scalar(
+                select(SavedMessage.id)
+                .where(
+                    SavedMessage.app_id == app_id,
+                    SavedMessage.message_id == message_id,
+                    SavedMessage.created_by_role == actor.role,
+                    SavedMessage.created_by == actor.id,
+                )
+                .limit(1)
+            )
+            if saved_message is not None:
+                return
+
             session.add(
                 SavedMessage(
                     app_id=app_id,
@@ -128,6 +125,7 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
 
     @override
     def delete(self, *, app_id: str, actor: SavedMessageActor, message_id: str) -> None:
+        """Remove all matching rows after ownership validation, including duplicates from concurrent saves."""
         with self._session_factory() as session:
             message_query = (
                 select(Message.id)
@@ -146,20 +144,14 @@ class SQLAlchemySavedMessageRepository(SavedMessageStore):
                 message_query = message_query.with_for_update(of=Conversation)
             if session.scalar(message_query) is None:
                 return
-            saved_message = session.scalar(
-                select(SavedMessage)
-                .where(
+            session.execute(
+                delete(SavedMessage).where(
                     SavedMessage.app_id == app_id,
                     SavedMessage.message_id == message_id,
                     SavedMessage.created_by_role == actor.role,
                     SavedMessage.created_by == actor.id,
                 )
-                .limit(1)
             )
-            if saved_message is None:
-                return
-
-            session.delete(saved_message)
             session.commit()
 
     @staticmethod
