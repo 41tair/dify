@@ -3,14 +3,12 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import datetime
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from enums import DeploymentEdition
 from models.account import Account
 from models.agent import (
     Agent,
@@ -26,27 +24,25 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import (
     Workflow,
     WorkflowKind,
-    WorkflowNodeExecutionModel,
-    WorkflowRun,
     WorkflowType,
 )
+from repositories.snippet.store import SnippetRepository
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.file import UploadFileReferenceNotFoundError
+from services.errors.snippet import SnippetNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
-from services.snippet_service import SnippetService
+from services.snippet.policy import validate_snippet_graph_forbidden_nodes
 from services.tag_application_service import TagApplicationService
 from tests.helpers.unit.model_factories import make_account
 
 
-def _snippet_service(session_factory: sessionmaker[Session]) -> SnippetService:
-    return SnippetService(
+def _snippet_service(session_factory: sessionmaker[Session]) -> SnippetRepository:
+    return SnippetRepository(
         session_maker=session_factory,
         node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(session_factory),
-        workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(session_factory),
     )
 
 
@@ -117,7 +113,7 @@ def test_create_snippet_allows_duplicate_names(
         snippet_type=SnippetType.NODE,
         icon_info=None,
         input_fields=None,
-        account=account,
+        account_id=account.id,
     )
 
     assert snippet.name == "shared name"
@@ -130,7 +126,7 @@ def test_create_snippet_allows_duplicate_names(
 
 
 def test_validate_snippet_graph_forbidden_nodes_ignores_malformed_nodes() -> None:
-    SnippetService.validate_snippet_graph_forbidden_nodes(
+    validate_snippet_graph_forbidden_nodes(
         {
             "nodes": [
                 "not-a-node",
@@ -144,7 +140,7 @@ def test_validate_snippet_graph_forbidden_nodes_ignores_malformed_nodes() -> Non
 
 def test_validate_snippet_graph_forbidden_nodes_raises_with_node_details() -> None:
     with pytest.raises(ValueError, match="start-1:start"):
-        SnippetService.validate_snippet_graph_forbidden_nodes({"nodes": [{"id": "start-1", "data": {"type": "start"}}]})
+        validate_snippet_graph_forbidden_nodes({"nodes": [{"id": "start-1", "data": {"type": "start"}}]})
 
 
 def test_get_snippets_returns_empty_when_tag_filter_has_no_targets(
@@ -268,7 +264,7 @@ def test_update_snippet_allows_duplicate_names(sqlite_session: Session) -> None:
     sqlite_session.add_all([snippet, other])
     sqlite_session.flush()
 
-    result = SnippetService.update_snippet(
+    result = SnippetRepository.update_snippet(
         session=sqlite_session,
         snippet=snippet,
         account_id="account-1",
@@ -289,7 +285,7 @@ def test_update_snippet_updates_optional_fields(sqlite_session: Session) -> None
     sqlite_session.add(snippet)
     sqlite_session.flush()
 
-    result = SnippetService.update_snippet(
+    result = SnippetRepository.update_snippet(
         session=sqlite_session,
         snippet=snippet,
         account_id="account-1",
@@ -318,17 +314,20 @@ def test_sync_draft_workflow_creates_draft_and_updates_input_fields(
     )
     retire_unowned = Mock()
     monkeypatch.setattr(
-        "services.snippet_service.retire_unowned_workflow_agents",
+        "repositories.snippet.store.retire_unowned_workflow_agents",
         retire_unowned,
     )
     snippet = _snippet()
+    sqlite_session.add(snippet)
+    sqlite_session.commit()
+    sqlite_session.expunge(snippet)
     account = _account()
 
     workflow = service.sync_draft_workflow(
         snippet=snippet,
         graph={"nodes": [{"id": "llm-1", "data": {"type": "llm"}}], "edges": []},
         unique_hash=None,
-        account=account,
+        account_id=account.id,
         input_fields=[{"variable": "query"}],
     )
 
@@ -349,8 +348,19 @@ def test_sync_draft_workflow_creates_draft_and_updates_input_fields(
     )
 
 
+def test_sync_missing_owner_cannot_recreate_snippet_or_draft(
+    sqlite_session_factory: sessionmaker[Session], sqlite_session: Session
+) -> None:
+    service = _snippet_service(sqlite_session_factory)
+    with pytest.raises(SnippetNotFoundError):
+        service.sync_draft_workflow(
+            snippet=_snippet(), graph={"nodes": [], "edges": []}, unique_hash=None, account_id="account-1"
+        )
+    assert sqlite_session.scalar(select(CustomizedSnippet)) is None
+    assert sqlite_session.scalar(select(Workflow)) is None
+
+
 def test_sync_draft_workflow_raises_when_hash_mismatches(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
 ) -> None:
@@ -368,12 +378,11 @@ def test_sync_draft_workflow_raises_when_hash_mismatches(
             snippet=snippet,
             graph={"nodes": [], "edges": []},
             unique_hash="client-hash",
-            account=_account(),
+            account_id=_account().id,
         )
 
 
 def test_sync_draft_workflow_updates_existing_draft_and_clears_variables(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
 ) -> None:
@@ -395,7 +404,7 @@ def test_sync_draft_workflow_updates_existing_draft_and_clears_variables(
         snippet=snippet,
         graph={"nodes": [{"id": "llm-1", "data": {"type": "llm"}}], "edges": []},
         unique_hash=unique_hash,
-        account=account,
+        account_id=account.id,
         input_fields=[{"variable": "query"}],
     )
 
@@ -432,7 +441,7 @@ def test_update_workflow_updates_marked_fields(
         session=sqlite_session,
         snippet=snippet,
         workflow_id="workflow-1",
-        account=account,
+        account_id=account.id,
         data={"marked_name": "v1", "marked_comment": "first version", "ignored": "value"},
     )
 
@@ -455,7 +464,7 @@ def test_update_workflow_returns_none_when_missing(
         session=sqlite_session,
         snippet=_snippet(),
         workflow_id="missing-workflow",
-        account=_account(),
+        account_id=_account().id,
         data={"marked_name": "v1"},
     )
 
@@ -528,56 +537,6 @@ def test_delete_workflow_raises_when_currently_active(
         service.delete_workflow(session=sqlite_session, snippet=snippet, workflow_id="workflow-1")
 
 
-def test_get_default_block_configs_skips_empty_defaults(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-) -> None:
-    node_with_default = SimpleNamespace(get_default_config=Mock(return_value={"type": "llm"}))
-    node_without_default = SimpleNamespace(get_default_config=Mock(return_value=None))
-    monkeypatch.setattr(
-        "services.snippet_service.NODE_TYPE_CLASSES_MAPPING",
-        {
-            "llm": {"1": node_with_default},
-            "empty": {"1": node_without_default},
-        },
-    )
-    monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
-    service = _snippet_service(unbound_session_factory)
-
-    assert service.get_default_block_configs() == [{"type": "llm"}]
-
-
-def test_get_default_block_config_returns_none_for_unknown_node(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-) -> None:
-    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {})
-    service = _snippet_service(unbound_session_factory)
-
-    assert service.get_default_block_config("missing") is None
-
-
-def test_get_default_block_config_returns_node_default(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-) -> None:
-    node_class = SimpleNamespace(get_default_config=Mock(return_value={"type": "llm"}))
-    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
-    monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
-    service = _snippet_service(unbound_session_factory)
-
-    assert service.get_default_block_config("llm", filters={"k": "v"}) == {"type": "llm"}
-    node_class.get_default_config.assert_called_once_with(filters={"k": "v"})
-
-
-def test_get_default_block_config_returns_none_for_empty_default(
-    monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
-) -> None:
-    node_class = SimpleNamespace(get_default_config=Mock(return_value=None))
-    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
-    monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
-    service = _snippet_service(unbound_session_factory)
-
-    assert service.get_default_block_config("llm") is None
-
-
 def test_restore_published_snippet_workflow_to_draft_copies_source_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
@@ -613,14 +572,14 @@ def test_restore_published_snippet_workflow_to_draft_copies_source_snapshot(
     )
     retire_unowned = Mock()
     monkeypatch.setattr(
-        "services.snippet_service.retire_unowned_workflow_agents",
+        "repositories.snippet.store.retire_unowned_workflow_agents",
         retire_unowned,
     )
 
     result = service.restore_published_workflow_to_draft(
         snippet=snippet,
         workflow_id=source_workflow.id,
-        account=account,
+        account_id=account.id,
     )
 
     assert result.id == draft_workflow.id
@@ -665,7 +624,7 @@ def test_restore_published_snippet_workflow_rejects_missing_new_file_without_cha
         service.restore_published_workflow_to_draft(
             snippet=snippet,
             workflow_id=source_workflow.id,
-            account=_account("account-2"),
+            account_id=_account("account-2").id,
         )
     sqlite_session.rollback()
 
@@ -688,12 +647,11 @@ def test_restore_published_snippet_workflow_to_draft_raises_when_source_missing(
         service.restore_published_workflow_to_draft(
             snippet=snippet,
             workflow_id="missing-workflow",
-            account=account,
+            account_id=account.id,
         )
 
 
 def test_restore_published_snippet_workflow_to_draft_adds_new_draft(
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session_factory: sessionmaker[Session],
     sqlite_session: Session,
 ) -> None:
@@ -705,29 +663,20 @@ def test_restore_published_snippet_workflow_to_draft_adds_new_draft(
         graph={"nodes": [{"id": "llm-1", "data": {"type": "llm"}}], "edges": []},
         features={},
     )
-    new_draft_workflow = _create_workflow(
-        workflow_id="draft-workflow",
-        version=Workflow.VERSION_DRAFT,
-        graph={"nodes": [], "edges": []},
-        features={},
-    )
+    sqlite_session.add_all([snippet, source_workflow])
+    sqlite_session.commit()
+    sqlite_session.expunge_all()
     service = _snippet_service(sqlite_session_factory)
-
-    monkeypatch.setattr(service, "get_published_workflow_by_id", Mock(return_value=source_workflow))
-    monkeypatch.setattr(
-        "services.snippet_service.apply_published_workflow_snapshot_to_draft",
-        Mock(return_value=(new_draft_workflow, True)),
-    )
 
     result = service.restore_published_workflow_to_draft(
         snippet=snippet,
         workflow_id=source_workflow.id,
-        account=account,
+        account_id=account.id,
     )
 
-    assert result is new_draft_workflow
-    sqlite_session.expire_all()
-    assert sqlite_session.get(Workflow, new_draft_workflow.id) is not None
+    assert result.version == Workflow.VERSION_DRAFT
+    assert result.graph_dict == source_workflow.graph_dict
+    assert sqlite_session.get(Workflow, result.id) is not None
 
 
 def test_get_published_workflow_returns_none_without_workflow_id(
@@ -766,7 +715,7 @@ def test_publish_workflow_raises_when_draft_missing(
         service.publish_workflow(
             session=sqlite_session,
             snippet=_snippet(),
-            account=_account(),
+            account_id=_account().id,
         )
 
 
@@ -805,7 +754,7 @@ def test_publish_workflow_creates_snapshot_and_updates_snippet(
     result = service.publish_workflow(
         session=sqlite_session,
         snippet=snippet,
-        account=_account(),
+        account_id=_account().id,
     )
 
     assert result.kind == WorkflowKind.SNIPPET
@@ -872,9 +821,9 @@ def test_delete_snippet_removes_related_records(
     sqlite_session.add_all([snippet, workflow])
     sqlite_session.flush()
 
-    result = SnippetService.delete_snippet(session=sqlite_session, snippet=snippet)
+    result = SnippetRepository.delete_snippet(session=sqlite_session, snippet=snippet)
 
-    assert result is True
+    assert result == ()
     sqlite_session.commit()
     with sqlite_session_factory() as observer:
         assert observer.get(CustomizedSnippet, snippet.id) is None
@@ -949,13 +898,13 @@ def test_delete_snippet_releases_last_owner_and_retries_archived_agent_cleanup_a
         enqueue_collection,
     )
 
-    result = SnippetService.delete_snippet(
+    result = SnippetRepository.delete_snippet(
         session=sqlite_session,
         snippet=snippet,
         account_id="account-1",
     )
 
-    assert result is True
+    assert result == ()
     assert agent.status == AgentStatus.ARCHIVED
     assert (
         sqlite_session.scalar(select(WorkflowAgentNodeBinding).where(WorkflowAgentNodeBinding.id == owner_binding.id))
@@ -1043,118 +992,10 @@ def test_delete_snippet_keeps_agent_with_persisted_external_owner(
         cleanup_delay,
     )
 
-    SnippetService.delete_snippet(session=sqlite_session, snippet=snippet, account_id="account-1")
+    SnippetRepository.delete_snippet(session=sqlite_session, snippet=snippet, account_id="account-1")
     sqlite_session.commit()
     sqlite_session.expire_all()
 
     assert sqlite_session.get(Agent, agent.id).status == AgentStatus.ACTIVE  # type: ignore[union-attr]
     assert sqlite_session.get(WorkflowAgentNodeBinding, external_binding.id) is not None
     cleanup_delay.assert_not_called()
-
-
-def test_delete_archived_workflow_run_files_removes_prefixed_objects(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.helpers.unit.config_override import apply_config_overrides
-
-    snippet = _snippet()
-    archive_storage = SimpleNamespace(
-        list_objects=Mock(return_value=["tenant-1/app_id=snippet-1/run.json"]),
-        delete_object=Mock(),
-    )
-    apply_config_overrides(monkeypatch, DEPLOYMENT_EDITION=DeploymentEdition.CLOUD, ARCHIVE_STORAGE_ENABLED=True)
-    monkeypatch.setattr("libs.archive_storage.get_archive_storage", Mock(return_value=archive_storage))
-
-    SnippetService._delete_archived_workflow_run_files(snippet=snippet)
-
-    archive_storage.list_objects.assert_called_once_with("tenant-1/app_id=snippet-1/")
-    archive_storage.delete_object.assert_called_once_with("tenant-1/app_id=snippet-1/run.json")
-
-
-def test_workflow_run_queries_delegate_to_repositories(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = _snippet_service(sqlite_session_factory)
-    workflow_run_repo = SimpleNamespace(
-        get_paginated_workflow_runs=Mock(return_value=SimpleNamespace(data=[])),
-        get_workflow_run_by_id=Mock(return_value=WorkflowRun(id="run-1")),
-    )
-    node_execution_repo = SimpleNamespace(
-        get_executions_by_workflow_run=Mock(return_value=[WorkflowNodeExecutionModel(id="node-execution-1")]),
-        get_node_last_execution=Mock(return_value=WorkflowNodeExecutionModel(id="last-run-1")),
-    )
-    service._workflow_run_repo = workflow_run_repo
-    service._node_execution_service_repo = node_execution_repo
-    service._session = sqlite_session
-    service._session_maker = sqlite_session_factory
-    snippet = _snippet()
-    expected_traces = [SimpleNamespace(id="node-execution-1:retry:1"), SimpleNamespace(id="node-execution-1")]
-    mock_assemble = Mock(return_value=expected_traces)
-    monkeypatch.setattr("services.snippet_service.assemble_workflow_node_execution_traces", mock_assemble)
-
-    assert service.get_snippet_workflow_runs(snippet=snippet, args={"limit": "5", "last_id": "run-0"}).data == []
-    workflow_run = service.get_snippet_workflow_run(snippet=snippet, run_id="run-1")
-    assert workflow_run is not None
-    assert workflow_run.id == "run-1"
-    assert service.get_snippet_workflow_run_node_executions(snippet=snippet, run_id="run-1") == expected_traces
-    last_run = service.get_snippet_node_last_run(
-        snippet=snippet,
-        workflow=_create_workflow(
-            workflow_id="workflow-1", version=Workflow.VERSION_DRAFT, graph={"nodes": []}, features={}
-        ),
-        node_id="llm-1",
-    )
-    assert last_run is not None
-    assert last_run.id == "last-run-1"
-    workflow_run_repo.get_paginated_workflow_runs.assert_called_once()
-    workflow_run_repo.get_workflow_run_by_id.assert_called_with(
-        tenant_id="tenant-1",
-        app_id="snippet-1",
-        run_id="run-1",
-    )
-    node_execution_repo.get_executions_by_workflow_run.assert_called_once_with(
-        tenant_id="tenant-1",
-        app_id="snippet-1",
-        workflow_run_id="run-1",
-    )
-    mock_assemble.assert_called_once_with(
-        node_execution_repo.get_executions_by_workflow_run.return_value, node_execution_repo, session=sqlite_session
-    )
-    node_execution_repo.get_node_last_execution.assert_called_once_with(
-        tenant_id="tenant-1",
-        app_id="snippet-1",
-        workflow_id="workflow-1",
-        node_id="llm-1",
-    )
-
-
-def test_workflow_run_node_executions_returns_empty_when_run_missing(
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = _snippet_service(sqlite_session_factory)
-    service._node_execution_service_repo = SimpleNamespace(get_executions_by_workflow_run=Mock())
-    monkeypatch.setattr(service, "get_snippet_workflow_run", Mock(return_value=None))
-
-    result = service.get_snippet_workflow_run_node_executions(
-        snippet=_snippet(),
-        run_id="missing-run",
-    )
-
-    assert result == []
-    service._node_execution_service_repo.get_executions_by_workflow_run.assert_not_called()
-
-
-def test_increment_use_count_adds_updated_snippet(sqlite_session: Session) -> None:
-    snippet = _snippet()
-    snippet.use_count = 2
-    sqlite_session.add(snippet)
-    sqlite_session.flush()
-
-    SnippetService.increment_use_count(session=sqlite_session, snippet=snippet)
-
-    assert snippet.use_count == 3
-    sqlite_session.flush()
-    stored_snippet = sqlite_session.get(CustomizedSnippet, snippet.id)
-    assert stored_snippet is not None
-    assert stored_snippet.use_count == 3

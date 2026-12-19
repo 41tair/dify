@@ -75,28 +75,11 @@ class WorkflowAppGenerator(BaseAppGenerator):
         *,
         execution_driver: WorkflowRunDriver,
         knowledge_retrieval: KnowledgeRetriever,
+        prepare_workflow: Callable[[Session, Workflow], Workflow] | None = None,
     ) -> None:
+        self._prepare_workflow = prepare_workflow
         self._execution_driver = execution_driver
         self._knowledge_retrieval = knowledge_retrieval
-
-    @staticmethod
-    def _ensure_snippet_start_node_in_worker(*, session: Session, workflow: Workflow) -> Workflow:
-        """Re-apply snippet virtual Start injection after worker reloads workflow from DB."""
-        if workflow.kind_or_standard != "snippet":
-            return workflow
-
-        from models.snippet import CustomizedSnippet
-        from services.snippet_generate_service import SnippetGenerateService
-
-        snippet = session.scalar(
-            select(CustomizedSnippet).where(
-                CustomizedSnippet.id == workflow.app_id,
-                CustomizedSnippet.tenant_id == workflow.tenant_id,
-            )
-        )
-        if snippet is None:
-            return workflow
-        return SnippetGenerateService.ensure_start_node_for_worker(workflow, snippet)
 
     @overload
     def generate(
@@ -681,7 +664,8 @@ class WorkflowAppGenerator(BaseAppGenerator):
                     if workflow is None:
                         raise ValueError("Workflow not found")
 
-                    workflow = self._ensure_snippet_start_node_in_worker(session=session, workflow=workflow)
+                    if self._prepare_workflow is not None:
+                        workflow = self._prepare_workflow(session, workflow)
                     if graph_runtime_state is not None:
                         self._restore_workflow_run_graph(
                             session=session,

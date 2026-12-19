@@ -83,16 +83,6 @@ class CustomizedSnippet(TypeBase, kw_only=True):
         init=False,
     )
 
-    def get_graph_dict(self, *, session: Session) -> dict[str, Any]:
-        """Get graph from associated workflow."""
-        if self.workflow_id:
-            from .workflow import Workflow
-
-            workflow = session.get(Workflow, self.workflow_id)
-            if workflow:
-                return json.loads(workflow.graph) if workflow.graph else {}
-        return {}
-
     @property
     def input_fields_list(self) -> list[dict[str, Any]]:
         """Parse input_fields JSON to list."""

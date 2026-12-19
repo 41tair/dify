@@ -81,6 +81,13 @@ def _user(user: EndUser | None) -> dict[str, Any] | None:
     )
 
 
+def detach_trace_owners(trace: WorkflowNodeExecutionTrace) -> WorkflowNodeExecutionTrace:
+    """Project the same owner fields for both single-node debugging and run histories."""
+    trace.created_by_account = _account(trace.created_by_account)
+    trace.created_by_end_user = _user(trace.created_by_end_user)
+    return trace
+
+
 def read_replay_nodes(
     nodes: DifyAPIWorkflowNodeExecutionRepository, run: WorkflowRun | WorkflowRunSnapshot
 ) -> Sequence[WorkflowNodeExecutionSnapshot]:
@@ -240,8 +247,7 @@ class WorkflowRunQueries:
         with self._session_factory() as session:
             traces = assemble_workflow_node_execution_traces(rows, self._node_executions, session=session)
             for trace in traces:
-                trace.created_by_account = _account(trace.created_by_account)
-                trace.created_by_end_user = _user(trace.created_by_end_user)
+                detach_trace_owners(trace)
         return traces
 
     def cancellations(self, scope: AppRequestContext, run_id: str) -> Mapping[str, SentExternalCancellation]:

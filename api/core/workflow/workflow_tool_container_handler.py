@@ -16,7 +16,6 @@ from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, ge
 from core.workflow.node_runtime import build_knowledge_index_files, resolve_dify_run_context
 from core.workflow.nodes.human_input.boundary import human_input_container_selector
 from core.workflow.nodes.human_input.session_binding import default_session_binding
-from core.workflow.snippet_start import get_compatible_start_aliases
 from core.workflow.system_variables import (
     SystemVariableKey,
     get_all_system_variables,
@@ -54,6 +53,7 @@ from graphon.runtime.execution import ROOT_FRAME_ID
 from graphon.variables.segments import ArrayFileSegment
 from graphon.workflow_type_encoder import WorkflowRuntimeTypeConverter
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.snippet_start import get_compatible_start_aliases
 
 from .workflow_tool_container_types import WorkflowToolContainerPayload
 

@@ -154,23 +154,8 @@ class WorkflowDraftRepository:
             tool_published = draft.get_tool_published(session=session)
             graph = WorkflowAgentPublishService.project_draft_bindings_to_graph(session=session, draft_workflow=draft)
         # Parsing the detached JSON can consult the tenant key provider. Release the connection first.
-        return DraftSnapshot(
-            id=draft.id,
-            unique_hash=draft.unique_hash,
-            features=draft.features_dict,
-            version=draft.version,
-            version_number=draft.version_number,
-            marked_name=draft.marked_name,
-            marked_comment=draft.marked_comment,
-            created_by=created_by,
-            created_at=draft.created_at,
-            updated_by=updated_by,
-            updated_at=draft.updated_at,
-            tool_published=tool_published,
-            environment_variables=draft.environment_variables,
-            conversation_variables=draft.conversation_variables,
-            rag_pipeline_variables=draft.rag_pipeline_variables,
-            graph=graph,
+        return workflow_snapshot(
+            draft, graph=graph, created_by=created_by, updated_by=updated_by, tool_published=tool_published
         )
 
     def exists(self, app: AppRequestContext) -> bool:
@@ -216,3 +201,32 @@ class WorkflowDraftRepository:
             workflow.features = json.dumps(features)
             workflow.updated_by = account_id
             workflow.updated_at = naive_utc_now()
+
+
+def workflow_snapshot(
+    draft: Workflow,
+    *,
+    graph: dict[str, Any],
+    created_by: dict[str, str] | None,
+    updated_by: dict[str, str] | None,
+    tool_published: bool,
+) -> DraftSnapshot:
+    """Build an editor snapshot from detached workflow fields and resolved author and tool facts."""
+    return DraftSnapshot(
+        id=draft.id,
+        unique_hash=draft.unique_hash,
+        features=draft.features_dict,
+        version=draft.version,
+        version_number=draft.version_number,
+        marked_name=draft.marked_name,
+        marked_comment=draft.marked_comment,
+        created_by=created_by,
+        created_at=draft.created_at,
+        updated_by=updated_by,
+        updated_at=draft.updated_at,
+        tool_published=tool_published,
+        environment_variables=draft.environment_variables,
+        conversation_variables=draft.conversation_variables,
+        rag_pipeline_variables=draft.rag_pipeline_variables,
+        graph=graph,
+    )

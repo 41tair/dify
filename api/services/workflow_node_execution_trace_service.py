@@ -49,7 +49,7 @@ def _expand_execution(
 ) -> list[WorkflowNodeExecutionTrace]:
     terminal_metadata = execution.execution_metadata_dict
     traces = [_retry_trace(execution, attempt, terminal_metadata, session=session) for attempt in retry_attempts]
-    traces.append(_terminal_trace(execution, session=session))
+    traces.append(terminal_trace(execution, session=session))
     return traces
 
 
@@ -161,9 +161,12 @@ def _retry_trace(
     )
 
 
-def _terminal_trace(execution: WorkflowNodeExecutionModel, *, session: Session) -> WorkflowNodeExecutionTrace:
+def terminal_trace(
+    execution: WorkflowNodeExecutionModel, *, session: Session, keep_retry_history: bool = False
+) -> WorkflowNodeExecutionTrace:
+    """Resolve one execution's actor and values. Single-node debug responses retain the original process data."""
     process_data = execution.process_data_dict
-    if process_data is not None and RETRY_HISTORY_PROCESS_DATA_KEY in process_data:
+    if not keep_retry_history and process_data is not None and RETRY_HISTORY_PROCESS_DATA_KEY in process_data:
         process_data = dict(process_data)
         process_data.pop(RETRY_HISTORY_PROCESS_DATA_KEY, None)
     return WorkflowNodeExecutionTrace(

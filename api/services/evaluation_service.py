@@ -73,6 +73,7 @@ from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
+from repositories.snippet.store import SnippetRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
 from services.app_generate_service import AppGenerateService
@@ -88,11 +89,10 @@ from services.errors.evaluation import (
 from services.evaluation_template_i18n import EvaluationTemplateCopy, get_evaluation_template_copy
 from services.knowledge_rate_limit_service import enforce_knowledge_rate_limit
 from services.quota_service import QuotaService, unlimited
-from services.snippet_service import SnippetService
 from services.workflow_service import WorkflowService
 
 
-def _evaluation_snippets(session: Session) -> SnippetService:
+def _evaluation_snippets(session: Session) -> SnippetRepository:
     """Use configured repositories while retaining the caller's transaction ownership."""
     from extensions.ext_application_services import application_services
 
