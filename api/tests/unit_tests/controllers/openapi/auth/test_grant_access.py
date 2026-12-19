@@ -100,8 +100,8 @@ def app(
     unlimited_bearers(monkeypatch)
     use_verifier(monkeypatch, world.verifier)
     monkeypatch.setattr(MOUNT, lambda _user: None)
-    monkeypatch.setattr("controllers.openapi.account.application_services", lambda: account_application_services)
     built = create_flask_app_with_configs()
+    built.extensions["application_services"] = account_application_services
     built.config["TESTING"] = True
     built.register_blueprint(openapi_bp)
     mount_probe(built)
@@ -144,12 +144,7 @@ PAT_SIGNING_KEY: Final = "test-only-pat-signing-key-of-32-bytes"
 
 
 @pytest.fixture
-def member_of_two(
-    app: Flask,
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
-) -> Flask:
+def member_of_two(app: Flask, sqlite_session: Session) -> Flask:
     """The account owns both workspaces, and each holds one app."""
     persist(
         sqlite_session,
@@ -158,7 +153,6 @@ def member_of_two(
         make_app(app_id=APP_IN_FIRST, tenant_id=TENANT_ID),
         make_app(app_id=APP_IN_SECOND, tenant_id=OTHER_TENANT_ID),
     )
-    monkeypatch.setattr("controllers.openapi.apps.application_services", lambda: account_application_services)
     return app
 
 
@@ -287,12 +281,7 @@ def test_a_write_refused_for_its_grant_spends_no_knowledge_rate_limit(
 
 
 @pytest.fixture
-def secret_ops(
-    member_of_two: Flask,
-    sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
-) -> Flask:
+def secret_ops(member_of_two: Flask, sqlite_session: Session) -> Flask:
     """A chat app and a workflow app in the first workspace; the ops answer from the real services."""
     config = AppModelConfig(app_id=APP_IN_FIRST, model="{}")
     persist(sqlite_session, config, make_app(app_id=WORKFLOW_APP, tenant_id=TENANT_ID, mode=AppMode.WORKFLOW))
@@ -300,8 +289,6 @@ def secret_ops(
     assert exported is not None
     exported.app_model_config_id = config.id
     sqlite_session.commit()
-    for module in ("app_api_keys", "app_dsl", "app_workflow", "jobs"):
-        monkeypatch.setattr(f"controllers.openapi.{module}.application_services", lambda: account_application_services)
     return member_of_two
 
 
@@ -333,15 +320,11 @@ def test_a_device_token_reaches_secret_ops_as_before(secret_ops: Flask, route: s
 
 @pytest.fixture
 def personal_token(
-    monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
     account_application_services: ApplicationServices,
 ) -> str:
     """A real personal access token of the account, signed and admitted as the deployment does it."""
     config_overrides(SECRET_KEY=PAT_SIGNING_KEY)
-    monkeypatch.setattr(
-        "controllers.openapi.auth.personal_access.application_services", lambda: account_application_services
-    )
     context = AccountRequestContext(request_id="req", trace_id=None, account_id=ACCOUNT_ID)
     created = account_application_services.personal_access_tokens.create(
         context, name="test", expiration_days=None, scopes=PersonalAccessTokenScopes()
@@ -363,10 +346,7 @@ def _tool_call(tool: str, op: str, op_input: dict[str, str]) -> dict[str, object
 def test_a_personal_access_token_is_admitted_on_the_mcp_endpoint_as_before(
     member_of_two: Flask,
     personal_token: str,
-    monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
 ) -> None:
-    monkeypatch.setattr("controllers.openapi.workspaces.application_services", lambda: account_application_services)
     client = member_of_two.test_client()
 
     listed = client.post(MCP_PATH, json=LIST_TOOLS, headers=bearer(personal_token))

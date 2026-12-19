@@ -44,15 +44,13 @@ def test_over_limit_credentials_stop_before_verification(
     assert response.headers["Retry-After"] == "7"
 
 
-@pytest.mark.parametrize(
-    ("credential", "message"),
-    [("dpat_invalid", "invalid bearer"), ("sk-invalid", "invalid_bearer")],
-)
-def test_invalid_non_oauth_credentials_keep_their_wire_message(
-    openapi_app: Flask, monkeypatch: pytest.MonkeyPatch, credential: str, message: str
+@pytest.mark.parametrize("credential", ["dpat_invalid", "sk-invalid"])
+# spec: openapi-auth/one-rejection-for-every-invalid-credential
+def test_invalid_non_oauth_credentials_share_one_rejection(
+    openapi_app: Flask, monkeypatch: pytest.MonkeyPatch, credential: str
 ) -> None:
-    """Rejections must keep the established spelling for each credential family."""
+    """Every unknown or revoked credential returns the same public rejection."""
     unlimited_bearers(monkeypatch)
     response = openapi_app.test_client().get("/openapi/v1/account", headers={"Authorization": f"Bearer {credential}"})
     assert response.status_code == 401
-    assert response.get_json()["message"] == message
+    assert response.get_json()["message"] == "invalid bearer"

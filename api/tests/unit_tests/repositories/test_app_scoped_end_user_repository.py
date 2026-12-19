@@ -1,5 +1,6 @@
 from datetime import datetime
 
+import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from models.enums import EndUserType
@@ -102,6 +103,43 @@ def test_create_flushes_before_returning_stored_metadata(
     assert stored.value.id == stored.id
 
 
+@pytest.mark.parametrize("original", [EndUserType.SERVICE_API, EndUserType.BROWSER, EndUserType.MCP])
+def test_openapi_identity_is_not_interchangeable_with_session_hints(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session], original: EndUserType
+) -> None:
+    """Matching session strings never allow OpenAPI or another channel to assume the other's actor."""
+    other = EndUser(tenant_id=_TENANT_ID, app_id=_APP_ID, type=original, session_id="user@example.org")
+    sqlite_session.add(other)
+    sqlite_session.commit()
+    service = AppScopedEndUserService(end_users=AppScopedEndUserRepo(session_factory=sqlite_session_factory))
+
+    def resolve(kind: EndUserType) -> EndUser:
+        return service.get_or_create_end_user_by_type(
+            kind, tenant_id=_TENANT_ID, app_id=_APP_ID, user_id=other.session_id
+        )
+
+    actor = resolve(EndUserType.OPENAPI)
+    assert actor.id != other.id
+    assert actor.type == EndUserType.OPENAPI
+    assert resolve(original).id == other.id
+    assert resolve(EndUserType.OPENAPI).id == actor.id
+    sqlite_session.refresh(other)
+    assert other.type == original
+
+
+def test_non_openapi_hint_cannot_retype_an_openapi_actor(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    actor = EndUser(tenant_id=_TENANT_ID, app_id=_APP_ID, type=EndUserType.OPENAPI, session_id="resource-token:id")
+    sqlite_session.add(actor)
+    sqlite_session.commit()
+    service = AppScopedEndUserService(end_users=AppScopedEndUserRepo(session_factory=sqlite_session_factory))
+    other = service.get_or_create_end_user(tenant_id=_TENANT_ID, app_id=_APP_ID, user_id=actor.session_id)
+    assert other.id != actor.id
+    sqlite_session.refresh(actor)
+    assert actor.type == EndUserType.OPENAPI
+
+
 def test_get_or_create_reuses_and_upgrades_an_existing_end_user(
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
@@ -110,18 +148,18 @@ def test_get_or_create_reuses_and_upgrades_an_existing_end_user(
     repository = AppScopedEndUserRepo(session_factory=sqlite_session_factory)
 
     result = AppScopedEndUserService(end_users=repository).get_or_create_end_user_by_type(
-        EndUserType.OPENAPI,
+        EndUserType.BROWSER,
         tenant_id=_TENANT_ID,
         app_id=_APP_ID,
         user_id="session-1",
     )
 
     assert result.id == _END_USER_ID
-    assert result.type == EndUserType.OPENAPI
+    assert result.type == EndUserType.BROWSER
     with sqlite_session_factory() as observer:
         persisted = observer.get(EndUser, _END_USER_ID)
         assert persisted is not None
-        assert persisted.type == EndUserType.OPENAPI
+        assert persisted.type == EndUserType.BROWSER
 
 
 def test_get_or_create_batch_reuses_existing_users_and_creates_missing_ones(

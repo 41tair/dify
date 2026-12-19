@@ -45,12 +45,9 @@ def admit_bearer() -> AuthContext:
     enforce_bearer_rate_limit(token)
     try:
         return services.openapi_authentication.authenticate(token_type, token)
-    except PersonalAccessTokenInvalidError:
+    except (PersonalAccessTokenInvalidError, ResourceAccessTokenInvalidError):
         raise Unauthorized(INVALID_BEARER) from None
     except PersonalAccessTokenSigningKeyUnavailableError:
         raise ServiceUnavailable("Personal access token signing key is unavailable.") from None
-    except ResourceAccessTokenInvalidError as error:
-        # The resource-token surface historically uses an underscore in this message.
-        raise Unauthorized("invalid_bearer") from error
     except InvalidToken as caught_error:
         raise Unauthorized(INVALID_BEARER) from caught_error
