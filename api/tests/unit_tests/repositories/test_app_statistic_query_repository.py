@@ -6,7 +6,8 @@ import pytest
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session, sessionmaker
 
-from models.enums import ConversationFromSource
+from models.enums import ConversationFromSource, FeedbackFromSource, FeedbackRating
+from models.model import MessageFeedback
 from repositories import app_statistic_query_repository as repository_module
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from runtime_contracts.generation import InvokeFrom
@@ -197,3 +198,42 @@ def test_message_statistics_recheck_app_ownership_and_exclude_debugger(
 
     assert read("tenant-1") == (DailyMessageStatisticRecord("2024-01-01", 1),)
     assert read("foreign-workspace") == ()
+
+
+def test_satisfaction_counts_each_message_once_and_excludes_foreign_feedback(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two likes on one message and a mismatched app's like on the other yield one of two liked messages."""
+    monkeypatch.setattr(repository_module, "convert_datetime_to_date", lambda field: f"date({field})")
+    with sqlite_session_factory.begin() as session:
+        session.add(make_app())
+        for message_id in ("first", "second"):
+            session.add(
+                make_message(
+                    message_id=message_id,
+                    query="test",
+                    message=[],
+                    answer="yes",
+                    from_source=ConversationFromSource.API,
+                    invoke_from=InvokeFrom.WEB_APP,
+                    created_at=datetime(2024, 1, 1, tzinfo=UTC),
+                )
+            )
+        for app_id, message_id, source in (
+            ("app-1", "first", FeedbackFromSource.USER),
+            ("app-1", "first", FeedbackFromSource.ADMIN),
+            ("other", "second", FeedbackFromSource.ADMIN),
+        ):
+            session.add(
+                MessageFeedback(
+                    app_id=app_id,
+                    message_id=message_id,
+                    conversation_id="conversation-1",
+                    rating=FeedbackRating.LIKE,
+                    from_source=source,
+                )
+            )
+    result = AppStatisticQueryRepository(session_factory=sqlite_session_factory).get_user_satisfaction_rates(
+        tenant_id="tenant-1", app_id="app-1", start_date=None, end_date=None, timezone="UTC"
+    )
+    assert result == (UserSatisfactionRateStatisticRecord("2024-01-01", 500.0),)

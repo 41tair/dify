@@ -5,11 +5,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum, auto
 from typing import Protocol, TypedDict
+from zoneinfo import ZoneInfoNotFoundError
 
 from enums.app import AppMode
 from enums.invocation import WorkflowRunTriggeredFrom
 from libs.datetime_utils import parse_time_range
 from machinery.context import RequestContext
+from services.account_errors import AccountNotFoundError
 from services.app.console_admission import CHAT_MODES, ConsoleAppAdmission
 from services.entities.account_entities import AccountSnapshot
 from services.entities.app_statistics import (
@@ -208,14 +210,18 @@ class StatisticQueryService:
     ) -> Sequence[object]:
         """After route authorization, hide unavailable apps and unsupported modes before parsing dates.
 
-        Return detached daily rows in account-local time. Invalid bounds fail before any aggregation.
+        Return account-local daily rows, using UTC for accounts without a timezone. Reject a vanished
+        account or an invalid configured timezone before any aggregation.
         """
         app = self.admission.require_app(context, app_id, modes=_MODES.get(metric))
         account = self.get_account(context.account_id)
-        assert account is not None
-        assert account.timezone is not None
+        if account is None:
+            raise AccountNotFoundError
+        timezone = account.timezone or "UTC"
         try:
-            start_date, end_date = parse_time_range(start, end, account.timezone)
+            start_date, end_date = parse_time_range(start, end, timezone)
+        except ZoneInfoNotFoundError as error:
+            raise InvalidStatisticRangeError("Invalid account timezone") from error
         except ValueError as error:
             raise InvalidStatisticRangeError(str(error)) from error
         bounds = _Bounds(
@@ -223,7 +229,7 @@ class StatisticQueryService:
             app_id=app.app_id,
             start_date=start_date,
             end_date=end_date,
-            timezone=account.timezone,
+            timezone=timezone,
         )
         match metric:
             case Statistic.DAILY_MESSAGES:
