@@ -6,7 +6,7 @@ import pytest
 from adapters.mcp_generation import extract_answer_from_response, extract_structured_output, process_mapping_response
 from controllers.mcp.app_protocol import build_parameter_schema, convert_input_form_to_parameters, handle_list_tools
 from controllers.mcp.protocol import handle_initialize, handle_ping, negotiate_protocol_version
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
+from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from enums.app import AppMode
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from runtime_contracts.mcp import types
