@@ -1349,6 +1349,7 @@ def test_build_application_services_wires_credential_query(
     assert services.triggers.events._subscriptions is services.triggers.subscriptions
     assert services.triggers.binding_queries is services.triggers.subscription_management._subscriptions
     assert services.triggers.events._requests is services.triggers.endpoints._requests
+    assert services.triggers.endpoints._builders is services.triggers.builders._builders
     assert services.workspaces.plugin_parameters._credentials is services.credential_queries
     assert services.workspaces.plugin_parameters._builders is services.triggers.builders
     assert (

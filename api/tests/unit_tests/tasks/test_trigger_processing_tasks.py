@@ -24,6 +24,7 @@ from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from extensions.ext_storage import storage
+from libs.http_parser import serialize_request
 from models.enums import AppTriggerStatus, AppTriggerType, EndUserType, WorkflowTriggerStatus
 from models.model import App, AppMode, EndUser
 from models.trigger import AppTrigger, WorkflowPluginTrigger, WorkflowTriggerLog
@@ -195,7 +196,9 @@ def dispatch(harness: _Harness) -> _Dispatch:
             ]
         )
     with closing(EnvironBuilder(path="/triggers/plugin/endpoint", method="POST", json={"ref": "main"})) as builder:
-        TriggerHttpRequestCachingService(storage=storage).persist_request(request_id, Request(builder.get_environ()))
+        TriggerHttpRequestCachingService(storage=storage).persist_request(
+            request_id, serialize_request(Request(builder.get_environ()))
+        )
     TriggerHttpRequestCachingService(storage=storage).persist_payload(request_id, {"repository": "dify"})
     return _Dispatch(
         subscription=TriggerSubscriptionRuntime(

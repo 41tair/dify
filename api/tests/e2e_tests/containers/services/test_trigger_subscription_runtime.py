@@ -8,12 +8,12 @@ import pytest
 from flask import request
 
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.utils.http_parser import deserialize_request
 from core.workflow.nodes.trigger_plugin.entities import TriggerEventNodeData
 from extensions.ext_application_services import application_services
 from extensions.ext_redis import redis_client
 from extensions.ext_storage import storage
 from graphon.entities.graph_config import NodeConfigDict
+from libs.http_parser import deserialize_request, serialize_request
 from models.model import App, AppMode
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from models.workflow import Workflow
@@ -125,7 +125,7 @@ def test_debug_poller_invokes_injected_subscription_query_after_receiving_event(
     with harness.app.test_request_context(
         "/incoming?source=github", method="POST", data=b"webhook-body", headers={"X-Webhook-Signature": "signature"}
     ):
-        TriggerHttpRequestCachingService(storage=storage).persist_request(request_id, request)
+        TriggerHttpRequestCachingService(storage=storage).persist_request(request_id, serialize_request(request))
         TriggerHttpRequestCachingService(storage=storage).persist_payload(request_id, {"repository": "dify"})
     daemon.response_data = {"variables": {"repository": "dify", "event": "push"}, "cancelled": cancelled}
     node_config: NodeConfigDict = {

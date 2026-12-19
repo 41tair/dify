@@ -17,12 +17,12 @@ from core.plugin.entities.plugin_daemon import PluginDaemonInnerError, PluginDat
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.plugin.impl.exc import PluginDaemonError, PluginInvokeError
 from core.plugin.impl.oauth import OAuthHandler
-from core.plugin.utils.http_parser import serialize_request
 from core.rbac import RBACPermission
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType
 from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, InvokeRateLimitError
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from libs.http_parser import serialize_request
 from models.provider_ids import DatasourceProviderID
 from services.credentials.query import DatasourceCredentialListItem
 from services.data_source.credential_adapters import (

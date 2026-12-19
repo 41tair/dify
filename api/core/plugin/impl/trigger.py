@@ -12,14 +12,13 @@ from core.plugin.entities.plugin_daemon import (
     as_plugin_daemon_json_object,
 )
 from core.plugin.entities.request import (
-    TriggerDispatchResponse,
     TriggerInvokeEventResponse,
     TriggerSubscriptionResponse,
     TriggerValidateProviderCredentialsResponse,
 )
 from core.plugin.impl.base import BasePluginClient
-from core.plugin.utils.http_parser import serialize_request
 from core.trigger.entities.entities import Subscription
+from libs.http_parser import serialize_request
 from models.provider_ids import TriggerProviderID
 
 
@@ -168,43 +167,6 @@ class PluginTriggerClient(BasePluginClient):
             return resp.result
 
         raise ValueError("No response received from plugin daemon for validate provider credentials")
-
-    def dispatch_event(
-        self,
-        tenant_id: str,
-        provider: str,
-        subscription: Mapping[str, Any],
-        request: Request,
-        credentials: Mapping[str, object],
-        credential_type: CredentialType,
-    ) -> TriggerDispatchResponse:
-        """
-        Dispatch an event to triggers.
-        """
-        provider_id = TriggerProviderID(provider)
-        response = self._request_with_plugin_daemon_response_stream(
-            method="POST",
-            path=f"plugin/{tenant_id}/dispatch/trigger/dispatch_event",
-            type_=TriggerDispatchResponse,
-            data={
-                "data": {
-                    "provider": provider_id.provider_name,
-                    "subscription": subscription,
-                    "credentials": credentials,
-                    "credential_type": credential_type,
-                    "raw_http_request": binascii.hexlify(serialize_request(request)).decode(),
-                },
-            },
-            headers={
-                "X-Plugin-ID": provider_id.plugin_id,
-                "Content-Type": "application/json",
-            },
-        )
-
-        for resp in response:
-            return resp
-
-        raise ValueError("No response received from plugin daemon for dispatch event")
 
     def subscribe(
         self,

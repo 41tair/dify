@@ -5,8 +5,8 @@ from typing import Any
 
 from core.plugin.entities.request import TriggerInvokeEventResponse
 from core.plugin.impl.trigger import PluginTriggerClient
-from core.plugin.utils.http_parser import deserialize_request
 from core.trigger.errors import EventIgnoreError
+from libs.http_parser import deserialize_request
 from models.provider_ids import TriggerProviderID
 from services.trigger.event_service import PreparedTriggerEvent, TriggerEventDefinition
 from services.trigger.provider_loader import PluginTriggerProviderLoader

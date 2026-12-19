@@ -2354,11 +2354,58 @@ forbidden_modules =
     services.trigger.subscription_codec
 allow_indirect_imports = True
 
+[importlinter:contract:trigger-endpoint-service-boundary]
+name = Plugin callback orchestration uses plain values and injected ports
+type = forbidden
+source_modules =
+    services.trigger.endpoint_service
+    services.trigger.endpoint_contracts
+    services.trigger.trigger_request_service
+    services.trigger.builder_store
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.trigger.endpoint_gateway
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:trigger-endpoint-controller-boundary]
+name = Public plugin callbacks reach persistence and dispatch only through the composition root
+type = forbidden
+source_modules =
+    controllers.trigger.trigger
+forbidden_modules =
+    adapters
+    celery
+    configs
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    extensions.ext_storage
+    models
+    repositories
+    services.trigger.endpoint_gateway
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
 [importlinter:contract:trigger-event-framework-boundary]
-name = Trigger event orchestration is independent of the web framework
+name = Trigger events, builders and plugin dispatch are independent of the web framework
 type = forbidden
 source_modules =
     services.trigger.event_service
+    services.trigger.trigger_subscription_builder_service
+    services.trigger.plugin_provider
+    services.trigger.endpoint_gateway
 forbidden_modules =
     flask
     werkzeug

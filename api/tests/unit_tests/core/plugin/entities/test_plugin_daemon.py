@@ -4,7 +4,6 @@ from collections.abc import Callable
 from enum import StrEnum
 
 import pytest
-from flask import Response
 from pydantic import ValidationError
 
 from core.plugin.entities.endpoint import EndpointEntityWithInstance
@@ -21,10 +20,8 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.entities.request import (
     RequestInvokeLLM,
     RequestInvokeSpeech2Text,
-    TriggerDispatchResponse,
     TriggerInvokeEventResponse,
 )
-from core.plugin.utils.http_parser import serialize_response
 from core.tools.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
@@ -369,18 +366,3 @@ class TestPluginRequestEntities:
         assert converted.variables == {"a": 1}
         passthrough = TriggerInvokeEventResponse(variables={"b": 2}, cancelled=True)
         assert passthrough.variables == {"b": 2}
-
-    def test_trigger_dispatch_response_convert_response(self):
-        response = Response("ok", status=202, headers={"X-Req": "1"})
-        encoded = binascii.hexlify(serialize_response(response)).decode()
-        parsed = TriggerDispatchResponse(user_id="u", events=["e"], response=encoded)
-        assert parsed.response.status_code == 202
-        assert parsed.response.get_data() == b"ok"
-        with pytest.raises(ValidationError):
-            TriggerDispatchResponse(user_id="u", events=["e"], response="not-hex")
-
-    def test_trigger_dispatch_response_payload_default(self):
-        response = Response("ok", status=200)
-        encoded = binascii.hexlify(serialize_response(response)).decode()
-        parsed = TriggerDispatchResponse(user_id="u", events=["e"], response=encoded)
-        assert parsed.payload == {}

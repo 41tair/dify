@@ -1,6 +1,6 @@
 from io import BytesIO
 
-from flask import Request, Response
+from flask import Request
 from werkzeug.datastructures import Headers
 
 
@@ -112,22 +112,12 @@ def deserialize_request(raw_data: bytes) -> Request:
     return Request(environ)
 
 
-def serialize_response(response: Response) -> bytes:
-    raw = f"HTTP/1.1 {response.status}\r\n".encode()
+def deserialize_response(raw_data: bytes) -> tuple[int, tuple[tuple[str, str], ...], bytes]:
+    """Parse a raw HTTP response without injecting headers or decoding the body.
 
-    for name, value in response.headers.items():
-        raw += f"{name}: {value}\r\n".encode()
-
-    raw += b"\r\n"
-
-    body = response.get_data(as_text=False)
-    if body:
-        raw += body
-
-    return raw
-
-
-def deserialize_response(raw_data: bytes) -> Response:
+    Accept CRLF and LF framing, rejecting empty input, invalid status lines and
+    invalid header values before a caller can act on the response.
+    """
     header_end = raw_data.find(b"\r\n\r\n")
     if header_end == -1:
         header_end = raw_data.find(b"\n\n")
@@ -155,21 +145,10 @@ def deserialize_response(raw_data: bytes) -> Response:
 
     status_code = int(parts[1])
 
-    response = Response(response=body, status=status_code)
-
-    # Replace Flask's default headers (e.g. Content-Type, Content-Length) with the
-    # parsed ones so we faithfully reproduce the original response. Use Headers.add
-    # rather than dict-style assignment so that repeated headers such as Set-Cookie
-    # (and any other multi-valued header per RFC 9110) are preserved instead of
-    # being overwritten.
-    response.headers.clear()
+    headers = Headers()
     for line in lines[1:]:
-        if not line:
-            continue
-        line_str = line.decode("utf-8", errors="ignore")
-        if ":" not in line_str:
-            continue
-        name, value = line_str.split(":", 1)
-        response.headers.add(name, value.strip())
+        name, separator, value = line.decode("utf-8", errors="ignore").partition(":")
+        if separator:
+            headers.add(name, value.strip())
 
-    return response
+    return status_code, tuple(headers.items()), body

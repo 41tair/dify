@@ -1,24 +1,17 @@
-import logging
 import uuid
 from collections.abc import Mapping
-from datetime import datetime
 from typing import Any, Protocol
 
-from flask import Request, Response
-
 from core.plugin.entities.plugin_daemon import CredentialType
-from core.plugin.entities.request import TriggerDispatchResponse
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.trigger.entities.entities import Subscription, SubscriptionConstructor
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.builder_entities import RequestLog, SubscriptionBuilder, SubscriptionBuilderUpdater
-from services.trigger.builder_store import TriggerSubscriptionBuilderStore
+from services.trigger.builder_store import TriggerSubscriptionBuilderStore, get_builder_by_endpoint
 from services.trigger.credential_encryption import masked_credentials
 from services.trigger.plugin_provider import PluginTriggerProvider
-
-logger = logging.getLogger(__name__)
 
 
 class TriggerSubscriptionBuilderQuery(Protocol):
@@ -321,14 +314,6 @@ class TriggerSubscriptionBuilderService:
             else {},
         )
 
-    def _get_subscription_builder_by_endpoint_id(self, endpoint_id: str) -> SubscriptionBuilder | None:
-        """Resolve the public validation capability without authenticated owner context."""
-        subscription_builder = self._builders.get(subscription_id=endpoint_id)
-        if subscription_builder is not None and subscription_builder.endpoint_id == endpoint_id:
-            return subscription_builder
-
-        return None
-
     def get_subscription_builder(
         self,
         tenant_id: str,
@@ -337,7 +322,7 @@ class TriggerSubscriptionBuilderService:
         subscription_builder_id: str,
     ) -> SubscriptionBuilder | None:
         """Return an owned temporary builder, or None when no temporary builder exists."""
-        subscription_builder = self._get_subscription_builder_by_endpoint_id(subscription_builder_id)
+        subscription_builder = get_builder_by_endpoint(self._builders, subscription_builder_id)
         if subscription_builder is None:
             return None
         if (
@@ -367,27 +352,6 @@ class TriggerSubscriptionBuilderService:
             raise ValueError(f"Subscription builder {subscription_builder_id} not found")
         return subscription_builder
 
-    def append_log(self, endpoint_id: str, request: Request, response: Response) -> None:
-        """Record the validation request and its response."""
-        log = RequestLog(
-            id=str(uuid.uuid4()),
-            endpoint=endpoint_id,
-            request={
-                "method": request.method,
-                "url": request.url,
-                "headers": dict(request.headers),
-                "data": request.get_data(as_text=True),
-            },
-            response={
-                "status_code": response.status_code,
-                "headers": dict(response.headers),
-                "data": response.get_data(as_text=True),
-            },
-            created_at=datetime.now(),
-        )
-
-        self._builders.append_log(log=log)
-
     def list_logs(
         self,
         tenant_id: str,
@@ -404,45 +368,6 @@ class TriggerSubscriptionBuilderService:
         )
 
         return self._builders.list_logs(endpoint_id=subscription_builder.endpoint_id)
-
-    def process_builder_validation_endpoint(self, endpoint_id: str, request: Request) -> Response | None:
-        """
-        Process a temporary endpoint request.
-
-        :param endpoint_id: The endpoint identifier
-        :param request: The Flask request object
-        :return: The Flask response object
-        """
-        # check if validation endpoint exists
-        subscription_builder: SubscriptionBuilder | None = self._get_subscription_builder_by_endpoint_id(endpoint_id)
-        if not subscription_builder:
-            return None
-
-        try:
-            # response to validation endpoint
-            controller: PluginTriggerProvider = self._get_provider(
-                tenant_id=subscription_builder.tenant_id,
-                provider_id=TriggerProviderID(subscription_builder.provider_id),
-            )
-            dispatch_response: TriggerDispatchResponse = controller.dispatch(
-                request=request,
-                subscription=subscription_builder.to_subscription(),
-                credentials={},
-                credential_type=CredentialType.UNAUTHORIZED,
-            )
-            response: Response = dispatch_response.response
-            # append the request log
-            self.append_log(
-                endpoint_id=endpoint_id,
-                request=request,
-                response=response,
-            )
-            return response
-        except Exception:
-            logger.exception("Error during validation endpoint dispatch for endpoint_id=%s", endpoint_id)
-            error_response = Response(status=500, response="An internal error has occurred.")
-            self.append_log(endpoint_id=endpoint_id, request=request, response=error_response)
-            return error_response
 
     def get_subscription_builder_by_id(
         self,
