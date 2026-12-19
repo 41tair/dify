@@ -199,6 +199,7 @@ def test_subscribe_swallows_teardown_errors() -> None:
         # The teardown path runs in ``finally``; closing the generator
         # exercises it. No exception should escape.
         gen.close()
+    fake_pubsub.close.assert_called_once()
 
 
 def test_subscribe_skips_non_string_data_payloads() -> None:

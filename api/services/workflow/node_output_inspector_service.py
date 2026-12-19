@@ -277,6 +277,7 @@ def _retried_attempt_count(metadata: Mapping[str, Any] | None) -> int:
 
 _PREVIEW_TEXT_LIMIT = 500
 # The subscriber polls at one-second intervals.
+_TERMINAL_STATUSES = frozenset({"succeeded", "failed", "stopped", "partial-succeeded"})
 _HEARTBEAT_EVERY_TICKS = 15
 _STREAM_HARD_TIMEOUT_TICKS = 1800
 
@@ -354,7 +355,7 @@ class NodeOutputInspectorService:
         """Emit a snapshot, then refresh notifications. None is a heartbeat. Disconnect releases the subscription."""
         yield "snapshot", snapshot.model_dump(mode="json")
         status = snapshot.workflow_run_status.value
-        if status in {"succeeded", "failed", "stopped", "partial-succeeded"}:
+        if status in _TERMINAL_STATUSES:
             yield "workflow_run_completed", {"workflow_run_id": run_id, "workflow_run_status": status}
             return
         idle = 0
@@ -369,6 +370,20 @@ class NodeOutputInspectorService:
                     )
                     return
                 if message.kind == "node_changed" and message.node_id is None and message.status is None:
+                    # Redis may have missed the completion between the snapshot and subscription.
+                    if tick == 1:
+                        current = self._reader.run(scope, run_id)
+                        if current is None:
+                            return
+                        if current.status.value in _TERMINAL_STATUSES:
+                            yield (
+                                "workflow_run_completed",
+                                {
+                                    "workflow_run_id": run_id,
+                                    "workflow_run_status": current.status.value,
+                                },
+                            )
+                            return
                     idle += 1
                     if idle >= _HEARTBEAT_EVERY_TICKS:
                         yield None

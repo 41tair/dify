@@ -445,6 +445,29 @@ def test_get_pause_details_rejects_unsupported_pause_reason(
         _service(workflow_runs).get_pause_details(_request_context(), workflow_run_id="run-1")
 
 
+def test_history_cursor_does_not_skip_runs_with_the_same_timestamp(
+    sqlite_session_factory: sessionmaker[Session],
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        for index in (1, 2, 3):
+            run = _workflow_run(run_id=f"run-{index}")
+            run.created_at = datetime(2026, 1, 1)
+            session.add(run)
+    repository = DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory)
+    cursor = None
+    for expected in ("run-3", "run-2", "run-1"):
+        page = repository.get_paginated_workflow_runs(
+            tenant_id="tenant-1",
+            app_id="app-1",
+            triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
+            last_id=cursor,
+            limit=1,
+        )
+        assert [row.id for row in page.data] == [expected]
+        assert page.has_more == (expected != "run-1")
+        cursor = expected
+
+
 def test_history_keeps_scoped_creator_graph_and_optional_chat_references(
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:

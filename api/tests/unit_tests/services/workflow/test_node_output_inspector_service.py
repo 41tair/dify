@@ -254,6 +254,30 @@ def test_replay_nodes_use_the_original_workflow_and_exclude_other_scopes(
     ]
 
 
+def test_observe_recovers_completion_between_snapshot_and_subscribe(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    from services.workflow.inspector_events import InspectorMessage
+
+    session_for(workflow_run=_workflow_run())
+    service = NodeOutputInspectorService(
+        reader=_reader(sqlite_session_factory),
+        declarations=lambda *_: None,
+        preview_url=lambda *_: None,
+        subscribe=lambda run_id: iter([InspectorMessage(kind="node_changed", workflow_run_id=run_id)]),
+    )
+    events = service.observe(SCOPE, "run-1")
+    snapshot = next(events)
+    assert snapshot is not None
+    assert snapshot[0] == "snapshot"
+    with sqlite_session_factory.begin() as session:
+        run = session.get_one(WorkflowRun, "run-1")
+        run.status = WorkflowExecutionStatus.SUCCEEDED
+    assert list(events) == [
+        ("workflow_run_completed", {"workflow_run_id": "run-1", "workflow_run_status": "succeeded"})
+    ]
+
+
 def _make_service(
     sessions: sessionmaker[Session],
     declared_outputs: list[DeclaredOutputConfig] | None = None,
