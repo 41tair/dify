@@ -4025,6 +4025,6 @@ source_modules =
 forbidden_modules =
     adapters.model_catalog
     extensions.application_services.model_catalog
-    repositories.model_catalog_repository
+    repositories.model_provider.catalog
     repositories.credentials.query_repository
 allow_indirect_imports = True
