@@ -8,11 +8,11 @@ from typing import override
 import pytest
 
 from configs import dify_config
-from core.app.entities.task_entities import StreamEvent
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import CreatorUserRole
 from models.model import AppMode
 from repositories.run_job_store import RedisRunJobStore
+from runtime_contracts.generation_events import StreamEvent
 from services.run_job.contracts import JobEnding, JobIds, JobKey, JobOwner, JobRecord, JobStatus
 from services.run_job.reader import FRAMES_BEFORE_SUBSCRIBE, read_in_request
 from services.run_job.service import GRAPH_JOBS

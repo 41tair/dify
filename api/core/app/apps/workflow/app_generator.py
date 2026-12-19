@@ -28,11 +28,6 @@ from core.app.apps.workflow.app_runner import WorkflowAppRunner
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
-from core.app.entities.task_entities import (
-    WorkflowAppBlockingResponse,
-    WorkflowAppPausedBlockingResponse,
-    WorkflowAppStreamResponse,
-)
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db.session_factory import session_factory
 from core.workflow.node_factory import get_default_root_node_id
@@ -56,6 +51,11 @@ from models.model import App, EndUser
 from models.workflow import Workflow, WorkflowNodeExecutionTriggeredFrom
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import (
+    WorkflowAppBlockingResponse,
+    WorkflowAppPausedBlockingResponse,
+    WorkflowAppStreamResponse,
+)
 from runtime_contracts.workflow_execution import ContainerNodeRun, ContainerNodeRunArgs, WorkflowExecutionIdentity
 from services.app.file_input_defaults import grant_file_default_access
 from services.file_adapters import build_file_service

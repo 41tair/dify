@@ -51,22 +51,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowSucceededEvent,
     WorkflowQueueMessage,
 )
-from core.app.entities.task_entities import (
-    AdvancedChatPausedBlockingResponse,
-    ChatbotAppBlockingResponse,
-    ChatbotAppStreamResponse,
-    ErrorStreamResponse,
-    HumanInputRequiredPauseReasonPayload,
-    HumanInputRequiredResponse,
-    MessageAudioEndStreamResponse,
-    MessageAudioStreamResponse,
-    MessageEndStreamResponse,
-    PingStreamResponse,
-    ReasoningChunkStreamResponse,
-    StreamResponse,
-    WorkflowPauseStreamResponse,
-    WorkflowTaskState,
-)
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.base.tts import AppGeneratorTTSPublisher
@@ -89,6 +73,22 @@ from models.workflow import Workflow, WorkflowRun
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    AdvancedChatPausedBlockingResponse,
+    ChatbotAppBlockingResponse,
+    ChatbotAppStreamResponse,
+    ErrorStreamResponse,
+    HumanInputRequiredPauseReasonPayload,
+    HumanInputRequiredResponse,
+    MessageAudioEndStreamResponse,
+    MessageAudioStreamResponse,
+    MessageEndStreamResponse,
+    PingStreamResponse,
+    ReasoningChunkStreamResponse,
+    StreamResponse,
+    WorkflowPauseStreamResponse,
+)
+from services.entities.generation_task import WorkflowTaskState
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)

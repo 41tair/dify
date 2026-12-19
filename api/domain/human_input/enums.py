@@ -2,6 +2,14 @@
 
 import enum
 
+from graphon.entities.pause_reason import PauseReasonType
+
+
+class DifyHITLEventType(enum.StrEnum):
+    """Use the same discriminator on persisted pauses, blocking responses and streamed form events."""
+
+    HUMAN_INPUT_REQUIRED = PauseReasonType.LEGACY_HUMAN_INPUT_REQUIRED.value
+
 
 class ButtonStyle(enum.StrEnum):
     """Button styles for user actions."""

@@ -49,24 +49,12 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
-from core.app.entities.task_entities import (
-    AdvancedChatPausedBlockingResponse,
-    AnnotationReply,
-    AnnotationReplyAccount,
-    HumanInputRequiredResponse,
-    MessageAudioStreamResponse,
-    MessageEndStreamResponse,
-    PingStreamResponse,
-    ReasoningChunkStreamResponse,
-    StreamEvent,
-    WorkflowFinishStreamResponse,
-    WorkflowTaskState,
-)
 from core.base.tts.app_generator_tts_publisher import AudioTrunk
 from core.moderation.base import ModerationAction, ModerationOutputsResult
 from core.moderation.output_moderation import ModerationRule, OutputModeration
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
+from domain.human_input.enums import DifyHITLEventType
 from domain.human_input.node import UserActionConfig
 from graphon.enums import BuiltinNodeTypes, WorkflowExecutionStatus, WorkflowType
 from graphon.file import FileTransferMethod, FileType
@@ -83,6 +71,17 @@ from repositories.file.upload_file_repository import UploadFileRepository
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from runtime_contracts.file_reference import build_file_reference
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    AdvancedChatPausedBlockingResponse,
+    HumanInputRequiredResponse,
+    MessageAudioStreamResponse,
+    MessageEndStreamResponse,
+    PingStreamResponse,
+    ReasoningChunkStreamResponse,
+    StreamEvent,
+    WorkflowFinishStreamResponse,
+)
+from services.entities.generation_task import AnnotationReply, AnnotationReplyAccount, WorkflowTaskState
 from services.errors.file import UploadFileReferenceNotFoundError
 from tests.helpers.unit.model_factories import make_upload_file
 from tests.workflow_test_utils import build_test_variable_pool

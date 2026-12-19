@@ -17,13 +17,13 @@ from controllers.openapi._errors import OpenApiErrorCode
 from controllers.openapi.human_input_form import OpenApiWorkflowHumanInputFormSubmitApi
 from controllers.openapi.jobs import WAIT_JOB_OP
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
-from core.app.entities.task_entities import HumanInputRequiredResponse
 from extensions.ext_application_services import ApplicationServices
 from libs.datetime_utils import naive_utc_now
 from models import Account
 from models.enums import CreatorUserRole
 from models.model import AppMode
 from repositories.run_job_store import RedisRunJobStore
+from runtime_contracts.generation_events import HumanInputRequiredResponse
 from services.run_job import (
     JobEnding,
     JobIds,

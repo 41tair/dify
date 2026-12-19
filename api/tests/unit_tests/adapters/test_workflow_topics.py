@@ -2,9 +2,9 @@ from collections.abc import Iterator
 from unittest.mock import Mock, patch
 
 from adapters.workflow_topics import WorkflowTopics
-from core.app.entities.task_entities import StreamEvent
 from libs.broadcast_channel.channel import Subscription, SupportsPreparedSubscription
 from models.model import AppMode
+from runtime_contracts.generation_events import StreamEvent
 
 
 class _StubSubscription(Subscription):

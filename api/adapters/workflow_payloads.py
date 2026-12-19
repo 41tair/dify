@@ -3,7 +3,6 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowFinishStreamResponse
 from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from graphon.file import FILE_MODEL_IDENTITY, File
@@ -12,6 +11,7 @@ from libs.datetime_utils import to_utc_timestamp
 from models.account import Account
 from models.model import EndUser
 from models.workflow import WorkflowRun
+from runtime_contracts.generation_events import HumanInputRequiredResponse, WorkflowFinishStreamResponse
 from services.workflow.run_queries import WorkflowRunSnapshot
 
 

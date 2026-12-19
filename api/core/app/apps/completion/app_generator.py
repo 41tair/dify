@@ -21,7 +21,6 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
-from core.app.entities.task_entities import AppBlockingResponse, AppStreamResponse
 from core.db.session_factory import session_factory
 from enums.app import AppMode
 from extensions.ext_database import db
@@ -32,6 +31,7 @@ from libs.trace_context import extract_trace_session_id_from_args
 from models import Account, App, Conversation, EndUser, Message
 from models.model import load_annotation_reply_config
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import AppBlockingResponse, AppStreamResponse
 
 if TYPE_CHECKING:
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever

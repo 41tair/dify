@@ -20,15 +20,6 @@ from adapters.human_input_runtime import (
 from adapters.workflow_payloads import human_input_v2_required_data, workflow_finish_response
 from adapters.workflow_topics import WorkflowTopics
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
-from core.app.entities.task_entities import (
-    HumanInputRequiredResponse,
-    MessageReplaceStreamResponse,
-    NodeFinishStreamResponse,
-    NodeStartStreamResponse,
-    StreamEvent,
-    WorkflowPauseStreamResponse,
-    WorkflowStartStreamResponse,
-)
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
@@ -53,6 +44,15 @@ from repositories.workflow.event_replay import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.run_queries import read_replay_nodes
+from runtime_contracts.generation_events import (
+    HumanInputRequiredResponse,
+    MessageReplaceStreamResponse,
+    NodeFinishStreamResponse,
+    NodeStartStreamResponse,
+    StreamEvent,
+    WorkflowPauseStreamResponse,
+    WorkflowStartStreamResponse,
+)
 from services.app_task_service import AppTaskService
 from services.workflow.events import EventOptions, LiveEvents
 from services.workflow.run_queries import RunReader, WorkflowNodeExecutionSnapshot, WorkflowRunSnapshot

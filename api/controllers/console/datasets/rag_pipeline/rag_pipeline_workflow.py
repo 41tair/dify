@@ -26,7 +26,6 @@ from controllers.console.flask_admission import console_account_admission
 from controllers.console.workspace.tool_providers import ToolProviderApiEntityResponse
 from controllers.console.wraps import validate_request
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.entities.task_entities import WorkflowAppBlockingResponse
 from core.entities.knowledge_entities import PipelineGenerateResponse
 from core.plugin.entities.plugin_daemon import PluginDatasourceProviderEntity
 from extensions.ext_application_services import application_services
@@ -41,6 +40,7 @@ from fields.workflow_version_fields import PipelineVariableResponse, WorkflowPag
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty, compact_generate_response, dump_response, to_timestamp
 from machinery.context import RequestContext
+from runtime_contracts.generation_events import WorkflowAppBlockingResponse
 from services.rag_pipeline.entity.workflow import DraftChanges, DraftRevision, PipelineScope
 from services.workflow_service import WorkflowService
 

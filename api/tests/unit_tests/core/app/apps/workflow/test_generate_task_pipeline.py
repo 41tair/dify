@@ -40,17 +40,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
-from core.app.entities.task_entities import (
-    ErrorStreamResponse,
-    HumanInputRequiredResponse,
-    MessageAudioEndStreamResponse,
-    MessageAudioStreamResponse,
-    PingStreamResponse,
-    ReasoningChunkStreamResponse,
-    WorkflowAppPausedBlockingResponse,
-    WorkflowFinishStreamResponse,
-    WorkflowStartStreamResponse,
-)
 from core.base.tts.app_generator_tts_publisher import AudioTrunk
 from core.workflow.system_variables import build_system_variables, system_variables_to_mapping
 from extensions.ext_redis import RedisClientWrapper
@@ -64,6 +53,17 @@ from models.enums import CreatorUserRole
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowAppLog, WorkflowType
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import (
+    ErrorStreamResponse,
+    HumanInputRequiredResponse,
+    MessageAudioEndStreamResponse,
+    MessageAudioStreamResponse,
+    PingStreamResponse,
+    ReasoningChunkStreamResponse,
+    WorkflowAppPausedBlockingResponse,
+    WorkflowFinishStreamResponse,
+    WorkflowStartStreamResponse,
+)
 from tests.helpers.unit.model_factories import make_end_user, make_workflow
 from tests.workflow_test_utils import build_test_variable_pool
 

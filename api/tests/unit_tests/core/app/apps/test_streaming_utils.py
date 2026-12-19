@@ -33,14 +33,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowStartedEvent,
     QueueWorkflowSucceededEvent,
 )
-from core.app.entities.task_entities import (
-    ChatbotAppBlockingResponse,
-    ChatbotAppStreamResponse,
-    MessageEndStreamResponse,
-    MessageStreamResponse,
-    StreamEvent,
-    StreamTopicEvent,
-)
 from core.helper import ssrf_proxy as ssrf_module
 from core.workflow.system_variables import build_system_variables
 from enums import DeploymentEdition
@@ -56,6 +48,14 @@ from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, EndUser, Message
 from models.workflow import WorkflowType
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    ChatbotAppBlockingResponse,
+    ChatbotAppStreamResponse,
+    MessageEndStreamResponse,
+    MessageStreamResponse,
+    StreamEvent,
+    StreamTopicEvent,
+)
 from services.moderation_invocation_errors import (
     ModerationUnavailableInvocationError,
     PlatformModerationRejectedInvocationError,

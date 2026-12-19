@@ -19,7 +19,6 @@ from core.app.apps.completion.generate_response_converter import CompletionAppGe
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import AppGenerateEntity, CompletionAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent
-from core.app.entities.task_entities import ChatbotAppStreamResponse, CompletionAppStreamResponse
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from domain.app.moderation import SensitiveWordAvoidanceEntity
 from domain.model_runtime.errors import QuotaExceededError
@@ -28,6 +27,7 @@ from models.enums import ConversationFromSource, MessageStatus
 from models.enums import InvokeFrom as ModelsInvokeFrom
 from models.model import AppMode, Message
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import ChatbotAppStreamResponse, CompletionAppStreamResponse
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,

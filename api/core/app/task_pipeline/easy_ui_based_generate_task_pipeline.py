@@ -32,22 +32,6 @@ from core.app.entities.queue_entities import (
     QueueStopEvent,
     QueueTextChunkEvent,
 )
-from core.app.entities.task_entities import (
-    AgentMessageStreamResponse,
-    AgentThoughtStreamResponse,
-    ChatbotAppBlockingResponse,
-    ChatbotAppStreamResponse,
-    CompletionAppBlockingResponse,
-    CompletionAppStreamResponse,
-    EasyUITaskState,
-    ErrorStreamResponse,
-    MessageAudioEndStreamResponse,
-    MessageAudioStreamResponse,
-    MessageEndStreamResponse,
-    MessageStreamResponse,
-    StreamEvent,
-    StreamResponse,
-)
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from core.app.task_pipeline.message_file_utils import prepare_file_dict
@@ -68,7 +52,23 @@ from libs.datetime_utils import naive_utc_now
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from runtime_contracts.generation_events import (
+    AgentMessageStreamResponse,
+    AgentThoughtStreamResponse,
+    ChatbotAppBlockingResponse,
+    ChatbotAppStreamResponse,
+    CompletionAppBlockingResponse,
+    CompletionAppStreamResponse,
+    ErrorStreamResponse,
+    MessageAudioEndStreamResponse,
+    MessageAudioStreamResponse,
+    MessageEndStreamResponse,
+    MessageStreamResponse,
+    StreamEvent,
+    StreamResponse,
+)
 from runtime_contracts.web_execution import EndUserBusyError
+from services.entities.generation_task import EasyUITaskState
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)

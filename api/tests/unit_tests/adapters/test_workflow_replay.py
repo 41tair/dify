@@ -28,7 +28,6 @@ from adapters.workflow_replay import (
 )
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
-from core.app.entities.task_entities import StreamEvent
 from core.app.layers.pause_state_persist_layer import (
     WorkflowResumptionContext,
     _AdvancedChatAppGenerateEntityWrapper,
@@ -62,6 +61,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.workflow import event_replay
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import StreamEvent
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 

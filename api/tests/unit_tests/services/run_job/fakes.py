@@ -10,12 +10,12 @@ from typing import Final, Self, override
 from adapters.app_rate_limit import RateLimit
 from adapters.workflow_topics import stream_topic_events
 from core.app.apps.base_app_generator import BaseAppGenerator
-from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowFinishStreamResponse
 from enums.app import AppMode, WorkflowStopOutcome
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from libs.broadcast_channel.channel import Subscription
 from libs.datetime_utils import naive_utc_now
+from runtime_contracts.generation_events import HumanInputRequiredResponse, WorkflowFinishStreamResponse
 from services.run_job.contracts import JobRecord, RunJobStore
 from services.run_job.service import (
     MessageResult,

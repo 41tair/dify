@@ -55,7 +55,6 @@ from core.app.apps.agent_app.generate_response_converter import AgentAppGenerate
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, DifyRunContext
 from core.app.entities.queue_entities import QueueAgentThoughtEvent
-from core.app.entities.task_entities import ChatbotAppStreamResponse, MessageEndStreamResponse
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
@@ -88,6 +87,7 @@ from models.model import (
     Site,
 )
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import ChatbotAppStreamResponse, MessageEndStreamResponse
 from runtime_contracts.i18n import I18nObject
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.unit_tests.core.app.apps.agent_app.test_app_runner import _FakeQueueManager

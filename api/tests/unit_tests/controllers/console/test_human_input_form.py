@@ -22,7 +22,6 @@ from controllers.console.human_input_form import (
     WorkflowRepositoryFactory,
     _jsonify_form_definition,
 )
-from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from domain.human_input.delivery import DeliveryMethodType
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus, ValueSourceType
 from domain.human_input.node import FormDefinition, SelectInputConfig, StringListSource, UserActionConfig
@@ -39,6 +38,7 @@ from models.model import App, AppMode
 from models.workflow import WorkflowRun
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord
+from runtime_contracts.generation_events import WorkflowFinishStreamResponse
 from services.enterprise.rbac_service import RBACService
 from services.human_input_service import Form, HumanInputService
 from services.human_input_v2.form_contracts import FormDefinitionV1

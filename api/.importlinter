@@ -305,6 +305,64 @@ forbidden_modules =
     tasks
     werkzeug
 
+[importlinter:contract:generation-event-contracts]
+name = Shared generation responses do not depend on task pipelines or application services
+type = forbidden
+source_modules =
+    runtime_contracts.generation_events
+    runtime_contracts.agent_app
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core.app
+    extensions
+    flask
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:generation-task-state]
+name = Per-request generation state is independent of execution and persistence
+type = forbidden
+source_modules =
+    services.entities.generation_task
+forbidden_modules =
+    adapters
+    celery
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:generation-event-consumers]
+name = Stream schemas and replay readers consume shared contracts without the app kernel
+type = forbidden
+source_modules =
+    fields.workflow_stream_fields
+    adapters.workflow_payloads
+    adapters.workflow_topics
+    controllers.openapi.human_input_form
+    services.run_job.frames
+    services.run_job.reader
+    services.run_job.service
+    repositories.run_job_result_repository
+forbidden_modules =
+    core.app
+allow_indirect_imports = True
+
 [importlinter:contract:generation-controller-contracts]
 name = Generation controllers consume shared execution values outside the kernel and repositories
 type = forbidden

@@ -16,21 +16,23 @@ from core.app.entities.queue_entities import (
     QueueMessageFileEvent,
     QueueRetrieverResourcesEvent,
 )
-from core.app.entities.task_entities import (
-    AnnotationReply,
-    AnnotationReplyAccount,
-    EasyUITaskState,
-    MessageFileStreamResponse,
-    MessageReplaceStreamResponse,
-    MessageStreamResponse,
-    StreamEvent,
-    WorkflowTaskState,
-)
 from core.db.session_factory import session_factory
 from extensions.ext_database import db
 from models.enums import MessageFileBelongsTo
 from models.model import MessageAnnotation, MessageFile
+from runtime_contracts.generation_events import (
+    MessageFileStreamResponse,
+    MessageReplaceStreamResponse,
+    MessageStreamResponse,
+    StreamEvent,
+)
 from services.annotation_service import AppAnnotationService
+from services.entities.generation_task import (
+    AnnotationReply,
+    AnnotationReplyAccount,
+    EasyUITaskState,
+    WorkflowTaskState,
+)
 
 
 class MessageCycleManager:

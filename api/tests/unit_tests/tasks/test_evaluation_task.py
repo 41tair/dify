@@ -21,7 +21,6 @@ from adapters.evaluation.runners.agent_evaluation_runner import AgentEvaluationR
 from adapters.evaluation.runners.llm_evaluation_runner import LLMEvaluationRunner
 from clients.agent_backend.fake_client import FakeAgentBackendRunClient, FakeAgentBackendScenario
 from core.app.apps.agent_app.runtime_request_builder import AgentAppRuntimeRequest
-from core.app.entities.task_entities import WorkflowAppBlockingResponse
 from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
 from core.model_context import get_credit_usage_metadata
 from domain.evaluation.evaluation_entity import (
@@ -68,6 +67,7 @@ from models.workflow import (
     WorkflowRun,
     WorkflowType,
 )
+from runtime_contracts.generation_events import WorkflowAppBlockingResponse
 from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarget
 from services.errors.app import QuotaExceededError
 from services.evaluation_service import EvaluationService

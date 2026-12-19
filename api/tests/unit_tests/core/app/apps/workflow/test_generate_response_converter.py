@@ -3,7 +3,9 @@ from collections.abc import Generator
 import pytest
 
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
-from core.app.entities.task_entities import (
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
+from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
     ErrorStreamResponse,
     NodeFinishStreamResponse,
     NodeRetryStreamResponse,
@@ -12,8 +14,6 @@ from core.app.entities.task_entities import (
     WorkflowAppBlockingResponse,
     WorkflowAppStreamResponse,
 )
-from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
-from runtime_contracts.generation import InvokeFrom
 
 
 def _as_dict(chunk: dict[str, object] | str) -> dict[str, object]:

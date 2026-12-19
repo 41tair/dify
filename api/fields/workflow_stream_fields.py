@@ -11,8 +11,8 @@ from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
-from core.app.entities import task_entities as events
 from fields.base import ResponseModel
+from runtime_contracts import generation_events as events
 from runtime_contracts.builder.string_enum import BuilderStringEnum
 
 

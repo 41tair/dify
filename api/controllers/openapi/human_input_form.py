@@ -40,7 +40,6 @@ from controllers.openapi.auth.requirements import (
     Requirement,
 )
 from controllers.openapi.auth.subjects import AccountSubject, ExternalSsoSubject
-from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
 from domain.human_input_v2.values import AccountId, TenantId
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
@@ -49,6 +48,7 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import extract_remote_ip, to_timestamp
 from machinery.context import AppRequestContext
+from runtime_contracts.generation_events import HumanInputRequiredResponse, StreamEvent
 from services.human_input_v2.form_contracts import FormDefinitionV1, FormSurfaceMismatchError, WebAppFormActor
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
 

@@ -46,22 +46,6 @@ from core.app.entities.queue_entities import (
     QueueStopEvent,
     WorkflowQueueMessage,
 )
-from core.app.entities.task_entities import (
-    AgentMessageStreamResponse,
-    AgentThoughtStreamResponse,
-    ChatbotAppStreamResponse,
-    CompletionAppStreamResponse,
-    EasyUITaskState,
-    ErrorStreamResponse,
-    MessageAudioEndStreamResponse,
-    MessageAudioStreamResponse,
-    MessageEndStreamResponse,
-    MessageFileStreamResponse,
-    MessageReplaceStreamResponse,
-    MessageStreamResponse,
-    PingStreamResponse,
-    StreamEvent,
-)
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.base.tts import AppGeneratorTTSPublisher, AudioTrunk
 from core.moderation.output_moderation import ModerationRule, OutputModeration
@@ -77,6 +61,22 @@ from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Conversation, Message, MessageAgentThought, MessageFile, UploadFile
 from repositories.message_projection import snapshot_agent_thought
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    AgentMessageStreamResponse,
+    AgentThoughtStreamResponse,
+    ChatbotAppStreamResponse,
+    CompletionAppStreamResponse,
+    ErrorStreamResponse,
+    MessageAudioEndStreamResponse,
+    MessageAudioStreamResponse,
+    MessageEndStreamResponse,
+    MessageFileStreamResponse,
+    MessageReplaceStreamResponse,
+    MessageStreamResponse,
+    PingStreamResponse,
+    StreamEvent,
+)
+from services.entities.generation_task import EasyUITaskState
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_upload_file
 

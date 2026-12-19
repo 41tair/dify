@@ -897,12 +897,12 @@ class TestWorkflowRunAggCases:
         status: WorkflowExecutionStatus,
     ) -> None:
         from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
-        from core.app.entities.task_entities import WorkflowPauseStreamResponse
         from core.workflow.system_variables import build_system_variables
         from domain.human_input.enums import HumanInputFormStatus
         from graphon.entities import WorkflowStartReason
         from models.human_input import HumanInputForm
         from repositories.workflow.human_input.form_repository import HumanInputFormSubmissionRepository
+        from runtime_contracts.generation_events import WorkflowPauseStreamResponse
 
         clock = [100.0]
         monkeypatch.setattr("runtime_contracts.workflow_execution.perf_counter", lambda: clock[0])

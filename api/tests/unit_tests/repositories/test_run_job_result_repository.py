@@ -9,13 +9,13 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.signature import sign_tool_file_uri
-from core.app.entities.task_entities import HumanInputRequiredResponse
 from graphon.enums import WorkflowExecutionStatus
 from models.enums import CreatorUserRole, MessageStatus
 from models.model import AppMode, ConversationFromSource, Message
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowRunTriggeredFrom, WorkflowType
 from repositories import run_job_result_repository
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
+from runtime_contracts.generation_events import HumanInputRequiredResponse
 from tests.unit_tests.services.run_job.fakes import human_input_form
 
 

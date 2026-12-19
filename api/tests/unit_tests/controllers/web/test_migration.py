@@ -1431,10 +1431,10 @@ def test_chatbot_claim_rejects_inflight_answer_and_error_writes(
     from core.app.apps.base_app_queue_manager import PublishFrom
     from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
     from core.app.entities.queue_entities import QueueErrorEvent, QueueMessageEndEvent
-    from core.app.entities.task_entities import ErrorStreamResponse
     from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
     from models.model import Message
     from repositories.conversation_access import ConversationAccessDeniedError
+    from runtime_contracts.generation_events import ErrorStreamResponse
 
     base = harness.oauth.base
     monkeypatch.setattr(base_app_queue_manager, "redis_client", redis_transport[0])
@@ -1485,12 +1485,12 @@ def test_chatbot_completion_releases_ownership_fence_before_notifying_subscriber
     from core.app.apps.base_app_queue_manager import PublishFrom
     from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
     from core.app.entities.queue_entities import QueueMessageEndEvent
-    from core.app.entities.task_entities import MessageEndStreamResponse
     from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
     from events.message_event import message_was_created
     from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
     from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
     from models.model import Message
+    from runtime_contracts.generation_events import MessageEndStreamResponse
 
     base = harness.oauth.base
     conversation_id, message_id, _, _ = persist_migration_history(harness, base.context)

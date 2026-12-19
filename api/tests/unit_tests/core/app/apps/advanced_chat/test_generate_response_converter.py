@@ -4,7 +4,10 @@ from typing import Literal
 import pytest
 
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
-from core.app.entities.task_entities import (
+from domain.human_input.enums import DifyHITLEventType
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
+from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
     AdvancedChatPausedBlockingResponse,
     ChatbotAppBlockingResponse,
     ChatbotAppStreamResponse,
@@ -15,9 +18,6 @@ from core.app.entities.task_entities import (
     NodeStartStreamResponse,
     PingStreamResponse,
 )
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
-from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
-from runtime_contracts.generation import InvokeFrom
 
 
 class TestAdvancedChatGenerateResponseConverter:

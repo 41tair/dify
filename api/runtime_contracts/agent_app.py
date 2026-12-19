@@ -1,3 +1,13 @@
+from pydantic import BaseModel, ConfigDict
+
+
+class AgentStrategyInfo(BaseModel):
+    name: str
+    icon: str | None = None
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class AgentAppGeneratorError(ValueError):
     """Raised when an Agent App turn cannot be set up."""
 

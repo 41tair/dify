@@ -39,11 +39,6 @@ from core.app.entities.queue_entities import (
     QueueMessageEndEvent,
     QueueTextChunkEvent,
 )
-from core.app.entities.task_entities import (
-    ChatbotAppBlockingResponse,
-    MessageReplaceStreamResponse,
-    MessageStreamResponse,
-)
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.helper import ssrf_proxy as ssrf_module
@@ -75,6 +70,11 @@ from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
 from models.provider import ProviderType
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    ChatbotAppBlockingResponse,
+    MessageReplaceStreamResponse,
+    MessageStreamResponse,
+)
 from runtime_contracts.provider_entities import QuotaConfiguration, QuotaUnit
 from services.moderation_adapters import LLMModerationGuard
 from services.moderation_invocation_errors import (

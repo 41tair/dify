@@ -6,12 +6,12 @@ import pytest
 from pydantic import TypeAdapter
 
 from adapters.human_input_runtime import enrich_human_input_pause_reasons
-from core.app.entities.task_entities import HumanInputRequiredResponse
 from core.workflow.nodes.human_input.boundary import build_human_input_pause_reason, human_input_container_selector
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.nodes.human_input.session_binding import SessionBinding
 from domain.human_input.enums import (
     ButtonStyle,
+    DifyHITLEventType,
     HumanInputFormKind,
     HumanInputFormStatus,
     TimeoutUnit,
@@ -30,6 +30,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from models.human_input import HumanInputForm
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord
 from runtime_contracts.execution_extra_content import HumanInputContent, HumanInputFormDefinition
+from runtime_contracts.generation_events import HumanInputRequiredResponse
 
 _HUMAN_INPUT_REASON = {"TYPE": DifyHITLEventType.HUMAN_INPUT_REQUIRED, "form_id": "f1"}
 
@@ -83,7 +84,7 @@ def test_enrich_leaves_non_human_input_reasons_untouched() -> None:
 def test_pause_reason_payload_carries_approval_channels_through_factory() -> None:
     # from_response_data maps fields by hand; this guards approval_channels/form_token
     # (the fields this feature added) against being dropped in that mapping.
-    from core.app.entities.task_entities import (
+    from runtime_contracts.generation_events import (
         HumanInputRequiredPauseReasonPayload,
         HumanInputRequiredResponse,
     )

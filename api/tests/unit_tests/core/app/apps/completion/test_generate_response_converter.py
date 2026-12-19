@@ -1,7 +1,7 @@
 from collections.abc import Generator
 
 from core.app.apps.completion.generate_response_converter import CompletionAppGenerateResponseConverter
-from core.app.entities.task_entities import (
+from runtime_contracts.generation_events import (
     AppStreamResponse,
     CompletionAppBlockingResponse,
     CompletionAppStreamResponse,

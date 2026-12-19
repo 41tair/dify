@@ -22,13 +22,6 @@ from core.app.entities.app_invoke_entities import (
     CompletionAppGenerateEntity,
     ConversationAppGenerateEntity,
 )
-from core.app.entities.task_entities import (
-    ChatbotAppBlockingResponse,
-    ChatbotAppStreamResponse,
-    CompletionAppBlockingResponse,
-    CompletionAppStreamResponse,
-    StreamTopicEvent,
-)
 from core.app.task_pipeline.easy_ui_based_generate_task_pipeline import EasyUIBasedGenerateTaskPipeline
 from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from enums.creator import CreatorUserRole
@@ -46,6 +39,13 @@ from repositories.file.upload_file_repository import lock_and_validate_owned_upl
 from repositories.web_execution_file_access import execution_file_references, require_execution_file_ownership
 from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    ChatbotAppBlockingResponse,
+    ChatbotAppStreamResponse,
+    CompletionAppBlockingResponse,
+    CompletionAppStreamResponse,
+    StreamTopicEvent,
+)
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import MessageNotExistsError

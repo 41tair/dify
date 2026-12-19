@@ -16,15 +16,15 @@ from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ValidationError
 
-from core.app.entities.task_entities import (
+from graphon.enums import WorkflowExecutionStatus
+from libs.stream import DATA_PREFIX, decode_data_frame
+from runtime_contracts.generation_events import (
     HumanInputRequiredResponse,
     MessageEndStreamResponse,
     StreamEvent,
     StreamResponse,
     WorkflowFinishStreamResponse,
 )
-from graphon.enums import WorkflowExecutionStatus
-from libs.stream import DATA_PREFIX, decode_data_frame
 from services.run_job.contracts import JobIds
 
 logger = logging.getLogger(__name__)

@@ -1,7 +1,8 @@
 from collections.abc import Generator
 
 from core.app.apps.pipeline.generate_response_converter import WorkflowAppGenerateResponseConverter
-from core.app.entities.task_entities import (
+from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from runtime_contracts.generation_events import (
     AppStreamResponse,
     ErrorStreamResponse,
     NodeFinishStreamResponse,
@@ -10,7 +11,6 @@ from core.app.entities.task_entities import (
     WorkflowAppBlockingResponse,
     WorkflowAppStreamResponse,
 )
-from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 
 
 def test_convert_blocking_full_and_simple_response() -> None:

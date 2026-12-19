@@ -37,11 +37,11 @@ from controllers.openapi.human_input_form import (
     with_form_hints,
 )
 from controllers.openapi.workflow_events import OpenApiWorkflowEventsApi
-from core.app.entities.task_entities import HumanInputRequiredResponse
 from domain.human_input.node import FormInputConfig, ParagraphInputConfig, UserActionConfig
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
 from models.human_input import RecipientType
+from runtime_contracts.generation_events import HumanInputRequiredResponse
 from services.app.service_api_contracts import ServiceApiAppRecord
 from tests.helpers.unit.controllers.openapi.auth._world import account_subject, make_admission
 from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec, openapi_handler

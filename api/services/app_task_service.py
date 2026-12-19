@@ -15,7 +15,6 @@ from sqlalchemy.orm import sessionmaker
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
-from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
 from enums.app import AppMode, WorkflowStopOutcome
@@ -35,6 +34,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from runtime_contracts.generation import InvokeFrom, task_owner_key, task_owner_value
+from runtime_contracts.generation_events import WorkflowFinishStreamResponse
 from services.entities.web_migration import GuestMigrationSource
 from services.file_adapters import build_file_service
 from services.workflow.run_queries import WorkflowRunSnapshot

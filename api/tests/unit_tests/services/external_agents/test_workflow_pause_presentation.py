@@ -14,7 +14,6 @@ from core.app.apps.common.workflow_response_converter import WorkflowResponseCon
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
 from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
-from core.app.entities.task_entities import AppStreamResponse, StreamResponse, WorkflowAppStreamResponse
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.workflow.system_variables import build_system_variables
 from extensions.ext_storage import storage
@@ -29,6 +28,7 @@ from models.model import AppMode
 from models.workflow import WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import AppStreamResponse, StreamResponse, WorkflowAppStreamResponse
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
 from services.workflow_pause_service import load_workflow_pause_snapshot
 

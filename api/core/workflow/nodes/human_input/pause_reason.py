@@ -1,24 +1,12 @@
 from collections.abc import Mapping
-from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from domain.human_input.enums import DifyHITLEventType
 from domain.human_input.node import FormInputConfig, UserActionConfig
-from graphon.entities.pause_reason import ExternalWait, PauseReasonType, SchedulingPause
+from graphon.entities.pause_reason import ExternalWait, SchedulingPause
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE
-
-
-class DifyHITLEventType(StrEnum):
-    """Dify HITL event type.
-    only used for discriminated union tag.
-
-    """
-
-    # Ideally this should be a string constraint. However, we cannot put
-    # string constant into Literal type constructor. We have to wrap it as a
-    # string enumeration.
-    HUMAN_INPUT_REQUIRED = PauseReasonType.LEGACY_HUMAN_INPUT_REQUIRED.value
 
 
 class HumanInputRequired(BaseModel):

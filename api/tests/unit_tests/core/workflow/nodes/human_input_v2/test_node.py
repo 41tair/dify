@@ -307,7 +307,7 @@ def test_actual_graph_queue_response_path_preserves_order_and_fields(form: Form,
 @pytest.mark.parametrize("token", ["initiator-token", None])
 def test_dify_projection_serializes_the_runtime_token_without_a_graph_reason(form: Form, token: str | None) -> None:
     from adapters.workflow_payloads import human_input_v2_required_data
-    from core.app.entities.task_entities import HumanInputRequiredPauseReasonPayload
+    from runtime_contracts.generation_events import HumanInputRequiredPauseReasonPayload
 
     prepared = PreparedForm(form, SecretStr(token) if token else None)
     data = human_input_v2_required_data(prepared, node_id="node-1")

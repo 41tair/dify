@@ -9,9 +9,9 @@ from dataclasses import asdict, dataclass, field, replace
 from types import MappingProxyType
 from typing import Final, Protocol
 
-from core.app.entities.task_entities import StreamEvent
 from graphon.enums import WorkflowExecutionStatus
 from libs.stream import close_stream
+from runtime_contracts.generation_events import StreamEvent
 from services.run_job.contracts import JobEnding, JobIds, JobKey, JobRecord, JobStatus, RunJobStore
 from services.run_job.frames import Misfit, RunFrame, read_frame
 

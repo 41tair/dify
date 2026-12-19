@@ -32,7 +32,6 @@ from core.app.entities.queue_entities import (
     QueueWorkflowPausedEvent,
     QueueWorkflowStartedEvent,
 )
-from core.app.entities.task_entities import HumanInputRequiredResponse, WorkflowPauseStreamResponse
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
 from domain.human_input.enums import ValueSourceType
@@ -53,6 +52,7 @@ from models.human_input import HumanInputForm, HumanInputFormRecipient, Recipien
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowType
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import HumanInputRequiredResponse, WorkflowPauseStreamResponse
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 

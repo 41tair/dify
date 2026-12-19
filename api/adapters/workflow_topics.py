@@ -4,11 +4,11 @@ import json
 import time
 from collections.abc import Callable, Generator, Iterable
 
-from core.app.entities.task_entities import StreamEvent, StreamTopicEvent
 from enums.app import AppMode
 from extensions.ext_redis import get_pubsub_broadcast_channel
 from libs.broadcast_channel.channel import Subscription, SupportsPreparedSubscription, Topic
 from libs.broadcast_channel.exc import SubscriptionClosedError
+from runtime_contracts.generation_events import StreamEvent, StreamTopicEvent
 
 # Internal transport signal, consumed before decoding public stream events.
 STREAM_COMPLETE_SIGNAL = b"__dify_app_stream_complete__"

@@ -10,11 +10,11 @@ import pytest
 
 from adapters.app.generation import AppGenerateService
 from configs import dify_config
-from core.app.entities.task_entities import StreamEvent
 from enums.app import MESSAGE_MODES, AppMode
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from repositories.run_job_store import RedisRunJobStore
+from runtime_contracts.generation_events import StreamEvent
 from services.run_job.contracts import JobEnding, JobFailure, JobIds, JobOwner, JobRecord, JobStatus, RunPlan
 from services.run_job.service import (
     ANSWER_SAVE_GRACE,

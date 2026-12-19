@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from adapters.workflow.node_registry import resolve_workflow_node_class
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
-from core.app.entities.agent_strategy import AgentStrategyInfo
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
     WorkflowAppGenerateEntity,
@@ -107,6 +106,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_
 from graphon.variables.factory import build_segment
 from models.workflow import Workflow
 from repositories.workflow.human_input.form_repository import HumanInputFormRecord
+from runtime_contracts.agent_app import AgentStrategyInfo
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.knowledge.entities.citation import RetrievalSourceMetadata

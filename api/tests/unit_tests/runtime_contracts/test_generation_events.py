@@ -1,18 +1,21 @@
-import json
+from typing import Literal
 
-from core.app.entities.task_entities import (
+import pytest
+
+from graphon.entities.pause_reason import PauseReasonType
+from graphon.enums import WorkflowNodeExecutionStatus
+from runtime_contracts.generation_events import (
+    HumanInputRequiredPauseReasonPayload,
+    HumanInputRequiredResponse,
     NodeFinishStreamResponse,
     NodeRetryStreamResponse,
     NodeStartStreamResponse,
     ReasoningChunkStreamResponse,
     StreamEvent,
-    TaskStateMetadata,
 )
-from graphon.enums import WorkflowNodeExecutionStatus
-from graphon.model_runtime.utils.encoders import jsonable_encoder
 
 
-class TestTaskEntities:
+class TestGenerationEvents:
     def test_node_start_to_ignore_detail_dict(self) -> None:
         data = NodeStartStreamResponse.Data(
             id="exec-1",
@@ -106,20 +109,23 @@ class TestTaskEntities:
         assert payload["data"]["node_id"] == "llm"
         assert payload["data"]["is_final"] is False
 
-    def test_task_state_metadata_reasoning_round_trips(self) -> None:
-        # The persistence path serializes the whole metadata to message_metadata via
-        # model_dump -> jsonable_encoder -> json.dumps, then reads back with json.loads.
-        metadata = TaskStateMetadata()
-        metadata.reasoning["llm"] = "first"
-        metadata.reasoning["llm2"] = "second"
 
-        serialized = json.dumps(jsonable_encoder(metadata.model_dump()))
-        restored = json.loads(serialized)
-
-        assert restored["reasoning"] == {"llm": "first", "llm2": "second"}
-
-    def test_task_state_metadata_reasoning_defaults_empty(self) -> None:
-        # Old rows / runs without reasoning serialize to an empty dict, never null.
-        metadata = TaskStateMetadata()
-        restored = json.loads(json.dumps(jsonable_encoder(metadata.model_dump())))
-        assert restored["reasoning"] == {}
+@pytest.mark.parametrize(("version", "execution_id"), [("1", None), ("2", "execution")])
+def test_blocking_pause_preserves_streamed_form_data(version: Literal["1", "2"], execution_id: str | None) -> None:
+    data = HumanInputRequiredResponse.Data(
+        form_version=version,
+        form_id="form",
+        node_id="node",
+        node_title="Review",
+        node_execution_id=execution_id,
+        form_content="Approve?",
+        expiration_time=1234,
+        approval_channels=["webapp"],
+        resolved_default_values={"answer": "yes"},
+    )
+    response = HumanInputRequiredResponse(task_id="task", workflow_run_id="run", data=data)
+    wire = response.model_dump(mode="json")
+    assert wire["event"] == "human_input_required"
+    assert ("node_execution_id" in wire["data"]) == (execution_id is not None)
+    pause = HumanInputRequiredPauseReasonPayload.from_response_data(response.data)
+    assert pause.model_dump(mode="json") == {"TYPE": PauseReasonType.LEGACY_HUMAN_INPUT_REQUIRED.value, **wire["data"]}

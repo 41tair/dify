@@ -1,7 +1,7 @@
 from collections.abc import Generator
 
 from core.app.apps.agent_chat.generate_response_converter import AgentChatAppGenerateResponseConverter
-from core.app.entities.task_entities import (
+from runtime_contracts.generation_events import (
     ChatbotAppBlockingResponse,
     ChatbotAppStreamResponse,
     ErrorStreamResponse,

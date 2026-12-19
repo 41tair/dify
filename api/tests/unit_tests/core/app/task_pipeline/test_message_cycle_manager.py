@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.conversation import background
 from core.app.app_config.entities import AppAdditionalFeatures
 from core.app.entities.queue_entities import QueueAnnotationReplyEvent, QueueRetrieverResourcesEvent
-from core.app.entities.task_entities import MessageStreamResponse, StreamEvent, TaskStateMetadata, WorkflowTaskState
 from core.app.task_pipeline import message_cycle_manager as message_cycle_manager_module
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
 from graphon.file import FileTransferMethod, FileType
@@ -21,7 +20,9 @@ from models.account import Account
 from models.base import TypeBase
 from models.enums import CreatorUserRole, MessageFileBelongsTo
 from models.model import App, Conversation, MessageAnnotation, MessageFile
+from runtime_contracts.generation_events import MessageStreamResponse, StreamEvent
 from services.entities.conversation_entities import FirstMessageNameTarget
+from services.entities.generation_task import TaskStateMetadata, WorkflowTaskState
 from services.knowledge.entities.citation import RetrievalSourceMetadata
 
 

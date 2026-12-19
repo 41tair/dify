@@ -32,25 +32,6 @@ from core.app.entities.queue_entities import (
     QueueNodeSucceededEvent,
     QueueWorkflowPausedEvent,
 )
-from core.app.entities.task_entities import (
-    AgentLogStreamResponse,
-    HumanInputFormFilledResponse,
-    HumanInputFormTimeoutResponse,
-    HumanInputRequiredResponse,
-    IterationNodeCompletedStreamResponse,
-    IterationNodeNextStreamResponse,
-    IterationNodeStartStreamResponse,
-    LoopNodeCompletedStreamResponse,
-    LoopNodeNextStreamResponse,
-    LoopNodeStartStreamResponse,
-    NodeFinishStreamResponse,
-    NodeRetryStreamResponse,
-    NodeStartStreamResponse,
-    StreamResponse,
-    WorkflowFinishStreamResponse,
-    WorkflowPauseStreamResponse,
-    WorkflowStartStreamResponse,
-)
 from core.plugin.impl.datasource import PluginDatasourceManager
 from core.tools.tool_manager import ToolManager
 from core.workflow.nodes.human_input.pause_reason import HumanInputRequired, serialize_workflow_pause_reason
@@ -79,6 +60,25 @@ from repositories.workflow.human_input.dispositions import (
     load_form_dispositions_by_form_id,
 )
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    AgentLogStreamResponse,
+    HumanInputFormFilledResponse,
+    HumanInputFormTimeoutResponse,
+    HumanInputRequiredResponse,
+    IterationNodeCompletedStreamResponse,
+    IterationNodeNextStreamResponse,
+    IterationNodeStartStreamResponse,
+    LoopNodeCompletedStreamResponse,
+    LoopNodeNextStreamResponse,
+    LoopNodeStartStreamResponse,
+    NodeFinishStreamResponse,
+    NodeRetryStreamResponse,
+    NodeStartStreamResponse,
+    StreamResponse,
+    WorkflowFinishStreamResponse,
+    WorkflowPauseStreamResponse,
+    WorkflowStartStreamResponse,
+)
 from services.variable_truncator import BaseTruncator, DummyVariableTruncator, VariableTruncator
 
 # Live responses target the initiating entry. None explicitly means there is no

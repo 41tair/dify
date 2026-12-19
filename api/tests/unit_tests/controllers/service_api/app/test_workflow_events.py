@@ -30,18 +30,10 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueWorkflowPausedEvent
-from core.app.entities.task_entities import (
-    AdvancedChatPausedBlockingResponse,
-    HumanInputRequiredResponse,
-    StreamEvent,
-    WorkflowAppPausedBlockingResponse,
-    WorkflowFinishStreamResponse,
-    WorkflowPauseStreamResponse,
-)
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType, HumanInputRequired
+from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
 from core.workflow.system_variables import build_system_variables
-from domain.human_input.enums import FormInputType, HumanInputFormKind, HumanInputFormStatus
+from domain.human_input.enums import DifyHITLEventType, FormInputType, HumanInputFormKind, HumanInputFormStatus
 from domain.human_input.node import FormDefinition, ParagraphInputConfig, UserActionConfig
 from domain.human_input.recipients import FormDisposition, HumanInputSurface
 from enums import DeploymentEdition
@@ -59,6 +51,14 @@ from models.workflow import Workflow, WorkflowRun, WorkflowType
 from models.workflow import WorkflowType as ModelWorkflowType
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.generation_events import (
+    AdvancedChatPausedBlockingResponse,
+    HumanInputRequiredResponse,
+    StreamEvent,
+    WorkflowAppPausedBlockingResponse,
+    WorkflowFinishStreamResponse,
+    WorkflowPauseStreamResponse,
+)
 from services.workflow.run_queries import WorkflowNodeExecutionSnapshot
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.workflow_events import RUN_ID, persist_run

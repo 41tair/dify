@@ -11,10 +11,6 @@ from core.app.entities.app_invoke_entities import AppGenerateEntity, ChatAppGene
 from core.app.entities.queue_entities import (
     QueueErrorEvent,
 )
-from core.app.entities.task_entities import (
-    ErrorStreamResponse,
-    PingStreamResponse,
-)
 from core.moderation.factory import get_app_moderation
 from core.moderation.output_moderation import ModerationRule, OutputModeration
 from domain.model_runtime.errors import QuotaExceededError
@@ -24,6 +20,10 @@ from models.enums import MessageStatus
 from models.model import AppMode, Message
 from repositories.conversation_access import require_web_message_owner
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
+    ErrorStreamResponse,
+    PingStreamResponse,
+)
 
 logger = logging.getLogger(__name__)
 

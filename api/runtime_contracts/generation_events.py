@@ -1,3 +1,9 @@
+"""Generation event names, stream payloads and their blocking response counterparts.
+
+Publishers, replay readers and HTTP schemas share the same wire values. Nested
+response data classes keep their public schema names through the schema registry.
+"""
+
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal
@@ -6,59 +12,11 @@ from dify_agent.protocol.tool_call_limits import AgentToolActivity
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from typing_extensions import TypedDict
 
-from core.app.entities.agent_strategy import AgentStrategyInfo
-from core.workflow.nodes.human_input.pause_reason import DifyHITLEventType
+from domain.human_input.enums import DifyHITLEventType
 from domain.human_input.node import FormInputConfig, UserActionConfig
 from graphon.entities import WorkflowStartReason
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionMetadataKey, WorkflowNodeExecutionStatus
-from graphon.model_runtime.entities.llm_entities import LLMResult, LLMUsage
-from services.knowledge.entities.citation import RetrievalSourceMetadata
-
-
-class AnnotationReplyAccount(BaseModel):
-    id: str
-    name: str
-
-
-class AnnotationReply(BaseModel):
-    id: str
-    account: AnnotationReplyAccount
-
-
-class TaskStateMetadata(BaseModel):
-    annotation_reply: AnnotationReply | None = None
-    retriever_resources: Sequence[RetrievalSourceMetadata] = Field(default_factory=list)
-    usage: LLMUsage | None = None
-    reasoning: dict[str, str] = Field(default_factory=dict)
-    """reasoning_content per LLM node id (separated mode), accumulated across iteration/loop
-    passes for that node; persisted to message_metadata"""
-
-
-class TaskState(BaseModel):
-    """
-    TaskState entity
-    """
-
-    metadata: TaskStateMetadata = Field(default_factory=TaskStateMetadata)
-
-
-class EasyUITaskState(TaskState):
-    """
-    EasyUITaskState entity
-    """
-
-    llm_result: LLMResult
-
-
-class WorkflowTaskState(TaskState):
-    """
-    WorkflowTaskState entity
-    """
-
-    answer: str = ""
-    first_token_time: float | None = None
-    last_token_time: float | None = None
-    is_streaming_response: bool = False
+from runtime_contracts.agent_app import AgentStrategyInfo
 
 
 class StreamEvent(StrEnum):
@@ -348,6 +306,7 @@ class HumanInputRequiredPauseReasonPayload(BaseModel):
 
     @classmethod
     def from_response_data(cls, data: HumanInputRequiredResponse.Data) -> "HumanInputRequiredPauseReasonPayload":
+        """Project validated event data into the corresponding blocking pause without changing form identity."""
         return cls(
             form_version=data.form_version,
             form_id=data.form_id,

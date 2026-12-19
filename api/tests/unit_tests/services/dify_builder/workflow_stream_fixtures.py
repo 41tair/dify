@@ -2,8 +2,8 @@
 
 from core.app.apps.advanced_chat.generate_response_converter import AdvancedChatAppGenerateResponseConverter
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
-from core.app.entities import task_entities as events
 from domain.dify_builder.models import Graph
+from runtime_contracts import generation_events as events
 
 
 def _native_responses() -> list[events.StreamResponse]:

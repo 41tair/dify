@@ -1683,11 +1683,6 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
 ) -> None:
     from adapters import workflow_replay
     from core.app.entities.queue_entities import QueueWorkflowPausedEvent
-    from core.app.entities.task_entities import (
-        HumanInputRequiredPauseReasonPayload,
-        HumanInputRequiredResponse,
-        WorkflowPauseStreamResponse,
-    )
     from core.db.session_factory import session_factory
     from core.workflow.nodes.human_input_v2.presentation import build_human_input_v2_pause_reason
     from domain.human_input.node import FormDefinition
@@ -1696,6 +1691,11 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
     from graphon.runtime import RuntimeState
     from models.human_input import HumanInputForm as FormV1
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+    from runtime_contracts.generation_events import (
+        HumanInputRequiredPauseReasonPayload,
+        HumanInputRequiredResponse,
+        WorkflowPauseStreamResponse,
+    )
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.runtime import DifyHumanInputRuntime
     from tests.unit_tests.core.app.apps.common.test_workflow_response_converter import (

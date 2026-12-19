@@ -15,11 +15,11 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol
 
-from core.app.entities.task_entities import HumanInputRequiredResponse, StreamEvent
 from enums.app import GRAPH_MODES, MESSAGE_MODES, AppMode, WorkflowStopOutcome
 from enums.creator import CreatorUserRole
 from libs.datetime_utils import naive_utc_now
 from libs.stream import close_stream
+from runtime_contracts.generation_events import HumanInputRequiredResponse, StreamEvent
 from services.run_job.contracts import (
     JobEnding,
     JobFailure,

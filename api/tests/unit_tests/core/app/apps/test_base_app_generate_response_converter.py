@@ -5,14 +5,14 @@ from typing import ClassVar
 
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
 from core.app.apps.exc import AppGenerateError
-from core.app.entities.task_entities import (
+from graphon.enums import WorkflowExecutionStatus
+from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation_events import (
     AppStreamResponse,
     PingStreamResponse,
     WorkflowAppBlockingResponse,
     WorkflowAppStreamResponse,
 )
-from graphon.enums import WorkflowExecutionStatus
-from runtime_contracts.generation import InvokeFrom
 
 
 class _DummyConverter(AppGenerateResponseConverter[WorkflowAppBlockingResponse]):

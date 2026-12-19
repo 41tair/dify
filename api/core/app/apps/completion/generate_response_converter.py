@@ -4,7 +4,7 @@ from typing import Any, cast, override
 from pydantic import JsonValue
 
 from core.app.apps.base_app_generate_response_converter import AppGenerateResponseConverter
-from core.app.entities.task_entities import (
+from runtime_contracts.generation_events import (
     AppStreamResponse,
     CompletionAppBlockingResponse,
     CompletionAppStreamResponse,
