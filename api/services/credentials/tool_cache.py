@@ -3,6 +3,11 @@
 from typing import Any, override
 
 from core.helper.provider_cache import ProviderCredentialsCache
+from domain.plugins.provider_id import (
+    InvalidProviderIdError,
+    normalize_tool_provider_id,
+    tool_credential_provider_names,
+)
 from extensions.ext_redis import RedisClientWrapper
 
 
@@ -23,7 +28,9 @@ class ToolProviderCredentialsCache(ProviderCredentialsCache):
         When no Redis wrapper is supplied, use the application wrapper.
         """
         super().__init__(redis=redis, tenant_id=tenant_id, provider=provider, credential_id=credential_id)
-        self._legacy_cache_key = self.cache_key
+        self._tenant_id = tenant_id
+        self._provider = provider
+        self._credential_id = credential_id
         self._fingerprint = fingerprint
         if fingerprint is not None:
             self.cache_key += ":snapshot"
@@ -48,10 +55,19 @@ class ToolProviderCredentialsCache(ProviderCredentialsCache):
 
     @override
     def delete(self) -> None:
-        """Invalidate both entries for this credential, propagating Redis failures."""
+        """Invalidate both cache formats for the stored ID and its exact plugin aliases."""
+        try:
+            canonical = normalize_tool_provider_id(self._provider)
+        except InvalidProviderIdError:
+            canonical = self._provider
+        providers = dict.fromkeys((self._provider, *tool_credential_provider_names(canonical)))
         # Separate commands also work when Redis Cluster puts the entries in different slots.
-        self._redis.delete(self._legacy_cache_key)
-        self._redis.delete(f"{self._legacy_cache_key}:snapshot")
+        for provider in providers:
+            key = self._generate_cache_key(
+                tenant_id=self._tenant_id, provider=provider, credential_id=self._credential_id
+            )
+            self._redis.delete(key)
+            self._redis.delete(f"{key}:snapshot")
 
     @override
     def _generate_cache_key(self, **kwargs: Any) -> str:

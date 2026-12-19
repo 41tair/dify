@@ -5,6 +5,7 @@ from contextlib import nullcontext
 
 import pytest
 from sqlalchemy import event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.credentials import CredentialType, PermissionEnum
@@ -100,15 +101,66 @@ def test_oauth_only_provider_rejects_api_keys_before_creation(state: State, monk
         service.create_api_key(RequestContext("request", None, "actor", "tenant"), "example", {}, None)
 
 
-def test_mutations_reject_another_provider_in_the_same_workspace(state: State, sqlite_session: Session) -> None:
+@pytest.mark.parametrize("provider", ["another", "langgenius/unrelated/example", "thirdparty/example/example"])
+def test_mutations_reject_another_provider_in_the_same_workspace(
+    state: State, sqlite_session: Session, provider: str
+) -> None:
     service, _, credential_id = state
     with pytest.raises(ValueError, match="not added provider"):
-        service.update_builtin_tool_provider("actor", "tenant", "another", credential_id, name="renamed")
+        service.update_builtin_tool_provider("owner", "tenant", provider, credential_id, name="renamed")
     with pytest.raises(ValueError, match="not added provider"):
-        service.delete_builtin_tool_provider("tenant", "another", credential_id)
+        service.delete_builtin_tool_provider("tenant", provider, credential_id)
     with pytest.raises(ValueError, match="provider not found"):
-        service.set_default_provider("tenant", "another", credential_id)
+        service.set_default_provider("tenant", provider, credential_id)
     saved = sqlite_session.get(BuiltinToolProvider, credential_id)
     assert saved
     assert saved.name == "private"
     assert not saved.is_default
+
+
+def test_canonical_provider_can_rename_its_short_name_credential(state: State, sqlite_session: Session) -> None:
+    service, _, credential_id = state
+    service.update_builtin_tool_provider("owner", "tenant", "langgenius/example/example", credential_id, name="renamed")
+    assert sqlite_session.scalar(select(BuiltinToolProvider.name)) == "renamed"
+
+
+def test_generated_name_skips_other_credential_types(
+    state: State, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, provider, _ = state
+    sqlite_session.add(
+        BuiltinToolProvider(
+            name="API KEY 1",
+            credential_type=CredentialType.OAUTH2,
+            tenant_id="tenant",
+            provider="example",
+            user_id="owner",
+            encrypted_credentials="{}",
+        )
+    )
+    sqlite_session.commit()
+    monkeypatch.setattr(provider, "prepare_create", lambda *_: "{}")
+    saved = service.add_builtin_tool_provider("owner", CredentialType.API_KEY, "tenant", "example", {})
+    row = sqlite_session.get(BuiltinToolProvider, saved["id"])
+    assert row
+    assert row.name == "API KEY 2"
+
+
+def test_create_rolls_back_without_exposing_statement_parameters(
+    state: State, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, provider, _ = state
+    monkeypatch.setattr(provider, "prepare_create", lambda *_: "{}")
+
+    def fail(*_args: object) -> None:
+        raise IntegrityError("INSERT", {"credential": "sensitive"}, ValueError("conflict"))
+
+    event.listen(BuiltinToolProvider, "after_insert", fail)
+    try:
+        with pytest.raises(CredentialWriteError) as error:
+            service.add_builtin_tool_provider("owner", CredentialType.API_KEY, "tenant", "example", {})
+    finally:
+        event.remove(BuiltinToolProvider, "after_insert", fail)
+    assert "sensitive" not in str(error.value)
+    assert "INSERT" not in str(error.value)
+    assert sqlite_session.scalars(select(BuiltinToolProvider.name)).all() == ["private"]

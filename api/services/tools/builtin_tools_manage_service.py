@@ -16,7 +16,11 @@ from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
-from domain.plugins.provider_id import InvalidProviderIdError, normalize_tool_provider_id
+from domain.plugins.provider_id import (
+    InvalidProviderIdError,
+    normalize_tool_provider_id,
+    tool_credential_provider_names,
+)
 from enums.credentials import CredentialType
 from models.provider_ids import ToolProviderID
 from models.tools import BuiltinToolProvider
@@ -31,7 +35,7 @@ from services.tools.builtin_contracts import (
     ProviderCapabilities,
     ToolProviderCredentialApiEntity,
 )
-from services.tools.builtin_credentials import CredentialReader, provider_names
+from services.tools.builtin_credentials import CredentialReader
 from services.tools.oauth_clients import ToolOAuthClients
 from services.tools.tools_transform_service import ToolTransformService
 
@@ -339,7 +343,7 @@ class BuiltinToolManageService:
     def get_builtin_provider(self, provider_name: str, tenant_id: str) -> BuiltinProviderRecord | None:
         """Load the default or oldest saved credential and normalize known provider aliases."""
         record = self._queries.get_tool_credential(
-            workspace_id=tenant_id, providers=provider_names(provider_name), credential_id=None
+            workspace_id=tenant_id, providers=tool_credential_provider_names(provider_name), credential_id=None
         )
         if record is None:
             return None

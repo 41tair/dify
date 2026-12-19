@@ -30,3 +30,16 @@ def normalize_tool_provider_id(value: str) -> str:
     if organization == "langgenius" and provider_name in ("jina", "siliconflow", "stepfun", "gitee_ai"):
         plugin_name = f"{provider_name}_tool"
     return f"{organization}/{plugin_name}/{provider_name}"
+
+
+def tool_credential_provider_names(provider: str) -> tuple[str, ...]:
+    """Accept a short credential name only when it expands to the exact provider."""
+    short = provider.rsplit("/", 1)[-1]
+    if short != provider:
+        try:
+            if normalize_tool_provider_id(short) == provider:
+                return provider, short
+        except InvalidProviderIdError:
+            # Hardcoded providers need not have a plugin ID.
+            pass
+    return (provider,)

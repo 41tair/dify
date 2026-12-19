@@ -12,6 +12,7 @@ from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.errors import ToolProviderCredentialValidationError
 from core.tools.plugin_tool.provider import PluginToolProviderController
+from domain.plugins.provider_id import tool_credential_provider_names
 from enums.credentials import PluginCredentialType
 from models.provider_ids import ToolProviderID
 from services.credentials.query import ToolRuntimeCredential
@@ -83,10 +84,7 @@ class ProviderToolCredentialRuntime:
         """Accept a legacy short name only when it resolves to this exact plugin provider."""
         if not isinstance(self._controller, PluginToolProviderController):
             return (self._provider_id,)
-        provider = ToolProviderID(self._provider_id)
-        if str(ToolProviderID(provider.provider_name)) == str(provider):
-            return str(provider), provider.provider_name
-        return (str(provider),)
+        return tool_credential_provider_names(str(ToolProviderID(self._provider_id)))
 
     def resolve(
         self, *, service: ToolCredentialService, workspace_id: str, credential_id: str | None

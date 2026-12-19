@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from typing import Protocol
 
-from domain.plugins.provider_id import InvalidProviderIdError, normalize_tool_provider_id
+from domain.plugins.provider_id import tool_credential_provider_names
 from enums.credentials import CredentialType, PermissionEnum
 from machinery.context import RequestContext
 from services.credentials.query import ToolCredentialRecord, ToolRuntimeCredential
@@ -51,15 +51,6 @@ class CredentialProvider(Protocol):
         self, stored: ToolRuntimeCredential, user_id: str, credentials: dict[str, object]
     ) -> tuple[str, Callable[[], None]]: ...
     def prepare_delete(self, stored: ToolRuntimeCredential) -> Callable[[], None]: ...
-
-
-def provider_names(provider: str) -> tuple[str, ...]:
-    """Include short names for first-party plugins and preserve unparseable hardcoded IDs."""
-    try:
-        organization, _, short = normalize_tool_provider_id(provider).split("/")
-    except InvalidProviderIdError:
-        return (provider,)
-    return (provider, short) if organization == "langgenius" and short != provider else (provider,)
 
 
 class BuiltinToolCredentials:
@@ -124,6 +115,8 @@ class BuiltinToolCredentials:
                 visibility=scope,
             )
             credential_id = self._writer.create(value, limit=self.MAX_CREDENTIALS)
+        except CredentialWriteError:
+            raise
         except Exception as exc:
             raise CredentialWriteError(str(exc)) from exc
         return {"result": "success", "id": credential_id}
@@ -131,7 +124,7 @@ class BuiltinToolCredentials:
     def _stored(self, tenant_id: str, provider: str, credential_id: str) -> ToolRuntimeCredential | None:
         """Return detached state so plugin validation never holds the read transaction."""
         return self._queries.get_tool_credential(
-            workspace_id=tenant_id, providers=provider_names(provider), credential_id=credential_id
+            workspace_id=tenant_id, providers=tool_credential_provider_names(provider), credential_id=credential_id
         )
 
     def update_builtin_tool_provider(
@@ -153,6 +146,8 @@ class BuiltinToolCredentials:
             if CredentialType.of(stored.credential_type).is_editable() and credentials:
                 ciphertext, invalidate = self._providers.prepare_update(stored, user_id, credentials)
             self._writer.update(stored, name=name, ciphertext=ciphertext)
+        except CredentialWriteError:
+            raise
         except Exception as exc:
             raise CredentialWriteError(str(exc)) from exc
         if invalidate is not None:
@@ -192,7 +187,7 @@ class BuiltinToolCredentials:
         configured = (
             not capabilities.needs_credentials
             or self._queries.get_tool_credential(
-                workspace_id=workspace, providers=provider_names(provider), credential_id=None
+                workspace_id=workspace, providers=tool_credential_provider_names(provider), credential_id=None
             )
             is not None
         )

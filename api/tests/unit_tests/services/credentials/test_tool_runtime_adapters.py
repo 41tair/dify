@@ -166,3 +166,22 @@ def test_oauth_cache_ignores_a_malformed_snapshot(monkeypatch: pytest.MonkeyPatc
     )
     redis.setex(cache.cache_key, 86400, '{"fingerprint":"current","credentials":[]}')
     assert cache.get() is None
+
+
+@pytest.mark.parametrize("invalidate_from", ["langgenius/search/search", "search"])
+def test_rotation_clears_short_and_canonical_cache_keys(monkeypatch: pytest.MonkeyPatch, invalidate_from: str) -> None:
+    redis = CredentialCacheRedis()
+    monkeypatch.setattr("core.helper.provider_cache.redis_client", redis)
+
+    def cache(provider: str, fingerprint: str | None = None) -> ToolProviderCredentialsCache:
+        return ToolProviderCredentialsCache(
+            tenant_id="workspace", provider=provider, credential_id="credential", fingerprint=fingerprint
+        )
+
+    for provider in ("search", "langgenius/search/search", "langgenius/other/search"):
+        cache(provider).set({"token": "old"})
+        cache(provider, "current").set({"token": "old"})
+    cache(invalidate_from).delete()
+    assert len(redis.values) == 2
+    assert cache("langgenius/other/search").get() == {"token": "old"}
+    assert cache("langgenius/other/search", "current").get() == {"token": "old"}
