@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.human_input.enums import HumanInputFormStatus
+from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input.recipients import FormDisposition, HumanInputSurface
 from libs.datetime_utils import to_utc_timestamp
 from models.human_input import HumanInputForm
