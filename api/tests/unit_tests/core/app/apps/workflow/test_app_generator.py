@@ -304,7 +304,7 @@ class TestWorkflowAppGeneratorCases:
         state.variable_pool.add(["sys", "workflow_run_id"], "run")
         state.variable_pool.add(["sys", "app_id"], app.id)
         file_runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
-        monkeypatch.setattr(file_runtime, "_secret_key", lambda: b"test-key")
+        monkeypatch.setattr("configs.dify_config.SECRET_KEY", "test-key")
         completed: list[GraphRunSucceededEvent] = []
 
         def execute(
@@ -824,7 +824,7 @@ class TestWorkflowAppGeneratorCases:
             sqlite_session.commit()
         runtime_state = _runtime_state() if resuming else None
         file_runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
-        monkeypatch.setattr(file_runtime, "_secret_key", lambda: b"test-key")
+        monkeypatch.setattr("configs.dify_config.SECRET_KEY", "test-key")
 
         def assert_default_file_access() -> None:
             assert file_runtime.resolve_upload_file_uri(upload_file_id=default_file.id).startswith(

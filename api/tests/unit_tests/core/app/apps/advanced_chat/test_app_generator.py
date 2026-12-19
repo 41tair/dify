@@ -997,7 +997,7 @@ class TestAdvancedChatAppGeneratorInternals:
             )
             assert isinstance(accepted, Form)
         file_runtime = DifyWorkflowFileRuntime(file_access_controller=DatabaseFileAccessController())
-        monkeypatch.setattr(file_runtime, "_secret_key", lambda: b"test-key")
+        monkeypatch.setattr("configs.dify_config.SECRET_KEY", "test-key")
 
         application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(
             task_id="task",
