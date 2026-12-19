@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal, Self, assert_never, override
 
 from pydantic import BaseModel, Field, NonNegativeInt, field_validator, model_validator
 
-from core.workflow.human_input_adapter import DeliveryChannelConfig
+from domain.human_input.delivery import DeliveryChannelConfig
 from domain.human_input.enums import ButtonStyle, FormInputType, TimeoutUnit, ValueSourceType
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeType

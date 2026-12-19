@@ -7,15 +7,10 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.human_input_v2.entities import (
-    Contact,
-    DynamicEmail,
-    HumanInputNodeData,
-    Initiator,
-    OnetimeEmail,
-)
+from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.recipients import Contact, DynamicEmail, Initiator, OnetimeEmail
 from domain.human_input_v2.values import AccountId, ContactId, TenantId
 from graphon.runtime import VariablePool
 from models.human_input_v2 import HumanInputIMBinding, HumanInputIMIdentity

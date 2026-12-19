@@ -40,15 +40,6 @@ from core.tools.tool_engine import ToolEngine
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.message_transformer import ToolFileMessageTransformer
 from core.workflow import node_runtime
-from core.workflow.human_input_adapter import (
-    BoundRecipient,
-    DeliveryMethodType,
-    EmailDeliveryConfig,
-    EmailDeliveryMethod,
-    EmailRecipients,
-    WebAppDeliveryMethod,
-    _WebAppDeliveryConfig,
-)
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import (
     DifyFileReferenceFactory,
@@ -66,6 +57,15 @@ from core.workflow.node_runtime import (
 )
 from core.workflow.nodes.human_input.entities import FileInputConfig, FileListInputConfig, HumanInputNodeData
 from core.workflow.system_variables import build_system_variables
+from domain.human_input.delivery import (
+    BoundRecipient,
+    DeliveryMethodType,
+    EmailDeliveryConfig,
+    EmailDeliveryMethod,
+    EmailRecipients,
+    WebAppDeliveryMethod,
+    _WebAppDeliveryConfig,
+)
 from enums.tool import ToolProviderType as CoreToolProviderType
 from extensions.ext_database import db
 from graphon.enums import WorkflowNodeExecutionStatus

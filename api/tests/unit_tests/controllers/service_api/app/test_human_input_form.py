@@ -19,8 +19,8 @@ from controllers.service_api.app.human_input_form import (
     HumanInputFormDefinitionResponse,
     WorkflowHumanInputFormApi,
 )
-from core.workflow.human_input_adapter import DeliveryMethodType
 from core.workflow.nodes.human_input.entities import FormDefinition, ParagraphInputConfig, UserActionConfig
+from domain.human_input.delivery import DeliveryMethodType
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext, ServiceApiEndUserContext

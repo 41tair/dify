@@ -6,7 +6,6 @@ from typing import Any
 from adapters.app.features.file_upload import FileUploadConfigManager
 from adapters.app_moderation import SensitiveWordAvoidanceConfigManager
 from constants.trigger import is_trigger_node_type
-from core.workflow.human_input_adapter import adapt_human_input_node_data_for_graph
 from domain.app.features import (
     OpeningStatementConfigManager,
     RetrievalResourceConfigManager,
@@ -16,6 +15,7 @@ from domain.app.features import (
 from domain.conversation.suggested_questions import (
     SuggestedQuestionsAfterAnswerConfigManager,
 )
+from domain.human_input.delivery import adapt_human_input_node_data_for_graph
 from enums.app import AppMode
 from graphon.enums import NodeType
 from graphon.nodes import BuiltinNodeTypes

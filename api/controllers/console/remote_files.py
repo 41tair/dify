@@ -27,8 +27,8 @@ from fields.file_fields import FileWithSignedUrl, RemoteFileInfo
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from services.entities.remote_file import RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor
-from services.remote_file_service import RemoteFileUploadResult
 
 
 class RemoteFileUploadPayload(BaseModel):

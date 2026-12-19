@@ -25,9 +25,9 @@ from werkzeug.test import TestResponse
 from adapters.files import remote_fetcher
 from controllers.service_api.app import human_input_form as controller
 from core.workflow.nodes.human_input.entities import FormDefinition
-from core.workflow.nodes.human_input_v2.entities import Initiator
 from domain.human_input.enums import ButtonStyle, HumanInputFormStatus, ValueSourceType
 from domain.human_input_v2.delivery import DeliveryCreateParams, InitiatorSnapshot, SubmissionAuthType
+from domain.human_input_v2.recipients import EndUserRecipientSubject, Initiator, RecipientCreateParams
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,
@@ -60,7 +60,6 @@ from models.human_input_v2 import HumanInputRecipient as V2Recipient
 from models.model import ApiToken, ApiTokenType, AppMode, EndUser, UploadFile
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
 from repositories.human_input_v2.form_repository import FormCreateParams
-from repositories.human_input_v2.recipient_repository import EndUserRecipientSubject, RecipientCreateParams
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository

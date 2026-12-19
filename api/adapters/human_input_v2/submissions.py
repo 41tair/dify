@@ -14,6 +14,7 @@ from graphon.file import File, FileTransferMethod, FileUploadConfig
 from graphon.variables.segments import ArrayFileSegment, FileSegment
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from runtime_contracts.file_reference import resolve_file_record_id
+from services.human_input_v2.im_card_service import HumanInputIMCardService
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +30,11 @@ def build_submission_file(tenant_id: str, mapping: dict[str, JsonValue], config:
     )
 
 
-def enqueue_card_updates(session_factory: sessionmaker[Session], form: Form) -> None:
+def enqueue_card_updates(cards: HumanInputIMCardService, form: Form) -> None:
     """Publish independent updates after acceptance without suppressing workflow resume."""
-    from services.human_input_v2.im_card_service import HumanInputIMCardService
 
     try:
-        HumanInputIMCardService(session_factory=session_factory).enqueue_updates(form)
+        cards.enqueue_updates(form)
     except Exception:
         # Card synchronization is an independent follow-up. A failure must
         # not change the accepted submission or suppress workflow resume.

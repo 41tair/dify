@@ -20,18 +20,15 @@ from core.workflow.nodes.human_input.entities import (
     StringListSource,
     StringSource,
 )
-from core.workflow.nodes.human_input_v2.entities import (
-    DynamicEmail,
-    HumanInputNodeData,
-    Initiator,
-    MessageTemplateConfig,
-)
+from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData, MessageTemplateConfig
 from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
 from core.workflow.nodes.human_input_v2.node import HumanInputNode
-from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, HumanInputRuntime, PreparedForm
+from core.workflow.nodes.human_input_v2.runtime import HumanInputRuntime, PreparedForm
 from core.workflow.workflow_entry import WorkflowEntry
 from domain.human_input.enums import ButtonStyle, HumanInputFormKind, HumanInputFormStatus, ValueSourceType
+from domain.human_input_v2.delivery import HumanInputDeliveryError
 from domain.human_input_v2.form import Form, FormSubmission
+from domain.human_input_v2.recipients import DynamicEmail, Initiator
 from domain.human_input_v2.resolved_form import (
     FileInput,
     FileListInput,

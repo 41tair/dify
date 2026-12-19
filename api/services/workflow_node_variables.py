@@ -3,14 +3,11 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from core.workflow.human_input_adapter import (
-    EmailDeliveryMethod,
-    adapt_node_config_for_graph,
-    parse_human_input_delivery_methods,
-)
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from core.workflow.nodes.knowledge_index.entities import KnowledgeIndexNodeData
+from domain.human_input.delivery import EmailDeliveryMethod, parse_human_input_delivery_methods
+from domain.workflow.node_payload import adapt_node_config_for_graph
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser

@@ -17,14 +17,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from controllers.web import human_input_form_access_request as token_controller
 from controllers.web import human_input_v2_file_upload as controller
-from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
 from domain.human_input.enums import ButtonStyle
 from domain.human_input_v2.delivery import DeliveryCreateParams, EmailTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.recipients import EmailRecipientSubject, OnetimeEmail, RecipientCreateParams
 from domain.human_input_v2.resolved_form import FileInput, ResolvedForm, UserAction
 from domain.human_input_v2.values import AccountId, NormalizedEmail, RecipientId, TenantId
 from enums.creator import CreatorUserRole
-from extensions.application_services.files import build_remote_file_service
 from extensions.application_services.human_input_forms import build_submission_service
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.enums import FileTransferMethod, FileType
@@ -37,17 +37,16 @@ from models.human_input_v2 import HumanInputAuditEvent, HumanInputDelivery, Huma
 from models.model import UploadFile
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
 from repositories.human_input_v2.form_repository import FormCreateParams
-from repositories.human_input_v2.recipient_repository import (
-    EmailRecipientSubject,
-    RecipientCreateParams,
-)
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
-from services.file_adapters import build_file_service
-from services.human_input_file_upload_service import HumanInputUploadToken, InvalidUploadTokenError
-from services.human_input_v2.file_upload_service import V2_UPLOAD_TOKEN_PREFIX, HumanInputV2FileUploadService
+from services.human_input_v2.file_upload_service import HumanInputV2FileUploadService
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
+from services.human_input_v2.upload_contracts import (
+    V2_UPLOAD_TOKEN_PREFIX,
+    HumanInputUploadToken,
+    InvalidUploadTokenError,
+)
 from tests.helpers.unit.model_factories import make_account, make_app, make_end_user, make_tenant
 
 
@@ -70,7 +69,10 @@ class Approval:
 
 @pytest.fixture(params=[CreatorUserRole.ACCOUNT, CreatorUserRole.END_USER])
 def approval(
-    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> Approval:
     monkeypatch.setattr(dify_config, "SECRET_KEY", "v2-upload-test-key-long-enough-for-hs256")
     monkeypatch.setattr(storage, "save", lambda *_args: None)
@@ -145,12 +147,9 @@ def approval(
                 token_hash=hashlib.sha256(token.encode()).hexdigest(),
             ),
         )
-    files = build_file_service(session_factory=sqlite_session_factory)
-    service = HumanInputV2FileUploadService(
-        session_factory=sqlite_session_factory, files=files, remote_files=build_remote_file_service(files=files)
-    )
-    monkeypatch.setattr(controller, "build_file_upload_service", lambda: service)
-    monkeypatch.setattr(token_controller, "build_file_upload_service", lambda: service)
+    service = application_service_graph.human_input_v2_file_uploads
+    monkeypatch.setattr(controller, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(token_controller, "application_services", lambda: application_service_graph)
     return Approval(
         sqlite_session_factory,
         service,

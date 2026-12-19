@@ -23,8 +23,10 @@ from dify_app import DifyApp
 from domain.human_input.enums import HumanInputFormStatus
 from domain.human_input_v2.delivery import DeliveryCreateParams, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.entities import IMProvider
+from domain.human_input_v2.recipients import ContactRecipientSubject
 from domain.human_input_v2.values import AccountId, ContactId, IMChannelId, IMIdentityId, TenantId
 from extensions import ext_blueprints
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_key_provider import KeyProviderManager
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
@@ -45,7 +47,6 @@ from models.human_input_v2 import (
     IMMessageEvent,
 )
 from models.workflow import WorkflowPause, WorkflowRun
-from repositories.human_input_v2.recipient_repository import ContactRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
 from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
@@ -191,11 +192,15 @@ def approval(context: Context, monkeypatch: pytest.MonkeyPatch, binding_scope: s
 
 @pytest.fixture
 def callback_app(
-    approval: tuple[str, IMChannelId], fresh_blueprints: dict[str, Blueprint], monkeypatch: pytest.MonkeyPatch
+    application_service_graph: ApplicationServices,
+    approval: tuple[str, IMChannelId],
+    fresh_blueprints: dict[str, Blueprint],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[DifyApp, list[str]]:
     _ = approval, fresh_blueprints
     app = DifyApp(__name__)
     app.config["TESTING"] = True
+    app.extensions["application_services"] = application_service_graph
     published = []
     monkeypatch.setattr(
         process_im_message_inbox_record, "apply_async", lambda *, args, **_options: published.append(args[0])

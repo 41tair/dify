@@ -2,41 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
-from enum import StrEnum
 from typing import Protocol
 
-from pydantic import JsonValue, NaiveDatetime
-
-from domain.human_input_v2.values import TenantId
-
-
-class DeliveryStatus(StrEnum):
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-
-
-@dataclass(frozen=True, slots=True)
-class DeliveryAttemptCreateParams:
-    """Completed send result; the caller supplies operator-safe error details."""
-
-    status: DeliveryStatus
-    error_message: str | None
-    response: Mapping[str, JsonValue]
-
-
-@dataclass(frozen=True, slots=True)
-class DeliveryAttempt:
-    id: str
-    tenant_id: TenantId
-    form_id: str
-    delivery_id: str
-    status: DeliveryStatus
-    error_message: str | None
-    response: Mapping[str, JsonValue]
-    created_at: NaiveDatetime
-    updated_at: NaiveDatetime
+from domain.human_input_v2.delivery import DeliveryAttempt, DeliveryAttemptCreateParams
 
 
 class DeliveryAttemptRepository(Protocol):

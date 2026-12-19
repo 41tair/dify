@@ -11,8 +11,8 @@ from typing import Protocol
 from celery import shared_task
 from flask import current_app
 
-from core.human_input_v2.im_message_inbox import IMInboxRecordId
 from dify_app import DifyApp
+from domain.human_input_v2.im_message_inbox import IMInboxRecordId
 
 logger = logging.getLogger(__name__)
 

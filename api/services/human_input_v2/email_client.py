@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from functools import cached_property
-from typing import Protocol
 
 from sqlalchemy.orm import Session
 
@@ -13,10 +12,7 @@ from domain.human_input_v2.values import TenantId
 from extensions.ext_mail import mail
 from repositories.human_input_v2.email_channel.repository import SQLAlchemyEmailChannelRepository
 from services.feature_service import FeatureService
-
-
-class EmailClient(Protocol):
-    def send(self, *, to: str, subject: str, html: str) -> None: ...
+from services.human_input_v2.email_channel_contracts import EmailClient
 
 
 class _ResendEmailClient:

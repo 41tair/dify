@@ -18,9 +18,10 @@ from models.human_input import (
 )
 from models.model import App, AppMode, EndUser, IconType, UploadFile
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from services.entities.upload_file import FileUploadActor
 from services.errors.file import UploadFileReferenceNotFoundError
-from services.human_input_file_upload_service import HumanInputUploadFormRecord, InvalidUploadTokenError
 from services.human_input_service import FormSubmittedError
+from services.human_input_v2.upload_contracts import HumanInputUploadFormRecord, InvalidUploadTokenError
 from tests.helpers.unit.model_factories import make_upload_file
 
 _TENANT_ID = "11111111-1111-1111-1111-111111111111"
@@ -332,9 +333,7 @@ def test_get_upload_owner_hydrates_account_for_tenant(
         app_id=_APP_ID,
     )
 
-    assert isinstance(owner, Account)
-    assert owner.id == _ACCOUNT_ID
-    assert owner.current_tenant_id == _TENANT_ID
+    assert owner == FileUploadActor(id=_ACCOUNT_ID, creator_role=CreatorUserRole.ACCOUNT)
     assert (
         repository.get_upload_owner(
             owner_id=_ACCOUNT_ID,
@@ -371,8 +370,7 @@ def test_get_upload_owner_scopes_end_user_to_tenant_and_app(
         app_id=_APP_ID,
     )
 
-    assert isinstance(owner, EndUser)
-    assert owner.id == _END_USER_ID
+    assert owner == FileUploadActor(id=_END_USER_ID, creator_role=CreatorUserRole.END_USER)
     assert (
         repository.get_upload_owner(
             owner_id=_END_USER_ID,
@@ -402,7 +400,15 @@ def test_get_delivery_test_upload_owner_requires_matching_tenant(
 
     owner = repository.get_delivery_test_upload_owner(tenant_id=_TENANT_ID, app_id=_APP_ID)
 
-    assert isinstance(owner, Account)
-    assert owner.id == _ACCOUNT_ID
-    assert owner.current_tenant_id == _TENANT_ID
+    assert owner == FileUploadActor(id=_ACCOUNT_ID, creator_role=CreatorUserRole.ACCOUNT)
     assert repository.get_delivery_test_upload_owner(tenant_id=_OTHER_TENANT_ID, app_id=_APP_ID) is None
+
+
+def test_console_recipient_cannot_issue_public_upload_grant(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    _persist_app_owner(sqlite_session)
+    _persist_form_and_recipient(sqlite_session)
+    sqlite_session.get_one(HumanInputFormRecipient, _RECIPIENT_ID).recipient_type = RecipientType.CONSOLE
+    sqlite_session.commit()
+    assert _repository(sqlite_session_factory).get_form_by_recipient_token(_FORM_TOKEN) is None

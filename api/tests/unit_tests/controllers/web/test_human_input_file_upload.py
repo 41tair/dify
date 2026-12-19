@@ -29,19 +29,18 @@ from controllers.web.human_input_file_upload import (
     InvalidUploadTokenForbiddenError,
     InvalidUploadTokenUnauthorizedError,
 )
+from enums.creator import CreatorUserRole
 from extensions.ext_application_services import ApplicationServices
-from models import Account
 from models.model import UploadFile
+from services.entities.remote_file import RemoteFileUploadResult
+from services.entities.upload_file import FileUploadActor
 from services.errors.file import (
     BlockedFileExtensionError as BlockedFileExtensionServiceError,
 )
 from services.errors.file import FileTooLargeError as FileTooLargeServiceError
 from services.errors.file import UnsupportedFileTypeError as UnsupportedFileTypeServiceError
-from services.human_input_file_upload_service import (
-    HumanInputUploadContext,
-    InvalidUploadTokenError,
-)
-from services.human_input_service import FormExpiredError, FormSubmittedError
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormErrorCode
+from services.human_input_v2.upload_contracts import HumanInputUploadContext, InvalidUploadTokenError
 from services.remote_file_service import (
     RemoteFileAccessDeniedError as RemoteFileAccessDeniedServiceError,
 )
@@ -51,10 +50,9 @@ from services.remote_file_service import (
 from services.remote_file_service import RemoteFileInvalidUrlError as RemoteFileInvalidUrlServiceError
 from services.remote_file_service import RemoteFileNotFoundError as RemoteFileNotFoundServiceError
 from services.remote_file_service import RemoteFileUnavailableError as RemoteFileUnavailableServiceError
-from services.remote_file_service import RemoteFileUploadResult
 from services.remote_file_service import RemoteFileUrlBlockedError as RemoteFileUrlBlockedServiceError
 from tests.helpers.unit.controllers.error_body import raised_error
-from tests.helpers.unit.model_factories import make_account, make_upload_file
+from tests.helpers.unit.model_factories import make_upload_file
 
 
 @pytest.fixture
@@ -64,10 +62,6 @@ def app() -> Flask:
     return app
 
 
-def _account() -> Account:
-    return make_account(account_id="owner-1", name="Form Owner", email="owner@example.com")
-
-
 def _upload_context() -> HumanInputUploadContext:
     return HumanInputUploadContext(
         tenant_id="tenant-1",
@@ -75,7 +69,7 @@ def _upload_context() -> HumanInputUploadContext:
         form_id="form-1",
         recipient_id="recipient-1",
         upload_token_id="token-row-1",
-        owner=_account(),
+        owner=FileUploadActor(id="owner-1", creator_role=CreatorUserRole.ACCOUNT),
     )
 
 
@@ -215,8 +209,8 @@ def test_local_upload_delegates_to_human_input_upload_service(monkeypatch: pytes
 @pytest.mark.parametrize(
     ("error", "code"),
     [
-        (FormSubmittedError("form-1"), "human_input_form_submitted"),
-        (FormExpiredError("form-1"), "human_input_form_expired"),
+        (FormStateError(HumanInputFormErrorCode.ALREADY_SUBMITTED, form_id="form-1"), "human_input_form_submitted"),
+        (FormStateError(HumanInputFormErrorCode.EXPIRED, form_id="form-1"), "human_input_form_expired"),
     ],
 )
 def test_upload_reports_the_form_state_before_touching_files(
@@ -273,6 +267,29 @@ def test_remote_upload_validates_token_before_fetching_remote_url(monkeypatch: p
             HumanInputFileUploadApi().post()
 
     service.upload_remote_file.assert_not_called()
+
+
+@pytest.mark.parametrize("remote", [False, True], ids=["local", "remote"])
+def test_upload_maps_form_expiration_during_publication(
+    monkeypatch: pytest.MonkeyPatch, app: Flask, remote: bool
+) -> None:
+    service = MagicMock()
+    service.validate_upload_token.return_value = _upload_context()
+    upload = service.upload_remote_file if remote else service.upload_local_file
+    upload.side_effect = FormStateError(HumanInputFormErrorCode.EXPIRED, form_id="form-1")
+    _patch_upload_service(monkeypatch, service)
+    data = {"url": "https://example.com/file.txt"} if remote else {"file": (BytesIO(b"content"), "sample.txt")}
+    with app.test_request_context(
+        "/api/human-input-forms/files",
+        method="POST",
+        headers={"Authorization": "Bearer hitl_upload_token-1"},
+        data=data,
+        content_type="multipart/form-data",
+    ):
+        body, status = raised_error(HumanInputFileUploadApi().post)
+    assert status == 412
+    assert body["code"] == "human_input_form_expired"
+    upload.assert_called_once()
 
 
 @pytest.mark.parametrize("remote", [False, True], ids=["local", "remote"])

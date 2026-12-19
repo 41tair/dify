@@ -13,11 +13,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_file_upload_service as service_module
-from core.workflow.human_input_adapter import DeliveryMethodType
+from domain.human_input.delivery import DeliveryMethodType
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from libs.datetime_utils import naive_utc_now
+from machinery.context import AppRequestContext
 from models.account import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.human_input import (
@@ -29,20 +30,21 @@ from models.human_input import (
     RecipientType,
 )
 from models.model import App, AppMode, EndUser, UploadFile
-from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
+from services.entities.remote_file import RemoteFileUploadResult
 from services.entities.upload_file import FileUploadActor, UploadFileRecord
 from services.file_service import FileService
-from services.human_input_file_upload_service import (
+from services.human_input_file_upload_service import HumanInputFileUploadService
+from services.human_input_v2.form_errors import FormStateError, HumanInputFormError
+from services.human_input_v2.upload_contracts import (
     HITL_UPLOAD_TOKEN_PREFIX,
     HumanInputFileUploadRepository,
-    HumanInputFileUploadService,
     HumanInputUploadContext,
     HumanInputUploadFormRecord,
     InvalidUploadTokenError,
 )
-from services.human_input_service import FormNotFoundError, FormSubmittedError
-from services.remote_file_service import RemoteFileService, RemoteFileUploadResult
+from services.remote_file_service import RemoteFileService
+from services.workflow.run_queries import RunReader
 
 
 def _active_form(
@@ -277,19 +279,20 @@ def _upload_context() -> HumanInputUploadContext:
         form_id="form-1",
         recipient_id="recipient-1",
         upload_token_id="token-1",
-        owner=Account(name="Upload owner", email="owner@example.com"),
+        owner=FileUploadActor(id="owner-1", creator_role=CreatorUserRole.ACCOUNT),
     )
 
 
 def _create_service(
     *,
     uploads: HumanInputFileUploadRepository,
-    workflow_runs: APIWorkflowRunRepository | None = None,
+    workflow_runs: RunReader | None = None,
     files: FileService | None = None,
     remote_files: RemoteFileService | None = None,
 ) -> HumanInputFileUploadService:
     return HumanInputFileUploadService(
         uploads=uploads,
+        global_timeout_seconds=0,
         workflow_run_repository=workflow_runs if workflow_runs is not None else MagicMock(),
         files=files if files is not None else MagicMock(),
         remote_files=remote_files if remote_files is not None else MagicMock(),
@@ -334,7 +337,7 @@ def test_issue_upload_token_persists_repository_record(
 def test_issue_upload_token_rejects_unknown_form_token(upload_repository: UploadRepositoryFactory) -> None:
     uploads = upload_repository(None)
 
-    with pytest.raises(FormNotFoundError):
+    with pytest.raises(HumanInputFormError):
         _create_service(uploads=uploads).issue_upload_token("missing-form-token")
 
     cast(MagicMock, uploads.create_upload_token).assert_not_called()
@@ -347,7 +350,7 @@ def test_validate_upload_token_resolves_workflow_run_owner(
     form = _active_form()
     uploads = upload_repository(form)
     workflow_runs = MagicMock()
-    workflow_runs.get_workflow_run_by_id.return_value = SimpleNamespace(
+    workflow_runs.run.return_value = SimpleNamespace(
         created_by="owner-1",
         created_by_role=owner_role,
         tenant_id="tenant-1",
@@ -364,13 +367,9 @@ def test_validate_upload_token_resolves_workflow_run_owner(
         upload_token_id="token-1",
         owner=context.owner,
     )
-    assert isinstance(context.owner, Account if owner_role == CreatorUserRole.ACCOUNT else EndUser)
+    assert context.owner.creator_role == owner_role
     assert context.owner.id == "owner-1"
-    workflow_runs.get_workflow_run_by_id.assert_called_once_with(
-        tenant_id="tenant-1",
-        app_id="app-1",
-        run_id="run-1",
-    )
+    workflow_runs.run.assert_called_once_with(AppRequestContext(tenant_id="tenant-1", app_id="app-1"), "run-1")
     cast(MagicMock, uploads.get_upload_owner).assert_called_once_with(
         owner_id="owner-1",
         owner_role=owner_role,
@@ -386,13 +385,12 @@ def test_validate_upload_token_resolves_delivery_test_owner(upload_repository: U
 
     context = _create_service(uploads=uploads, workflow_runs=workflow_runs).validate_upload_token("upload-token-1")
 
-    assert isinstance(context.owner, Account)
+    assert context.owner.creator_role == CreatorUserRole.ACCOUNT
     assert context.owner.id == "owner-1"
-    assert context.owner.current_tenant_id == "tenant-1"
     cast(MagicMock, uploads.get_delivery_test_upload_owner).assert_called_once_with(
         tenant_id="tenant-1", app_id="app-1"
     )
-    workflow_runs.get_workflow_run_by_id.assert_not_called()
+    workflow_runs.run.assert_not_called()
 
 
 def test_validate_upload_token_rejects_unknown_upload_token(upload_repository: UploadRepositoryFactory) -> None:
@@ -406,7 +404,7 @@ def test_validate_upload_token_rejects_submitted_form(upload_repository: UploadR
     form = _active_form(status=HumanInputFormStatus.SUBMITTED)
     uploads = upload_repository(form)
 
-    with pytest.raises(FormSubmittedError):
+    with pytest.raises(FormStateError):
         _create_service(uploads=uploads).validate_upload_token("upload-token-1")
 
     cast(MagicMock, uploads.get_upload_owner).assert_not_called()

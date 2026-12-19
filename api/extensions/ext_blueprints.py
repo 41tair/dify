@@ -55,9 +55,10 @@ def _apply_cors_once(bp, /, **cors_kwargs):
 def init_app(app: DifyApp):
     # register blueprint routers
 
-    from services.human_input_v2.im_webhook_runtime import configure_im_webhook_runtime
+    from extensions.ext_application_services import application_services
+    from tasks.im_message_inbox_tasks import configure_im_inbox_task_runtime
 
-    configure_im_webhook_runtime(app)
+    configure_im_inbox_task_runtime(app, processor_factory=lambda: application_services().human_input_inbox)
     if dify_config.HUMAN_INPUT_IM_EVENT_TRANSPORT_MODE is IMEventTransportMode.WEBHOOK:
         from controllers.web.human_input_v2_im_webhook import bp as im_provider_webhook_bp
 

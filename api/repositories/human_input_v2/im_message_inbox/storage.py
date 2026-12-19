@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.human_input_v2.im_message_inbox.contracts import (
+from domain.human_input_v2.im_message_inbox import (
     IMInboxRecord,
     IMInboxRecordId,
     InboxAcceptance,

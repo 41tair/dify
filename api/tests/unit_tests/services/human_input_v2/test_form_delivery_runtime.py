@@ -23,24 +23,27 @@ from werkzeug.test import TestResponse
 
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.entities import HumanInputNodeDataFull
-from core.workflow.nodes.human_input_v2.entities import (
-    Contact,
-    DynamicEmail,
-    HumanInputNodeData,
-    Initiator,
-    OnetimeEmail,
-)
+from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.migration import MemberContactSnapshot, convert_legacy_human_input_node_data
-from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError, PreparedForm
+from core.workflow.nodes.human_input_v2.runtime import PreparedForm
 from domain.human_input.enums import HumanInputFormStatus
-from domain.human_input_v2.delivery import IMUserTargetSnapshot, SubmissionAuthType
+from domain.human_input_v2.delivery import HumanInputDeliveryError, IMUserTargetSnapshot, SubmissionAuthType
 from domain.human_input_v2.email_channel import ResendCandidate, ResendCredentials
 from domain.human_input_v2.entities import EmailProviderType, IMProvider
 from domain.human_input_v2.form import Form
 from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator, StaticCardIntent
+from domain.human_input_v2.recipients import (
+    Contact,
+    ContactRecipientSubject,
+    DynamicEmail,
+    EmailRecipientSubject,
+    Initiator,
+    OnetimeEmail,
+)
 from domain.human_input_v2.values import AccountId, ContactId, NormalizedEmail, RecipientId, TenantId
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
+from extensions.application_services.human_input_delivery import build_card_service, compose_delivery_service
 from extensions.application_services.human_input_otp import compose_email_proof
 from graphon.enums import WorkflowExecutionStatus
 from graphon.runtime import VariablePool
@@ -67,7 +70,6 @@ from models.human_input_v2 import (
 )
 from models.model import EndUser
 from models.workflow import WorkflowPause, WorkflowPauseReason, WorkflowRun, WorkflowType
-from repositories.human_input_v2.recipient_repository import ContactRecipientSubject, EmailRecipientSubject
 from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
@@ -427,11 +429,11 @@ def providers(context: Context, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, 
     from cryptography.fernet import Fernet
 
     from adapters.human_input_v2.im_provider import factory
-    from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
     from adapters.human_input_v2.resend_channel import ResendProviderGateway
     from configs import dify_config
     from core.helper import encrypter
     from domain.human_input_v2.im_credentials import SlackCredentials
+    from domain.human_input_v2.im_protocols import IMProviderAdapter
     from domain.human_input_v2.im_provider import CardAssessment, MessageAccepted, MessageLocator
     from enums import DeploymentEdition
     from services.human_input_v2.im_credential_codec import IMCredentialCodec
@@ -503,7 +505,7 @@ def providers(context: Context, monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, 
 def test_initiator_keeps_other_notification_channels(
     context: Context, providers: tuple[Mock, EmailOutbox], include_contact: bool, with_im: bool
 ) -> None:
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
+    from domain.human_input_v2.delivery import DeliveryStatus
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     if with_im:
@@ -729,7 +731,7 @@ def test_account_contact_notification_requires_console_web_url(
 def test_email_failure_is_recorded_without_discarding_im_success(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
+    from domain.human_input_v2.delivery import DeliveryStatus
     from services.human_input_v2.composition import build_human_input_delivery_service
     from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
 
@@ -771,17 +773,16 @@ def test_runtime_delivers_mixed_recipients_with_current_owner_scoped_targets(
     monkeypatch: pytest.MonkeyPatch,
     centrally_managed: bool,
 ) -> None:
-    from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
+    from domain.human_input_v2.delivery import DeliveryStatus
+    from domain.human_input_v2.im_protocols import IMProviderAdapter
     from models.human_input_v2 import (
         ContactSubjectType,
         HumanInputContactIdentity,
         HumanInputIMIdentity,
         IMIdentityRawPayload,
     )
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from services.feature_service import FeatureService
     from services.human_input_v2.contact_contracts import ExternalContact
-    from services.human_input_v2.delivery_service import HumanInputDeliveryService
     from services.human_input_v2.email_client import build_email_client
     from services.human_input_v2.im_channel_contracts import IMChannel
     from services.human_input_v2.runtime import DifyHumanInputRuntime
@@ -852,7 +853,7 @@ def test_runtime_delivers_mixed_recipients_with_current_owner_scoped_targets(
 
     runtime = DifyHumanInputRuntime(
         form_service=context.service,
-        delivery_service=HumanInputDeliveryService(
+        delivery_service=compose_delivery_service(
             session_factory=context.sessions,
             email_client=build_email_client(tenant_id=_TENANT, session_factory=context.sessions),
             im_adapter_factory=deployment_adapter if centrally_managed else None,
@@ -1056,7 +1057,7 @@ def test_submission_during_delivery_is_rejected_until_workflow_pauses(
 def test_delivery_is_independent_of_form_and_workflow_state(
     context: Context, providers: tuple[Mock, EmailOutbox], during_delivery: bool, state_change: str
 ) -> None:
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
+    from domain.human_input_v2.delivery import DeliveryStatus
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     _add_im(context)
@@ -2134,9 +2135,8 @@ def test_cloud_without_workspace_email_configuration_does_not_use_default_mail(
 def test_card_send_failure_does_not_change_saved_auth_or_send_an_im_link(
     context: Context, providers: tuple[Mock, EmailOutbox]
 ) -> None:
-    from domain.human_input_v2.delivery import IMUserTargetSnapshot, SubmissionAuthType
+    from domain.human_input_v2.delivery import DeliveryStatus, IMUserTargetSnapshot, SubmissionAuthType
     from domain.human_input_v2.im_provider import MessageSendingError
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     _add_im(context)
@@ -2204,7 +2204,9 @@ def test_submission_fans_out_each_created_im_card_after_commit(
     context: Context, console_approval: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from domain.human_input_v2.delivery import (
+        DeliveryAttemptCreateParams,
         DeliveryCreateParams,
+        DeliveryStatus,
         IMMessageType,
         IMUserTargetSnapshot,
         SubmissionAuthType,
@@ -2212,7 +2214,6 @@ def test_submission_fans_out_each_created_im_card_after_commit(
     from domain.human_input_v2.im_provider import MessageLocator
     from domain.human_input_v2.values import IMBindingId
     from extensions.application_services.human_input_forms import build_submission_service
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
     from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
     from tasks.app_generate.workflow_execute_task import resume_app_execution
@@ -2306,7 +2307,7 @@ def created_im_cards(
     from domain.human_input_v2.im_provider import MessageAccepted, MessageLocator
     from models.model import App, AppMode
     from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
-    from services.human_input_v2.delivery_service import HumanInputDeliveryService, ResolvedMessageTemplate
+    from services.human_input_v2.delivery_service import ResolvedMessageTemplate
     from tasks.app_generate.workflow_execute_task import resume_app_execution
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
@@ -2329,7 +2330,7 @@ def created_im_cards(
         assert form is not None
         recipient = SQLAlchemyRecipientRepository(session, _TENANT, form_id).list_recipients()[0]
     for _ in range(2):
-        HumanInputDeliveryService(session_factory=context.sessions, email_client=None).deliver(
+        compose_delivery_service(session_factory=context.sessions, email_client=None).deliver(
             form=form,
             recipient=recipient,
             message_template=ResolvedMessageTemplate(subject="Review", body="Open {{#url#}}"),
@@ -2408,7 +2409,6 @@ def test_im_card_updates_render_typed_inputs_and_skip_missing_values(
     from graphon.file import File, FileTransferMethod, FileType
     from graphon.variables.segments import ArrayFileSegment, FileSegment, NoneSegment, StringSegment
     from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
-    from services.human_input_v2.im_card_service import HumanInputIMCardService
 
     form_id, _, deliveries, adapter, _, _ = created_im_cards
     attachment = File(
@@ -2474,7 +2474,7 @@ def test_im_card_updates_render_typed_inputs_and_skip_missing_values(
             },
         )
 
-    service = HumanInputIMCardService(session_factory=context.sessions)
+    service = build_card_service(session_factory=context.sessions)
     for delivery_id in deliveries:
         service.update_card(tenant_id=_TENANT, form_id=form_id, delivery_id=delivery_id)
 
@@ -2536,7 +2536,7 @@ def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
 ) -> None:
     from domain.human_input_v2.delivery import IMUserTargetSnapshot
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
-    from services.human_input_v2.delivery_service import HumanInputDeliveryService, ResolvedMessageTemplate
+    from services.human_input_v2.delivery_service import ResolvedMessageTemplate
 
     _add_im(context)
     created = context.prepare(_node(Initiator()))
@@ -2547,7 +2547,7 @@ def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
 
     monkeypatch.setattr(SQLAlchemyDeliveryAttemptRepository, "record_attempt", reject_attempt)
     with pytest.raises(SQLAlchemyError, match="Attempt storage failed"):
-        HumanInputDeliveryService(session_factory=context.sessions, email_client=None).deliver(
+        compose_delivery_service(session_factory=context.sessions, email_client=None).deliver(
             form=created.form,
             recipient=created.recipients[0],
             message_template=ResolvedMessageTemplate(subject="Review", body="Open {{#url#}}"),
@@ -2567,10 +2567,9 @@ def test_attempt_storage_failure_rolls_back_the_accepted_card_identity(
 def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
     context: Context, created_im_cards: CreatedIMCards
 ) -> None:
+    from domain.human_input_v2.delivery import DeliveryAttemptCreateParams, DeliveryStatus
     from extensions.application_services.human_input_forms import build_submission_service
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryAttemptCreateParams, DeliveryStatus
     from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
-    from services.human_input_v2.im_card_service import HumanInputIMCardService
 
     form_id, token, deliveries, adapter, _, _ = created_im_cards
     build_submission_service(session_factory=context.sessions).submit_console_form(
@@ -2588,7 +2587,7 @@ def test_im_card_update_uses_delivery_identity_when_attempt_history_conflicts(
             ),
         )
 
-    updater = HumanInputIMCardService(session_factory=context.sessions)
+    updater = build_card_service(session_factory=context.sessions)
     updater.update_card(tenant_id=_TENANT, form_id=form_id, delivery_id=delivery_id)
     assert adapter.dynamic_card_messaging.replace_with_static.call_args.args[0] == expected_locator
 
@@ -2692,7 +2691,7 @@ def test_im_card_update_failure_is_an_independent_follow_up(
 ) -> None:
     from domain.human_input_v2.im_provider import ReplacementError, ReplacementErrorKind
     from extensions.application_services.human_input_forms import build_submission_service
-    from services.human_input_v2.im_card_service import HumanInputIMCardService, IMCardUpdateRetryableError
+    from services.human_input_v2.im_card_service import IMCardUpdateRetryableError
     from tasks.human_input_im_card_tasks import update_human_input_im_card_task
 
     form_id, token, deliveries, adapter, _, resumed = created_im_cards
@@ -2707,7 +2706,7 @@ def test_im_card_update_failure_is_an_independent_follow_up(
         )
     task_kwargs = {"tenant_id": _TENANT, "form_id": form_id, "delivery_id": next(iter(deliveries))}
     # Exercise the retry signal directly; Celery owns backoff at the task boundary.
-    updater = HumanInputIMCardService(session_factory=context.sessions)
+    updater = build_card_service(session_factory=context.sessions)
     if failure_kind == "unknown":
         with pytest.raises(IMCardUpdateRetryableError):
             updater.update_card(
@@ -3209,6 +3208,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from core.db.session_factory import session_factory
     from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
+    from domain.human_input_v2.delivery import DeliveryStatus
     from graphon.engine import Engine
     from graphon.engine.command import InMemoryChannel
     from graphon.engine_events import (
@@ -3224,7 +3224,6 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from graphon.nodes.start import StartNode
     from graphon.nodes.start.entities import StartNodeData
     from graphon.runtime import InitParams, RuntimeState
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from runtime_contracts.generation import InvokeFrom, UserFrom
     from services.human_input_v2.email_channel_contracts import EmailProviderOperationError
 
@@ -3425,15 +3424,14 @@ def test_delivery_uses_one_injected_email_client_for_multiple_recipients(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from configs import dify_config
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
-    from services.human_input_v2.delivery_service import HumanInputDeliveryService
-    from services.human_input_v2.email_client import EmailClient
+    from domain.human_input_v2.delivery import DeliveryStatus
+    from services.human_input_v2.email_channel_contracts import EmailClient
 
     monkeypatch.setattr(dify_config, "APP_WEB_URL", "https://app.example.com")
     client = create_autospec(EmailClient, instance=True)
     created = context.prepare(_node(OnetimeEmail(email="first@example.com"), OnetimeEmail(email="second@example.com")))
     assert isinstance(created, CreatedForm)
-    service = HumanInputDeliveryService(session_factory=context.sessions, email_client=client)
+    service = compose_delivery_service(session_factory=context.sessions, email_client=client)
     for recipient in created.recipients:
         result = service.deliver(form=created.form, recipient=recipient, message_template=created.message_template)
         assert [attempt.status for attempt in result.attempts] == [DeliveryStatus.SUCCEEDED]
@@ -3449,8 +3447,8 @@ def test_self_hosted_email_delivery_uses_configured_deployment_client(
     context: Context, monkeypatch: pytest.MonkeyPatch, edition: DeploymentEdition, configured: bool
 ) -> None:
     from configs import dify_config
+    from domain.human_input_v2.delivery import DeliveryStatus
     from extensions.ext_mail import mail
-    from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from services.human_input_v2.composition import build_human_input_delivery_service
 
     monkeypatch.setattr(dify_config, "DEPLOYMENT_EDITION", edition)

@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-_DOMAIN_ROOT = Path(__file__).resolve().parents[4] / "core/human_input_v2"
+_DOMAIN_ROOT = Path(__file__).resolve().parents[4] / "domain/human_input_v2"
 _FORBIDDEN_PREFIXES = (
     "flask",
     "controllers",
@@ -30,10 +30,7 @@ _RESOLVED_FORM_FORBIDDEN_PREFIXES = _FORBIDDEN_PREFIXES + (
 
 def test_domain_packages_have_no_transport_or_persistence_imports() -> None:
     violations: list[str] = []
-    domain_files = sorted((_DOMAIN_ROOT.parents[1] / "domain/human_input_v2").rglob("*.py"))
-    domain_files.extend(sorted((_DOMAIN_ROOT / "im_message_inbox").glob("*.py")))
-    domain_files.append(_DOMAIN_ROOT / "resolved_form.py")
-
+    domain_files = sorted(_DOMAIN_ROOT.rglob("*.py"))
     for path in domain_files:
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
@@ -53,7 +50,7 @@ def test_domain_packages_have_no_transport_or_persistence_imports() -> None:
 def test_resolved_form_package_import_does_not_load_workflow_or_provider_clients() -> None:
     script = f"""
 import sys
-import core.human_input_v2
+import domain.human_input_v2.resolved_form
 
 forbidden_prefixes = {_RESOLVED_FORM_FORBIDDEN_PREFIXES!r}
 violations = sorted(

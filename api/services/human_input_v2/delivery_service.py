@@ -16,21 +16,15 @@ from typing import assert_never
 from urllib.parse import quote
 
 import httpx
-import sqlalchemy as sa
 from pydantic import SecretStr, ValidationError
-from sqlalchemy.orm import Session
 
-from adapters.human_input_v2.im_provider import factory as im_adapter_factory_module
-from adapters.human_input_v2.im_provider.protocols import IMProviderAdapter
-from adapters.human_input_v2.im_tenant_credential_cipher import TenantBoundCredentialCipher
-from configs import dify_config
-from core.helper import encrypter
-from core.workflow.human_input_adapter import EmailDeliveryConfig
-from core.workflow.nodes.human_input_v2.entities import Initiator
-from core.workflow.nodes.human_input_v2.runtime import HumanInputDeliveryError
+from domain.human_input.delivery import EmailDeliveryConfig
 from domain.human_input_v2.delivery import (
     Delivery,
+    DeliveryAttempt,
+    DeliveryAttemptCreateParams,
     DeliveryCreateParams,
+    DeliveryStatus,
     EmailTargetSnapshot,
     IMMessageType,
     IMUserTargetSnapshot,
@@ -38,46 +32,32 @@ from domain.human_input_v2.delivery import (
     SubmissionAuthType,
     TargetSnapshot,
 )
-from domain.human_input_v2.directory import ProviderUserId
 from domain.human_input_v2.entities import DebugChannel
 from domain.human_input_v2.form import Form
+from domain.human_input_v2.im_protocols import IMProviderAdapter
 from domain.human_input_v2.im_provider import (
     CorrelationToken,
     DynamicCardMessagingError,
     MessageAccepted,
-    MessageLocator,
     MessageSendingError,
 )
-from domain.human_input_v2.values import ContactId, IMBindingId
-from extensions.ext_key_provider import key_provider_manager
-from models.model import EndUser
-from repositories.human_input_v2.delivery_attempt_repository import (
-    DeliveryAttempt,
-    DeliveryAttemptCreateParams,
-    DeliveryStatus,
-)
-from repositories.human_input_v2.recipient_repository import (
+from domain.human_input_v2.recipients import (
     ContactRecipientSubject,
     EmailRecipientSubject,
     EndUserRecipientSubject,
+    Initiator,
     Recipient,
 )
-from repositories.human_input_v2.sqlalchemy_contact_repository import SQLAlchemyContactRepository
-from repositories.human_input_v2.sqlalchemy_delivery_attempt_repository import SQLAlchemyDeliveryAttemptRepository
-from repositories.human_input_v2.sqlalchemy_delivery_repository import SQLAlchemyDeliveryRepository
-from repositories.human_input_v2.sqlalchemy_im_binding_repository import SQLAlchemyIMBindingRepository
-from repositories.human_input_v2.sqlalchemy_im_channel_repository import (
-    DeploymentIMChannelReader,
-    WorkspaceIMChannelReader,
-)
-from repositories.human_input_v2.sqlalchemy_im_identity_repository import SQLAlchemyIMIdentityRepository
-from repositories.human_input_v2.sqlalchemy_recipient_repository import SQLAlchemyRecipientRepository
-from services.feature_service import FeatureService
+from domain.human_input_v2.values import ContactId, TenantId
 from services.human_input_v2.contact_contracts import Contact, ContactType
-from services.human_input_v2.email_channel_contracts import EmailProviderOperationError, EmailProviderValidationError
-from services.human_input_v2.email_client import EmailClient
-from services.human_input_v2.im_channel_contracts import IMChannel, IMChannelStatus
-from services.human_input_v2.im_credential_codec import IMCredentialCodec, IMCredentialError
+from services.human_input_v2.delivery_contracts import DeliveryTransactions, IMTarget
+from services.human_input_v2.email_channel_contracts import (
+    EmailClient,
+    EmailProviderOperationError,
+    EmailProviderValidationError,
+)
+from services.human_input_v2.im_channel_contracts import IMChannel
+from services.human_input_v2.im_credential_codec import IMCredentialError
 
 logger = logging.getLogger(__name__)
 _CONSOLE_FORM_PAGE_PATH = "/human-input"
@@ -120,14 +100,7 @@ class _EmailTarget:
     email: str
 
 
-@dataclass(frozen=True, slots=True)
-class _IMTarget:
-    channel: IMChannel
-    binding_id: IMBindingId
-    user_id: ProviderUserId
-
-
-type _DeliveryTarget = _InitiatorTarget | _EmailTarget | _IMTarget
+type _DeliveryTarget = _InitiatorTarget | _EmailTarget | IMTarget
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,17 +123,17 @@ class HumanInputDeliveryService:
     def __init__(
         self,
         *,
-        session_factory: Callable[[], Session],
+        transactions: DeliveryTransactions,
         email_client: EmailClient | None,
-        im_adapter_factory: Callable[[IMChannel], IMProviderAdapter] | None = None,
+        adapter: Callable[[TenantId, IMChannel], IMProviderAdapter],
+        encrypt_token: Callable[[str, str], str],
+        request_url: Callable[[SecretStr, SubmissionAuthType], str],
     ) -> None:
-        """Use a tenant-bound email client; None means no email channel is available.
-
-        An EE owner may also supply its credential-bound IM adapter factory.
-        """
-        self._session_factory = session_factory
+        self._transactions = transactions
         self._email_client = email_client
-        self._im_adapter_factory = im_adapter_factory
+        self._adapter = adapter
+        self._encrypt_token = encrypt_token
+        self._request_url = request_url
 
     def deliver(
         self,
@@ -232,7 +205,7 @@ class HumanInputDeliveryService:
         initiator_form_token = None
         if debug_channels is None and any(isinstance(target, _InitiatorTarget) for target in context.targets):
             token = SecretStr(secrets.token_urlsafe(32))
-            ciphertext = encrypter.encrypt_token(str(form.tenant_id), token.get_secret_value())
+            ciphertext = self._encrypt_token(str(form.tenant_id), token.get_secret_value())
             self._prepare_delivery(
                 context, InitiatorSnapshot(protected_form_token=ciphertext), context.auth_type, token
             )
@@ -243,7 +216,7 @@ class HumanInputDeliveryService:
             match target:
                 case _InitiatorTarget():
                     continue
-                case _IMTarget():
+                case IMTarget():
                     if debug_channels is not None and not any(
                         value.value == target.channel.provider.value for value in debug_channels
                     ):
@@ -271,89 +244,18 @@ class HumanInputDeliveryService:
         """
         if not recipients:
             return ()
-        with self._session_factory() as session, session.begin():
-            current_recipients = {
-                recipient.id: recipient
-                for recipient in SQLAlchemyRecipientRepository(session, form.tenant_id, form.id).list_recipients()
-            }
-            if any(recipient.id not in current_recipients for recipient in recipients):
-                raise HumanInputDeliveryError("Recipient does not belong to this form")
-            recipients = tuple(current_recipients[recipient.id] for recipient in recipients)
-            contact_ids = tuple(
-                recipient.subject.contact_id
-                for recipient in recipients
-                if isinstance(recipient.subject, ContactRecipientSubject)
-            )
-            contacts = {
-                contact.id: contact
-                for contact in SQLAlchemyContactRepository(session).get_contacts_by_ids(form.tenant_id, contact_ids)
-            }
-            im_targets = self._load_im_targets(
-                session,
-                form,
-                tuple(contact.id for contact in contacts.values() if contact.type != ContactType.EXTERNAL),
-            )
-            end_user_ids = tuple(
-                recipient.subject.end_user_id
-                for recipient in recipients
-                if isinstance(recipient.subject, EndUserRecipientSubject)
-            )
-            available_end_users = (
-                set(
-                    session.scalars(
-                        sa.select(EndUser.id).where(
-                            EndUser.id.in_(end_user_ids),
-                            EndUser.tenant_id == form.tenant_id,
-                            EndUser.app_id == form.app_id,
-                        )
-                    )
-                )
-                if end_user_ids
-                else set()
-            )
-            return tuple(
-                self._resolve_context(form, recipient, contacts, im_targets, available_end_users)
-                for recipient in recipients
-            )
-
-    @staticmethod
-    def _load_im_targets(session: Session, form: Form, contact_ids: Sequence[ContactId]) -> dict[ContactId, _IMTarget]:
-        """Read one owner Channel and batch its effective targets in the caller's transaction.
-
-        Require visible internal Contacts. Disconnected/missing Channels and
-        missing Bindings or Identities yield no IM target; no external I/O occurs.
-        """
-        if not contact_ids:
-            return {}
-        # TODO(QuantumGhost): maybe the channel creation logic below should be unified?
-        channel = (
-            DeploymentIMChannelReader(session).get()
-            if FeatureService.is_im_centrally_managed()
-            else WorkspaceIMChannelReader(session, form.tenant_id).get()
+        facts = self._transactions.load(form, recipients)
+        return tuple(
+            self._resolve_context(form, recipient, facts.contacts, facts.im_targets, facts.available_end_users)
+            for recipient in facts.recipients
         )
-        if channel is None or channel.status != IMChannelStatus.CONNECTED:
-            return {}
-        bindings = SQLAlchemyIMBindingRepository(session, channel.id).get_effective_many(form.tenant_id, contact_ids)
-        identities = {
-            identity.id: identity
-            for identity in SQLAlchemyIMIdentityRepository(session, channel.id).get_many(
-                tuple(binding.identity_id for binding in bindings)
-            )
-        }
-        return {
-            binding.contact_id: _IMTarget(
-                channel, binding.id, ProviderUserId(identities[binding.identity_id].provider_user_id)
-            )
-            for binding in bindings
-            if binding.identity_id in identities
-        }
 
     @staticmethod
     def _resolve_context(
         form: Form,
         recipient: Recipient,
         contacts: Mapping[ContactId, Contact],
-        im_targets: Mapping[ContactId, _IMTarget],
+        im_targets: Mapping[ContactId, IMTarget],
         available_end_users: set[str],
     ) -> _RecipientContext | None:
         """Choose notification targets and authentication from already scoped facts.
@@ -399,56 +301,23 @@ class HumanInputDeliveryService:
         auth_type: SubmissionAuthType,
         token: SecretStr,
     ) -> Delivery:
-        with self._session_factory() as session, session.begin():
-            form = context.form
-            delivery = SQLAlchemyDeliveryRepository(session).create_delivery(
-                tenant_id=form.tenant_id,
-                form_id=form.id,
-                params=DeliveryCreateParams(
-                    recipient_id=context.recipient.id,
-                    token_hash=hashlib.sha256(token.get_secret_value().encode()).hexdigest(),
-                    auth_type=auth_type,
-                    target_snapshot=target,
-                ),
-            )
-        return delivery
-
-    def _record(
-        self, delivery: Delivery, outcome: DeliveryAttemptCreateParams, *, message_locator: MessageLocator | None
-    ) -> DeliveryAttempt:
-        with self._session_factory() as session, session.begin():
-            if message_locator is not None:
-                updated = SQLAlchemyDeliveryRepository(session).set_im_message_locator(
-                    tenant_id=delivery.tenant_id,
-                    form_id=delivery.form_id,
-                    delivery_id=delivery.id,
-                    message_locator=message_locator,
-                )
-                if updated is None:
-                    raise ValueError("The original delivery is missing while recording its message identity")
-            # The accepted message identity and send outcome must commit together.
-            attempt = SQLAlchemyDeliveryAttemptRepository(session, delivery.tenant_id, delivery.form_id).record_attempt(
-                delivery.id, outcome
-            )
-            if attempt is None:
-                raise ValueError("The original delivery is missing while recording its result")
-        return attempt
+        return self._transactions.create(
+            context.form,
+            DeliveryCreateParams(
+                recipient_id=context.recipient.id,
+                token_hash=hashlib.sha256(token.get_secret_value().encode()).hexdigest(),
+                auth_type=auth_type,
+                target_snapshot=target,
+            ),
+        )
 
     def _deliver_im(
-        self, context: _RecipientContext, target: _IMTarget, template: ResolvedMessageTemplate
+        self, context: _RecipientContext, target: IMTarget, template: ResolvedMessageTemplate
     ) -> DeliveryAttempt | None:
         channel = target.channel
         user_id = target.user_id
         try:
-            if self._im_adapter_factory is not None:
-                adapter = self._im_adapter_factory(channel)
-            else:
-                if FeatureService.is_im_centrally_managed():
-                    # TODO(QuantumGhost): Dify EE Adapter creation.
-                    raise IMCredentialError("The deployment's credential-bound adapter factory is required")
-                cipher = TenantBoundCredentialCipher(key_provider_manager.provider, str(context.form.tenant_id))
-                credentials = IMCredentialCodec(cipher).load(channel.provider, channel.encrypted_credentials)
-                adapter = im_adapter_factory_module.build_im_provider_adapter(credentials)
+            adapter = self._adapter(context.form.tenant_id, channel)
         except IMCredentialError:
             self._warn(context, "im_credentials_unavailable")
             return None
@@ -477,7 +346,7 @@ class HumanInputDeliveryService:
                     )
                 else:
                     body = template.body.replace(
-                        EmailDeliveryConfig.URL_PLACEHOLDER, build_form_request_url(token, auth_type)
+                        EmailDeliveryConfig.URL_PLACEHOLDER, self._request_url(token, auth_type)
                     )
                     result = adapter.messaging.send_text(user_id, body, subject=template.subject)
             except DynamicCardMessagingError:
@@ -492,7 +361,7 @@ class HumanInputDeliveryService:
                 outcome = DeliveryAttemptCreateParams(
                     DeliveryStatus.FAILED, "IM provider did not confirm acceptance", {"accepted": False}
                 )
-            return self._record(delivery, outcome, message_locator=message_locator)
+            return self._transactions.record(delivery, outcome, message_locator=message_locator)
         finally:
             adapter.close()
 
@@ -510,9 +379,7 @@ class HumanInputDeliveryService:
             return None
         token = generate_form_link_token()
         delivery = self._prepare_delivery(context, snapshot, context.auth_type, token)
-        body = template.body.replace(
-            EmailDeliveryConfig.URL_PLACEHOLDER, build_form_request_url(token, context.auth_type)
-        )
+        body = template.body.replace(EmailDeliveryConfig.URL_PLACEHOLDER, self._request_url(token, context.auth_type))
         html = EmailDeliveryConfig.render_markdown_body(body)
         try:
             client.send(to=target.email, subject=template.subject, html=html)
@@ -522,7 +389,7 @@ class HumanInputDeliveryService:
             )
         else:
             outcome = DeliveryAttemptCreateParams(DeliveryStatus.SUCCEEDED, None, {"accepted": True})
-        return self._record(delivery, outcome, message_locator=None)
+        return self._transactions.record(delivery, outcome, message_locator=None)
 
     @staticmethod
     def _warn(context: _RecipientContext, reason: str) -> None:
@@ -540,14 +407,16 @@ def generate_form_link_token() -> SecretStr:
     return SecretStr(secrets.token_hex(32))
 
 
-def build_form_request_url(token: SecretStr, auth_type: SubmissionAuthType) -> str:
+def build_form_request_url(
+    token: SecretStr, auth_type: SubmissionAuthType, *, console_web_url: str, app_web_url: str
+) -> str:
     """Select the form entry point from its authentication contract."""
     if auth_type == SubmissionAuthType.CONSOLE:
-        base_url = dify_config.CONSOLE_WEB_URL
+        base_url = console_web_url
         page_path = _CONSOLE_FORM_PAGE_PATH
         required_setting = "CONSOLE_WEB_URL"
     else:
-        base_url = dify_config.APP_WEB_URL
+        base_url = app_web_url
         page_path = _PUBLIC_V2_FORM_PAGE_PATH if auth_type == SubmissionAuthType.EMAIL_OTP else _LEGACY_FORM_PAGE_PATH
         required_setting = "APP_WEB_URL"
     if not base_url:

@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from core.workflow.human_input_adapter import (
+from domain.human_input.delivery import (
     DeliveryMethodType,
     EmailDeliveryConfig,
     EmailDeliveryMethod,

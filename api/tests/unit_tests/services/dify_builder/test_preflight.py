@@ -13,9 +13,9 @@ from uuid import UUID
 
 import pytest
 
-from core.workflow.human_input_adapter import parse_human_input_delivery_methods
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from domain.dify_builder.models import Graph, MutationIntent
+from domain.human_input.delivery import parse_human_input_delivery_methods
 from services.dify_builder import graph_ops
 from services.dify_builder.preflight import new_preflight_problems, preflight_errors, validate_node_config, vet_intents
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight

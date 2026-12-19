@@ -91,11 +91,13 @@ from extensions.application_services.files import (
 from extensions.application_services.generation import build_console_generation, build_instructions
 from extensions.application_services.human_input_channels import build_human_input_channels
 from extensions.application_services.human_input_contacts import HumanInputContacts, build_human_input_contacts
+from extensions.application_services.human_input_delivery import build_form_uploads
 from extensions.application_services.human_input_forms import (
     HumanInputCommands,
     HumanInputForms,
     build_human_input_forms,
 )
+from extensions.application_services.human_input_webhooks import build_human_input_webhooks
 from extensions.application_services.inner_api import build_inner_api_services
 from extensions.application_services.installation import build_installation_services
 from extensions.application_services.installed_app import InstalledAppServices, build_installed_app_services
@@ -192,7 +194,6 @@ from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from services.account.adapters import RedisInvitationTokenStore
@@ -277,6 +278,9 @@ from services.file_request_service import FileRequestService
 from services.file_service import FileService
 from services.file_transfer import FileTransferService
 from services.human_input_file_upload_service import HumanInputFileUploadService
+from services.human_input_v2.file_upload_service import HumanInputV2FileUploadService
+from services.human_input_v2.im_message_inbox.processor import IMInboxProcessor
+from services.human_input_v2.im_webhook_runtime import IMWebhookIngressService
 from services.human_input_v2.workspace_channels import WorkspaceChannels
 from services.init_validation_service import InitValidationService
 from services.inner_api_admission import InnerApiAdmission
@@ -509,11 +513,14 @@ class ApplicationServices:
     file_scans: FileScanServices
     file_grants: FileGrantService
     files: FileService
+    human_input_webhooks: IMWebhookIngressService
+    human_input_inbox: IMInboxProcessor
     human_input_channels: WorkspaceChannels
     human_input_forms: HumanInputForms
     human_input_commands: HumanInputCommands
     human_input_contacts: HumanInputContacts
     human_input_file_uploads: HumanInputFileUploadService
+    human_input_v2_file_uploads: HumanInputV2FileUploadService
     message_feedbacks: MessageFeedbackService
     message_queries: MessageQueryService
     message_file_previews: MessageFilePreviewService
@@ -929,11 +936,21 @@ def build_application_services(
         config_files=file_grant_repository,
         workspace_skills=workspace_skills,
     )
+    uploads_v1, uploads_v2 = build_form_uploads(
+        sessions=database_client,
+        forms=human_input_commands.frozen.transactions,
+        runs=run_services.reader,
+        files=file_service,
+        remote_files=remote_file_service,
+    )
+    webhooks, inbox = build_human_input_webhooks(database_client, human_input_commands.frozen)
     return ApplicationServices(
+        human_input_webhooks=webhooks,
         skill_reads=skill_reads,
         skill_writes=skill_writes,
         skill_assistant=build_skill_assistant(writes=skill_writes),
         evaluations=build_evaluations(database_client=database_client, apps=console_apps),
+        human_input_inbox=inbox,
         consumer=build_consumer_service(
             database_client=database_client,
             access=installed_apps.access,
@@ -1177,12 +1194,8 @@ def build_application_services(
         human_input_contacts=build_human_input_contacts(database_client),
         input_file_limits=input_file_limits,
         upload_limits=upload_limits,
-        human_input_file_uploads=HumanInputFileUploadService(
-            uploads=SQLAlchemyHumanInputFileUploadRepository(session_factory=database_client),
-            workflow_run_repository=workflow_run_query_repository,
-            files=file_service,
-            remote_files=remote_file_service,
-        ),
+        human_input_file_uploads=uploads_v1,
+        human_input_v2_file_uploads=uploads_v2,
         message_feedbacks=build_message_feedback(repository=messages),
         message_queries=MessageQueryService(
             messages=messages,

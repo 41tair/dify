@@ -17,8 +17,8 @@ import copy
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, override
 
-from core.workflow.human_input_adapter import adapt_node_config_for_graph
 from core.workflow.node_factory import DifyNodeFactory
+from domain.workflow.node_payload import adapt_node_config_for_graph
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDict, NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes, NodeExecutionType, NodeType

@@ -1,14 +1,15 @@
 from types import SimpleNamespace
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from core.workflow.human_input_adapter import (
+from domain.human_input.delivery import (
     BoundRecipient,
     DeliveryMethodType,
     EmailDeliveryConfig,
     EmailDeliveryMethod,
     EmailRecipients,
+    EmailRecipientType,
     ExternalRecipient,
     InstantMessageDeliveryMethod,
     InstantMessageProvider,
@@ -16,12 +17,9 @@ from core.workflow.human_input_adapter import (
     WebAppDeliveryMethod,
     _WebAppDeliveryConfig,
     adapt_human_input_node_data_for_graph,
-    adapt_node_config_for_graph,
-    adapt_node_data_for_graph,
     is_human_input_webapp_enabled,
     parse_human_input_delivery_methods,
 )
-from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime import VariablePool
 
@@ -99,15 +97,6 @@ def test_sanitize_subject_removes_html_tags() -> None:
     assert "<" not in sanitized
     assert ">" not in sanitized
     assert sanitized == "Alert"
-
-
-def test_adapt_legacy_variable_aggregator_without_changing_saved_data() -> None:
-    data = {"type": "variable-assigner", "output_type": "string", "variables": [["source", "value"]]}
-
-    normalized = adapt_node_data_for_graph(data)
-
-    assert normalized == {**data, "type": "variable-aggregator"}
-    assert data["type"] == "variable-assigner"
 
 
 def test_email_delivery_config_helpers_render_and_sanitize_text() -> None:
@@ -242,142 +231,6 @@ def test_is_human_input_webapp_enabled_checks_enabled_delivery_methods() -> None
     )
 
 
-def test_adapt_node_data_for_graph_only_rewrites_human_input_nodes() -> None:
-    human_input = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.HUMAN_INPUT,
-            "delivery_methods": [
-                {
-                    "type": DeliveryMethodType.EMAIL,
-                    "config": {
-                        "recipients": {"whole_workspace": True, "items": [{"type": "member", "user_id": "user-1"}]},
-                        "subject": "Subject",
-                        "body": "Body",
-                    },
-                }
-            ],
-        }
-    )
-    other_node = adapt_node_data_for_graph({"type": "answer", "delivery_methods": "unchanged"})
-
-    assert human_input["delivery_methods"][0]["config"]["recipients"]["include_bound_group"] is True
-    assert other_node == {"type": "answer", "delivery_methods": "unchanged"}
-
-
-def test_adapt_node_data_for_graph_migrates_legacy_tool_configurations() -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": {
-                "format": {"type": "mixed", "value": "%Y-%m-%d %H:%M:%S"},
-                "timezone": {"type": "constant", "value": "UTC"},
-                "query": {"type": "variable", "value": ["sys", "query"]},
-            },
-            "tool_parameters": {},
-        }
-    )
-
-    assert normalized["tool_configurations"] == {
-        "format": "%Y-%m-%d %H:%M:%S",
-        "timezone": "UTC",
-        "query": "{{#sys.query#}}",
-    }
-    assert normalized["tool_parameters"] == {
-        "format": {"type": "mixed", "value": "%Y-%m-%d %H:%M:%S"},
-        "timezone": {"type": "constant", "value": "UTC"},
-        "query": {"type": "variable", "value": ["sys", "query"]},
-    }
-
-
-def test_adapt_node_data_for_graph_preserves_model_selector_top_level_configurations() -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": {
-                "vision_llm_model": {
-                    "type": "constant",
-                    "value": "",
-                    "provider": "langgenius/tongyi/tongyi",
-                    "model": "qwen3-vl-plus",
-                    "model_type": "llm",
-                    "mode": "chat",
-                },
-            },
-        }
-    )
-
-    assert normalized["tool_configurations"] == {}
-    assert normalized["tool_parameters"] == {
-        "vision_llm_model": {
-            "type": "constant",
-            "value": {
-                "provider": "langgenius/tongyi/tongyi",
-                "model": "qwen3-vl-plus",
-                "model_type": "llm",
-                "mode": "chat",
-            },
-        }
-    }
-
-
-def test_adapt_node_data_for_graph_flattens_constant_model_selector_value() -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": {
-                "tts_model": {
-                    "type": "constant",
-                    "value": {
-                        "provider": "langgenius/tongyi/tongyi",
-                        "model": "qwen3-tts-flash",
-                        "model_type": "tts",
-                        "language": "Chinese",
-                        "voice": "Cherry",
-                    },
-                },
-            },
-        }
-    )
-
-    assert normalized["tool_configurations"] == {}
-    assert normalized["tool_parameters"] == {
-        "tts_model": {
-            "type": "constant",
-            "value": {
-                "provider": "langgenius/tongyi/tongyi",
-                "model": "qwen3-tts-flash",
-                "model_type": "tts",
-                "language": "Chinese",
-                "voice": "Cherry",
-            },
-        }
-    }
-
-
-def test_adapt_node_config_for_graph_rewrites_nested_node_data() -> None:
-    normalized = adapt_node_config_for_graph(
-        {
-            "data": {
-                "type": BuiltinNodeTypes.HUMAN_INPUT,
-                "delivery_methods": [
-                    {
-                        "type": DeliveryMethodType.EMAIL,
-                        "config": {
-                            "recipients": {"whole_workspace": True, "items": [{"type": "member", "user_id": "user-1"}]},
-                            "subject": "Subject",
-                            "body": "Body",
-                        },
-                    }
-                ],
-            }
-        }
-    )
-
-    recipients = normalized["data"]["delivery_methods"][0]["config"]["recipients"]
-    assert recipients["include_bound_group"] is True
-    assert recipients["items"][0]["reference_id"] == "user-1"
-
-
 def test_adapt_human_input_node_data_for_graph_accepts_models() -> None:
     class _NodeModel(BaseModel):
         delivery_methods: list[dict[str, object]]
@@ -465,7 +318,7 @@ def test_email_delivery_method_extracts_variable_selectors_skips_short_selectors
     monkeypatch.setattr(
         VariableTemplateParser,
         "extract_variable_selectors",
-        lambda self: [
+        lambda _self: [
             SimpleNamespace(value_selector=("single",)),
             SimpleNamespace(value_selector=("start", "name")),
         ],
@@ -480,75 +333,54 @@ def test_webapp_delivery_method_uses_empty_selector_set() -> None:
     assert method.extract_variable_selectors() == ()
 
 
-def test_adapt_node_config_for_graph_preserves_raw_data() -> None:
-    assert adapt_node_config_for_graph({"data": "raw"}) == {"data": "raw"}
+class TestRecipients:
+    """Test email recipient entities."""
 
+    def test_member_recipient(self) -> None:
+        """Test member recipient creation."""
+        recipient = BoundRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")
 
-def test_adapt_node_data_for_graph_preserves_non_legacy_tool_configurations() -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": {
-                "raw": 1,
-                "unsupported": {"type": "expression", "value": "{{#sys.query#}}"},
-            },
-        }
-    )
+        assert recipient.type == EmailRecipientType.MEMBER
+        assert recipient.reference_id == "user-123"
 
-    assert normalized["tool_configurations"] == {
-        "raw": 1,
-        "unsupported": {"type": "expression", "value": "{{#sys.query#}}"},
-    }
-    assert "tool_parameters" not in normalized
+    def test_external_recipient(self) -> None:
+        """Test external recipient creation."""
+        recipient = ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="test@example.com")
 
+        assert recipient.type == EmailRecipientType.EXTERNAL
+        assert recipient.email == "test@example.com"
 
-def test_adapt_node_data_for_graph_keeps_unflattenable_legacy_tool_values_in_parameters() -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": {
-                "query": {"type": "variable", "value": ["sys", 1]},
-            },
-        }
-    )
+    def test_email_recipients_bound_group(self) -> None:
+        """Test email recipients with the bound group enabled."""
+        recipients = EmailRecipients(
+            include_bound_group=True,
+            items=[BoundRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123")],
+        )
 
-    assert normalized["tool_parameters"] == {"query": {"type": "variable", "value": ["sys", 1]}}
-    assert normalized["tool_configurations"] == {}
+        assert recipients.include_bound_group is True
+        assert len(recipients.items) == 1  # Items are preserved even when include_bound_group is True
 
+    def test_email_recipients_specific_users(self) -> None:
+        """Test email recipients with specific users."""
+        recipients = EmailRecipients(
+            include_bound_group=False,
+            items=[
+                BoundRecipient(type=EmailRecipientType.MEMBER, reference_id="user-123"),
+                ExternalRecipient(type=EmailRecipientType.EXTERNAL, email="external@example.com"),
+            ],
+        )
 
-def test_adapt_node_data_for_graph_preserves_nodes_without_mapping_tool_configurations() -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": "raw-tool-configurations",
-        }
-    )
+        assert recipients.include_bound_group is False
+        assert len(recipients.items) == 2
+        assert isinstance(recipients.items[0], BoundRecipient)
+        assert isinstance(recipients.items[1], ExternalRecipient)
+        assert recipients.items[0].reference_id == "user-123"
+        assert recipients.items[1].email == "external@example.com"
 
-    assert normalized["tool_configurations"] == "raw-tool-configurations"
+    def test_only_group_alias_is_accepted(self) -> None:
+        with pytest.raises(ValidationError):
+            BoundRecipient.model_validate({"type": EmailRecipientType.MEMBER, "user_id": "user-123"})
 
-
-@pytest.mark.parametrize("empty_selector", ["", []])
-def test_adapt_node_data_for_graph_drops_variable_tool_inputs_without_a_variable(
-    empty_selector: str | list[str],
-) -> None:
-    normalized = adapt_node_data_for_graph(
-        {
-            "type": BuiltinNodeTypes.TOOL,
-            "tool_configurations": {
-                "top_k": {"type": "variable", "value": empty_selector},
-                "timezone": {"type": "constant", "value": "UTC"},
-            },
-            "tool_parameters": {
-                "filters": {"type": "variable", "value": empty_selector},
-                "query": {"type": "variable", "value": ["sys", "query"]},
-                "note": {"type": "mixed", "value": ""},
-            },
-        }
-    )
-
-    assert normalized["tool_configurations"] == {"timezone": "UTC"}
-    assert normalized["tool_parameters"] == {
-        "query": {"type": "variable", "value": ["sys", "query"]},
-        "note": {"type": "mixed", "value": ""},
-        "timezone": {"type": "constant", "value": "UTC"},
-    }
+        recipients = EmailRecipients.model_validate({"whole_workspace": True, "items": []})
+        assert recipients.include_bound_group is True
+        assert recipients.items == []

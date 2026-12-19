@@ -8,7 +8,8 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from core.db.session_factory import session_factory
-from core.workflow.human_input_adapter import (
+from core.workflow.nodes.human_input.entities import FormDefinition, HumanInputNodeData
+from domain.human_input.delivery import (
     BoundRecipient,
     DeliveryChannelConfig,
     EmailDeliveryMethod,
@@ -21,7 +22,6 @@ from core.workflow.human_input_adapter import (
     InteractiveSurfaceDeliveryMethod,
     is_human_input_webapp_enabled,
 )
-from core.workflow.nodes.human_input.entities import FormDefinition, HumanInputNodeData
 from domain.human_input.enums import HumanInputFormKind, HumanInputFormStatus
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
