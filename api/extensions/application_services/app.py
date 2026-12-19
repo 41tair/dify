@@ -68,6 +68,7 @@ from services.app_service import AppService
 from services.app_site_service import AppSiteService
 from services.app_statistic_query import StatisticQueryService, WorkflowStatisticQuery
 from services.app_tracing_config_service import AppTracingConfigService
+from services.auth.api_key_contracts import ServiceApiCredential
 from services.dsl_source import fetch_yaml_url
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
@@ -99,7 +100,9 @@ from services.workflow_test_credentials import BuilderTestAuthorization, Workflo
 @dataclass(frozen=True, slots=True)
 class ServiceApiServices:
     admission: ServiceApiAdmission
-    load_generation_identity: Callable[[str | None, str | None], tuple[WebPassportApp, ServiceApiAppRecord]]
+    load_generation_identity: Callable[
+        [str | None, str | None, ServiceApiCredential], tuple[WebPassportApp, ServiceApiAppRecord]
+    ]
     load_app_identity: Callable[[str | None, str | None], tuple[App, ServiceApiAppRecord]]
 
 

@@ -298,8 +298,8 @@ def _require_service_api_owner(tenant_id: str) -> str:
 
 
 def _admit_service_api_app() -> ServiceApiAppRecord:
-    tenant_id, app_id, _ = _service_api_app_scope()
-    return admit_service_api_app(tenant_id=tenant_id, app_id=app_id)
+    tenant_id, app_id, credential = _service_api_app_scope()
+    return admit_service_api_app(tenant_id=tenant_id, app_id=app_id, credential=credential)
 
 
 def _service_api_app_scope() -> tuple[str | None, str | None, ServiceApiCredential]:

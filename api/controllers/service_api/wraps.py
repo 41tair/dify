@@ -2,9 +2,10 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from enum import StrEnum, auto
 from functools import wraps
-from typing import Concatenate, Protocol, cast, overload
+from typing import Concatenate, Protocol, cast
 
-from flask import current_app, request
+from flask import request
+from flask.globals import app_ctx
 from flask_login import user_logged_in
 from flask_restx.utils import merge
 from pydantic import BaseModel
@@ -20,6 +21,7 @@ from controllers.service_api.schema import (
     USER_QUERY_PARAM,
     USER_REQUIRED_ATTR,
 )
+from dify_app import DifyApp
 from extensions.ext_application_services import application_services
 from libs.login import current_user
 from machinery.context import AppRequestContext
@@ -126,14 +128,15 @@ def _login_service_api_owner(tenant_id: str) -> None:
     """Install an admitted app's unique workspace owner and signal login once. Fail before dispatch if absent."""
     services = application_services()
     try:
-        owner_id = services.service_api.admission.require_owner(tenant_id, for_login=True)
+        owner_id = services.service_api.admission.require_owner(tenant_id)
     except WorkspaceOwnerNotFoundError as error:
         raise Unauthorized(str(error)) from error
     account = services.accounts.identity.get_account_for_workspace(owner_id, tenant_id)
     if account is None:
         raise Unauthorized("Tenant owner account not found or tenant is not active.")
-    current_app.login_manager._update_request_context_with_user(account)  # type: ignore[attr-defined]
-    user_logged_in.send(current_app._get_current_object(), user=current_user)  # type: ignore[attr-defined]
+    app = cast(DifyApp, app_ctx.app)
+    app.login_manager._update_request_context_with_user(account)
+    user_logged_in.send(app, user=current_user)
 
 
 def service_api_resource_admission[T, **P, R](
@@ -157,7 +160,7 @@ def service_api_resource_admission[T, **P, R](
 def _generation_app() -> tuple[WebPassportApp, ServiceApiCredential]:
     """Snapshot the token-bound app before reading a body, retaining native admission errors."""
     with _app_token_scope() as (tenant_id, app_id, credential):
-        app, record = application_services().service_api.load_generation_identity(tenant_id, app_id)
+        app, record = application_services().service_api.load_generation_identity(tenant_id, app_id, credential)
         require_available_app(record)
     return app, credential
 
@@ -174,8 +177,6 @@ def service_api_generation_admission[T, **P, R](
         actor, _, _ = resolve_service_api_end_user(
             tenant_id=app.tenant_id, app_id=app.id, credential=credential, fetch_user_arg=fetch
         )
-        if actor.app_id != app.id or actor.tenant_id != app.tenant_id:
-            raise Forbidden("End user does not belong to this app.")
         user = WebPassportEndUser.from_identity(actor)
         return view(self, app, user, *args, **kwargs)
 
@@ -198,49 +199,6 @@ def service_api_run_admission[T, **P, R](
     return admitted
 
 
-@overload
-def validate_app_token[**P, R](view: Callable[P, R]) -> Callable[P, R]: ...
-
-
-@overload
-def validate_app_token[**P, R](
-    view: None = None, *, fetch_user_arg: FetchUserArg | None = None
-) -> Callable[[Callable[P, R]], Callable[P, R]]: ...
-
-
-def validate_app_token[**P, R](
-    view: Callable[P, R] | None = None, *, fetch_user_arg: FetchUserArg | None = None
-) -> Callable[P, R] | Callable[[Callable[P, R]], Callable[P, R]]:
-    """Preserve the original handler arguments, login signal and native errors without a request transaction."""
-
-    def decorator(view_func: Callable[P, R]) -> Callable[P, R]:
-        @wraps(view_func)
-        def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:
-            with _app_token_scope() as (tenant_id, app_id, credential):
-                app_model, snapshot = application_services().service_api.load_app_identity(tenant_id, app_id)
-                app = require_available_app(snapshot)
-            kwargs["app_model"] = app_model
-            if fetch_user_arg:
-                kwargs["end_user"], _, _ = resolve_service_api_end_user(
-                    tenant_id=app.tenant_id,
-                    app_id=app.app_id,
-                    credential=credential,
-                    fetch_user_arg=fetch_user_arg,
-                )
-            else:
-                _login_service_api_owner(app.tenant_id)
-
-            return view_func(*args, **kwargs)
-
-        document_app_token_contract(decorated_view, fetch_user_arg)
-        return decorated_view
-
-    if view is None:
-        return decorator
-    else:
-        return decorator(view)
-
-
 def resolve_service_api_end_user[M](
     *,
     tenant_id: str | None,
@@ -254,9 +212,7 @@ def resolve_service_api_end_user[M](
     A workflow can be republished during a slow upload. Reauthorize it after
     parsing and bind later configuration reads to the checked publication.
     """
-    app = admit_service_api_app(
-        tenant_id=tenant_id, app_id=app_id, for_end_user=True, credential=credential if parse is not None else None
-    )
+    app = admit_service_api_app(tenant_id=tenant_id, app_id=app_id, for_end_user=True, credential=credential)
     match fetch_user_arg.fetch_from:
         case WhereisUserArg.QUERY:
             user_id = request.args.get("user")
@@ -265,7 +221,7 @@ def resolve_service_api_end_user[M](
             if not isinstance(body, dict):
                 raise InvalidArgumentError("Expected a JSON object.")
             user_id = body.get("user")
-            if parse is not None and "user" in body and not isinstance(user_id, str):
+            if "user" in body and not isinstance(user_id, str):
                 raise InvalidArgumentError("Expected a string user identifier.")
         case WhereisUserArg.FORM:
             user_id = request.form.get("user")
@@ -277,9 +233,7 @@ def resolve_service_api_end_user[M](
         app = admit_service_api_app(
             tenant_id=app.tenant_id, app_id=app.app_id, for_end_user=True, credential=credential
         )
-    end_user = provision_service_api_end_user(
-        tenant_id=app.tenant_id, app_id=app.app_id, user_id=str(user_id) if user_id else None
-    )
+    end_user = provision_service_api_end_user(tenant_id=app.tenant_id, app_id=app.app_id, user_id=user_id or None)
     return end_user, payload, app
 
 
@@ -288,7 +242,7 @@ def admit_service_api_app(
     tenant_id: str | None,
     app_id: str | None,
     for_end_user: bool = False,
-    credential: ServiceApiCredential | None = None,
+    credential: ServiceApiCredential,
 ) -> ServiceApiAppRecord:
     """Translate a scoped app or publication check into this surface's documented errors before login."""
     try:
@@ -312,10 +266,13 @@ def admit_service_api_app(
 
 
 def provision_service_api_end_user(*, tenant_id: str, app_id: str, user_id: str | None) -> EndUserIdentity:
-    """Provision and attach the caller only after policy and input validation succeed."""
+    """After policy and input checks, provision the caller and verify its app scope before publishing login."""
     end_user = application_services().app_scoped_end_users.commands.get_or_create_end_user(tenant_id, app_id, user_id)
-    current_app.login_manager._update_request_context_with_user(end_user)  # type: ignore
-    user_logged_in.send(current_app._get_current_object(), user=end_user)  # type: ignore
+    if end_user.app_id != app_id or end_user.tenant_id != tenant_id:
+        raise Forbidden("End user does not belong to this app.")
+    app = cast(DifyApp, app_ctx.app)
+    app.login_manager._update_request_context_with_user(end_user)
+    user_logged_in.send(app, user=end_user)
     return end_user
 
 

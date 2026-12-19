@@ -164,7 +164,7 @@ def event_stream_response(namespace: Namespace):
 def _json_user_required(view_func) -> bool:
     fetch_from = getattr(view_func, USER_FETCH_FROM_ATTR, None)
     if fetch_from != JSON_USER_FETCH_FROM:
-        raise ValueError("JSON user documentation must match validate_app_token(fetch_user_arg=WhereisUserArg.JSON)")
+        raise ValueError("JSON user documentation must match the declared Service API user source")
 
     return bool(getattr(view_func, USER_REQUIRED_ATTR, False))
 

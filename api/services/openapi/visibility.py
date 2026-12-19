@@ -3,9 +3,7 @@
 Keep every openapi-surface app query routed through ``_apply_openapi_gate``;
 retiring or replacing the gate then becomes a one-line change here.
 
-The Service API (/v1/* app-key surface) does NOT use this helper — that
-surface has its own per-request guard (``service_api_disabled``) wired
-into the legacy ``validate_app_token`` decorator.
+Service API app-key admission checks application availability independently of this filter.
 """
 
 from __future__ import annotations

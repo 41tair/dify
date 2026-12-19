@@ -375,17 +375,19 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
         )
 
     def get_service_api_generation_identity(
-        self, tenant_id: str | None, app_id: str | None
+        self, tenant_id: str | None, app_id: str | None, credential: ServiceApiCredential
     ) -> tuple[WebPassportApp, ServiceApiAppRecord]:
         """Use the token's app lookup and return only its execution snapshot and lifecycle facts."""
-        app, record = self.get_service_api_identity(tenant_id, app_id)
+        app, record = self.get_service_api_identity(tenant_id, app_id, credential=credential)
         return generation_app_snapshot(app), record
 
-    def get_service_api_identity(self, tenant_id: str | None, app_id: str | None) -> tuple[App, ServiceApiAppRecord]:
+    def get_service_api_identity(
+        self, tenant_id: str | None, app_id: str | None, *, credential: ServiceApiCredential | None = None
+    ) -> tuple[App, ServiceApiAppRecord]:
         """Load a detached App for handlers still requiring the full runtime model.
 
-        Scope by the key's tenant when present. Historical invalid App enums must
-        produce the same generic admission error without leaking the stored value.
+        Recheck Service API key ownership in this read. OpenAPI supplies an independently admitted scope without a key.
+        Unknown historical enum values fail with a generic error to keep stored values private.
         The caller must check the returned lifecycle facts before using the model.
         """
         if app_id is None:
@@ -394,6 +396,8 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             statement = select(App, Tenant.status).outerjoin(Tenant, Tenant.id == App.tenant_id).where(App.id == app_id)
             if tenant_id is not None:
                 statement = statement.where(App.tenant_id == tenant_id)
+            if credential is not None:
+                statement = statement.where(_app_token_binding(credential))
             try:
                 row = session.execute(statement).one_or_none()
             except ValueError:
@@ -444,7 +448,10 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                         Workflow.version != Workflow.VERSION_DRAFT,
                     ),
                 )
-                result = session.execute(scoped).one_or_none()
+                try:
+                    result = session.execute(scoped).one_or_none()
+                except ValueError:
+                    raise AppAbnormalStatusError("The app's status is abnormal.") from None
                 if result is None:
                     return None
                 resolved_id, tenant_id, mode, status, enable_api, tenant_status, workflow_id, workflow_graph = result
@@ -468,8 +475,8 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                 workflow_graph=workflow_graph,
             )
 
-    def get_service_api_owner_id(self, tenant_id: str, *, require_unique: bool = False) -> str | None:
-        """Read an active owner or None. Login fails on multiple matches to preserve the single-owner contract."""
+    def get_service_api_owner_id(self, tenant_id: str) -> str | None:
+        """Return the sole owner of an active workspace. Ambiguous ownership cannot authorize login or attribution."""
         with self._session_factory() as session:
             statement = (
                 select(Account.id)
@@ -481,9 +488,8 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
                     TenantAccountJoin.role == TenantAccountRole.OWNER,
                 )
             )
-            if require_unique:
-                return session.execute(statement).scalar_one_or_none()
-            return session.scalar(statement.limit(1))
+            owners = session.scalars(statement.limit(2)).all()
+            return owners[0] if len(owners) == 1 else None
 
     def get_runtime_identity(self, app_id: str) -> AppRuntimeIdentity | None:
         """Read the app's owner and mode without applying public admission policy.

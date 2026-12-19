@@ -21,7 +21,7 @@ from controllers.service_api.flask_admission import (
     service_api_app_admission,
     service_api_end_user_admission,
 )
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, service_api_resource_admission
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_database import db
 from libs.external_api import ExternalApi
@@ -37,6 +37,7 @@ from models.resource_access_token import (
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from runtime_contracts.generation import InvokeFrom
 from services.app.audio import upload as audio_upload
+from services.app.service_api_contracts import ServiceApiScope
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations, change_during_audio_parse
 
 
@@ -114,13 +115,6 @@ def admission_app(
         def post(self, context: ServiceApiEndUserContext) -> dict[str, str]:
             return {"end_user_id": context.end_user_id}
 
-    @namespace.route("/legacy")
-    class LegacyUser(Resource):
-        @validate_app_token(fetch_user_arg=fetch_user_arg)
-        def post(self, app_model: App, end_user: EndUser) -> dict[str, str]:
-            assert end_user.app_id == app_model.id
-            return {"end_user_id": end_user.id}
-
     @namespace.route("/app-only")
     class AppOnly(Resource):
         @service_api_app_admission
@@ -133,11 +127,11 @@ def admission_app(
         def post(self, context: ServiceApiAccountRequestContext) -> dict[str, str]:
             return {"account_id": context.account_id}
 
-    @namespace.route("/legacy-account-only")
-    class LegacyAccountOnly(Resource):
-        @validate_app_token
-        def post(self, app_model: App) -> dict[str, str]:
-            return {"app_id": app_model.id}
+    @namespace.route("/resource")
+    class AppResource(Resource):
+        @service_api_resource_admission
+        def post(self, context: AppRequestContext) -> dict[str, str]:
+            return {"app_id": context.app_id}
 
     api = ExternalApi(app)
     api.add_namespace(namespace)
@@ -191,9 +185,8 @@ def _publish(
     ],
     indirect=True,
 )
-@pytest.mark.parametrize("route", ["scalar", "legacy"])
 def test_end_user_auth_is_forbidden_before_identity_or_payload_resolution(
-    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], route: str
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _publish(admission_app, sqlite_session_factory, credential_source="end_user")
     existing_user = EndUser(
@@ -210,9 +203,9 @@ def test_end_user_auth_is_forbidden_before_identity_or_payload_resolution(
     payloads: tuple[dict[str, str], ...] = ({"user": "existing-user"}, {"user": "new-user"}, {})
     for payload in payloads:
         response = (
-            client.post(f"/{route}", headers=headers, data=payload)
+            client.post("/scalar", headers=headers, data=payload)
             if admission_app.fetch_from == WhereisUserArg.FORM
-            else client.post(f"/{route}", headers=headers, query_string=payload, json=payload)
+            else client.post("/scalar", headers=headers, query_string=payload, json=payload)
         )
         assert response.status_code == 403
         assert response.json == {
@@ -221,7 +214,7 @@ def test_end_user_auth_is_forbidden_before_identity_or_payload_resolution(
             "status": 403,
         }
 
-    response = client.post(f"/{route}", headers=headers, data="invalid json", content_type="application/json")
+    response = client.post("/scalar", headers=headers, data="invalid json", content_type="application/json")
     assert response.status_code == 403
     assert admission_app.logins == []
     with sqlite_session_factory() as session:
@@ -236,16 +229,15 @@ def test_end_user_auth_is_forbidden_before_identity_or_payload_resolution(
     [(AppMode.WORKFLOW, "app", WhereisUserArg.JSON), (AppMode.ADVANCED_CHAT, "resource", WhereisUserArg.JSON)],
     indirect=True,
 )
-@pytest.mark.parametrize("route", ["scalar", "legacy"])
 def test_draft_auth_does_not_block_workspace_publication_and_republication_takes_effect(
-    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], route: str
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
     _publish(admission_app, sqlite_session_factory, credential_source="workspace")
     _publish(admission_app, sqlite_session_factory, credential_source="end_user", version=Workflow.VERSION_DRAFT)
     client = admission_app.flask.test_client()
     headers = {"Authorization": f"Bearer {admission_app.token}"}
 
-    response = client.post(f"/{route}", headers=headers, json={"user": "api-user"})
+    response = client.post("/scalar", headers=headers, json={"user": "api-user"})
     assert response.status_code == 200
     assert response.json is not None
     end_user_id = response.json["end_user_id"]
@@ -256,12 +248,12 @@ def test_draft_auth_does_not_block_workspace_publication_and_republication_takes
         assert user.session_id == "api-user"
 
     _publish(admission_app, sqlite_session_factory, credential_source="end_user", version="next")
-    response = client.post(f"/{route}", headers=headers, json={"user": "api-user"})
+    response = client.post("/scalar", headers=headers, json={"user": "api-user"})
     assert response.status_code == 403
     assert len(admission_app.logins) == 1
 
     _publish(admission_app, sqlite_session_factory, credential_source="workspace", version="restored")
-    response = client.post(f"/{route}", headers=headers, json={"user": "api-user"})
+    response = client.post("/scalar", headers=headers, json={"user": "api-user"})
     assert response.status_code == 200
     assert response.json is not None
     assert response.json["end_user_id"] == end_user_id
@@ -282,7 +274,7 @@ def test_end_user_auth_preserves_app_and_account_only_access(
     assert client.post("/app-only", headers=headers).json == {"app_id": admission_app.app_id}
     assert client.post("/account-only", headers=headers).json == {"account_id": admission_app.account_id}
     assert admission_app.logins == []
-    assert client.post("/legacy-account-only", headers=headers).json == {"app_id": admission_app.app_id}
+    assert client.post("/resource", headers=headers).json == {"app_id": admission_app.app_id}
     assert len(admission_app.logins) == 1
     assert admission_app.logins[0] == admission_app.account_id
     with sqlite_session_factory() as session:
@@ -696,3 +688,121 @@ def test_workflow_detail_only_logs_in_owner_before_scoped_read(admission_app: Ad
     assert response.status_code == 404, response.data
     assert response.get_json()["message"] == "Workflow run not found."
     assert admission_app.logins == [admission_app.account_id]
+
+
+@pytest.mark.parametrize(
+    "admission_app", [(AppMode.WORKFLOW, kind, WhereisUserArg.JSON) for kind in ("app", "resource")], indirect=True
+)
+@pytest.mark.parametrize("route", ["scalar", "app-only", "account-only", "workflows/run"])
+def test_revoked_binding_cannot_authorize_cached_scope(
+    admission_app: AdmissionApp,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+) -> None:
+    """Drop the grant after resolution. No route may provision a user or log in the owner."""
+    admission_app.flask.register_blueprint(service_api_blueprint)
+    services: ApplicationServices = admission_app.flask.extensions["application_services"]
+    admission = services.service_api.admission
+    resolve = admission.resolve_scope
+
+    def revoke(token: str, requested_app_id: str | None) -> ServiceApiScope:
+        scope = resolve(token, requested_app_id)
+        with sqlite_session_factory.begin() as session:
+            if scope.credential.is_resource_token:
+                session.execute(
+                    delete(ResourceAccessTokenRelation).where(
+                        ResourceAccessTokenRelation.token_id == scope.credential.token_id
+                    )
+                )
+            else:
+                session.execute(delete(ApiToken).where(ApiToken.id == scope.credential.token_id))
+        return scope
+
+    monkeypatch.setattr(admission, "resolve_scope", revoke)
+    client = admission_app.flask.test_client()
+    headers = {"Authorization": f"Bearer {admission_app.token}"}
+    if route == "workflows/run":
+        response = client.get(f"/v1/workflows/run/{uuid4()}", headers=headers)
+        assert response.status_code == 403, response.data
+        assert response.json is not None
+        assert response.json["code"] == "forbidden"
+    else:
+        response = client.post(f"/{route}", json={"user": "actor"}, headers=headers)
+        assert response.status_code == 403, response.data
+        assert response.json is not None
+        assert response.json["code"] == "app_not_found", response.data
+    assert not admission_app.logins
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(EndUser.id)) is None
+
+
+@pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.JSON)], indirect=True)
+def test_ambiguous_ownership_never_selects_an_account(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Both account attribution and login fail closed when workspace ownership is ambiguous."""
+    other = Account(name="Other", email="second@example.com")
+    with sqlite_session_factory.begin() as session:
+        session.add_all(
+            [
+                other,
+                TenantAccountJoin(tenant_id=admission_app.tenant_id, account_id=other.id, role=TenantAccountRole.OWNER),
+            ]
+        )
+    client = admission_app.flask.test_client()
+    for route in ("/app-only", "/account-only", "/resource"):
+        response = client.post(route, headers={"Authorization": f"Bearer {admission_app.token}"})
+        assert response.status_code == 401, response.data
+    assert not admission_app.logins
+
+
+@pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.JSON)], indirect=True)
+def test_unknown_mode_cannot_leak_through_end_user_admission(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Invalid historical enum values use the same generic lifecycle error across app and end-user reads."""
+    with sqlite_session_factory.begin() as session:
+        session.execute(text("UPDATE apps SET mode = 'private-mode' WHERE id = :app"), {"app": admission_app.app_id})
+    response = admission_app.flask.test_client().post(
+        "/scalar", json={"user": "actor"}, headers={"Authorization": f"Bearer {admission_app.token}"}
+    )
+    assert response.status_code == 403, response.data
+    assert response.json is not None
+    assert response.json["code"] == "app_abnormal_status"
+    assert b"private-mode" not in response.data
+    assert not admission_app.logins
+
+
+@pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.JSON)], indirect=True)
+@pytest.mark.parametrize("identifier", [None, False, 7, ["alice"], {"id": "alice"}])
+def test_non_string_user_cannot_create_an_identity(
+    admission_app: AdmissionApp, sqlite_session_factory: sessionmaker[Session], identifier: object
+) -> None:
+    """The JSON contract forbids silently coercing structured or scalar values to a persisted session."""
+    response = admission_app.flask.test_client().post(
+        "/scalar", json={"user": identifier}, headers={"Authorization": f"Bearer {admission_app.token}"}
+    )
+    assert response.status_code == 400, response.data
+    assert not admission_app.logins
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(EndUser.id)) is None
+
+
+@pytest.mark.parametrize("admission_app", [(AppMode.CHAT, "app", WhereisUserArg.JSON)], indirect=True)
+def test_foreign_provisioned_identity_never_reaches_login(
+    admission_app: AdmissionApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A misbound provisioner must not publish a foreign EndUser to Flask-Login."""
+    services: ApplicationServices = admission_app.flask.extensions["application_services"]
+
+    def foreign(tenant_id: str, app_id: str, user_id: str) -> EndUser:
+        assert app_id == admission_app.app_id
+        return EndUser(tenant_id=tenant_id, app_id=str(uuid4()), type=EndUserType.SERVICE_API, session_id=user_id)
+
+    monkeypatch.setattr(services.app_scoped_end_users.commands, "get_or_create_end_user", foreign)
+    response = admission_app.flask.test_client().post(
+        "/scalar", json={"user": "actor"}, headers={"Authorization": f"Bearer {admission_app.token}"}
+    )
+    assert response.status_code == 403, response.data
+    assert not admission_app.logins

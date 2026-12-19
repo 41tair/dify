@@ -33,7 +33,7 @@ from extensions import ext_request_logging
 from extensions.ext_application_services import ApplicationServices
 from extensions.ext_redis import RedisClientWrapper
 from libs.external_api import ExternalApi
-from machinery.context import RequestContext
+from machinery.context import AppRequestContext, RequestContext
 from models.engine import db
 from models.model import ApiToken, App, AppMCPServer, AppMode, AppModelConfig
 from repositories.app.mcp_server_repository import AppMCPServerRepository
@@ -208,9 +208,9 @@ def uncached_token_client(
     api = ExternalApi(bp)
 
     class AppTokenResource(Resource):
-        @token_wraps.validate_app_token
-        def get(self, app_model: App) -> Never:
-            pytest.fail(f"Invalid credentials reached the handler for app {app_model.id}")
+        @token_wraps.service_api_resource_admission
+        def get(self, context: AppRequestContext) -> Never:
+            pytest.fail(f"Invalid credentials reached the handler for app {context.app_id}")
 
     class DatasetTokenResource(DatasetApiResource):
         def get(self, context: RequestContext) -> Never:

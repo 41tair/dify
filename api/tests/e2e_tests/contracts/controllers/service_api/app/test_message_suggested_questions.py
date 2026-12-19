@@ -10,7 +10,7 @@ import pytest
 from flask import Flask
 from flask_login import LoginManager, current_user
 from sqlalchemy import Connection, Engine, delete, event, select, text
-from sqlalchemy.orm import Session, SessionTransaction, object_session, sessionmaker
+from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 from werkzeug.test import TestResponse
 
 from adapters.conversation.suggested_questions import SuggestedQuestionsGenerator
@@ -18,7 +18,7 @@ from adapters.conversation.suggested_questions_query import SuggestedQuestionsQu
 from constants.resource_access_token import ResourceAccessTokenResourceType
 from controllers.service_api.app.message import MessageSuggestedApi
 from controllers.service_api.flask_admission import service_api_end_user_admission
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
 from extensions.application_services.app import ServiceApiServices, build_service_api_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.ext_database import db
@@ -555,23 +555,6 @@ def test_caller_session_and_pending_edits_are_preserved(harness: _Harness) -> No
         assert target.name == harness.target.name
 
 
-def test_default_admission_materializes_app_without_a_request_transaction(harness: _Harness) -> None:
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY, required=True))
-    def view(*, app_model: App, end_user: EndUser) -> str:
-        assert object_session(app_model) is None
-        assert app_model.id == harness.target.id
-        assert end_user.app_id == app_model.id
-        return "legacy"
-
-    harness.app.add_url_rule("/legacy", view_func=view)
-    with harness.app.test_request_context("/legacy?user=alice", headers={"Authorization": "Bearer test-token"}):
-        assert harness.app.dispatch_request() == "legacy"
-        assert not harness.scoped_sessions
-        assert not db.session().in_transaction()
-        assert harness.admissions
-        assert all(not admission.in_transaction() and not admission.identity_map for admission in harness.admissions)
-
-
 def test_request_identity_remains_installed_after_generation(harness: _Harness) -> None:
     with harness.app.test_client() as client:
         response = client.get(
@@ -593,6 +576,12 @@ def test_admission_injects_immutable_scope_and_provisions_request_user(
         @service_api_end_user_admission(fetch_user_arg=FetchUserArg(fetch_from=fetch_from, required=True))
         def get(self, context: ServiceApiEndUserContext) -> dict[str, str]:
             assert isinstance(context, ServiceApiEndUserContext)
+            assert not harness.scoped_sessions
+            assert not db.session().in_transaction()
+            assert harness.admissions
+            assert all(
+                not admission.in_transaction() and not admission.identity_map for admission in harness.admissions
+            )
             harness.assert_closed()
             assert current_user.id == context.end_user_id
             payload = asdict(context)
