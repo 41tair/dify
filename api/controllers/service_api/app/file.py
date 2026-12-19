@@ -67,7 +67,9 @@ class FileApi(Resource):
             415: "Unsupported file type",
         }
     )
-    @service_api_end_user_admission(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.FORM))
+    @service_api_end_user_admission(
+        fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.FORM), document_app_errors=False
+    )
     @service_api_ns.response(HTTPStatus.CREATED, "File uploaded", service_api_ns.models[FileResponse.__name__])
     def post(self, context: ServiceApiEndUserContext) -> JsonResponseWithStatus:
         """Upload a file for use in conversations.

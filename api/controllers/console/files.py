@@ -140,7 +140,6 @@ class FileApi(Resource):
     @console_ns.doc(consumes=["multipart/form-data"], params=FILE_UPLOAD_PARAMS)
     @console_ns.response(201, "File uploaded successfully", console_ns.models[FileResponse.__name__])
     def post(self, request_context: RequestContext) -> JsonResponseWithStatus:
-        """After document quota admission, publish one multipart file in the active workspace."""
         upload_file = upload_file_from_request_context(
             request_context=request_context, resource_tenant_id=request_context.active_workspace_id
         )
