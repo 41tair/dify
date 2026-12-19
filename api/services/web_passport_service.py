@@ -212,10 +212,10 @@ class WebPassportService:
         except (OSError, OverflowError, ValueError):
             raise WebPassportAccessDeniedError() from None
 
-    def check_permission(self, *, app_id: str, read_passport: Callable[[], str | None]) -> bool:
+    def check_permission(self, *, app_id: str, app_code: str, read_passport: Callable[[], str | None]) -> bool:
         """Check the permission probe without resolving an EndUser or issuing credentials.
 
-        Only internal apps require a signed internal identity. Resolve the access
+        Only internal apps require a signed internal Passport for this exact App and code. Resolve the access
         policy first so public and external probes never read browser credentials.
         """
         if not self._auth.requires_permission_check(app_id):
@@ -233,9 +233,17 @@ class WebPassportService:
             logger.exception("Unexpected error during auth verification")
             raise
         user_id = claims.get("user_id")
-        if claims.get("auth_type") != WebAppAuthType.INTERNAL or not user_id:
+        if (
+            claims.get("sub") != "Web API Passport"
+            or claims.get("token_source") != "webapp"
+            or claims.get("app_id") != app_id
+            or claims.get("app_code") != app_code
+            or claims.get("auth_type") != WebAppAuthType.INTERNAL
+            or not isinstance(user_id, str)
+            or not user_id
+        ):
             raise WebPassportAuthenticationRequiredError()
-        return self._auth.is_user_allowed(user_id=str(user_id), app_id=app_id)
+        return self._auth.is_user_allowed(user_id=user_id, app_id=app_id)
 
     def issue(self, request: WebPassportRequest) -> WebPassportResult:
         """Authorize one live app and issue a passport only after required login and permission checks."""

@@ -173,7 +173,7 @@ def test_permission_probe_skips_credentials_for_non_internal_apps(auth_type: Web
     def unexpected_read() -> str:
         raise AssertionError("unexpected credential read")
 
-    assert service.check_permission(app_id=APP.app_id, read_passport=unexpected_read)
+    assert service.check_permission(app_id=APP.app_id, app_code=APP.app_code, read_passport=unexpected_read)
     assert tokens.verify_calls == tokens.issue_calls == []
 
 
@@ -182,8 +182,15 @@ def test_permission_probe_verifies_one_internal_identity_without_issuing_credent
     """Respect the policy result only after verification and leave the user's session untouched."""
     service, _, auth, tokens = _service()
     auth.allowed = allowed
-    tokens.claims = {"auth_type": "internal", "user_id": ACCOUNT_ID}
-    assert service.check_permission(app_id=APP.app_id, read_passport=lambda: "signed") is allowed
+    tokens.claims = {
+        "sub": "Web API Passport",
+        "token_source": "webapp",
+        "app_id": APP.app_id,
+        "app_code": APP.app_code,
+        "auth_type": "internal",
+        "user_id": ACCOUNT_ID,
+    }
+    assert service.check_permission(app_id=APP.app_id, app_code=APP.app_code, read_passport=lambda: "signed") is allowed
     assert tokens.verify_calls == ["signed"]
     assert tokens.issue_calls == []
 

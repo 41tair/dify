@@ -22,6 +22,8 @@ def is_web_account_origin(origin: str, *, app_web_url: str, console_web_url: str
     A configured base may include a deployment path. A supplied origin may not.
     Malformed authorities fail closed. Login redirects never use this host fallback.
     """
+    if _UNSAFE_CHARACTERS.search(origin) or "?" in origin or "#" in origin or origin.endswith(":"):
+        return False
     try:
         trusted = next((url for url in map(urlsplit, (app_web_url, console_web_url, host_url)) if url.netloc), None)
         supplied = urlsplit(origin)

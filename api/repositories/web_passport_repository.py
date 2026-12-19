@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -29,7 +29,13 @@ def _passport_identity_stmt(app_id: str | None, app_code: str, end_user_id: str 
         .where(Site.code == app_code)
         .with_only_columns(App, EndUser)
         .outerjoin(
-            EndUser, and_(EndUser.id == end_user_id, EndUser.app_id == App.id, EndUser.tenant_id == App.tenant_id)
+            EndUser,
+            and_(
+                EndUser.id == end_user_id,
+                EndUser.app_id == App.id,
+                EndUser.tenant_id == App.tenant_id,
+                EndUser.type == EndUserType.BROWSER,
+            ),
         )
         .where(App.id == app_id)
     )
@@ -194,31 +200,25 @@ class WebPassportRepository:
         return session.execute(stmt.limit(1)).one_or_none() is not None
 
     @staticmethod
-    def _find_end_user_by_id(session: Session, app: WebAppRecord, end_user_id: str) -> EndUserRecord | None:
-        persisted_id = session.scalar(
-            select(EndUser.id).where(
-                EndUser.id == end_user_id,
-                EndUser.tenant_id == app.tenant_id,
-                EndUser.app_id == app.app_id,
-                EndUser.account_id.is_(None),
-            )
+    def _guest_ids(app: WebAppRecord) -> Select[tuple[str]]:
+        """Only non-account browser identities can be restored by Web Passport hints."""
+        return select(EndUser.id).where(
+            EndUser.tenant_id == app.tenant_id,
+            EndUser.app_id == app.app_id,
+            EndUser.type == EndUserType.BROWSER,
+            EndUser.account_id.is_(None),
         )
+
+    @classmethod
+    def _find_end_user_by_id(cls, session: Session, app: WebAppRecord, end_user_id: str) -> EndUserRecord | None:
+        """Resolve an authenticated Web visitor only in the admitted browser scope."""
+        persisted_id = session.scalar(cls._guest_ids(app).where(EndUser.id == end_user_id))
         return EndUserRecord(id=persisted_id) if persisted_id is not None else None
 
-    @staticmethod
-    def _find_end_user_by_session_id(
-        session: Session,
-        app: WebAppRecord,
-        session_id: str,
-    ) -> EndUserRecord | None:
-        end_user_id = session.scalar(
-            select(EndUser.id).where(
-                EndUser.session_id == session_id,
-                EndUser.tenant_id == app.tenant_id,
-                EndUser.app_id == app.app_id,
-                EndUser.account_id.is_(None),
-            )
-        )
+    @classmethod
+    def _find_end_user_by_session_id(cls, session: Session, app: WebAppRecord, session_id: str) -> EndUserRecord | None:
+        """Restore an existing Web visitor without selecting an actor on another channel."""
+        end_user_id = session.scalar(cls._guest_ids(app).where(EndUser.session_id == session_id))
         return EndUserRecord(id=end_user_id) if end_user_id is not None else None
 
     @staticmethod

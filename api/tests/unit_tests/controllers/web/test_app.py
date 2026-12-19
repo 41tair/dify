@@ -347,6 +347,18 @@ class TestAppAccessMode:
 # ---------------------------------------------------------------------------
 # AppWebAuthPermission
 # ---------------------------------------------------------------------------
+def _internal_passport(user_id: str) -> dict[str, str]:
+    """Mirror the issued Enterprise Passport with its audience, source and purpose."""
+    return {
+        "sub": "Web API Passport",
+        "token_source": "webapp",
+        "app_id": "app-1",
+        "app_code": "code1",
+        "user_id": user_id,
+        "auth_type": "internal",
+    }
+
+
 class TestAppWebAuthPermission:
     @pytest.fixture(autouse=True)
     def configure_signer(self, config_overrides: Callable[..., None]) -> None:
@@ -415,7 +427,7 @@ class TestAppWebAuthPermission:
         )
         monkeypatch.setattr(real_application_services.webapp_access, "is_user_allowed", is_user_allowed)
 
-        passport = PassportService().issue({"user_id": user_id, "auth_type": "internal"})
+        passport = PassportService().issue(_internal_passport(user_id))
         monkeypatch.setattr(
             import_module("controllers.web.app"),
             "extract_webapp_passport",
@@ -431,9 +443,13 @@ class TestAppWebAuthPermission:
     @pytest.mark.parametrize(
         "decoded",
         [
-            pytest.param({}, id="missing-auth-type"),
-            pytest.param({"auth_type": "internal"}, id="missing-user-id"),
-            pytest.param({"user_id": "sso_external_user", "auth_type": "external"}, id="external-auth-type"),
+            pytest.param({**_internal_passport("user-1"), "app_id": "foreign"}, id="foreign-app"),
+            pytest.param({**_internal_passport("user-1"), "app_code": "foreign"}, id="foreign-code"),
+            pytest.param({**_internal_passport("user-1"), "token_source": "webapp_login_token"}, id="login-token"),
+            pytest.param({**_internal_passport("user-1"), "sub": "Console API Passport"}, id="wrong-purpose"),
+            pytest.param({**_internal_passport("user-1"), "auth_type": ""}, id="missing-auth-type"),
+            pytest.param(_internal_passport(""), id="missing-user-id"),
+            pytest.param({**_internal_passport("sso_external_user"), "auth_type": "external"}, id="external-auth-type"),
         ],
     )
     def test_private_app_requires_internal_identity(
@@ -494,7 +510,7 @@ class TestAppWebAuthPermission:
         )
         monkeypatch.setattr(real_application_services.webapp_access, "is_user_allowed", is_user_allowed)
 
-        passport = PassportService().issue({"user_id": "user-1", "auth_type": "internal"})
+        passport = PassportService().issue(_internal_passport("user-1"))
         monkeypatch.setattr(
             import_module("controllers.web.app"),
             "extract_webapp_passport",

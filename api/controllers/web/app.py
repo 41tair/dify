@@ -272,7 +272,7 @@ class AppWebAuthPermission(Resource):
 
         try:
             allowed = application_services().web_passport.check_permission(
-                app_id=app_id, read_passport=lambda: extract_webapp_passport(app_code, request)
+                app_id=app_id, app_code=app_code, read_passport=lambda: extract_webapp_passport(app_code, request)
             )
         except WebPassportAuthenticationRequiredError:
             raise WebAppAuthRequiredError() from None
