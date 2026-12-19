@@ -6,7 +6,11 @@ from typing import Any, Literal
 import httpx
 
 from adapters.files import remote_fetcher
-from adapters.files.remote_file_metadata import InvalidRemoteFileMetadataError, guess_file_info_from_response
+from adapters.files.remote_file_metadata import (
+    InvalidRemoteFileMetadataError,
+    guess_file_info_from_response,
+    remote_content_length,
+)
 from core.helper import ssrf_proxy
 from core.helper.ssrf_proxy import MaxRetriesExceededError
 from core.tools.errors import ToolSSRFError
@@ -37,8 +41,10 @@ class RemoteFileReader:
             self._ensure_success(response)
             return RemoteFileInfoResult(
                 content_type=response.headers.get("Content-Type", "application/octet-stream"),
-                content_length=self._content_length(response),
+                content_length=remote_content_length(response),
             )
+        except InvalidRemoteFileMetadataError as error:
+            raise RemoteFileInvalidResponseError("The remote response has an invalid Content-Length header") from error
         finally:
             response.close()
 
@@ -170,16 +176,3 @@ class RemoteFileReader:
         if file_info.size >= 0 and file_info.size > limit:
             raise FileTooLargeError()
         return limit
-
-    @staticmethod
-    def _content_length(response: httpx.Response) -> int | None:
-        value = response.headers.get("Content-Length")
-        if value is None:
-            return None
-        try:
-            size = int(value)
-        except ValueError as error:
-            raise RemoteFileInvalidResponseError("The remote response has an invalid Content-Length header") from error
-        if size < 0:
-            raise RemoteFileInvalidResponseError("The remote response has an invalid Content-Length header")
-        return size

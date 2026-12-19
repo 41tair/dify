@@ -130,8 +130,9 @@ class TestGuessFileInfoFromResponse:
 
         assert info.size == -1
 
-    def test_invalid_content_length_raises_typed_metadata_error(self) -> None:
-        response = make_response(headers={"Content-Length": "not-a-number"})
+    @pytest.mark.parametrize("length", ["not-a-number", "-1", "-2", "+2", "1_0"])
+    def test_invalid_content_length_raises_typed_metadata_error(self, length: str) -> None:
+        response = make_response(headers={"Content-Length": length})
 
         with pytest.raises(InvalidRemoteFileMetadataError) as error_info:
             guess_file_info_from_response(response)

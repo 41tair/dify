@@ -37,7 +37,7 @@ def multipart_file(*, require_mime: bool) -> tuple[FileStorage, str]:
     """Validate a single file field without reading it. Service API checks MIME before the filename."""
     if "file" not in request.files:
         raise NoFileUploadedError()
-    if len(request.files) > 1:
+    if len(request.files) > 1 or len(request.files.getlist("file")) > 1:
         raise TooManyFilesError()
     file = request.files["file"]
     if require_mime and not file.mimetype:

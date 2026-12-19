@@ -34,6 +34,19 @@ class InvalidRemoteFileMetadataError(ValueError):
     pass
 
 
+def remote_content_length(response: httpx.Response) -> int | None:
+    """Return None only for an absent header. Reject malformed lengths during both probing and upload."""
+    value = response.headers.get("Content-Length")
+    if value is None:
+        return None
+    try:
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError("Expected a non-negative decimal length")
+        return int(value)
+    except ValueError as error:
+        raise InvalidRemoteFileMetadataError("The Content-Length header is invalid") from error
+
+
 def guess_file_info_from_response(response: httpx.Response) -> FileInfo:
     url = str(response.url)
     # Try to extract filename from URL
@@ -77,14 +90,10 @@ def guess_file_info_from_response(response: httpx.Response) -> FileInfo:
         extension = mimetypes.guess_extension(mimetype) or ".bin"
         filename = f"{filename}{extension}"
 
-    try:
-        size = int(response.headers.get("Content-Length", -1))
-    except ValueError as error:
-        raise InvalidRemoteFileMetadataError("The Content-Length header is invalid") from error
-
+    size = remote_content_length(response)
     return FileInfo(
         filename=filename,
         extension=extension,
         mimetype=mimetype,
-        size=size,
+        size=size if size is not None else -1,
     )
