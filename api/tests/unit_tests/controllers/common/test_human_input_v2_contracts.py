@@ -60,7 +60,7 @@ def test_external_contact_avatar_is_optional() -> None:
 
 
 def test_migration_request_documents_the_v1_node_without_internal_preflight_fields() -> None:
-    assert contracts.LegacyHITLv1NodeData.model_json_schema() == HumanInputNodeDataFull.model_json_schema()
+    assert contracts.HumanInputV1NodeData.model_json_schema() == HumanInputNodeDataFull.model_json_schema()
 
 
 def test_node_data_migration_contract_matches_frontend_adapter_boundary() -> None:
@@ -85,7 +85,7 @@ def test_node_data_migration_contract_matches_frontend_adapter_boundary() -> Non
     assert node_data.version == "1"
     assert node_data.model_extra == {"future_legacy_field": "ignored"}
     assert set(NodeDataMigrationResponse.model_json_schema()["properties"]) == {"data"}
-    assert contracts.LegacyHITLv1NodeData.model_json_schema()["properties"]["version"]["default"] == "1"
+    assert contracts.HumanInputV1NodeData.model_json_schema()["properties"]["version"]["default"] == "1"
 
     failure = NodeDataMigrationFailureResponse.model_validate(
         {

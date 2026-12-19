@@ -17,7 +17,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, model_validator
 
-from controllers.common.human_input_v2_migration import LegacyHITLv1NodeData
+from controllers.common.human_input_v2_migration import HumanInputV1NodeData
 from domain.human_input.node import FormInputConfig, UserActionConfig
 from domain.human_input_v2.entities import (
     ContactId,
@@ -603,7 +603,7 @@ class NodeDataMigrationInput(_MigrationInputModel):
     node_id: str = Field(
         ..., description="The identifier of node to migrate. Used to associate between request and response"
     )
-    node_data: LegacyHITLv1NodeData = Field(..., description="The legacy Human Input node data to migrate.")
+    node_data: HumanInputV1NodeData = Field(..., description="The legacy Human Input node data to migrate.")
 
 
 class NodeDataMigrationPayload(_MigrationInputModel):

@@ -11,7 +11,7 @@ from domain.human_input_v2.migration import V1NodeDataPreflight
 from domain.human_input_v2.migration_preflight import parse_legacy_node_data
 
 
-class LegacyHITLv1NodeData(RootModel[V1NodeDataPreflight]):
+class HumanInputV1NodeData(RootModel[V1NodeDataPreflight]):
     """Refine historical wire aliases into the formal V1 model at HTTP ingress.
 
     Only delivery/default preflight is migration-specific. All authoring fields

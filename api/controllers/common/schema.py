@@ -69,6 +69,7 @@ class SchemaNameCollisionError(ValueError):
 # names depending on which model pulled it in. Types that share a class name with
 # another documented type get a fixed, unique component name here instead.
 SCHEMA_NAME_OVERRIDES: Mapping[str, str] = {
+    "controllers.common.human_input_v2_migration.HumanInputV1NodeData": "LegacyHITLv1NodeData",
     "services.external_agents.io_contracts.JsonValue": "ExternalAgentJsonValue",
     "services.external_agents.io_contracts.JsonObject": "ExternalAgentJsonObject",
     "services.external_agents.io_contracts.OutputField": "ExternalAgentOutputField",
