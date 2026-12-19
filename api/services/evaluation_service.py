@@ -16,8 +16,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
-from adapters.app.generation import AppGenerateService
-from adapters.app_rate_limit import RateLimit
+from adapters.app_rate_limit import RateLimit, configured_request_limit
 from adapters.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,
     AGENT_CUSTOM_EVALUATOR_NODE_ID,
@@ -2485,7 +2484,7 @@ class EvaluationService:
         the app slot is released after success or failure. Cancellation and a
         bounded slot wait propagate without becoming row-level evaluation errors.
         """
-        rate_limit = RateLimit(app.id, AppGenerateService.get_max_active_requests(app))
+        rate_limit = RateLimit(app.id, configured_request_limit(app.max_active_requests))
         request_id = RateLimit.gen_request_key()
         acquired_request_id: str | None = None
         quota_charge = unlimited()

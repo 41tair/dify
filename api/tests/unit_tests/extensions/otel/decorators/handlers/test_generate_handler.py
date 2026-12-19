@@ -11,7 +11,7 @@ from unittest.mock import create_autospec
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from extensions.otel.decorators.handlers.generate_handler import AppGenerateHandler
 from extensions.otel.semconv import DifySpanAttributes, GenAIAttributes
@@ -47,7 +47,9 @@ class TestAppGenerateHandler:
         from adapters.app.generation import AppGenerateService
 
         handler = AppGenerateHandler()
-        service = AppGenerateService(knowledge_retrieval=knowledge_retrieval)
+        service = AppGenerateService(
+            knowledge_retrieval=knowledge_retrieval, sessions=sessionmaker(bind=sqlite_session.get_bind())
+        )
 
         arguments = handler._extract_arguments(
             service.generate,

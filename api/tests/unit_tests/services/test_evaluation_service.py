@@ -2768,7 +2768,7 @@ def test_run_app_for_evaluation_waits_reserves_quota_and_releases_slot(monkeypat
         events.append("enter")
         return "evaluation-request"
 
-    monkeypatch.setattr("services.evaluation_service.AppGenerateService.get_max_active_requests", lambda _app: 2)
+    monkeypatch.setattr("services.evaluation_service.configured_request_limit", lambda _app: 2)
     monkeypatch.setattr("services.evaluation_service.RateLimit.enter_with_wait", enter_with_wait)
     monkeypatch.setattr(
         "services.evaluation_service.RateLimit.exit",
@@ -2813,7 +2813,7 @@ def test_run_app_for_evaluation_refunds_quota_and_releases_slot_after_failure(
         def refund(self) -> None:
             events.append("refund")
 
-    monkeypatch.setattr("services.evaluation_service.AppGenerateService.get_max_active_requests", lambda _app: 2)
+    monkeypatch.setattr("services.evaluation_service.configured_request_limit", lambda _app: 2)
     monkeypatch.setattr(
         "services.evaluation_service.RateLimit.enter_with_wait",
         lambda _self, **_kwargs: events.append("enter") or "evaluation-request",

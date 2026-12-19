@@ -181,21 +181,43 @@ def _logged_iteration(thought: MessageAgentThought) -> LoggedIteration:
     )
 
 
-def find_console_app(
+def _console_app_with_binding(
     session: Session | scoped_session[Session], *, workspace_id: str, app_id: str, for_update: bool = False
-) -> App | None:
-    """Check visibility, optionally holding the admitted App row for an active-version change."""
+) -> tuple[App, Agent | None] | None:
+    """Return the binding used to determine visibility, including archived records for hidden apps."""
     statement = (
         select(App).where(App.id == app_id, App.tenant_id == workspace_id, App.status == AppStatus.NORMAL).limit(1)
     )
     if for_update:
         statement = statement.with_for_update().execution_options(populate_existing=True)
     app = session.scalar(statement)
-    if app is not None:
-        binding = app.agent_app_binding_with_session(session=session, include_archived=True)
-        if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
-            return None
-    return app
+    if app is None:
+        return None
+    binding = app.agent_app_binding_with_session(session=session, include_archived=True)
+    if binding is not None and binding.scope == AgentScope.WORKFLOW_ONLY:
+        return None
+    return app, binding
+
+
+def find_console_debug_target(
+    session: Session, context: RequestContext, app_id: str
+) -> tuple[App, Agent | None] | None:
+    """Reuse the visible app's active binding. An archived predecessor may coexist with its replacement."""
+    target = _console_app_with_binding(session, workspace_id=context.active_workspace_id, app_id=app_id)
+    if target is None:
+        return None
+    app, binding = target
+    if binding is not None and binding.status != AgentStatus.ACTIVE:
+        binding = find_app_roster_agent(session, app)
+    return app, binding
+
+
+def find_console_app(
+    session: Session | scoped_session[Session], *, workspace_id: str, app_id: str, for_update: bool = False
+) -> App | None:
+    """Shared normal-app lookup, including the hidden workflow backing-app gate."""
+    target = _console_app_with_binding(session, workspace_id=workspace_id, app_id=app_id, for_update=for_update)
+    return target[0] if target else None
 
 
 def require_console_app(session: Session, context: RequestContext, app_id: str) -> App:

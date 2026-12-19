@@ -569,10 +569,12 @@ def test_generate_instruction_suggestions_parses_and_cleans(monkeypatch: pytest.
     mock_manager = MagicMock()
     mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
     monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant: ""))
+    monkeypatch.setattr(
+        llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant, _knowledge_names: "")
+    )
 
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="workflow", count=4
+        knowledge_names=lambda _tenant, _limit: [], tenant_id="t1", mode="workflow", count=4
     )
 
     assert result == ["Summarize a URL", "Translate text"]
@@ -589,10 +591,12 @@ def test_generate_instruction_suggestions_dedupes_and_caps(monkeypatch: pytest.M
     mock_manager = MagicMock()
     mock_manager.for_tenant.return_value.get_default_model_instance.return_value = instance
     monkeypatch.setattr(llm_gen_module, "ModelManager", mock_manager)
-    monkeypatch.setattr(llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant: ""))
+    monkeypatch.setattr(
+        llm_gen_module.LLMGenerator, "_build_suggestion_context", staticmethod(lambda _tenant, _knowledge_names: "")
+    )
 
     result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
-        tenant_id="t1", mode="advanced-chat", count=3
+        knowledge_names=lambda _tenant, _limit: [], tenant_id="t1", mode="advanced-chat", count=3
     )
 
     assert result == ["Summarize a URL", "Translate text", "Draft an email"]
@@ -609,7 +613,9 @@ def test_generate_instruction_suggestions_no_default_model_returns_empty(monkeyp
 
     monkeypatch.setattr(manager, "get_default_model_instance", unavailable)
 
-    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(tenant_id="t1", mode="workflow")
+    result = llm_gen_module.LLMGenerator.generate_workflow_instruction_suggestions(
+        knowledge_names=lambda _tenant, _limit: [], tenant_id="t1", mode="workflow"
+    )
 
     assert result == []
 

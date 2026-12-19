@@ -7052,3 +7052,27 @@ forbidden_modules =
     sqlalchemy
     tasks
 allow_indirect_imports = True
+
+[importlinter:contract:generation-runtime-storage]
+name = Generation adapters use composed sessions and scoped workflow queries
+type = forbidden
+source_modules =
+    adapters.app.console_runtime
+    adapters.app.generation
+    adapters.app.instructions
+forbidden_modules =
+    core.db
+    extensions.ext_database
+    services.workflow_service
+allow_indirect_imports = True
+
+[importlinter:contract:instruction-runtime-storage]
+name = Model instruction adapters receive detached workspace inputs
+type = forbidden
+source_modules =
+    adapters.app.instructions
+forbidden_modules =
+    models
+    repositories
+    sqlalchemy
+allow_indirect_imports = True

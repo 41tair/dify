@@ -94,13 +94,12 @@ from repositories.workflow.version_repository import (
     active_version,
     delete_workflow,
     find_draft_workflow,
-    find_version,
+    find_published_version,
     update_workflow,
 )
 from services.app.access import AppRunAccessFilter
 from services.enterprise.enterprise_service import EnterpriseService
 from services.errors.app import (
-    IsDraftWorkflowError,
     TriggerNodeLimitExceededError,
     WorkflowHashNotEqualError,
     WorkflowNotFoundError,
@@ -193,17 +192,9 @@ class WorkflowService:
         transaction ends. Restore uses the lock while copying Agent bindings so
         a concurrent delete cannot release the same owner.
         """
-        workflow = find_version(
+        return find_published_version(
             session, WorkflowRef(app_model.tenant_id, app_model.id, workflow_id), for_update=for_update
         )
-        if not workflow:
-            return None
-        if workflow.version == Workflow.VERSION_DRAFT:
-            raise IsDraftWorkflowError(
-                f"Cannot use draft workflow version. Workflow ID: {workflow_id}. "
-                f"Please use a published workflow version or leave workflow_id empty."
-            )
-        return workflow
 
     def get_published_workflow(self, app_model: App, *, session: Session) -> Workflow | None:
         """

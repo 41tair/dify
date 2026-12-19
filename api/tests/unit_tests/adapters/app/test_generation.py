@@ -8,10 +8,8 @@ from typing import override
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
-from flask import Flask
 from pytest_mock import MockerFixture
-from sqlalchemy import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from typing_extensions import TypedDict
 
 import adapters.app.generation as ags_module
@@ -22,7 +20,6 @@ from adapters.workflow_topics import WorkflowTopics
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from enums import DeploymentEdition, QuotaType
-from extensions.ext_database import db
 from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
 from libs.generation_stream import RateLimitGenerator
@@ -33,6 +30,7 @@ from models.workflow import Workflow, WorkflowType
 from runtime_contracts.generation import InvokeFrom
 from services.app.service_api_contracts import ServiceApiEndUserAuthError
 from services.errors.app import (
+    IsDraftWorkflowError,
     TriggerWorkflowServiceModeUnavailableError,
     WorkflowIdFormatError,
     WorkflowNotFoundError,
@@ -49,7 +47,6 @@ Covers:
   - _build_streaming_task_on_subscribe  (streams / pubsub / exception / idempotency)
   - generate                           (COMPLETION / AGENT_CHAT / CHAT / ADVANCED_CHAT / WORKFLOW / invalid mode,
                                          streaming & blocking, billing, quota-refund-on-error, rate_limit.exit)
-  - get_max_active_requests            (all limit combos)
   - generate_single_iteration           (ADVANCED_CHAT / WORKFLOW / invalid mode)
   - generate_single_loop                (ADVANCED_CHAT / WORKFLOW / invalid mode)
   - generate_more_like_this
@@ -140,9 +137,10 @@ def _make_user() -> Account:
 
 class _RealSessionTest:
     @pytest.fixture(autouse=True)
-    def _bind_unbound_session(self, unbound_session: Session) -> None:
+    def _bind_unbound_session(self, unbound_session: Session, sqlite_session_factory: sessionmaker[Session]) -> None:
         self.session = unbound_session
         self.knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
+        self.engine = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval, sessions=sqlite_session_factory)
 
 
 def _make_workflow(
@@ -165,7 +163,7 @@ def _make_workflow(
                 "edges": [],
             }
         ),
-        _features={},
+        _features="{}",
         created_by=created_by,
         _environment_variables=[],
         _conversation_variables=[],
@@ -175,14 +173,10 @@ def _make_workflow(
 @pytest.mark.parametrize("mode", [AppMode.WORKFLOW, AppMode.ADVANCED_CHAT])
 @pytest.mark.parametrize("selection", ["historical", "republished"])
 def test_selected_workflow_rechecks_service_api_personal_auth(
-    app: Flask,
-    sqlite_engine: Engine,
     sqlite_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
     mode: AppMode,
     selection: str,
 ) -> None:
-    monkeypatch.setitem(db._app_engines, app, {None: sqlite_engine})
     app_model = _make_app(mode)
     safe_workflow = _make_workflow(workflow_id=str(uuid.uuid4()))
     safe_workflow.version = "safe"
@@ -386,39 +380,10 @@ class TestAppGenerateServiceCases:
             assert call_count == 1
 
     # ---------------------------------------------------------------------------
-    # get_max_active_requests
-    # ---------------------------------------------------------------------------
-    class TestGetMaxActiveRequests:
-        def test_both_zero_returns_zero(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
-            app = _make_app(AppMode.CHAT, max_active_requests=0)
-            assert AppGenerateService.get_max_active_requests(app) == 0
-
-        def test_app_limit_only(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
-            app = _make_app(AppMode.CHAT, max_active_requests=5)
-            assert AppGenerateService.get_max_active_requests(app) == 5
-
-        def test_config_limit_only(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(APP_MAX_ACTIVE_REQUESTS=10, APP_DEFAULT_ACTIVE_REQUESTS=0)
-            app = _make_app(AppMode.CHAT, max_active_requests=0)
-            assert AppGenerateService.get_max_active_requests(app) == 10
-
-        def test_both_non_zero_returns_min(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(APP_MAX_ACTIVE_REQUESTS=20, APP_DEFAULT_ACTIVE_REQUESTS=0)
-            app = _make_app(AppMode.CHAT, max_active_requests=5)
-            assert AppGenerateService.get_max_active_requests(app) == 5
-
-        def test_default_active_requests_used_when_app_has_none(self, config_overrides: Callable[..., None]) -> None:
-            config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=15)
-            app = _make_app(AppMode.CHAT, max_active_requests=0)
-            assert AppGenerateService.get_max_active_requests(app) == 15
-
-    # ---------------------------------------------------------------------------
     # generate – every AppMode branch
     # ---------------------------------------------------------------------------
     class TestGenerate(_RealSessionTest):
-        """Tests for AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate covering each mode."""
+        """Tests for self.engine.generate covering each mode."""
 
         @pytest.fixture(autouse=True)
         def _common(self, mocker: MockerFixture, config_overrides: Callable[..., None]) -> None:
@@ -439,7 +404,7 @@ class TestAppGenerateServiceCases:
                 "adapters.app.generation.CompletionAppGenerator.convert_to_event_stream",
                 side_effect=lambda x: x,
             )
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.COMPLETION),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -465,7 +430,7 @@ class TestAppGenerateServiceCases:
                 "adapters.app.generation.AgentChatAppGenerator.convert_to_event_stream",
                 side_effect=lambda x: x,
             )
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.AGENT_CHAT),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -490,7 +455,7 @@ class TestAppGenerateServiceCases:
             app = _make_app(AppMode.CHAT)
             is_agent = mocker.patch.object(App, "is_agent_with_session", return_value=True)
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=app,
                 user=_make_user(),
                 args={"inputs": {}},
@@ -514,7 +479,7 @@ class TestAppGenerateServiceCases:
             )
             session = self.session
 
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.AGENT),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -541,7 +506,7 @@ class TestAppGenerateServiceCases:
                 side_effect=lambda x: x,
             )
             app = _make_app(AppMode.CHAT)
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=app,
                 user=_make_user(),
                 args={"inputs": {}},
@@ -573,7 +538,7 @@ class TestAppGenerateServiceCases:
             )
 
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.ADVANCED_CHAT),
                 user=_make_user(),
                 args={"workflow_id": None, "query": "hi", "inputs": {}},
@@ -606,7 +571,7 @@ class TestAppGenerateServiceCases:
                 return_value=iter([]),
             )
 
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            self.engine.generate(
                 app_model=_make_app(AppMode.ADVANCED_CHAT),
                 user=_make_user(),
                 args={"workflow_id": None, "query": "hi", "inputs": {}},
@@ -642,7 +607,7 @@ class TestAppGenerateServiceCases:
             )
 
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.WORKFLOW),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -687,7 +652,7 @@ class TestAppGenerateServiceCases:
             )
             expire_on_commit = sqlite_session.expire_on_commit
 
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.WORKFLOW),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -720,7 +685,7 @@ class TestAppGenerateServiceCases:
             generate = mocker.patch("adapters.app.generation.WorkflowAppGenerator.generate")
 
             with pytest.raises(TriggerWorkflowServiceModeUnavailableError):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                self.engine.generate(
                     app_model=_make_app(AppMode.WORKFLOW),
                     user=_make_user(),
                     args={"inputs": {}},
@@ -750,7 +715,7 @@ class TestAppGenerateServiceCases:
                 side_effect=lambda value: value,
             )
 
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=_make_app(AppMode.WORKFLOW),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -777,7 +742,7 @@ class TestAppGenerateServiceCases:
             app = _make_app(AppMode.WORKFLOW)
             session = self.session
 
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            result = self.engine.generate(
                 app_model=app,
                 user=_make_user(),
                 args={"inputs": {}, "workflow_id": workflow_id},
@@ -811,7 +776,7 @@ class TestAppGenerateServiceCases:
                 side_effect=lambda x: x,
             )
 
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            self.engine.generate(
                 app_model=_make_app(AppMode.WORKFLOW),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -832,7 +797,7 @@ class TestAppGenerateServiceCases:
         def test_invalid_mode_raises(self) -> None:
             app = _make_app("invalid-mode")
             with pytest.raises(ValueError, match="Invalid app mode"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                self.engine.generate(
                     app_model=app,
                     user=_make_user(),
                     args={},
@@ -860,7 +825,7 @@ class TestAppGenerateServiceCases:
             params = mocker.spy(AppExecutionParams, "new")
             app = _make_app(mode)
             requested_id = str(uuid.uuid4())
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            self.engine.generate(
                 app_model=app,
                 user=_make_user(),
                 args={"inputs": {}, "connection_revision": requested_id, "connections": {}},
@@ -909,7 +874,7 @@ class TestAppGenerateServiceCases:
             app = _make_app(app_mode, max_active_requests=1)
 
             def generate() -> RateLimitGenerator:
-                response = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                response = self.engine.generate(
                     app_model=app,
                     user=_make_user(),
                     args={"inputs": {}, "query": "hi"},
@@ -972,7 +937,7 @@ class TestAppGenerateServiceCases:
                 side_effect=lambda x: x,
             )
 
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            self.engine.generate(
                 app_model=_make_app(AppMode.COMPLETION),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -996,7 +961,7 @@ class TestAppGenerateServiceCases:
             )
 
             with pytest.raises(InvokeRateLimitError):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                self.engine.generate(
                     app_model=_make_app(AppMode.COMPLETION),
                     user=_make_user(),
                     args={"inputs": {}},
@@ -1024,7 +989,7 @@ class TestAppGenerateServiceCases:
             )
 
             with pytest.raises(RuntimeError, match="boom"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                self.engine.generate(
                     app_model=_make_app(AppMode.COMPLETION),
                     user=_make_user(),
                     args={"inputs": {}},
@@ -1057,7 +1022,7 @@ class TestAppGenerateServiceCases:
                 side_effect=lambda x: x,
             )
 
-            AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+            self.engine.generate(
                 app_model=_make_app(AppMode.COMPLETION),
                 user=_make_user(),
                 args={"inputs": {}},
@@ -1091,7 +1056,7 @@ class TestAppGenerateServiceCases:
             )
 
             with pytest.raises(RuntimeError, match="boom"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                self.engine.generate(
                     app_model=_make_app(AppMode.COMPLETION),
                     user=_make_user(),
                     args={"inputs": {}},
@@ -1126,7 +1091,7 @@ class TestAppGenerateServiceCases:
             )
 
             with pytest.raises(RuntimeError, match="boom"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate(
+                self.engine.generate(
                     app_model=_make_app(AppMode.COMPLETION),
                     user=_make_user(),
                     args={"inputs": {}},
@@ -1141,90 +1106,50 @@ class TestAppGenerateServiceCases:
     # ---------------------------------------------------------------------------
     # _get_workflow
     # ---------------------------------------------------------------------------
-    class TestGetWorkflow(_RealSessionTest):
-        def test_debugger_fetches_draft(self, mocker: MockerFixture) -> None:
-            draft_wf = _make_workflow()
-            ws = MagicMock()
-            ws.get_draft_workflow.return_value = draft_wf
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
+    class TestGetWorkflow:
+        @pytest.mark.parametrize("source", [InvokeFrom.DEBUGGER, InvokeFrom.SERVICE_API])
+        def test_selects_own_draft_or_current_publication(self, sqlite_session: Session, source: InvokeFrom) -> None:
+            app = _make_app(AppMode.WORKFLOW)
+            draft = _make_workflow()
+            published = _make_workflow(workflow_id=str(uuid.uuid4()))
+            published.version = "published"
+            app.workflow_id = published.id
+            sqlite_session.add_all([app, draft, published])
+            sqlite_session.commit()
+            expected = draft if source == InvokeFrom.DEBUGGER else published
+            assert AppGenerateService._get_workflow(app, source, session=sqlite_session) is expected
 
-            result = AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW), InvokeFrom.DEBUGGER, session=self.session
-            )
-            assert result is draft_wf
-            ws.get_draft_workflow.assert_called_once()
-
-        def test_debugger_raises_when_no_draft(self, mocker: MockerFixture) -> None:
-            ws = MagicMock()
-            ws.get_draft_workflow.return_value = None
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
-
+        def test_missing_workflow_errors(self, sqlite_session: Session) -> None:
+            app = _make_app(AppMode.WORKFLOW)
             with pytest.raises(ValueError, match="Workflow not initialized"):
-                AppGenerateService._get_workflow(_make_app(AppMode.WORKFLOW), InvokeFrom.DEBUGGER, session=self.session)
-
-        def test_non_debugger_fetches_published(self, mocker: MockerFixture) -> None:
-            pub_wf = _make_workflow()
-            ws = MagicMock()
-            ws.get_published_workflow.return_value = pub_wf
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
-
-            result = AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session
-            )
-            assert result is pub_wf
-            ws.get_published_workflow.assert_called_once()
-
-        def test_non_debugger_raises_when_no_published(self, mocker: MockerFixture) -> None:
-            ws = MagicMock()
-            ws.get_published_workflow.return_value = None
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
-
+                AppGenerateService._get_workflow(app, InvokeFrom.DEBUGGER, session=sqlite_session)
             with pytest.raises(WorkflowNotPublishedError, match="Workflow not published"):
-                AppGenerateService._get_workflow(
-                    _make_app(AppMode.WORKFLOW), InvokeFrom.SERVICE_API, session=self.session
-                )
-
-        def test_specific_workflow_id_valid_uuid(self, mocker: MockerFixture) -> None:
-            valid_uuid = str(uuid.uuid4())
-            specific_wf = _make_workflow(workflow_id=valid_uuid)
-            ws = MagicMock()
-            ws.get_published_workflow_by_id.return_value = specific_wf
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
-
-            result = AppGenerateService._get_workflow(
-                _make_app(AppMode.WORKFLOW),
-                InvokeFrom.SERVICE_API,
-                workflow_id=valid_uuid,
-                session=self.session,
-            )
-            assert result is specific_wf
-            ws.get_published_workflow_by_id.assert_called_once()
-
-        def test_specific_workflow_id_invalid_uuid(self, mocker: MockerFixture) -> None:
-            ws = MagicMock()
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
-
+                AppGenerateService._get_workflow(app, InvokeFrom.SERVICE_API, session=sqlite_session)
             with pytest.raises(WorkflowIdFormatError):
-                AppGenerateService._get_workflow(
-                    _make_app(AppMode.WORKFLOW),
-                    InvokeFrom.SERVICE_API,
-                    workflow_id="not-a-uuid",
-                    session=self.session,
-                )
+                AppGenerateService._get_workflow(app, InvokeFrom.SERVICE_API, "not-a-uuid", session=sqlite_session)
 
-        def test_specific_workflow_id_not_found(self, mocker: MockerFixture) -> None:
-            valid_uuid = str(uuid.uuid4())
-            ws = MagicMock()
-            ws.get_published_workflow_by_id.return_value = None
-            mocker.patch("adapters.app.generation.WorkflowService", return_value=ws)
-
-            with pytest.raises(WorkflowNotFoundError):
-                AppGenerateService._get_workflow(
-                    _make_app(AppMode.WORKFLOW),
-                    InvokeFrom.SERVICE_API,
-                    workflow_id=valid_uuid,
-                    session=self.session,
-                )
+        def test_specific_version_requires_tenant_app_and_publication(self, sqlite_session: Session) -> None:
+            app = _make_app(AppMode.WORKFLOW)
+            selected = _make_workflow(workflow_id=str(uuid.uuid4()))
+            selected.version = "historical"
+            draft = _make_workflow(workflow_id=str(uuid.uuid4()))
+            foreign = _make_workflow(workflow_id=str(uuid.uuid4()))
+            foreign.tenant_id = "other"
+            foreign.version = "historical"
+            wrong_app = _make_workflow(workflow_id=str(uuid.uuid4()))
+            wrong_app.app_id = "other"
+            wrong_app.version = "historical"
+            sqlite_session.add_all([app, selected, draft, foreign, wrong_app])
+            sqlite_session.commit()
+            assert (
+                AppGenerateService._get_workflow(app, InvokeFrom.SERVICE_API, selected.id, session=sqlite_session)
+                is selected
+            )
+            with pytest.raises(IsDraftWorkflowError, match="Cannot use draft workflow version"):
+                AppGenerateService._get_workflow(app, InvokeFrom.SERVICE_API, draft.id, session=sqlite_session)
+            for workflow_id in (foreign.id, wrong_app.id, str(uuid.uuid4())):
+                with pytest.raises(WorkflowNotFoundError):
+                    AppGenerateService._get_workflow(app, InvokeFrom.SERVICE_API, workflow_id, session=sqlite_session)
 
     # ---------------------------------------------------------------------------
     # generate_single_iteration
@@ -1247,7 +1172,7 @@ class TestAppGenerateServiceCases:
             )
             app = _make_app(AppMode.ADVANCED_CHAT)
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_iteration(
+            result = self.engine.generate_single_iteration(
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
@@ -1276,7 +1201,7 @@ class TestAppGenerateServiceCases:
             )
             app = _make_app(AppMode.WORKFLOW)
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_iteration(
+            result = self.engine.generate_single_iteration(
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
@@ -1291,7 +1216,7 @@ class TestAppGenerateServiceCases:
         def test_invalid_mode_raises(self) -> None:
             app = _make_app(AppMode.CHAT)
             with pytest.raises(ValueError, match="Invalid app mode"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_iteration(
+                self.engine.generate_single_iteration(
                     app_model=app, user=_make_user(), node_id="n1", args={}, session=self.session
                 )
 
@@ -1316,7 +1241,7 @@ class TestAppGenerateServiceCases:
             )
             app = _make_app(AppMode.ADVANCED_CHAT)
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
+            result = self.engine.generate_single_loop(
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
@@ -1345,7 +1270,7 @@ class TestAppGenerateServiceCases:
             )
             app = _make_app(AppMode.WORKFLOW)
             session = self.session
-            result = AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
+            result = self.engine.generate_single_loop(
                 app_model=app,
                 user=_make_user(),
                 node_id="n1",
@@ -1360,7 +1285,7 @@ class TestAppGenerateServiceCases:
         def test_invalid_mode_raises(self) -> None:
             app = _make_app(AppMode.COMPLETION)
             with pytest.raises(ValueError, match="Invalid app mode"):
-                AppGenerateService(knowledge_retrieval=self.knowledge_retrieval).generate_single_loop(
+                self.engine.generate_single_loop(
                     app_model=app, user=_make_user(), node_id="n1", args={"inputs": {}}, session=self.session
                 )
 

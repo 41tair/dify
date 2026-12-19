@@ -11,6 +11,7 @@ from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
 from models.model import App
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
+from services.errors.app import IsDraftWorkflowError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.workflow.reference import WorkflowRef
 
@@ -36,6 +37,17 @@ def find_version(session: Session, ref: WorkflowRef, *, for_update: bool = False
         Workflow.tenant_id == ref.tenant_id, Workflow.app_id == ref.owner_id, Workflow.id == ref.workflow_id
     )
     return session.scalar(stmt.with_for_update() if for_update else stmt)
+
+
+def find_published_version(session: Session, ref: WorkflowRef, *, for_update: bool = False) -> Workflow | None:
+    """Resolve a caller-selected version within its owner. Reject a draft even when explicitly selected."""
+    workflow = find_version(session, ref, for_update=for_update)
+    if workflow is not None and workflow.version == Workflow.VERSION_DRAFT:
+        raise IsDraftWorkflowError(
+            f"Cannot use draft workflow version. Workflow ID: {ref.workflow_id}. "
+            f"Please use a published workflow version or leave workflow_id empty."
+        )
+    return workflow
 
 
 def active_version(session: Session, app: App) -> Workflow | None:

@@ -44,7 +44,6 @@ from services.end_user_connections.execution import ConnectionExecutionService
 from services.end_user_connections.preflight import ConnectionPreflightService
 from services.end_user_connections.selections import ConnectionSelectionService, SaveConnectionConfigurationInput
 from services.entities.passport_entities import WebPassportIdentity
-from services.workflow_service import WorkflowService
 from tasks.app_generate.workflow_execute_task import AppExecutionParams
 from tests.helpers.end_user_api_key import ConnectionHarness, TestProviders, make_harness, plugin_provider
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -163,8 +162,6 @@ def real_execution_gate(
     config_overrides: Callable[..., None],
     application_service_graph: ApplicationServices,
 ) -> None:
-    workflow_service = WorkflowService(session_maker=harness.sessions)
-    monkeypatch.setattr("adapters.app.generation.WorkflowService", lambda: workflow_service)
     providers = TestProviders(harness.auth, plugin_provider(harness.context.tenant_id))
     requirements = PublishedPreflightRequirements(
         workflows=harness.repository,
@@ -396,7 +393,7 @@ def test_blocking_run_does_not_write_app_configuration(
         user = session.get(EndUser, harness.context.end_user_id)
         assert app is not None
         assert user is not None
-        result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
+        result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever(), sessions=harness.sessions).generate(
             app_model=app,
             user=user,
             session=session,

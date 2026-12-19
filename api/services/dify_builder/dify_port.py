@@ -52,7 +52,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from adapters.app.generation import AppGenerateService
+from adapters.app.generation import run_app_generation
 from configs import dify_config
 from core.app.apps.advanced_chat.app_generator import AdvancedChatAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
@@ -1063,14 +1063,13 @@ class WorkflowServiceDifyPort:
                     current = _load_draft_workflow_or_raise(app, session=session)
                     if execution_revision(current) != before_revision:
                         raise BuilderExecutionPolicyError("revision_changed")
-                    response = AppGenerateService._run_with_guardrails(
-                        app_model=app,
+                    response = run_app_generation(
+                        tenant_id=app.tenant_id,
+                        app_id=app.id,
+                        max_active_requests=app.max_active_requests,
                         streaming=True,
-                        action=lambda rate_limit, request_id: rate_limit.generate(
-                            self._start_draft_debugger(
-                                app=app, account=account, draft=current, args=args, session=session
-                            ),
-                            request_id,
+                        dispatch=lambda: self._start_draft_debugger(
+                            app=app, account=account, draft=current, args=args, session=session
                         ),
                     )
                 if isinstance(response, Mapping):

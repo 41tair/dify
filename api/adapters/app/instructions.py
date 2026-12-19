@@ -1,10 +1,10 @@
 import json
 import logging
 import re
+from collections.abc import Callable
 from typing import Any, Literal, TypedDict
 
 import json_repair
-from sqlalchemy import select
 
 from adapters.app.instruction_prompts import (
     JAVASCRIPT_CODE_GENERATOR_PROMPT_TEMPLATE,
@@ -24,7 +24,6 @@ from core.prompt.utils.prompt_template_parser import PromptTemplateParser
 from core.telemetry import PromptGenerationEvent, TelemetryContext
 from core.telemetry import emit as telemetry_emit
 from domain.model_runtime.parameters import normalize_completion_params
-from extensions.ext_database import db
 from graphon.model_runtime.entities.llm_entities import LLMResult
 from graphon.model_runtime.entities.message_entities import PromptMessage, SystemPromptMessage, UserPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -200,6 +199,7 @@ class LLMGenerator:
         mode: Literal["workflow", "advanced-chat"],
         language: str | None = None,
         count: int = 4,
+        knowledge_names: Callable[[str, int], list[str]],
     ) -> list[str]:
         """Propose short, buildable example instructions for the workflow generator.
 
@@ -220,7 +220,7 @@ class LLMGenerator:
             logger.info("Workflow instruction suggestions: no default model for tenant %s", tenant_id)
             return []
 
-        context_block = cls._build_suggestion_context(tenant_id)
+        context_block = cls._build_suggestion_context(tenant_id, knowledge_names)
         app_type_label = (
             "Workflow — single-shot automation" if mode == "workflow" else "Chatflow — conversational multi-turn"
         )
@@ -331,7 +331,7 @@ class LLMGenerator:
         return improved
 
     @staticmethod
-    def _build_suggestion_context(tenant_id: str) -> str:
+    def _build_suggestion_context(tenant_id: str, knowledge_names: Callable[[str, int], list[str]]) -> str:
         """Assemble an optional grounding block naming the tenant's KBs and tools.
 
         Best-effort: each section is isolated in its own try/except so a failure
@@ -341,15 +341,7 @@ class LLMGenerator:
         sections: list[str] = []
 
         try:
-            from models.dataset import Dataset
-
-            names = db.session.scalars(
-                select(Dataset.name)
-                .where(Dataset.tenant_id == tenant_id)
-                .order_by(Dataset.created_at.desc())
-                .limit(_SUGGESTION_KB_LIMIT)
-            ).all()
-            kb_names = [name for name in names if name]
+            kb_names = knowledge_names(tenant_id, _SUGGESTION_KB_LIMIT)
             if kb_names:
                 sections.append("Knowledge bases:\n" + "\n".join(f"- {name}" for name in kb_names))
         except Exception:

@@ -435,11 +435,12 @@ def test_workflow_run_revalidates_app_while_stop_uses_admission_snapshot(
                 runtime=AppGenerateServiceRuntime(
                     session_factory=sqlite_session_factory,
                     app_generation=AppGenerateService(
+                        sessions=sqlite_session_factory,
                         knowledge_retrieval=create_autospec(
                             KnowledgeRetriever,
                             instance=True,
                             spec_set=True,
-                        )
+                        ),
                     ),
                 ),
             )

@@ -66,7 +66,9 @@ def harness(sqlite_engine: Engine, sqlite_session_factory: sessionmaker[Session]
                 raise failure
 
     factory = sessionmaker(bind=sqlite_engine, class_=TrackedSession, expire_on_commit=True)
-    app_generation = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    app_generation = AppGenerateService(
+        knowledge_retrieval=make_knowledge_retriever(), sessions=cast(sessionmaker[Session], factory)
+    )
     return _Harness(
         runtime=AppGenerateServiceRuntime(
             session_factory=cast(sessionmaker[Session], factory),

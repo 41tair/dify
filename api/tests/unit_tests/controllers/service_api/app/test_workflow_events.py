@@ -391,7 +391,6 @@ class TestHitlServiceApi:
         workflow = _workflow()
         monkeypatch.setattr(AppGenerateService, "_get_workflow", lambda *args, **kwargs: workflow)
         sqlite_session_maker = sessionmaker(bind=sqlite_engine, expire_on_commit=False)
-        monkeypatch.setattr(ags_module.session_factory, "get_session_maker", lambda: sqlite_session_maker)
 
         generator_instance = MagicMock()
         generator_instance.generate.return_value = {"result": "advanced-blocking"}
@@ -402,7 +401,9 @@ class TestHitlServiceApi:
         user = _hitl_service_api_end_user(user_id="user-id", app_id="app-id", tenant_id="tenant-id")
 
         with sqlite_session_maker() as session:
-            result = AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
+            result = AppGenerateService(
+                knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_maker
+            ).generate(
                 session=session,
                 app_model=app_model,
                 user=user,

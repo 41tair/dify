@@ -5,9 +5,11 @@ from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from typing import Any
 
+from configs import dify_config
 from domain.model_runtime.errors import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 from extensions.ext_redis import redis_client
 from libs.generation_stream import RateLimitGenerator
+from services.app.generation_limits import active_request_limit
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,13 @@ end
 redis.call('HSET', KEYS[1], ARGV[2], ARGV[3])
 return 1
 """
+
+
+def configured_request_limit(app_limit: int | None) -> int:
+    """Use the deployment default and cap for interactive, Builder and evaluation runs alike."""
+    return active_request_limit(
+        app_limit, default=dify_config.APP_DEFAULT_ACTIVE_REQUESTS, maximum=dify_config.APP_MAX_ACTIVE_REQUESTS
+    )
 
 
 class RateLimit:

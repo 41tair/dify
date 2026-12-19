@@ -689,24 +689,6 @@ def _node_exec() -> WorkflowNodeExecutionModel:
 # ---- run_draft: truncated streams must never fabricate a failure -------------
 
 
-def _truncated_stream() -> list[str]:
-    """A stream that stamps the run id and then just stops -- no terminal frame.
-
-    This is what the subscription's idle timeout (or a dead publishing worker)
-    leaves behind.
-    """
-    return [
-        _sse({"event": "workflow_started", "workflow_run_id": "run-1", "data": {"id": "run-1"}}),
-        _sse(
-            {
-                "event": "node_started",
-                "workflow_run_id": "run-1",
-                "data": {"id": "node-exec-1", "node_id": "node-1", "title": "Code"},
-            }
-        ),
-    ]
-
-
 def test_a_truncated_stream_reports_the_runs_real_status_from_the_database(mock_session: TrackedPortSession) -> None:
     """THE regression this guards: a slow run that SUCCEEDED must not read as failed.
 
@@ -716,10 +698,8 @@ def test_a_truncated_stream_reports_the_runs_real_status_from_the_database(mock_
     _configure_default_identity(mock_session)
 
     with (
-        patch("services.dify_builder.dify_port.AppGenerateService") as mock_ags,
         patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as mock_repo_factory,
     ):
-        mock_ags.generate.return_value = iter(_truncated_stream())
         node_repo = mock_repo_factory.create_api_workflow_node_execution_repository.return_value
         node_repo.get_executions_by_workflow_run.return_value = [_node_exec()]
         run_repo = mock_repo_factory.create_api_workflow_run_repository.return_value
@@ -744,10 +724,8 @@ def test_a_truncated_stream_over_a_still_running_run_is_unknown_not_failed(mock_
     _configure_default_identity(mock_session)
 
     with (
-        patch("services.dify_builder.dify_port.AppGenerateService") as mock_ags,
         patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as mock_repo_factory,
     ):
-        mock_ags.generate.return_value = iter(_truncated_stream())
         node_repo = mock_repo_factory.create_api_workflow_node_execution_repository.return_value
         node_repo.get_executions_by_workflow_run.return_value = list[object]()
         run_repo = mock_repo_factory.create_api_workflow_run_repository.return_value
@@ -952,11 +930,9 @@ def test_verification_binds_actual_native_graph(
 
     with (
         patch("services.dify_builder.dify_port.WorkflowService") as ws,
-        patch("services.dify_builder.dify_port.AppGenerateService") as gen,
         patch("services.dify_builder.dify_port.WorkflowRepositoryFactory") as factory,
     ):
         ws.return_value.get_draft_workflow.side_effect = lambda _app, *, session: session.get(Workflow, workflow.id)
-        gen.generate.return_value = stream()
         node_repo = factory.create_api_workflow_node_execution_repository.return_value
         node_repo.get_executions_by_workflow_run.return_value = list[object]()
         repo = factory.create_api_workflow_run_repository.return_value

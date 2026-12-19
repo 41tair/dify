@@ -18,6 +18,19 @@ from services.app.instructions import InstructionTargetMissingError
 class InstructionRepository:
     sessions: sessionmaker[Session]
 
+    def recent_knowledge_names(self, tenant_id: str, limit: int) -> list[str]:
+        """Read only the newest names in this workspace and release the connection before tool discovery."""
+        from models.dataset import Dataset
+
+        with self.sessions() as session:
+            names = session.scalars(
+                select(Dataset.name)
+                .where(Dataset.tenant_id == tenant_id)
+                .order_by(Dataset.created_at.desc())
+                .limit(limit)
+            )
+            return [name for name in names if name]
+
     def draft_node_type(self, tenant_id: str, app_id: str, node_id: str) -> str:
         """For new instructions distinguish missing App, draft and node, in that order."""
         with self.sessions() as session:

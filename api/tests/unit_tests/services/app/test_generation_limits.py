@@ -6,7 +6,23 @@ from typing import Never
 import pytest
 
 from libs.generation_stream import RateLimitGenerator
-from services.app.generation_limits import run_with_generation_limits
+from services.app.generation_limits import active_request_limit, run_with_generation_limits
+
+
+@pytest.mark.parametrize(
+    ("app_limit", "default", "maximum", "expected"),
+    [
+        (0, 0, 0, 0),
+        (None, 15, 0, 15),
+        (0, 15, 20, 15),
+        (0, 0, 10, 10),
+        (5, 0, 0, 5),
+        (5, 0, 20, 5),
+        (20, 0, 5, 5),
+    ],
+)
+def test_strictest_positive_limit(app_limit: int | None, default: int, maximum: int, expected: int) -> None:
+    assert active_request_limit(app_limit, default=default, maximum=maximum) == expected
 
 
 @dataclass

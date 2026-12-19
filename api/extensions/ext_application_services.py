@@ -761,7 +761,7 @@ def build_application_services(
         subscription_limits=FeatureService.has_knowledge_subscription_limits(deployment_edition=deployment_edition),
         retire_workflow_agents=workflow_agent_retirement.retire_unowned,
     )
-    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval)
+    app_generation = AppGenerateService(knowledge_retrieval=knowledge.retrieval, sessions=database_client)
     app_mcp_servers, app_mcp_runtime = build_app_mcp(database_client, app_generation)
     app_scoped_end_users = build_app_scoped_end_users(database_client=database_client)
     remote_file_service = build_remote_file_service(files=file_service)

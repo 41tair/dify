@@ -33,7 +33,7 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
     harness = make_consumer_harness(sqlite_session_factory, monkeypatch)
     base = harness.oauth.base
     accepted = object()
-    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", lambda *_args, **_kwargs: accepted)
+    monkeypatch.setattr("adapters.app.generation.run_app_generation", lambda *_args, **_kwargs: accepted)
     services = replace(application_service_graph, consumer=harness.service)
     monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     with base.sessions.begin() as session:
@@ -50,9 +50,9 @@ def test_only_accepted_account_browser_webapp_executions_record_usage(
                 user.account_id = None
         assert user is not None
         assert (
-            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
-                app, user, {}, source, session=session
-            )
+            AppGenerateService(
+                knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_factory
+            ).generate(app, user, {}, source, session=session)
             is accepted
         )
     with base.sessions() as session:
@@ -74,7 +74,7 @@ def test_rejected_executions_do_not_record_usage(
     def reject(*_args: object, **_kwargs: object) -> Never:
         raise ValueError("Rejected execution")
 
-    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", reject)
+    monkeypatch.setattr("adapters.app.generation.run_app_generation", reject)
     services = replace(application_service_graph, consumer=harness.service)
     monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
     with base.sessions() as session:
@@ -83,9 +83,9 @@ def test_rejected_executions_do_not_record_usage(
         assert app is not None
         assert user is not None
         with pytest.raises(ValueError, match="Rejected"):
-            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
-                app, user, {}, InvokeFrom.WEB_APP, session=session
-            )
+            AppGenerateService(
+                knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_factory
+            ).generate(app, user, {}, InvokeFrom.WEB_APP, session=session)
     assert not harness.service.list_apps(harness.identity, ConsumerAppsQuery()).data
 
 
@@ -98,7 +98,7 @@ def test_preference_write_failure_does_not_fail_an_accepted_execution(
     harness = make_consumer_harness(sqlite_session_factory, monkeypatch)
     base = harness.oauth.base
     accepted = object()
-    monkeypatch.setattr(AppGenerateService, "_run_with_guardrails", lambda *_args, **_kwargs: accepted)
+    monkeypatch.setattr("adapters.app.generation.run_app_generation", lambda *_args, **_kwargs: accepted)
     services = replace(application_service_graph, consumer=harness.service)
     monkeypatch.setattr(ext_application_services, "application_services", lambda: services)
 
@@ -112,9 +112,9 @@ def test_preference_write_failure_does_not_fail_an_accepted_execution(
         assert app is not None
         assert user is not None
         assert (
-            AppGenerateService(knowledge_retrieval=make_knowledge_retriever()).generate(
-                app, user, {}, InvokeFrom.WEB_APP, session=session
-            )
+            AppGenerateService(
+                knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_factory
+            ).generate(app, user, {}, InvokeFrom.WEB_APP, session=session)
             is accepted
         )
     assert "Failed to record personal WebApp usage" in caplog.text

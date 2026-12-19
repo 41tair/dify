@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from flask import Flask
 from pytest_mock import MockerFixture
 from sqlalchemy import event, inspect, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -15,7 +14,6 @@ import adapters.app.generation as generation_module
 from adapters.explore_generation import AppGenerateServiceRuntime
 from core.app.apps import message_based_app_generator
 from enums import DeploymentEdition
-from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from libs.broadcast_channel.redis.streams_channel import (
     StreamsBroadcastChannel,
@@ -82,7 +80,9 @@ def harness(sqlite_session_factory: sessionmaker[Session]) -> _RuntimeHarness:
     def record_commit(session: Session) -> None:
         committed_sessions.append(session)
 
-    app_generation = generation_module.AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
+    app_generation = generation_module.AppGenerateService(
+        knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_factory
+    )
     return _RuntimeHarness(
         runtime=AppGenerateServiceRuntime(
             session_factory=cast(sessionmaker[Session], factory),
@@ -506,25 +506,6 @@ def test_visible_conversation_uses_shared_chat_dispatch_after_preflight_session_
     assert result.closed is True
 
 
-def _generate_workflow(
-    harness: _RuntimeHarness,
-    session_factory: sessionmaker[Session],
-    args: Mapping[str, object],
-) -> GenerationResponse:
-    # WorkflowService also creates its repository factory from Flask's db.engine.
-    # Bind it to the same real database without replacing workflow lookup or dispatch.
-    runtime_app = Flask(__name__)
-    runtime_app.config["SQLALCHEMY_DATABASE_URI"] = str(session_factory.kw["bind"].url)
-    db.init_app(runtime_app)
-    with runtime_app.app_context():
-        try:
-            return harness.runtime.generate(
-                app=harness.admitted, account_id=harness.account_id, args=args, streaming=True
-            )
-        finally:
-            db.engine.dispose()
-
-
 @pytest.mark.parametrize(
     ("mode", "trigger"),
     [
@@ -608,7 +589,7 @@ def test_workflow_dispatch_starts_task_after_subscription_with_runtime_session_c
 
     monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
 
-    result = _generate_workflow(harness, sqlite_session_factory, args)
+    result = harness.runtime.generate(app=harness.admitted, account_id=harness.account_id, args=args, streaming=True)
 
     assert isinstance(result, RateLimitGenerator)
     assert len(harness.closed_sessions) == 2
@@ -676,7 +657,9 @@ def test_unpublished_workflow_raises_before_subscription_or_task_creation(
     monkeypatch.setattr(generation_module.workflow_based_app_execution_task, "delay", enqueue)
 
     with pytest.raises(WorkflowNotPublishedError, match="^Workflow not published$"):
-        _generate_workflow(harness, sqlite_session_factory, _WORKFLOW_ARGS)
+        harness.runtime.generate(
+            app=harness.admitted, account_id=harness.account_id, args=_WORKFLOW_ARGS, streaming=True
+        )
 
     assert len(harness.closed_sessions) == 2
     assert all(not session.in_transaction() for session in harness.closed_sessions)

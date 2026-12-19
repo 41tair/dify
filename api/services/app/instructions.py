@@ -1,6 +1,6 @@
 """Workspace-scoped prompt, code and workflow generation for the Console editor."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, TypedDict
 
@@ -35,6 +35,7 @@ class InvalidInstructionError(Exception):
 
 
 class InstructionInputs(Protocol):
+    def recent_knowledge_names(self, tenant_id: str, limit: int) -> list[str]: ...
     def draft_node_type(self, tenant_id: str, app_id: str, node_id: str) -> str: ...
     def history(self, tenant_id: str, app_id: str, node_id: str) -> InstructionHistory: ...
 
@@ -65,7 +66,13 @@ class InstructionModels(Protocol):
         self, tenant_id: str, *, instruction: str, mode: WorkflowGraphMode, language: str | None
     ) -> str: ...
     def generate_workflow_instruction_suggestions(
-        self, tenant_id: str, *, mode: WorkflowGenerationMode, language: str | None, count: int
+        self,
+        tenant_id: str,
+        *,
+        mode: WorkflowGenerationMode,
+        language: str | None,
+        count: int,
+        knowledge_names: Callable[[str, int], list[str]],
     ) -> list[str]: ...
 
 
@@ -194,7 +201,11 @@ class ConsoleInstructions:
     ) -> list[str]:
         """Return model suggestions, allowing an empty list when the default model is unavailable."""
         return self.models.generate_workflow_instruction_suggestions(
-            tenant_id=context.active_workspace_id, mode=mode, language=language, count=count
+            tenant_id=context.active_workspace_id,
+            mode=mode,
+            language=language,
+            count=count,
+            knowledge_names=self.inputs.recent_knowledge_names,
         )
 
     def improve(

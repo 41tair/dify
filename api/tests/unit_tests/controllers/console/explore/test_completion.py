@@ -446,7 +446,9 @@ class TestInstalledAppCompletionCases:
                     usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
                     runtime=AppGenerateServiceRuntime(
                         session_factory=sqlite_session_factory,
-                        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+                        app_generation=AppGenerateService(
+                            knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_factory
+                        ),
                     ),
                 )
             )
@@ -861,7 +863,9 @@ class TestCompletionCases:
                     usage=SQLAlchemyInstalledAppRepository(session_factory=sqlite_session_factory),
                     runtime=AppGenerateServiceRuntime(
                         session_factory=sqlite_session_factory,
-                        app_generation=AppGenerateService(knowledge_retrieval=make_knowledge_retriever()),
+                        app_generation=AppGenerateService(
+                            knowledge_retrieval=make_knowledge_retriever(), sessions=sqlite_session_factory
+                        ),
                     ),
                 )
             )

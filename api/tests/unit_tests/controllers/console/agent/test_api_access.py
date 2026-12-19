@@ -1,7 +1,7 @@
 """Exercise Agent Console routes with real admission and persistence."""
 
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from csv import DictReader
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -3177,7 +3177,7 @@ class _AgentGenerator:
         invoke_from: InvokeFrom,
         session: Session,
         streaming: bool,
-    ) -> Iterator[str]:
+    ) -> Generator[str]:
         """Record the call and stage a write that requires the runtime's final commit."""
         conversation_id = args["conversation_id"]
         assert isinstance(conversation_id, str)
@@ -3185,7 +3185,7 @@ class _AgentGenerator:
         session.get_one(Conversation, conversation_id).name = f"Generation {len(self.calls)}"
         return self._stream(conversation_id)
 
-    def _stream(self, conversation_id: str) -> Iterator[str]:
+    def _stream(self, conversation_id: str) -> Generator[str]:
         """Emit a complete SSE reply and distinguish draining through the terminal event from exhaustion."""
         try:
             self.events.append("ping")

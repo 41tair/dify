@@ -1,24 +1,24 @@
 """Adapt Console debug messages to the existing generation engine."""
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from typing import Protocol, cast
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.generation_session import run_generation
 from enums.agent import AgentConfigDraftType
 from enums.app import AppMode
 from machinery.context import RequestContext
 from models.account import Account
 from models.model import App
-from repositories.agent.agent_app_queries import get_app_backing_agent
 from repositories.agent.agent_debug_conversations import (
     find_current_agent_preview_conversation,
     get_or_create_agent_debug_conversation,
     stage_agent_preview_rotation,
 )
 from repositories.agent.agent_runtime_app import resolve_agent_runtime_app
-from repositories.app.console_repository import console_app_actor, require_console_app
-from runtime_contracts.generation import InvokeFrom
+from repositories.app.console_repository import console_app_actor, find_console_debug_target
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.app.console_admission import require_app_mode
 from services.app.console_generation import (
@@ -27,6 +27,7 @@ from services.app.console_generation import (
     AgentConsolePreviewDisabledError,
     DebugResponse,
 )
+from services.errors.app import ConsoleAppNotFoundError
 
 
 class _GenerateDebugMessage(Protocol):
@@ -39,7 +40,7 @@ class _GenerateDebugMessage(Protocol):
         invoke_from: InvokeFrom,
         session: Session,
         streaming: bool,
-    ) -> Mapping[str, object] | Iterable[str]:
+    ) -> GenerationResponse:
         """Prepare generation in the caller's session and return its output for consumption."""
         ...
 
@@ -75,7 +76,7 @@ class ConsoleRuntime:
         args: Mapping[str, object],
         draft_type: AgentConfigDraftType,
         conversation_id: str | None,
-    ) -> Mapping[str, object] | Iterable[str]:
+    ) -> GenerationResponse:
         """Resolve the admitted editor's debug conversation and commit generation preparation.
 
         Build and new Preview mappings commit before generation. A Preview's
@@ -99,11 +100,7 @@ class ConsoleRuntime:
                 conversation_id=conversation_id,
             )
             account = console_app_actor(session, context)
-            response = self._generate_chat_in_session(
-                session, app=app, account=account, args=args, conversation_id=resolved
-            )
-            session.commit()
-        return response
+        return self._dispatch(app, account, {**args, "conversation_id": resolved}, streaming=True)
 
     def generate_for_app(
         self,
@@ -120,61 +117,48 @@ class ConsoleRuntime:
         Other modes preserve the requested response mode. Failure rolls back uncommitted generation state.
         """
         with self._sessions(expire_on_commit=False) as session:
-            app = require_console_app(session, context, app_id)
+            target = find_console_debug_target(session, context, app_id)
+            if target is None:
+                raise ConsoleAppNotFoundError("App not found")
+            app, agent = target
             require_app_mode(app.mode, modes)
             account = console_app_actor(session, context)
             agent_mode = app.mode == AppMode.AGENT
             if agent_mode:
-                response = self._prepare_agent_chat(
-                    session=session,
-                    app_model=app,
-                    user=account,
-                    args={**args, "response_mode": "streaming"},
-                    draft_type=AgentConfigDraftType(args["draft_type"]),
+                draft_type = AgentConfigDraftType(args["draft_type"])
+                self._require_preview_enabled(draft_type)
+                if agent is None:
+                    raise AgentAppNotFoundError
+                if blocking_requested:
+                    raise AgentConsoleBlockingUnsupportedError
+                resolved = self._prepare_debug_conversation(
+                    session,
+                    tenant_id=app.tenant_id,
+                    agent_id=agent.id,
+                    backing_app_id=agent.backing_app_id or app.id,
+                    account_id=account.id,
+                    draft_type=draft_type,
                     conversation_id=cast(str | None, args.get("conversation_id")),
-                    blocking_requested=blocking_requested,
                 )
-            else:
-                response = self._generate(
-                    session=session,
-                    app_model=app,
-                    user=account,
-                    args=args,
-                    invoke_from=InvokeFrom.DEBUGGER,
-                    streaming=args["response_mode"] != "blocking",
-                )
-            session.commit()
+                args = {**args, "response_mode": "streaming", "conversation_id": resolved}
+        response = self._dispatch(app, account, args, streaming=args["response_mode"] != "blocking")
         return DebugResponse(response, agent_mode)
 
-    def _prepare_agent_chat(
-        self,
-        *,
-        session: Session,
-        app_model: App,
-        user: Account,
-        args: Mapping[str, object],
-        draft_type: AgentConfigDraftType,
-        conversation_id: str | None,
-        blocking_requested: bool,
-    ) -> Mapping[str, object] | Iterable[str]:
-        """Resolve preview or build mappings before running against the admitted App."""
-        self._require_preview_enabled(draft_type)
-        tenant_id = app_model.tenant_id
-        agent = get_app_backing_agent(session, tenant_id=tenant_id, app_id=app_model.id)
-        if agent is None:
-            raise AgentAppNotFoundError
-        if blocking_requested:
-            raise AgentConsoleBlockingUnsupportedError
-        resolved = self._prepare_debug_conversation(
-            session,
-            tenant_id=tenant_id,
-            agent_id=agent.id,
-            backing_app_id=agent.backing_app_id or app_model.id,
-            account_id=user.id,
-            draft_type=draft_type,
-            conversation_id=conversation_id,
+    def _dispatch(
+        self, app: App, account: Account, args: Mapping[str, object], *, streaming: bool
+    ) -> GenerationResponse:
+        """Release admission reads before quota checks. Close undelivered streams on commit failure."""
+        return run_generation(
+            self._sessions,
+            lambda session: self._generate(
+                app_model=app,
+                user=account,
+                args=args,
+                invoke_from=InvokeFrom.DEBUGGER,
+                session=session,
+                streaming=streaming,
+            ),
         )
-        return self._generate_chat_in_session(session, app=app_model, account=user, args=args, conversation_id=resolved)
 
     def _require_preview_enabled(self, draft_type: AgentConfigDraftType) -> None:
         """Reject Preview in deployments that only support the Build debug path."""
@@ -226,22 +210,3 @@ class ConsoleRuntime:
         if resolved is None or (conversation_id and conversation_id != resolved):
             raise AgentConsoleConversationMissingError
         return resolved
-
-    def _generate_chat_in_session(
-        self,
-        session: Session,
-        *,
-        app: App,
-        account: Account,
-        args: Mapping[str, object],
-        conversation_id: str,
-    ) -> Mapping[str, object] | Iterable[str]:
-        """Prepare streaming generation against the selected conversation in the caller's session."""
-        return self._generate(
-            app_model=app,
-            user=account,
-            args={**args, "conversation_id": conversation_id},
-            invoke_from=InvokeFrom.DEBUGGER,
-            session=session,
-            streaming=True,
-        )
