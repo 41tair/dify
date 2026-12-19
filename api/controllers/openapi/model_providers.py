@@ -27,7 +27,6 @@ from controllers.openapi._models import (
     Hint,
     LlmModelBlock,
     LoadBalancingEntry,
-    LoadBalancingEntryPayload,
     LoadBalancingSettings,
     ModelCredentialCreatePayload,
     ModelCredentialUpdatePayload,
@@ -47,18 +46,13 @@ from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.entities.model_entities import ModelStatus, ModelWithProviderEntity
-from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import CustomModelConfiguration
-from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
 from extensions.ext_application_services import application_services
-from extensions.ext_database import db
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.entities.provider_entities import CredentialFormSchema
 from graphon.model_runtime.errors.validate import CredentialsValidateFailedError
+from runtime_contracts.provider_entities import CustomModelConfiguration
 from services.entities.model_provider_entities import CustomConfigurationStatus, ProviderResponse
 from services.errors.app_model_config import ProviderNotFoundError
-from services.model_load_balancing_service import LoadBalancingConfigSummaryDict, ModelLoadBalancingService
-from services.model_provider.service import ModelProviderService
 
 _CREATE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_CREATE, roles=ADMIN_ROLES)
 _MANAGE: Final = workspace_write_guards(RBACPermission.CREDENTIAL_MANAGE, roles=ADMIN_ROLES)
@@ -294,7 +288,7 @@ class ModelProviderCredentialsApi(Resource):
     )
     def post(self, ctx: Context, workspace_id: str, provider: str, *, body: ProviderCredentialCreatePayload):
         with _model_provider_errors():
-            credential_id = ModelProviderService().create_provider_credential(
+            credential_id = application_services().model_settings.providers.create_provider_credential(
                 tenant_id=ctx.workspace.id, provider=provider, credentials=body.credentials, credential_name=body.name
             )
         response = _provider(ctx.workspace.id, provider)
@@ -332,7 +326,7 @@ class ModelProviderCredentialApi(Resource):
         body: ProviderCredentialUpdatePayload,
     ):
         with _model_provider_errors():
-            ModelProviderService().update_provider_credential(
+            application_services().model_settings.providers.update_provider_credential(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
                 credentials=body.credentials,
@@ -362,13 +356,11 @@ class ModelProviderCredentialApi(Resource):
         Answers 404 when `credential_id` is not among the credentials that
         `describe.model_provider` lists for this provider.
         """
-        visible = ModelProviderService().get_provider_available_credentials(
-            ctx.workspace.id, provider, ctx.account, credential_query=application_services().credential_queries
-        )
-        if all(credential.credential_id != credential_id for credential in visible):
+        visible = application_services().model_settings.provider_credentials(ctx.workspace.id, provider, ctx.account.id)
+        if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
-            ModelProviderService().remove_provider_credential(
+            application_services().model_settings.providers.remove_provider_credential(
                 tenant_id=ctx.workspace.id, provider=provider, credential_id=credential_id
             )
         return SimpleResultResponse(result="success")
@@ -432,7 +424,7 @@ class ModelCredentialsApi(Resource):
     )
     def post(self, ctx: Context, workspace_id: str, provider: str, *, body: ModelCredentialCreatePayload):
         with _model_provider_errors():
-            credential_id = ModelProviderService().create_model_credential(
+            credential_id = application_services().model_settings.providers.create_model_credential(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
                 model_type=body.model_type.value,
@@ -471,7 +463,7 @@ class ModelCredentialApi(Resource):
         self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, body: ModelCredentialUpdatePayload
     ):
         with _model_provider_errors():
-            ModelProviderService().update_model_credential(
+            application_services().model_settings.providers.update_model_credential(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
                 model_type=body.model_type.value,
@@ -509,13 +501,13 @@ class ModelCredentialApi(Resource):
         `model` and `model_type` are required query parameters. Answers 404
         when `credential_id` is not among the credentials this model lists.
         """
-        visible = ModelProviderService().get_provider_model_available_credentials(
+        visible = application_services().model_settings.custom_credentials(
             ctx.workspace.id, provider, query.model_type.value, query.model
         )
-        if all(credential.credential_id != credential_id for credential in visible):
+        if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
-            ModelProviderService().remove_model_credential(
+            application_services().model_settings.providers.remove_model_credential(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
                 model_type=query.model_type.value,
@@ -547,13 +539,11 @@ class ModelProviderCredentialActivateApi(Resource):
         Answers 404 when `credential_id` is not among the credentials that
         `describe.model_provider` lists for this provider.
         """
-        visible = ModelProviderService().get_provider_available_credentials(
-            ctx.workspace.id, provider, ctx.account, credential_query=application_services().credential_queries
-        )
-        if all(credential.credential_id != credential_id for credential in visible):
+        visible = application_services().model_settings.provider_credentials(ctx.workspace.id, provider, ctx.account.id)
+        if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
-            ModelProviderService().switch_active_provider_credential(
+            application_services().model_settings.providers.switch_active_provider_credential(
                 tenant_id=ctx.workspace.id, provider=provider, credential_id=credential_id
             )
         return _provider_write_response(ctx.workspace.id, _provider(ctx.workspace.id, provider), credential_id)
@@ -587,13 +577,13 @@ class ModelCredentialActivateApi(Resource):
         Answers 404 when `credential_id` is not among the credentials this
         model lists.
         """
-        visible = ModelProviderService().get_provider_model_available_credentials(
+        visible = application_services().model_settings.custom_credentials(
             ctx.workspace.id, provider, body.model_type.value, body.model
         )
-        if all(credential.credential_id != credential_id for credential in visible):
+        if all(credential.id != credential_id for credential in visible):
             raise CredentialNotFound()
         with _model_provider_errors():
-            ModelProviderService().switch_active_custom_model_credential(
+            application_services().model_settings.providers.switch_active_custom_model_credential(
                 tenant_id=ctx.workspace.id,
                 provider=provider,
                 model_type=body.model_type.value,
@@ -633,7 +623,7 @@ class ProviderModelsApi(Resource):
         if _custom_model(_provider(ctx.workspace.id, provider), ref) is None:
             raise ModelNotFound()
         with _model_provider_errors():
-            ModelProviderService().remove_model(
+            application_services().model_settings.providers.remove_model(
                 tenant_id=ctx.workspace.id, provider=provider, model_type=query.model_type.value, model=query.model
             )
         return SimpleResultResponse(result="success")
@@ -693,39 +683,26 @@ class DefaultModelApi(Resource):
         """
         kind = _model_type(model_type)
         with _model_provider_errors():
-            ModelProviderService().update_default_model_of_model_type(
+            application_services().model_settings.providers.update_default_model_of_model_type(
                 tenant_id=ctx.workspace.id, model_type=kind.value, provider=body.provider, model=body.model
             )
         return DefaultModelResponse(model_type=kind.value, provider=body.provider, model=body.model)
 
 
-def _provider_configuration(workspace_id: str, provider: str) -> ProviderConfiguration:
-    configuration = (
-        create_plugin_provider_manager(tenant_id=workspace_id).get_configurations(workspace_id).get(provider)
-    )
-    if configuration is None:
-        raise ProviderNotFound()
-    return configuration
-
-
 def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> ModelSettingsResponse:
-    configuration = _provider_configuration(ctx.workspace.id, provider)
-    lb_enabled, configs = ModelLoadBalancingService().get_load_balancing_configs(
-        tenant_id=ctx.workspace.id,
-        provider=provider,
-        model=ref.model,
-        model_type=ref.model_type.value,
-        session=db.session(),
-        config_from=ref.config_from,
-    )
-    setting = configuration.get_provider_model_setting(model_type=ref.model_type, model=ref.model)
+    try:
+        state = application_services().model_settings.describe(
+            ctx.workspace.id, provider, ref.model_type, ref.model, ref.config_from
+        )
+    except ProviderNotFoundError as exc:
+        raise ProviderNotFound() from exc
     return ModelSettingsResponse(
         model=ref.model,
         model_type=ref.model_type,
         config_from=ref.config_from,
-        enabled=setting.enabled if setting else True,
+        enabled=state.enabled,
         load_balancing=LoadBalancingSettings(
-            enabled=lb_enabled,
+            enabled=state.balanced,
             entries=[
                 LoadBalancingEntry(
                     id=config["id"],
@@ -734,42 +711,10 @@ def _model_settings(ctx: Context, provider: str, ref: ModelSettingsQuery) -> Mod
                     enabled=config["enabled"],
                     inherit=config["name"] == "__inherit__",
                 )
-                for config in configs
+                for config in state.configs
             ],
         ),
     )
-
-
-def _lb_config_dicts(
-    current: Sequence[LoadBalancingConfigSummaryDict], entries: Sequence[LoadBalancingEntryPayload]
-) -> list[dict[str, Any]]:
-    """Translate desired load-balancing entries into the config dicts the service replaces by.
-
-    Reuses the existing config id for each credential (and the inherit row for
-    a null credential_id) so a replace does not delete and recreate rows it
-    keeps. Entries without a matching row become new configs; rows not listed
-    are deleted by the service.
-    """
-    by_credential = {config["credential_id"]: config for config in current if config["credential_id"]}
-    inherit = next((config for config in current if config["name"] == "__inherit__"), None)
-    configs = []
-    for entry in entries:
-        if entry.credential_id is None:
-            config = {"name": "__inherit__", "enabled": entry.enabled}
-            if inherit:
-                config["id"] = inherit["id"]
-        elif existing := by_credential.get(entry.credential_id):
-            config = {
-                "id": existing["id"],
-                "name": existing["name"],
-                "credential_id": entry.credential_id,
-                "enabled": entry.enabled,
-            }
-        else:
-            # The service overwrites name with the credential's own name.
-            config = {"name": entry.credential_id, "credential_id": entry.credential_id, "enabled": entry.enabled}
-        configs.append(config)
-    return configs
 
 
 @openapi_ns.route(f"{_PROVIDER_PATH}/models/settings")
@@ -841,52 +786,15 @@ class ModelSettingsApi(Resource):
         reference saved credentials — inline credential values are not
         accepted.
         """
-        _, current = ModelLoadBalancingService().get_load_balancing_configs(
-            tenant_id=ctx.workspace.id,
-            provider=provider,
-            model=body.model,
-            model_type=body.model_type.value,
-            session=db.session(),
-            config_from=body.config_from,
-        )
         with _model_provider_errors():
-            balancing = ModelLoadBalancingService()
-            balancing.update_load_balancing_configs(
-                tenant_id=ctx.workspace.id,
-                provider=provider,
-                model=body.model,
-                model_type=body.model_type.value,
-                configs=_lb_config_dicts(current, body.load_balancing.entries),
-                config_from=body.config_from,
-                session=db.session(),
+            application_services().model_settings.replace(
+                ctx.workspace.id,
+                provider,
+                body.model_type,
+                body.model,
+                body.config_from,
+                body.enabled,
+                body.load_balancing.enabled,
+                body.load_balancing.entries,
             )
-            if body.load_balancing.enabled:
-                balancing.enable_model_load_balancing(
-                    tenant_id=ctx.workspace.id,
-                    provider=provider,
-                    model=body.model,
-                    model_type=body.model_type.value,
-                )
-            else:
-                balancing.disable_model_load_balancing(
-                    tenant_id=ctx.workspace.id,
-                    provider=provider,
-                    model=body.model,
-                    model_type=body.model_type.value,
-                )
-            provider_service = ModelProviderService()
-            if body.enabled:
-                provider_service.enable_model(
-                    tenant_id=ctx.workspace.id,
-                    provider=provider,
-                    model=body.model,
-                    model_type=body.model_type.value,
-                )
-            else:
-                provider_service.disable_model(
-                    tenant_id=ctx.workspace.id,
-                    provider=provider,
-                    model=body.model,
-                    model_type=body.model_type.value,
-                )
         return _model_settings(ctx, provider, body)

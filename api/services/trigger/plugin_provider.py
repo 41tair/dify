@@ -7,10 +7,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from adapters.trigger.client import PluginTriggerClient
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfig
 from core.plugin.plugin_service import PluginService
 from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfig
 from runtime_contracts.trigger.entities import (
     EventEntity,
     EventParameter,

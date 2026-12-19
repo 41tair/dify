@@ -150,6 +150,9 @@ def test_configure_default_models_task_sets_each_explicit_model(monkeypatch: pyt
     )
     monkeypatch.setattr(PluginLifecycleService, "fetch_install_task", fetch_install_task)
     model_provider_service = MagicMock()
+    graph = MagicMock()
+    graph.model_settings.providers = model_provider_service
+    monkeypatch.setattr(task_module, "application_services", lambda: graph)
     monkeypatch.setattr(task_module, "ModelProviderService", MagicMock(return_value=model_provider_service))
 
     configure_default_models_task.run("tenant-1", "install-task-1")
@@ -181,10 +184,11 @@ def test_configure_default_models_task_initializes_llm_without_an_explicit_llm(
     apply_config_overrides(monkeypatch, NEW_USER_DEFAULT_MODELS=configured_models)
     with (
         patch.object(task_module.ModelProviderService, "initialize_default_llm") as initialize,
-        patch.object(task_module.ModelProviderService, "update_default_model_of_model_type") as update,
+        patch.object(task_module, "application_services") as graph,
     ):
         task_module.configure_default_models_task.run("tenant-1", None)
 
+    update = graph.return_value.model_settings.providers.update_default_model_of_model_type
     initialize.assert_called_once_with("tenant-1")
     if configured_models:
         update.assert_called_once_with(

@@ -30,7 +30,6 @@ from controllers.console.wraps import (
     model_validate,
     setup_required,
 )
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.plugin_daemon import PluginDaemonInnerError
 from enums.account import TenantAccountRole
 from enums.credentials import CredentialType
@@ -40,6 +39,7 @@ from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig
 from services.trigger.api_entities import (
     SubscriptionBuilderApiEntity,
     TriggerProviderApiEntity,

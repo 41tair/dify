@@ -1,14 +1,14 @@
 import pytest
 
 from core.entities.parameter_entities import AppSelectorScope
-from core.entities.provider_entities import (
+from core.tools.entities.common_entities import I18nObject
+from graphon.model_runtime.entities.model_entities import ModelType
+from runtime_contracts.provider_entities import (
     BasicProviderConfig,
     ModelSettings,
     ProviderConfig,
     ProviderConfigType,
 )
-from core.tools.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.model_entities import ModelType
 
 
 def test_basic_provider_config_type_value_of_handles_known_values() -> None:

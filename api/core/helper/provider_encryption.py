@@ -3,8 +3,8 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any, Protocol
 
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
 from core.helper import encrypter
+from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 
 
 class ProviderConfigCache(Protocol):

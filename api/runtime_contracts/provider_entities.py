@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum, auto
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from configs import dify_config
 from core.entities.parameter_entities import (
     AppSelectorScope,
     CommonParameterType,
@@ -68,9 +68,9 @@ class QuotaConfiguration(BaseModel):
             and self.quota_unit == QuotaUnit.CREDITS
         )
 
-    def hosted_credit_cost(self, model: str) -> int | None:
+    def hosted_credit_cost(self, model: str, get_model_credits: Callable[[str], int]) -> int | None:
         """Return the fixed price in a metered hosted credit pool, or None for other accounting modes."""
-        return dify_config.get_model_credits(model) if self.uses_metered_hosted_credits else None
+        return get_model_credits(model) if self.uses_metered_hosted_credits else None
 
 
 class CredentialConfiguration(BaseModel):
@@ -225,3 +225,9 @@ class ProviderConfig(BasicProviderConfig):
 
     def to_basic_provider_config(self) -> BasicProviderConfig:
         return BasicProviderConfig(type=self.type, name=self.name)
+
+
+class DefaultModelSetting(BaseModel):
+    model_type: ModelType
+    provider: str
+    model: str

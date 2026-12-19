@@ -13,16 +13,9 @@ from sqlalchemy.pool import QueuePool
 
 from adapters.model_catalog.models import ProviderConfigurations
 from core import provider_manager as provider_manager_module
-from core.entities.model_entities import DefaultModelSetting
 from core.entities.provider_configuration import (
     ProviderConfiguration,
     ProviderModelBundle,
-)
-from core.entities.provider_entities import (
-    CustomConfiguration,
-    CustomProviderConfiguration,
-    ModelSettings,
-    SystemConfiguration,
 )
 from core.helper import model_provider_cache
 from core.helper.encrypter import encrypt_token
@@ -82,6 +75,15 @@ from models.provider import (
     TenantPreferredModelProvider,
 )
 from models.provider_ids import ModelProviderID
+from repositories.credentials.query_repository import CredentialQueryRepository
+from repositories.model_provider.defaults import ModelDefaultsRepository
+from runtime_contracts.provider_entities import (
+    CustomConfiguration,
+    CustomProviderConfiguration,
+    DefaultModelSetting,
+    ModelSettings,
+    SystemConfiguration,
+)
 from services.billing_client import billing
 from services.credit_pool_service import FEATURE_KEY_CREDIT_POOL, CreditPoolBalance
 from services.feature_service import ProviderCatalogBilling
@@ -1489,7 +1491,9 @@ def test_update_default_model_record_raises_for_unknown_provider() -> None:
     )
 
     with pytest.raises(ValueError, match="Provider anthropic does not exist."):
-        manager.update_default_model_record("tenant-id", ModelType.LLM, "anthropic", "claude-3-sonnet")
+        ModelDefaultsRepository(manager, manager._session_maker).update_default_model_record(
+            "tenant-id", ModelType.LLM, "anthropic", "claude-3-sonnet"
+        )
 
 
 def test_update_default_model_record_raises_for_unknown_model() -> None:
@@ -1498,7 +1502,9 @@ def test_update_default_model_record_raises_for_unknown_model() -> None:
     )
 
     with pytest.raises(ValueError, match="Model gpt-3.5-turbo does not exist."):
-        manager.update_default_model_record("tenant-id", ModelType.LLM, "openai", "gpt-3.5-turbo")
+        ModelDefaultsRepository(manager, manager._session_maker).update_default_model_record(
+            "tenant-id", ModelType.LLM, "openai", "gpt-3.5-turbo"
+        )
 
 
 def test_update_default_model_record_updates_existing_record(
@@ -1523,15 +1529,15 @@ def test_update_default_model_record_updates_existing_record(
     sqlite_session.add_all([existing_default_model, other_tenant_default])
     sqlite_session.commit()
 
-    result = manager.update_default_model_record("tenant-id", ModelType.LLM, "openai", "gpt-3.5-turbo")
+    ModelDefaultsRepository(manager, manager._session_maker).update_default_model_record(
+        "tenant-id", ModelType.LLM, "openai", "gpt-3.5-turbo"
+    )
 
-    assert result.id == existing_default_model.id
-    assert result.provider_name == "openai"
-    assert result.model_name == "gpt-3.5-turbo"
     sqlite_session.expire_all()
     persisted_default = sqlite_session.get(TenantDefaultModel, existing_default_model.id)
     assert persisted_default is not None
     assert persisted_default.provider_name == "openai"
+    assert persisted_default.model_name == "gpt-3.5-turbo"
     persisted_other_default = sqlite_session.get(TenantDefaultModel, other_tenant_default.id)
     assert persisted_other_default is not None
     assert persisted_other_default.provider_name == "cohere"
@@ -1555,9 +1561,12 @@ def test_update_default_model_record_creates_record_with_origin_model_type(
     )
     sqlite_session.commit()
 
-    result = manager.update_default_model_record("tenant-id", ModelType.LLM, "openai", "gpt-4")
+    ModelDefaultsRepository(manager, manager._session_maker).update_default_model_record(
+        "tenant-id", ModelType.LLM, "openai", "gpt-4"
+    )
 
-    assert result.tenant_id == "tenant-id"
+    result = sqlite_session.scalar(select(TenantDefaultModel).where(TenantDefaultModel.tenant_id == "tenant-id"))
+    assert result is not None
     assert result.provider_name == "openai"
     assert result.model_name == "gpt-4"
     assert result.model_type == ModelType.LLM
@@ -1601,9 +1610,11 @@ def test_update_default_model_record_does_not_commit_the_callers_pending_work(
 
     with (
         patch.object(manager, "get_configurations", return_value={}),
-        patch.object(manager, "_validate_default_model"),
+        patch.object(ModelDefaultsRepository, "_validate_default_model"),
     ):
-        manager.update_default_model_record("tenant-id", ModelType.LLM, "openai", "gpt-4")
+        ModelDefaultsRepository(manager, manager._session_maker).update_default_model_record(
+            "tenant-id", ModelType.LLM, "openai", "gpt-4"
+        )
 
     sqlite_session.rollback()
     persisted = {
@@ -1657,7 +1668,7 @@ def test_replace_default_model_records_removes_omitted_types_only_for_current_te
         ]
     )
 
-    manager.replace_default_model_records("tenant-id", settings)
+    ModelDefaultsRepository(manager, manager._session_maker).replace_default_model_records("tenant-id", settings)
     sqlite_session.expire_all()
     for _ in range(2):
         assert manager.get_default_model("tenant-id", ModelType.TEXT_EMBEDDING) is None
@@ -1708,7 +1719,7 @@ def test_replace_default_model_records_preserves_defaults_when_validation_fails(
         patch.object(manager, "get_configurations", return_value=configurations),
         pytest.raises(ValueError, match=error),
     ):
-        manager.replace_default_model_records(
+        ModelDefaultsRepository(manager, manager._session_maker).replace_default_model_records(
             "tenant-id",
             [
                 DefaultModelSetting(model_type=ModelType.LLM, provider="openai", model="gpt-4"),
@@ -1758,7 +1769,7 @@ def test_replace_default_model_records_rolls_back_when_persistence_fails(
     # Valid settings reach the write transaction: the LLM default is updated, the embedding default is inserted
     # and the rerank default is deleted, so every write path is rolled back together.
     with pytest.raises(RuntimeError, match="Persistence failed"):
-        manager.replace_default_model_records(
+        ModelDefaultsRepository(manager, manager._session_maker).replace_default_model_records(
             "tenant-id",
             [
                 DefaultModelSetting(model_type=ModelType.LLM, provider="langgenius/openai/openai", model="gpt-4"),
@@ -2231,12 +2242,12 @@ def test_get_provider_model_available_credentials_lists_matching_credentials_new
     )
     sqlite_session.commit()
 
-    result = _build_provider_manager(sqlite_session_factory).get_provider_model_available_credentials(
-        "tenant-id", "openai", "gpt-4", ModelType.LLM.value
+    result = CredentialQueryRepository(session_factory=sqlite_session_factory).list_custom_model_credentials(
+        "tenant-id", "openai", ModelType.LLM.value, "gpt-4"
     )
 
     # Both the short and the plugin-prefixed provider names belong to the same provider.
-    assert [(credential.credential_id, credential.credential_name) for credential in result] == [
+    assert [(credential.id, credential.name) for credential in result] == [
         (newer.id, "newer"),
         (older.id, "older"),
     ]

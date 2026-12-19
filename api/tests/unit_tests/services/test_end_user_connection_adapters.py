@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth_entities import CredentialCheckResult
 from clients.plugin.errors import PluginNotImplementedError
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.tool_manager import ToolManager
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services import end_user_connection_adapters as adapters
 from services.end_user_connections.errors import (
     ConnectionConfigurationError,

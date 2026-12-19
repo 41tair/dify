@@ -1,7 +1,6 @@
 import logging
 from collections.abc import Mapping, Sequence
 from typing import Literal
-from warnings import deprecated
 
 from pydantic import ValidationError
 
@@ -154,15 +153,6 @@ class BillingService:
     ) -> billing.GetSubscriptionPaymentLinkReply:
         return billing.subscription_get_subscription_payment_link(
             plan=plan, interval=interval, prefilled_email=prefilled_email, tenant_id=tenant_id
-        )
-
-    @classmethod
-    @deprecated("Only used by the deprecated model-provider checkout endpoint.")
-    def get_model_provider_payment_link(
-        cls, provider_name: str, tenant_id: str, account_id: str, prefilled_email: str
-    ) -> billing.GetModelProviderPaymentLinkReply:
-        return billing.model_provider_get_model_provider_payment_link(
-            provider_name=provider_name, tenant_id=tenant_id, account_id=account_id, prefilled_email=prefilled_email
         )
 
     @classmethod

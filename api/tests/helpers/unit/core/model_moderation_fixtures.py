@@ -9,7 +9,6 @@ from sqlalchemy.orm import sessionmaker
 from core.app.llm.quota import ModelQuotaReservation
 from core.credit_usage import CreditUsageAppTypeInput, CreditUsageCreatedByInput
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import LLMModerationPolicy, ModelInstance, ModelManager, QuotaManagedModelInstance
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -28,6 +27,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from graphon.model_runtime.model_providers.base.moderation_model import ModerationModel
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import CustomProviderConfiguration
 from services.moderation_adapters import LLMModerationGuard
 from services.moderation_service import ModerationPhase, ModerationRejectedError
 from tests.helpers.unit.core.model_fixtures import make_model_config

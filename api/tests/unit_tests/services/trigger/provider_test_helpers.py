@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from core.entities.provider_entities import ProviderConfig
 from core.tools.entities.common_entities import I18nObject
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig
 from runtime_contracts.trigger.entities import (
     EventEntity,
     EventIdentity,

@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools.api_parser import ApiBasedToolSchemaParser
 from adapters.tools.api_provider import ApiToolProviderController
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper import ssrf_proxy
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
@@ -23,6 +22,7 @@ from core.tools.entities.tool_entities import (
     emoji_icon_adapter,
 )
 from core.tools.utils.encryption import create_tool_provider_encrypter
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import (
     ApiProviderRecord,

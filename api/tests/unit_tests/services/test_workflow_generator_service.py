@@ -14,7 +14,6 @@ from redis import Redis
 from core.app.app_config.entities import ModelConfig
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.entities.provider_configuration import ProviderModelBundle
-from core.entities.provider_entities import CustomProviderConfiguration, ProviderConfig, ProviderConfigType
 from core.model_manager import ModelInstance
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -35,6 +34,7 @@ from graphon.model_runtime.entities.llm_entities import LLMMode, LLMResultChunk,
 from graphon.model_runtime.entities.message_entities import AssistantPromptMessage
 from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
+from runtime_contracts.provider_entities import CustomProviderConfiguration, ProviderConfig, ProviderConfigType
 from services.workflow_generation.runner import WorkflowGenerator
 from services.workflow_generator_service import WorkflowGeneratorService
 from tests.helpers.unit.core.model_fixtures import make_model_config

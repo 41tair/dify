@@ -46,9 +46,9 @@ from controllers.openapi.auth.requirements import (
     CheckWorkspaceRole,
     workspace_write_guards,
 )
-from core.entities.provider_entities import ProviderConfig
 from extensions.ext_application_services import application_services
 from machinery.context import RequestContext
+from runtime_contracts.provider_entities import ProviderConfig
 from runtime_contracts.trigger.entities import EventParameter
 from services.trigger.api_entities import TriggerProviderApiEntity, TriggerProviderSubscriptionApiEntity
 from services.trigger.builder_entities import SubscriptionBuilderUpdater, TriggerCreationMethod

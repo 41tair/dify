@@ -3,11 +3,11 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from core.entities.provider_entities import BasicProviderConfig
 from core.helper.provider_cache import NoOpProviderCredentialCache
 from core.helper.provider_encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import EncryptionError, decrypt_system_params
 from extensions.ext_redis import RedisClientWrapper
+from runtime_contracts.provider_entities import BasicProviderConfig
 from services.trigger.credential_contracts import TriggerSubscriptionCipher
 from services.trigger.credential_encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
 

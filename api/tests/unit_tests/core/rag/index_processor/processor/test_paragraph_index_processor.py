@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.apps.exc import ModerationInvocationError
 from core.entities.knowledge_entities import PreviewDetail
 from core.entities.provider_configuration import ProviderModelBundle
-from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
@@ -31,6 +30,7 @@ from models.dataset import Dataset, DocumentCreatedFrom, DocumentSegment, Segmen
 from models.dataset import Document as DatasetDocument
 from models.enums import DataSourceType
 from models.model import UploadFile
+from runtime_contracts.provider_entities import CustomProviderConfiguration
 from services.moderation_service import ModerationPhase
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.core.model_moderation_fixtures import make_failing_moderated_model, make_moderated_manager

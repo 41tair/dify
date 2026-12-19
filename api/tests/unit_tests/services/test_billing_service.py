@@ -69,18 +69,6 @@ class TestBillingServiceSubscriptionInfo:
         assert result is reply
         get.assert_called_once_with(prefilled_email="user@example.com", tenant_id=TENANT_ID)
 
-    def test_get_model_provider_payment_link_returns_the_generated_reply(self):
-        reply = billing.GetModelProviderPaymentLinkReply(url="https://payment.example.com/provider")
-
-        with patch.object(billing, "model_provider_get_model_provider_payment_link", return_value=reply) as get:
-            # pyrefly: ignore [deprecated]
-            result = BillingService.get_model_provider_payment_link("anthropic", TENANT_ID, ACCOUNT_ID, "a@b.com")
-
-        assert result is reply
-        get.assert_called_once_with(
-            provider_name="anthropic", tenant_id=TENANT_ID, account_id=ACCOUNT_ID, prefilled_email="a@b.com"
-        )
-
     def test_get_plan_bulk_chunks_requests_and_skips_failed_batches(self):
         tenant_ids = [f"tenant-{i}" for i in range(450)]
 

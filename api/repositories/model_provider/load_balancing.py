@@ -1,13 +1,15 @@
 import contextlib
 import logging
 from collections.abc import Callable, Mapping
-from typing import Protocol, TypedDict
+from dataclasses import dataclass
+from typing import Protocol
 
 from pydantic import ConfigDict, RootModel, ValidationError
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from constants import HIDDEN_VALUE
+from core.db.session_factory import get_session_maker
 from core.entities.provider_configuration import ProviderConfiguration
 from core.helper import encrypter
 from core.helper.model_provider_cache import (
@@ -32,6 +34,9 @@ from graphon.model_runtime.model_providers.model_provider_factory import ModelPr
 from libs.datetime_utils import naive_utc_now
 from models.enums import CredentialSourceType
 from models.provider import LoadBalancingModelConfig, ProviderCredential, ProviderModelCredential
+from repositories.model_provider.configuration import ProviderSettingsRepository
+from repositories.model_provider.locking import lock_model_settings
+from services.model_provider.settings import LoadBalancingConfigSummaryDict
 
 logger = logging.getLogger(__name__)
 
@@ -124,43 +129,40 @@ def _parse_submitted_credentials(raw: LoadBalancingCredentialInput) -> LoadBalan
 
 
 def _obfuscated_credentials(
-    provider_configuration: ProviderConfiguration,
     credentials: LoadBalancingCredentials,
     credential_form_schemas: list[CredentialFormSchema],
 ) -> dict[str, str | bool]:
     """Mask secret fields and parse the obfuscated mapping back into the credential shape."""
-    obfuscated = provider_configuration.obfuscated_credentials(
+    obfuscated = ProviderSettingsRepository.obfuscated_credentials(
         credentials=dict(credentials.root),
         credential_form_schemas=credential_form_schemas,
     )
     return LoadBalancingCredentials.model_validate(obfuscated).root
 
 
-class LoadBalancingConfigDetailDict(TypedDict):
+@dataclass(frozen=True, slots=True)
+class _StoredConfig:
     id: str
     name: str
-    credentials: dict[str, str | bool]
-    enabled: bool
-
-
-class LoadBalancingConfigSummaryDict(TypedDict):
-    id: str
-    name: str
-    credentials: dict[str, str | bool]
+    encrypted_config: str | None
     credential_id: str | None
     enabled: bool
-    in_cooldown: bool
-    ttl: int
+
+    @classmethod
+    def from_record(cls, record: LoadBalancingModelConfig) -> "_StoredConfig":
+        return cls(record.id, record.name, record.encrypted_config, record.credential_id, record.enabled)
 
 
-class ModelLoadBalancingService:
+class ModelLoadBalancingRepository:
     def __init__(
         self,
         provider_manager: ProviderManager | None = None,
         *,
         model_assembly: PluginModelAssembly | None = None,
+        sessions: sessionmaker[Session] | None = None,
         token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
     ) -> None:
+        self._sessions = sessions or get_session_maker()
         self._provider_manager = provider_manager
         self._model_assembly = model_assembly
         self._token_cipher = token_cipher
@@ -189,7 +191,9 @@ class ModelLoadBalancingService:
             raise ValueError(f"Provider {provider} does not exist.")
 
         # Enable model load balancing
-        provider_configuration.enable_model_load_balancing(model=model, model_type=ModelType(model_type))
+        ProviderSettingsRepository(provider_configuration, self._sessions).set_model_flags(
+            model=model, model_type=ModelType(model_type), load_balancing_enabled=True
+        )
 
     def disable_model_load_balancing(self, tenant_id: str, provider: str, model: str, model_type: str):
         """
@@ -210,7 +214,9 @@ class ModelLoadBalancingService:
             raise ValueError(f"Provider {provider} does not exist.")
 
         # disable model load balancing
-        provider_configuration.disable_model_load_balancing(model=model, model_type=ModelType(model_type))
+        ProviderSettingsRepository(provider_configuration, self._sessions).set_model_flags(
+            model=model, model_type=ModelType(model_type), load_balancing_enabled=False
+        )
 
     def get_load_balancing_configs(
         self,
@@ -218,7 +224,7 @@ class ModelLoadBalancingService:
         provider: str,
         model: str,
         model_type: str,
-        session: Session,
+        session: Session | None = None,
         config_from: str = "",
     ) -> tuple[bool, list[LoadBalancingConfigSummaryDict]]:
         """
@@ -241,7 +247,9 @@ class ModelLoadBalancingService:
         model_type_enum = ModelType(model_type)
 
         # Get provider model setting
-        provider_model_setting = provider_configuration.get_provider_model_setting(
+        provider_model_setting = ProviderSettingsRepository(
+            provider_configuration, self._sessions
+        ).get_provider_model_setting(
             model_type=model_type_enum,
             model=model,
         )
@@ -255,45 +263,39 @@ class ModelLoadBalancingService:
         else:
             credential_source_type = CredentialSourceType.CUSTOM_MODEL
 
-        # Get load balancing configurations
-        load_balancing_configs = list(
-            session.scalars(
-                select(LoadBalancingModelConfig)
-                .where(
-                    LoadBalancingModelConfig.tenant_id == tenant_id,
-                    LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
-                    LoadBalancingModelConfig.model_type == model_type_enum,
-                    LoadBalancingModelConfig.model_name == model,
-                    or_(
-                        LoadBalancingModelConfig.credential_source_type == credential_source_type,
-                        LoadBalancingModelConfig.credential_source_type.is_(None),
-                    ),
+        with contextlib.nullcontext(session) if session is not None else self._sessions() as active_session:
+            # Get load balancing configurations
+            load_balancing_configs = [
+                _StoredConfig.from_record(record)
+                for record in active_session.scalars(
+                    select(LoadBalancingModelConfig)
+                    .where(
+                        LoadBalancingModelConfig.tenant_id == tenant_id,
+                        LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
+                        LoadBalancingModelConfig.model_type == model_type_enum,
+                        LoadBalancingModelConfig.model_name == model,
+                        or_(
+                            LoadBalancingModelConfig.credential_source_type == credential_source_type,
+                            LoadBalancingModelConfig.credential_source_type.is_(None),
+                        ),
+                    )
+                    .order_by(LoadBalancingModelConfig.created_at)
                 )
-                .order_by(LoadBalancingModelConfig.created_at)
-            ).all()
-        )
+            ]
 
         if provider_configuration.custom_configuration.provider:
-            # check if the inherit configuration exists,
-            # inherit is represented for the provider or model custom credentials
-            inherit_config_exists = False
-            for load_balancing_config in load_balancing_configs:
-                if load_balancing_config.name == "__inherit__":
-                    inherit_config_exists = True
+            # The inherit entry precedes every explicit config, including when it was created lazily.
+            for i, entry in enumerate(load_balancing_configs):
+                if entry.name == "__inherit__":
+                    load_balancing_configs.insert(0, load_balancing_configs.pop(i))
                     break
-
-            if not inherit_config_exists:
-                # Initialize the inherit configuration
-                inherit_config = self._init_inherit_config(tenant_id, provider, model, model_type_enum, session=session)
-
-                # prepend the inherit configuration
-                load_balancing_configs.insert(0, inherit_config)
             else:
-                # move the inherit configuration to the first
-                for i, load_balancing_config in enumerate(load_balancing_configs.copy()):
-                    if load_balancing_config.name == "__inherit__":
-                        inherit_config = load_balancing_configs.pop(i)
-                        load_balancing_configs.insert(0, inherit_config)
+                load_balancing_configs.insert(
+                    0,
+                    self._init_inherit_config(
+                        tenant_id, provider_configuration.provider.provider, model, model_type_enum
+                    ),
+                )
 
         # Get credential form schemas from model credential schema or provider credential schema
         credential_schemas = self._get_credential_schema(provider_configuration)
@@ -329,7 +331,6 @@ class ModelLoadBalancingService:
                     )
 
             revealed = _obfuscated_credentials(
-                provider_configuration,
                 credentials,
                 credential_schemas.credential_form_schemas,
             )
@@ -348,102 +349,45 @@ class ModelLoadBalancingService:
 
         return is_load_balancing_enabled, datas
 
-    def get_load_balancing_config(
-        self,
-        tenant_id: str,
-        provider: str,
-        model: str,
-        model_type: str,
-        config_id: str,
-        session: Session,
-    ) -> LoadBalancingConfigDetailDict | None:
-        """
-        Get load balancing configuration.
-        :param tenant_id: workspace id
-        :param provider: provider name
-        :param model: model name
-        :param model_type: model type
-        :param config_id: load balancing config id
-        :return:
-        """
-        provider_manager = create_plugin_provider_manager(tenant_id=tenant_id)
-        provider_configurations = provider_manager.get_configurations(tenant_id)
-
-        # Get provider configuration
-        provider_configuration = provider_configurations.get(provider)
-        if not provider_configuration:
-            raise ValueError(f"Provider {provider} does not exist.")
-
-        # Convert model type to ModelType
-        model_type_enum = ModelType(model_type)
-
-        # Get load balancing configurations
-        load_balancing_model_config = session.scalar(
-            select(LoadBalancingModelConfig)
-            .where(
-                LoadBalancingModelConfig.tenant_id == tenant_id,
-                LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
-                LoadBalancingModelConfig.model_type == model_type_enum,
-                LoadBalancingModelConfig.model_name == model,
-                LoadBalancingModelConfig.id == config_id,
-            )
-            .limit(1)
-        )
-
-        if not load_balancing_model_config:
-            return None
-
-        credentials = _decode_encrypted_config(load_balancing_model_config.encrypted_config)
-
-        # Get credential form schemas from model credential schema or provider credential schema
-        credential_schemas = self._get_credential_schema(provider_configuration)
-
-        revealed = _obfuscated_credentials(
-            provider_configuration,
-            credentials,
-            credential_schemas.credential_form_schemas,
-        )
-
-        result: LoadBalancingConfigDetailDict = {
-            "id": load_balancing_model_config.id,
-            "name": load_balancing_model_config.name,
-            "credentials": revealed,
-            "enabled": load_balancing_model_config.enabled,
-        }
-        return result
-
     def _init_inherit_config(
         self,
         tenant_id: str,
         provider: str,
         model: str,
         model_type: ModelType,
-        session: Session,
-    ) -> LoadBalancingModelConfig:
-        """
-        Initialize the inherit configuration.
-        :param tenant_id: workspace id
-        :param provider: provider name
-        :param model: model name
-        :param model_type: model type
-        :return:
-        """
-        # Initialize the inherit configuration
-        inherit_config = LoadBalancingModelConfig(
-            tenant_id=tenant_id,
-            provider_name=provider,
-            model_type=model_type,
-            model_name=model,
-            name="__inherit__",
-        )
-        session.add(inherit_config)
-        session.commit()
+    ) -> _StoredConfig:
+        """Recheck after locking. A parallel reader may have initialized the same model."""
+        with self._sessions.begin() as session:
+            lock_model_settings(session, tenant_id)
+            existing = session.scalar(
+                select(LoadBalancingModelConfig).where(
+                    LoadBalancingModelConfig.tenant_id == tenant_id,
+                    LoadBalancingModelConfig.provider_name == provider,
+                    LoadBalancingModelConfig.model_type == model_type,
+                    LoadBalancingModelConfig.model_name == model,
+                    LoadBalancingModelConfig.name == "__inherit__",
+                    LoadBalancingModelConfig.credential_source_type.is_(None),
+                )
+            )
+            if existing:
+                return _StoredConfig.from_record(existing)
+
+            inherit_config = LoadBalancingModelConfig(
+                tenant_id=tenant_id,
+                provider_name=provider,
+                model_type=model_type,
+                model_name=model,
+                name="__inherit__",
+            )
+            session.add(inherit_config)
+            session.flush()
+            result = _StoredConfig.from_record(inherit_config)
+
         ProviderManager.invalidate_configurations_cache(
             tenant_id,
             sources=(ProviderConfigurationCacheSource.PROVIDER_LOAD_BALANCING_CONFIGS,),
         )
-
-        return inherit_config
+        return result
 
     def update_load_balancing_configs(
         self,
@@ -453,8 +397,7 @@ class ModelLoadBalancingService:
         model_type: str,
         configs: list[dict],
         config_from: str,
-        session: Session,
-        token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
+        token_cipher: LoadBalancingTokenCipher | None = None,
     ):
         """
         Update load balancing configurations.
@@ -480,167 +423,175 @@ class ModelLoadBalancingService:
         if not isinstance(configs, list):
             raise ValueError("Invalid load balancing configs")
 
-        current_load_balancing_configs = session.scalars(
-            select(LoadBalancingModelConfig).where(
-                LoadBalancingModelConfig.tenant_id == tenant_id,
-                LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
-                LoadBalancingModelConfig.model_type == model_type_enum,
-                LoadBalancingModelConfig.model_name == model,
-            )
-        ).all()
-
-        # id as key, config as value
-        current_load_balancing_configs_dict = {config.id: config for config in current_load_balancing_configs}
-        updated_config_ids = set()
-
-        for config in configs:
-            if not isinstance(config, dict):
-                raise ValueError("Invalid load balancing config")
-
-            config_id = config.get("id")
-            name = config.get("name")
-            credentials = config.get("credentials")
-            credential_id = config.get("credential_id")
-            enabled = config.get("enabled")
-
-            credential_record: ProviderCredential | ProviderModelCredential | None = None
-
-            if credential_id:
-                if config_from == "predefined-model":
-                    credential_record = session.scalar(
-                        select(ProviderCredential)
-                        .where(
-                            ProviderCredential.id == credential_id,
-                            ProviderCredential.tenant_id == tenant_id,
-                            ProviderCredential.provider_name == provider_configuration.provider.provider,
+        scope = (
+            LoadBalancingModelConfig.tenant_id == tenant_id,
+            LoadBalancingModelConfig.provider_name == provider_configuration.provider.provider,
+            LoadBalancingModelConfig.model_type == model_type_enum,
+            LoadBalancingModelConfig.model_name == model,
+        )
+        # Hidden keys need the stored ciphertext. Release the connection before using the token cipher.
+        existing_ids = [
+            str(item["id"]) for item in configs if isinstance(item, dict) and item.get("id") and item.get("credentials")
+        ]
+        originals: dict[str, str | None] = {}
+        if existing_ids:
+            with self._sessions() as read_session:
+                originals = dict(
+                    read_session.execute(
+                        select(LoadBalancingModelConfig.id, LoadBalancingModelConfig.encrypted_config).where(
+                            *scope, LoadBalancingModelConfig.id.in_(existing_ids)
                         )
-                        .limit(1)
                     )
-                else:
-                    credential_record = session.scalar(
-                        select(ProviderModelCredential)
-                        .where(
-                            ProviderModelCredential.id == credential_id,
-                            ProviderModelCredential.tenant_id == tenant_id,
-                            ProviderModelCredential.provider_name == provider_configuration.provider.provider,
-                            ProviderModelCredential.model_name == model,
-                            ProviderModelCredential.model_type == model_type_enum,
-                        )
-                        .limit(1)
-                    )
-                if not credential_record:
-                    raise ValueError(f"Provider credential with id {credential_id} not found")
-                name = credential_record.credential_name
-
-            if not name:
-                raise ValueError("Invalid load balancing config name")
-
-            if enabled is None:
-                raise ValueError("Invalid load balancing config enabled")
-
-            # is config exists
-            if config_id:
-                config_id = str(config_id)
-
-                if config_id not in current_load_balancing_configs_dict:
-                    raise ValueError(f"Invalid load balancing config id: {config_id}")
-
-                updated_config_ids.add(config_id)
-
-                load_balancing_config = current_load_balancing_configs_dict[config_id]
-
-                parsed_credentials = _parse_submitted_credentials(credentials) if credentials else None
-                if parsed_credentials is not None and parsed_credentials.root:
-                    # validate custom provider config
-                    parsed_credentials = self._custom_credentials_validate(
-                        tenant_id=tenant_id,
-                        provider_configuration=provider_configuration,
-                        model_type=model_type_enum,
-                        model=model,
-                        credentials=parsed_credentials,
-                        load_balancing_model_config=load_balancing_config,
-                        validate=False,
-                        token_cipher=token_cipher,
-                    )
-
-                    # update load balancing config
-                    load_balancing_config.encrypted_config = parsed_credentials.model_dump_json()
-
-                load_balancing_config.name = name
-                load_balancing_config.enabled = enabled
-                load_balancing_config.updated_at = naive_utc_now()
-                session.commit()
-                ProviderManager.invalidate_configurations_cache(
-                    tenant_id,
-                    sources=(ProviderConfigurationCacheSource.PROVIDER_LOAD_BALANCING_CONFIGS,),
+                    .tuples()
+                    .all()
                 )
+        encrypted: dict[int, str] = {}
+        for index, item in enumerate(configs):
+            if not isinstance(item, dict):
+                raise ValueError("Invalid load balancing config")
+            config_id = str(item["id"]) if item.get("id") else None
+            if not item.get("credentials") or (not config_id and item.get("credential_id")):
+                continue
+            if config_id and config_id not in originals:
+                raise ValueError(f"Invalid load balancing config id: {config_id}")
+            submitted = _parse_submitted_credentials(item["credentials"])
+            if submitted.root:
+                encrypted[index] = self._custom_credentials_validate(
+                    tenant_id=tenant_id,
+                    provider_configuration=provider_configuration,
+                    model_type=model_type_enum,
+                    model=model,
+                    credentials=submitted,
+                    stored_config=originals.get(config_id) if config_id else None,
+                    validate=False,
+                    token_cipher=token_cipher or self._token_cipher,
+                ).model_dump_json()
 
-                self._clear_credentials_cache(tenant_id, config_id)
-            else:
-                # create load balancing config
-                if name == "__inherit__":
-                    raise ValueError("Invalid load balancing config name")
+        # Lock and replace this model's rows as a unit. Failed entries cannot leave a partial list.
+        with self._sessions.begin() as active_session:
+            lock_model_settings(active_session, tenant_id)
+            current_load_balancing_configs = active_session.scalars(
+                select(LoadBalancingModelConfig).where(*scope).with_for_update()
+            ).all()
+
+            # id as key, config as value
+            current_load_balancing_configs_dict = {config.id: config for config in current_load_balancing_configs}
+            updated_config_ids: set[str] = set()
+            invalidated: set[str] = set()
+
+            for index, config in enumerate(configs):
+                config_id = config.get("id")
+                name = config.get("name")
+                credential_id = config.get("credential_id")
+                enabled = config.get("enabled")
+
+                credential_record: ProviderCredential | ProviderModelCredential | None = None
 
                 if credential_id:
-                    credential_source = (
-                        CredentialSourceType.PROVIDER
-                        if config_from == "predefined-model"
-                        else CredentialSourceType.CUSTOM_MODEL
-                    )
-                    assert credential_record is not None
-                    load_balancing_model_config = LoadBalancingModelConfig(
-                        tenant_id=tenant_id,
-                        provider_name=provider_configuration.provider.provider,
-                        model_type=model_type_enum,
-                        model_name=model,
-                        name=credential_record.credential_name,
-                        encrypted_config=credential_record.encrypted_config,
-                        credential_id=credential_id,
-                        credential_source_type=credential_source,
-                    )
+                    if config_from == "predefined-model":
+                        credential_record = active_session.scalar(
+                            select(ProviderCredential)
+                            .where(
+                                ProviderCredential.id == credential_id,
+                                ProviderCredential.tenant_id == tenant_id,
+                                ProviderCredential.provider_name == provider_configuration.provider.provider,
+                            )
+                            .limit(1)
+                        )
+                    else:
+                        credential_record = active_session.scalar(
+                            select(ProviderModelCredential)
+                            .where(
+                                ProviderModelCredential.id == credential_id,
+                                ProviderModelCredential.tenant_id == tenant_id,
+                                ProviderModelCredential.provider_name == provider_configuration.provider.provider,
+                                ProviderModelCredential.model_name == model,
+                                ProviderModelCredential.model_type == model_type_enum,
+                            )
+                            .limit(1)
+                        )
+                    if not credential_record:
+                        raise ValueError(f"Provider credential with id {credential_id} not found")
+                    name = credential_record.credential_name
+
+                if not name:
+                    raise ValueError("Invalid load balancing config name")
+
+                if enabled is None:
+                    raise ValueError("Invalid load balancing config enabled")
+
+                # is config exists
+                if config_id:
+                    config_id = str(config_id)
+
+                    if config_id not in current_load_balancing_configs_dict:
+                        raise ValueError(f"Invalid load balancing config id: {config_id}")
+
+                    updated_config_ids.add(config_id)
+
+                    load_balancing_config = current_load_balancing_configs_dict[config_id]
+
+                    if index in encrypted:
+                        if load_balancing_config.encrypted_config != originals[config_id]:
+                            raise ValueError(f"Load balancing config {config_id} changed during update.")
+                        load_balancing_config.encrypted_config = encrypted[index]
+
+                    load_balancing_config.name = name
+                    load_balancing_config.enabled = enabled
+                    load_balancing_config.updated_at = naive_utc_now()
+                    active_session.flush()
+
+                    invalidated.add(config_id)
                 else:
-                    parsed_credentials = _parse_submitted_credentials(credentials) if credentials else None
-                    if parsed_credentials is None or not parsed_credentials.root:
-                        raise ValueError("Invalid load balancing config credentials")
-
-                    # validate custom provider config
-                    parsed_credentials = self._custom_credentials_validate(
-                        tenant_id=tenant_id,
-                        provider_configuration=provider_configuration,
-                        model_type=model_type_enum,
-                        model=model,
-                        credentials=parsed_credentials,
-                        validate=False,
-                        token_cipher=token_cipher,
-                    )
-
                     # create load balancing config
-                    load_balancing_model_config = LoadBalancingModelConfig(
-                        tenant_id=tenant_id,
-                        provider_name=provider_configuration.provider.provider,
-                        model_type=model_type_enum,
-                        model_name=model,
-                        name=name,
-                        encrypted_config=parsed_credentials.model_dump_json(),
-                    )
+                    if name == "__inherit__":
+                        raise ValueError("Invalid load balancing config name")
 
-                session.add(load_balancing_model_config)
-                session.commit()
-                ProviderManager.invalidate_configurations_cache(
-                    tenant_id,
-                    sources=(ProviderConfigurationCacheSource.PROVIDER_LOAD_BALANCING_CONFIGS,),
-                )
+                    if credential_id:
+                        credential_source = (
+                            CredentialSourceType.PROVIDER
+                            if config_from == "predefined-model"
+                            else CredentialSourceType.CUSTOM_MODEL
+                        )
+                        assert credential_record is not None
+                        load_balancing_model_config = LoadBalancingModelConfig(
+                            tenant_id=tenant_id,
+                            provider_name=provider_configuration.provider.provider,
+                            model_type=model_type_enum,
+                            model_name=model,
+                            name=credential_record.credential_name,
+                            encrypted_config=credential_record.encrypted_config,
+                            credential_id=credential_id,
+                            credential_source_type=credential_source,
+                        )
+                    else:
+                        if index not in encrypted:
+                            raise ValueError("Invalid load balancing config credentials")
 
-        # get deleted config ids
-        deleted_config_ids = set(current_load_balancing_configs_dict.keys()) - updated_config_ids
-        for config_id in deleted_config_ids:
-            session.delete(current_load_balancing_configs_dict[config_id])
-            session.commit()
+                        # create load balancing config
+                        load_balancing_model_config = LoadBalancingModelConfig(
+                            tenant_id=tenant_id,
+                            provider_name=provider_configuration.provider.provider,
+                            model_type=model_type_enum,
+                            model_name=model,
+                            name=name,
+                            encrypted_config=encrypted[index],
+                        )
+
+                    active_session.add(load_balancing_model_config)
+                    active_session.flush()
+
+            # get deleted config ids
+            deleted_config_ids = set(current_load_balancing_configs_dict.keys()) - updated_config_ids
+            for config_id in deleted_config_ids:
+                active_session.delete(current_load_balancing_configs_dict[config_id])
+                invalidated.add(config_id)
+
+        if configs or deleted_config_ids:
             ProviderManager.invalidate_configurations_cache(
-                tenant_id,
-                sources=(ProviderConfigurationCacheSource.PROVIDER_LOAD_BALANCING_CONFIGS,),
+                tenant_id, sources=(ProviderConfigurationCacheSource.PROVIDER_LOAD_BALANCING_CONFIGS,)
             )
-
+        for config_id in invalidated:
             self._clear_credentials_cache(tenant_id, config_id)
 
     def validate_load_balancing_credentials(
@@ -650,7 +601,6 @@ class ModelLoadBalancingService:
         model: str,
         model_type: str,
         credentials: LoadBalancingCredentialInput,
-        session: Session,
         config_id: str | None = None,
         token_cipher: LoadBalancingTokenCipher | None = None,
         model_assembly: PluginModelAssembly | None = None,
@@ -685,23 +635,24 @@ class ModelLoadBalancingService:
         # Convert model type to ModelType
         model_type_enum = ModelType(model_type)
 
-        load_balancing_model_config = None
-        if config_id:
-            # Get load balancing config
-            load_balancing_model_config = session.scalar(
-                select(LoadBalancingModelConfig)
-                .where(
-                    LoadBalancingModelConfig.tenant_id == tenant_id,
-                    LoadBalancingModelConfig.provider_name == provider,
-                    LoadBalancingModelConfig.model_type == model_type_enum,
-                    LoadBalancingModelConfig.model_name == model,
-                    LoadBalancingModelConfig.id == config_id,
-                )
-                .limit(1)
-            )
-
-            if not load_balancing_model_config:
-                raise ValueError(f"Load balancing config {config_id} does not exist.")
+        with self._sessions() as active_session:
+            stored_config = None
+            if config_id:
+                # Get load balancing config
+                record = active_session.execute(
+                    select(LoadBalancingModelConfig.encrypted_config)
+                    .where(
+                        LoadBalancingModelConfig.tenant_id == tenant_id,
+                        LoadBalancingModelConfig.provider_name == provider,
+                        LoadBalancingModelConfig.model_type == model_type_enum,
+                        LoadBalancingModelConfig.model_name == model,
+                        LoadBalancingModelConfig.id == config_id,
+                    )
+                    .limit(1)
+                ).one_or_none()
+                if record is None:
+                    raise ValueError(f"Load balancing config {config_id} does not exist.")
+                stored_config = record.encrypted_config
 
         # Validate custom provider config
         self._custom_credentials_validate(
@@ -710,7 +661,7 @@ class ModelLoadBalancingService:
             model_type=model_type_enum,
             model=model,
             credentials=_parse_submitted_credentials(credentials),
-            load_balancing_model_config=load_balancing_model_config,
+            stored_config=stored_config,
             model_provider_factory=assembly.model_provider_factory,
             token_cipher=cipher,
         )
@@ -722,7 +673,7 @@ class ModelLoadBalancingService:
         model_type: ModelType,
         model: str,
         credentials: LoadBalancingCredentials,
-        load_balancing_model_config: LoadBalancingModelConfig | None = None,
+        stored_config: str | None = None,
         model_provider_factory: ModelProviderFactory | None = None,
         validate: bool = True,
         token_cipher: LoadBalancingTokenCipher = _DEFAULT_TOKEN_CIPHER,
@@ -734,7 +685,7 @@ class ModelLoadBalancingService:
         :param model_type: model type
         :param model: model name
         :param credentials: credentials
-        :param load_balancing_model_config: load balancing model config
+        :param stored_config: encrypted credentials for hidden values
         :param model_provider_factory: model provider factory sharing the active runtime
         :param validate: validate credentials
         :return:
@@ -747,9 +698,9 @@ class ModelLoadBalancingService:
 
         credentials = LoadBalancingCredentials.model_validate(dict(credentials.root))
 
-        if load_balancing_model_config:
+        if stored_config:
             # fix origin data
-            original_credentials = _decode_encrypted_config(load_balancing_model_config.encrypted_config)
+            original_credentials = _decode_encrypted_config(stored_config)
 
             for key, value in credentials.root.items():
                 if key not in provider_credential_secret_variables or value != HIDDEN_VALUE:

@@ -1,10 +1,10 @@
-"""SQLite-backed tests for :mod:`services.model_load_balancing_service`."""
+"""SQLite-backed tests for :mod:`repositories.model_provider.load_balancing`."""
 
 from __future__ import annotations
 
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import cast
+from typing import cast, override
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from adapters.model_catalog.models import ProviderConfigurations
 from constants import HIDDEN_VALUE
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from core.provider_manager import ProviderManager
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -31,7 +30,6 @@ from graphon.model_runtime.entities.provider_entities import (
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
 from graphon.model_runtime.protocols.provider_runtime import ModelProviderRuntime
 from graphon.model_runtime.protocols.runtime import ModelRuntime
-from models.engine import db
 from models.enums import CredentialSourceType
 from models.provider import (
     LoadBalancingModelConfig,
@@ -41,12 +39,14 @@ from models.provider import (
     ProviderType,
 )
 from models.provider_ids import ModelProviderID
-from services.model_load_balancing_service import (
+from repositories.model_provider.load_balancing import (
     LoadBalancingCredentials,
     LoadBalancingTokenCipher,
-    ModelLoadBalancingService,
+    ModelLoadBalancingRepository,
+    _decode_encrypted_config,
     encrypter_token_cipher,
 )
+from runtime_contracts.provider_entities import CustomConfiguration, CustomProviderConfiguration, SystemConfiguration
 
 _DEFAULT_STORED_CREDENTIALS = LoadBalancingCredentials({"api_key": "encrypted"}).model_dump_json()
 
@@ -151,25 +151,22 @@ def _provider_configuration() -> ProviderConfiguration:
     )
 
 
-type ServiceFixture = tuple[ModelLoadBalancingService, MagicMock, ProviderConfiguration]
+type ServiceFixture = tuple[ModelLoadBalancingRepository, MagicMock, ProviderConfiguration]
 
 
 @pytest.fixture
-def service(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> ServiceFixture:
+def service(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, sqlite_session_factory: sessionmaker[Session]
+) -> ServiceFixture:
+    assert sqlite_session.get_bind() is sqlite_session_factory.kw["bind"]
     configuration = _provider_configuration()
     manager = MagicMock()
     manager.get_configurations.return_value = {"openai": configuration}
-    svc = ModelLoadBalancingService()
-    monkeypatch.setattr(svc, "_get_provider_manager", lambda _tenant_id: manager)
+    svc = ModelLoadBalancingRepository(provider_manager=manager, sessions=sqlite_session_factory)
     monkeypatch.setattr(
-        "services.model_load_balancing_service.create_plugin_provider_manager", lambda **_kwargs: manager
+        "repositories.model_provider.load_balancing.ProviderManager.invalidate_configurations_cache", MagicMock()
     )
-    monkeypatch.setattr(
-        "services.model_load_balancing_service.ProviderManager.invalidate_configurations_cache", MagicMock()
-    )
-    monkeypatch.setattr("services.model_load_balancing_service.ProviderCredentialsCache", MagicMock())
-    sqlite_engine = cast(Engine, sqlite_session.get_bind())
-    monkeypatch.setattr(type(db), "engine", property(lambda _db: sqlite_engine))
+    monkeypatch.setattr("repositories.model_provider.load_balancing.ProviderCredentialsCache", MagicMock())
     return svc, manager, configuration
 
 
@@ -217,7 +214,6 @@ def _raise_on_insert(engine: Engine) -> Generator[None]:
 @pytest.mark.parametrize("enabled", [True, False])
 def test_enable_disable_persists_provider_model_setting(
     enabled: bool,
-    monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
@@ -228,10 +224,7 @@ def test_enable_disable_persists_provider_model_setting(
     configurations[str(ModelProviderID("openai"))] = configuration
     manager = ProviderManager(cast(ModelRuntime, object()), session_maker=sqlite_session_factory)
     manager._configurations_cache["tenant-1"] = configurations
-    svc = ModelLoadBalancingService()
-    monkeypatch.setattr(svc, "_get_provider_manager", lambda _tenant_id: manager)
-    sqlite_engine = cast(Engine, sqlite_session.get_bind())
-    monkeypatch.setattr(type(db), "engine", property(lambda _db: sqlite_engine))
+    svc = ModelLoadBalancingRepository(provider_manager=manager, sessions=sqlite_session_factory)
 
     if enabled:
         svc.enable_model_load_balancing("tenant-1", "openai", "gpt-4o-mini", "llm")
@@ -282,14 +275,14 @@ def test_get_configs_inserts_inherit_and_filters_tenant_provider_and_source(
     _config(sqlite_session, provider="anthropic", source=CredentialSourceType.PROVIDER, name="foreign-provider")
     _config(sqlite_session, source=CredentialSourceType.CUSTOM_MODEL, name="foreign-source")
     monkeypatch.setattr(
-        "services.model_load_balancing_service.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
+        "repositories.model_provider.load_balancing.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
     )
     monkeypatch.setattr(
-        "services.model_load_balancing_service.encrypter.decrypt_token_with_decoding",
+        "repositories.model_provider.load_balancing.encrypter.decrypt_token_with_decoding",
         lambda _value, _decoding: "plain",
     )
     monkeypatch.setattr(
-        "services.model_load_balancing_service.LBModelManager.get_config_in_cooldown_and_ttl",
+        "repositories.model_provider.load_balancing.LBModelManager.get_config_in_cooldown_and_ttl",
         lambda **_kwargs: (False, 0),
     )
     enabled, configs = svc.get_load_balancing_configs(
@@ -318,7 +311,7 @@ def test_get_configs_returns_empty_for_noncustom_provider(
 ) -> None:
     svc, _, _ = service
     monkeypatch.setattr(
-        "services.model_load_balancing_service.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
+        "repositories.model_provider.load_balancing.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
     )
     enabled, configs = svc.get_load_balancing_configs(
         "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, session=sqlite_session
@@ -341,14 +334,14 @@ def test_get_configs_reorders_existing_inherit_and_tolerates_bad_credentials(
     )
     _config(sqlite_session, name="__inherit__", encrypted_config="not-json", enabled=False)
     monkeypatch.setattr(
-        "services.model_load_balancing_service.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
+        "repositories.model_provider.load_balancing.encrypter.get_decrypt_decoding", lambda _tenant: ("rsa", "cipher")
     )
     monkeypatch.setattr(
-        "services.model_load_balancing_service.encrypter.decrypt_token_with_decoding",
+        "repositories.model_provider.load_balancing.encrypter.decrypt_token_with_decoding",
         MagicMock(side_effect=ValueError("cannot decrypt")),
     )
     monkeypatch.setattr(
-        "services.model_load_balancing_service.LBModelManager.get_config_in_cooldown_and_ttl",
+        "repositories.model_provider.load_balancing.LBModelManager.get_config_in_cooldown_and_ttl",
         lambda **_kwargs: (True, 15),
     )
     _, configs = svc.get_load_balancing_configs(
@@ -360,40 +353,20 @@ def test_get_configs_reorders_existing_inherit_and_tolerates_bad_credentials(
     assert configs[1]["in_cooldown"] is True
 
 
-def test_get_single_config_is_tenant_scoped_and_obfuscated(service: ServiceFixture, sqlite_session: Session) -> None:
-    svc, _, _ = service
-    config = _config(
-        sqlite_session,
-        encrypted_config=LoadBalancingCredentials({"api_key": "secret"}).model_dump_json(),
-    )
-    assert svc.get_load_balancing_config(
-        "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, config.id, session=sqlite_session
-    ) == {
-        "id": config.id,
-        "name": "primary",
-        "credentials": LoadBalancingCredentials({"api_key": "*" * 20}).root,
-        "enabled": True,
-    }
-    assert (
-        svc.get_load_balancing_config(
-            "tenant-2", "openai", "gpt-4o-mini", ModelType.LLM, config.id, session=sqlite_session
-        )
-        is None
-    )
-
-
 def test_init_inherit_config_persists_and_sql_failure_rolls_back(
     service: ServiceFixture,
     sqlite_session: Session,
 ) -> None:
     svc, _, _ = service
-    created = svc._init_inherit_config("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, sqlite_session)
-    assert sqlite_session.get(LoadBalancingModelConfig, created.id) is not None
-    sqlite_session.delete(created)
+    created = svc._init_inherit_config("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM)
+    assert svc._init_inherit_config("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM) == created
+    stored = sqlite_session.get(LoadBalancingModelConfig, created.id)
+    assert stored is not None
+    sqlite_session.delete(stored)
     sqlite_session.commit()
     sqlite_engine = cast(Engine, sqlite_session.get_bind())
     with _raise_on_insert(sqlite_engine), pytest.raises(RuntimeError, match="forced INSERT"):
-        svc._init_inherit_config("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, sqlite_session)
+        svc._init_inherit_config("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM)
     sqlite_session.rollback()
     assert sqlite_session.scalar(select(LoadBalancingModelConfig)) is None
 
@@ -414,7 +387,6 @@ def test_update_configs_rejects_invalid_payloads(
     configs: InvalidLoadBalancingUpdate,
     message: str,
     service: ServiceFixture,
-    sqlite_session: Session,
 ) -> None:
     svc, _, _ = service
     with pytest.raises(ValueError, match=message):
@@ -425,7 +397,6 @@ def test_update_configs_rejects_invalid_payloads(
             ModelType.LLM,
             configs,  # pyrefly: ignore[bad-argument-type]
             "custom-model",
-            sqlite_session,
         )
 
 
@@ -442,9 +413,7 @@ def test_update_configs_rejects_invalid_credentials_for_existing_and_new_configs
         payload["id"] = config.id
 
     with pytest.raises(ValueError, match="Invalid load balancing config credentials"):
-        svc.update_load_balancing_configs(
-            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [payload], "custom-model", sqlite_session
-        )
+        svc.update_load_balancing_configs("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [payload], "custom-model")
 
 
 def test_update_configs_updates_creates_and_deletes_persisted_rows(
@@ -457,7 +426,7 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
         name="keep",
         encrypted_config=LoadBalancingCredentials({"api_key": "old"}).model_dump_json(),
     )
-    removed = _config(sqlite_session, name="remove")
+    removed_id = _config(sqlite_session, name="remove").id
     cipher: LoadBalancingTokenCipher = PrefixTokenCipher()
     svc.update_load_balancing_configs(
         "tenant-1",
@@ -478,13 +447,12 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
             },
         ],
         "custom-model",
-        sqlite_session,
         token_cipher=cipher,
     )
     sqlite_session.expire_all()
     records = sqlite_session.scalars(select(LoadBalancingModelConfig)).all()
     assert {record.name for record in records} == {"updated", "created"}
-    assert sqlite_session.get(LoadBalancingModelConfig, removed.id) is None
+    assert sqlite_session.get(LoadBalancingModelConfig, removed_id) is None
     updated = sqlite_session.get(LoadBalancingModelConfig, keep.id)
     assert updated is not None
     assert updated.enabled is False
@@ -525,7 +493,6 @@ def test_update_configs_creates_from_tenant_scoped_provider_credential(
         ModelType.LLM,
         [{"credential_id": credential.id, "enabled": True}],
         "predefined-model",
-        sqlite_session,
     )
     created = sqlite_session.scalar(select(LoadBalancingModelConfig))
     assert created is not None
@@ -540,7 +507,6 @@ def test_update_configs_creates_from_tenant_scoped_provider_credential(
             ModelType.LLM,
             [{"credential_id": foreign.id, "enabled": True}],
             "predefined-model",
-            sqlite_session,
         )
 
 
@@ -560,7 +526,6 @@ def test_validate_credentials_uses_real_config_lookup(
         "gpt-4o-mini",
         ModelType.LLM,
         {"api_key": "raw"},
-        sqlite_session,
         token_cipher=cipher,
         model_assembly=assembly,
     )
@@ -570,7 +535,6 @@ def test_validate_credentials_uses_real_config_lookup(
         "gpt-4o-mini",
         ModelType.LLM,
         LoadBalancingCredentials({"api_key": "raw"}),
-        sqlite_session,
         config.id,
         token_cipher=cipher,
         model_assembly=assembly,
@@ -582,7 +546,6 @@ def test_validate_credentials_uses_real_config_lookup(
             "gpt-4o-mini",
             ModelType.LLM,
             LoadBalancingCredentials({}),
-            sqlite_session,
             "missing",
             token_cipher=cipher,
             model_assembly=assembly,
@@ -595,7 +558,6 @@ def test_validate_credentials_uses_real_config_lookup(
             "gpt-4o-mini",
             ModelType.LLM,
             LoadBalancingCredentials({"api_key": "raw"}),
-            sqlite_session,
             token_cipher=cipher,
             model_assembly=assembly,
         )
@@ -605,33 +567,15 @@ def test_validate_credentials_uses_real_config_lookup(
     "encrypted_config",
     [None, "", "not-json", '["api_key"]', '"api_key"', "null", '{"api_key": 1}', '{"api_key": {"nested": true}}'],
 )
-def test_get_single_config_tolerates_missing_malformed_and_non_object_credentials(
-    service: ServiceFixture, sqlite_session: Session, encrypted_config: str | None
-) -> None:
-    svc, _, _ = service
-    config = _config(sqlite_session, encrypted_config=encrypted_config)
-    assert svc.get_load_balancing_config(
-        "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, config.id, session=sqlite_session
-    ) == {
-        "id": config.id,
-        "name": "primary",
-        "credentials": LoadBalancingCredentials({}).root,
-        "enabled": True,
-    }
+@pytest.mark.usefixtures("sqlite_session")
+def test_malformed_stored_credentials_are_empty(encrypted_config: str | None) -> None:
+    assert _decode_encrypted_config(encrypted_config).root == {}
 
 
-def test_get_single_config_keeps_switch_values(service: ServiceFixture, sqlite_session: Session) -> None:
-    svc, _, _ = service
+@pytest.mark.usefixtures("sqlite_session")
+def test_stored_credentials_keep_switch_values() -> None:
     stored = LoadBalancingCredentials({"api_key": "secret", "use_international": True})
-    config = _config(sqlite_session, encrypted_config=stored.model_dump_json())
-    assert svc.get_load_balancing_config(
-        "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, config.id, session=sqlite_session
-    ) == {
-        "id": config.id,
-        "name": "primary",
-        "credentials": LoadBalancingCredentials({"api_key": "*" * 20, "use_international": True}).root,
-        "enabled": True,
-    }
+    assert _decode_encrypted_config(stored.model_dump_json()) == stored
 
 
 def test_custom_credentials_validate_reuses_hidden_secret_and_encrypts(
@@ -650,7 +594,7 @@ def test_custom_credentials_validate_reuses_hidden_secret_and_encrypts(
         ModelType.LLM,
         "gpt-4o-mini",
         LoadBalancingCredentials({"api_key": HIDDEN_VALUE, "endpoint": "https://example.com"}),
-        config,
+        config.encrypted_config,
         validate=False,
         token_cipher=cipher,
     )
@@ -670,7 +614,7 @@ def test_custom_credentials_validate_skips_hidden_secret_without_stored_string(
         ModelType.LLM,
         "gpt-4o-mini",
         LoadBalancingCredentials({"api_key": HIDDEN_VALUE}),
-        config,
+        config.encrypted_config,
         validate=False,
         token_cipher=cipher,
     )
@@ -700,7 +644,7 @@ def test_default_token_cipher_delegates_to_injected_encrypter(
         ModelType.LLM,
         "gpt-4o-mini",
         LoadBalancingCredentials({"api_key": HIDDEN_VALUE}),
-        config,
+        config.encrypted_config,
         validate=False,
         token_cipher=cipher,
     )
@@ -764,16 +708,13 @@ def test_custom_credentials_validate_filters_provider_and_model_schemas(service:
 def test_update_configs_rejects_empty_credentials_for_new_config(
     credentials: dict[str, str] | LoadBalancingCredentials | None,
     service: ServiceFixture,
-    sqlite_session: Session,
 ) -> None:
     svc, _, _ = service
     payload: dict[str, str | bool | dict[str, str] | LoadBalancingCredentials | None] = {"name": "new", "enabled": True}
     if credentials is not None:
         payload["credentials"] = credentials
     with pytest.raises(ValueError, match="Invalid load balancing config credentials"):
-        svc.update_load_balancing_configs(
-            "tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [payload], "custom-model", sqlite_session
-        )
+        svc.update_load_balancing_configs("tenant-1", "openai", "gpt-4o-mini", ModelType.LLM, [payload], "custom-model")
 
 
 def test_update_configs_keeps_stored_credentials_when_omitted(service: ServiceFixture, sqlite_session: Session) -> None:
@@ -787,7 +728,6 @@ def test_update_configs_keeps_stored_credentials_when_omitted(service: ServiceFi
         ModelType.LLM,
         [{"id": keep.id, "name": "renamed", "enabled": False}],
         "custom-model",
-        sqlite_session,
     )
     sqlite_session.expire_all()
     updated = sqlite_session.get(LoadBalancingModelConfig, keep.id)
@@ -807,6 +747,90 @@ def test_schema_selection_and_cache_boundary(service: ServiceFixture) -> None:
     configuration.provider.provider_credential_schema = None
     with pytest.raises(ValueError, match="No credential schema"):
         svc._get_credential_schema(configuration)
-    with patch("services.model_load_balancing_service.ProviderCredentialsCache") as cache:
+    with patch("repositories.model_provider.load_balancing.ProviderCredentialsCache") as cache:
         svc._clear_credentials_cache("tenant-1", "config-1")
     cache.return_value.delete.assert_called_once()
+
+
+def test_replacing_entries_rolls_back_an_earlier_change_when_a_later_entry_fails(
+    service: ServiceFixture, sqlite_session: Session
+) -> None:
+    repository, _, _ = service
+    row = _config(sqlite_session, name="original")
+    with pytest.raises(ValueError, match="Invalid load balancing config id"):
+        repository.update_load_balancing_configs(
+            "tenant-1",
+            "openai",
+            "gpt-4o-mini",
+            ModelType.LLM,
+            [
+                {"id": row.id, "name": "edited", "enabled": False},
+                {"id": "not-owned", "name": "invalid", "enabled": True},
+            ],
+            "custom-model",
+        )
+    sqlite_session.refresh(row)
+    assert row.name == "original"
+
+
+def test_validation_returns_connection_before_plugin_io(
+    service: ServiceFixture, sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.pool import QueuePool
+
+    repository, manager, configuration = service
+    row = _config(sqlite_session)
+    assembly = PluginModelAssembly(tenant_id="tenant-1")
+    assembly._provider_manager = manager
+    assembly._model_provider_factory = _credential_factory(configuration.provider)
+    engine = cast(Engine, sqlite_session.get_bind())
+    calls = []
+
+    def validate(**_kwargs: object) -> None:
+        assert isinstance(engine.pool, QueuePool)
+        calls.append(engine.pool.checkedout())
+
+    monkeypatch.setattr(assembly.model_provider_factory.runtime, "validate_provider_credentials", validate)
+    repository.validate_load_balancing_credentials(
+        "tenant-1",
+        "openai",
+        "gpt-4o-mini",
+        ModelType.LLM,
+        {"api_key": "raw"},
+        config_id=row.id,
+        token_cipher=PrefixTokenCipher(),
+        model_assembly=assembly,
+    )
+    assert calls == [0]
+
+
+def test_hidden_secret_edit_rejects_concurrent_replacement_without_holding_a_connection(
+    service: ServiceFixture, sqlite_session: Session, sqlite_engine: Engine
+) -> None:
+    from sqlalchemy.pool import QueuePool
+
+    repository, _, _ = service
+    row = _config(sqlite_session, encrypted_config='{"api_key":"old"}')
+
+    class ConcurrentCipher(PrefixTokenCipher):
+        @override
+        def encrypt_token(self, tenant_id: str, token: str) -> str:
+            assert isinstance(sqlite_engine.pool, QueuePool)
+            assert sqlite_engine.pool.checkedout() == 0
+            row.encrypted_config = '{"api_key":"concurrent"}'
+            sqlite_session.commit()
+            return super().encrypt_token(tenant_id, token)
+
+    with pytest.raises(ValueError, match="changed during update"):
+        repository.update_load_balancing_configs(
+            "tenant-1",
+            "openai",
+            "gpt-4o-mini",
+            ModelType.LLM,
+            [{"id": row.id, "name": "edited", "enabled": True, "credentials": {"api_key": HIDDEN_VALUE}}],
+            "custom-model",
+            token_cipher=ConcurrentCipher(),
+        )
+    sqlite_session.refresh(row)
+    assert row.encrypted_config == '{"api_key":"concurrent"}'
+    assert row.name == "primary"

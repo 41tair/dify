@@ -6,7 +6,6 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities import OAuthSchema
 from core.plugin.entities.parameters import (
     PluginParameterAutoGenerate,
@@ -15,6 +14,7 @@ from core.plugin.entities.parameters import (
     PluginParameterType,
 )
 from core.tools.entities.common_entities import I18nObject
+from runtime_contracts.provider_entities import ProviderConfig
 
 
 class EventParameterType(StrEnum):

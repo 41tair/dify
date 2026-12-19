@@ -12,7 +12,6 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.llm.quota import ModelQuotaReservationState
-from core.entities.provider_entities import QuotaConfiguration, QuotaUnit
 from core.helper import ssrf_proxy as ssrf_module
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
 from core.model_manager import ModelInstance, ModelManager, QuotaManagedModelInstance
@@ -44,6 +43,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from machinery.context import AppRequestContext
 from models.provider import ProviderType
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from runtime_contracts.provider_entities import QuotaConfiguration, QuotaUnit
 from services.agent.llm_inner_service import PreparedAgentLLMInvocation
 from services.entities.agent_llm_inner import AgentLLMInvokeCaller, AgentLLMInvokeRequest, AgentLLMInvokeTarget
 from services.moderation_adapters import ChainedLLMModerationPolicy, LLMModerationGuard

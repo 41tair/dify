@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Protocol, overload
 
-from core.entities.provider_entities import BasicProviderConfig
+from runtime_contracts.provider_entities import BasicProviderConfig
 
 
 class TriggerSubscriptionCipher(Protocol):

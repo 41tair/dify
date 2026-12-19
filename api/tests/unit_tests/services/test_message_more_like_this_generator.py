@@ -18,7 +18,6 @@ from sqlalchemy import Connection, Engine, delete, event, func, select
 from sqlalchemy.orm import Session, SessionTransaction, sessionmaker
 
 from context.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
-from core.entities.provider_entities import QuotaUnit
 from core.hosting_configuration import HostingProvider, TrialHostingQuota
 from extensions import ext_hosting_provider
 from extensions.ext_database import db
@@ -32,6 +31,7 @@ from models.provider import Provider, ProviderModel, ProviderType
 from repositories.message_repository import MessageRepository
 from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.provider_entities import QuotaUnit
 from services.entities.message_entities import MessageEndUser, MoreLikeThisFile, MoreLikeThisResponse
 from services.message_more_like_this_generator import (
     MessageMoreLikeThisGenerator,

@@ -2,10 +2,10 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.errors import ToolProviderCredentialValidationError
 from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from runtime_contracts.trigger.entities import Subscription, SubscriptionConstructor
 from services.trigger.api_entities import SubscriptionBuilderApiEntity
 from services.trigger.builder_entities import RequestLog, SubscriptionBuilder, SubscriptionBuilderUpdater

@@ -9,18 +9,6 @@ import pytest
 from adapters.model_catalog.models import ProviderConfigurations, _get_custom_provider_models, get_provider_models
 from core.entities.model_entities import ModelStatus
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import (
-    CredentialConfiguration,
-    CustomConfiguration,
-    CustomModelConfiguration,
-    CustomProviderConfiguration,
-    ModelLoadBalancingConfiguration,
-    ModelSettings,
-    QuotaConfiguration,
-    QuotaUnit,
-    RestrictModel,
-    SystemConfiguration,
-)
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -34,6 +22,18 @@ from models.provider import (
     ProviderType,
 )
 from models.provider_ids import ModelProviderID
+from runtime_contracts.provider_entities import (
+    CredentialConfiguration,
+    CustomConfiguration,
+    CustomModelConfiguration,
+    CustomProviderConfiguration,
+    ModelLoadBalancingConfiguration,
+    ModelSettings,
+    QuotaConfiguration,
+    QuotaUnit,
+    RestrictModel,
+    SystemConfiguration,
+)
 from tests.helpers.unit.model_catalog import (
     build_ai_model as _build_ai_model,
 )

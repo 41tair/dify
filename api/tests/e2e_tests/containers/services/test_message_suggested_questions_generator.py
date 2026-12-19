@@ -6,7 +6,6 @@ import pytest
 from flask import Flask
 
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from extensions.ext_redis import redis_client
@@ -21,6 +20,7 @@ from graphon.model_runtime.entities.model_entities import (
 from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
 from services.message_suggested_questions_generator import _default_suggested_questions_model_parameters
 
 

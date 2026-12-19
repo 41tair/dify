@@ -1,7 +1,6 @@
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy.orm import Session
 
 from core.model_manager import ModelManager
 from core.plugin.impl.model_runtime_factory import (
@@ -29,7 +28,6 @@ from graphon.model_runtime.model_providers.base.speech2text_model import Speech2
 from graphon.model_runtime.model_providers.base.text_embedding_model import TextEmbeddingModel
 from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.model_providers.model_provider_factory import ModelProviderFactory
-from models.provider import ProviderModelCredential
 
 
 def _build_model(model: str, model_type: ModelType) -> AIModelEntity:
@@ -434,18 +432,7 @@ def test_create_model_type_instance_rejects_unsupported_model_type() -> None:
         )
 
 
-def test_plugin_model_assembly_reuses_single_runtime_across_views(sqlite_session: Session) -> None:
-    credential = ProviderModelCredential(
-        tenant_id="tenant-1",
-        provider_name="openai",
-        model_name="gpt-4",
-        model_type=ModelType.LLM,
-        credential_name="primary",
-        encrypted_config="{}",
-    )
-    sqlite_session.add(credential)
-    sqlite_session.commit()
-
+def test_plugin_model_assembly_reuses_single_runtime_across_views() -> None:
     assembly = create_plugin_model_assembly(tenant_id="tenant-1", user_id="user-1")
     runtime = assembly.model_runtime
 
@@ -457,11 +444,6 @@ def test_plugin_model_assembly_reuses_single_runtime_across_views(sqlite_session
     assert assembly.provider_manager is assembly.provider_manager
     assert isinstance(assembly.model_manager, ModelManager)
     assert assembly.model_manager is assembly.model_manager
-    # The provider manager reads through the process-wide session factory.
-    available = assembly.provider_manager.get_provider_model_available_credentials(
-        "tenant-1", "openai", "gpt-4", ModelType.LLM.value
-    )
-    assert [(item.credential_id, item.credential_name) for item in available] == [(credential.id, "primary")]
 
 
 def test_create_plugin_model_runtime_injects_plugin_service() -> None:

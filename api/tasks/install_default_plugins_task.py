@@ -49,7 +49,7 @@ def configure_default_models_task(self, tenant_id: str, plugin_install_task_id: 
     model_settings = dify_config.NEW_USER_DEFAULT_MODEL_LIST
     for model_type, provider, model in model_settings:
         try:
-            model_provider_service.update_default_model_of_model_type(
+            application_services().model_settings.providers.update_default_model_of_model_type(
                 tenant_id=tenant_id,
                 model_type=model_type,
                 provider=provider,

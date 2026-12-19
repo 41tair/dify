@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools.api_provider import ApiToolProviderController
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.builtin_tool.providers.time.time import WikiPediaProvider
@@ -39,6 +38,7 @@ from core.workflow.generator.tool_catalogue import (
     select_legacy_fallback_tools,
     select_tool_candidates,
 )
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 
 
 def _entry(

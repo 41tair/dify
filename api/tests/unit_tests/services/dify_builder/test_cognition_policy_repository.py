@@ -77,10 +77,10 @@ def test_absent_sql_policy_keeps_visible_native_selection_and_rechecks_after_met
     sql: SqlContext, monkeypatch: pytest.MonkeyPatch, change: str | None
 ) -> None:
     from core.entities.provider_configuration import ProviderConfiguration
-    from core.entities.provider_entities import CustomProviderConfiguration
     from core.model_manager import ModelManager
     from graphon.model_runtime.entities.common_entities import I18nObject
     from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
+    from runtime_contracts.provider_entities import CustomProviderConfiguration
     from services.dify_builder.application.cognition_policy import CognitionPolicyService
     from services.dify_builder.cognition_model_gateway import NativeCognitionModels
     from tests.helpers.unit.core.model_fixtures import make_model_instance

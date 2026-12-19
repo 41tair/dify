@@ -7,9 +7,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from core.entities.provider_entities import BasicProviderConfig
 from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import BasicProviderConfig
 from runtime_contracts.trigger.entities import Subscription
 from services.credentials.query import CredentialQuery
 from services.trigger.api_entities import TriggerProviderSubscriptionApiEntity

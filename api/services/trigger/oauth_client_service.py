@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from constants import HIDDEN_VALUE, UNKNOWN_VALUE
-from core.entities.provider_entities import ProviderConfig
 from models.provider_ids import TriggerProviderID
+from runtime_contracts.provider_entities import ProviderConfig
 from services.plugin.dispatch_identity import PluginOAuthClientConfig
 from services.trigger.credential_contracts import TriggerOAuthCodec
 

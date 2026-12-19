@@ -99,6 +99,7 @@ from extensions.application_services.knowledge_agent import (
 )
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.model_catalog import build_model_catalog
+from extensions.application_services.model_settings import build_model_settings
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.plugin import PluginManagement, build_plugin_catalog, build_plugin_management
@@ -272,6 +273,7 @@ from services.message_suggested_questions_generator import SuggestedQuestionsGen
 from services.message_suggested_questions_queries import SuggestedQuestionsQuery
 from services.message_suggested_questions_service import MessageSuggestedQuestions, MessageSuggestedQuestionsService
 from services.model_provider.catalog import ModelCatalogService
+from services.model_provider.settings import ModelSettingsService
 from services.moderation_service import ModerationService
 from services.network_access_group_gateway import (
     BillingNetworkAccessGroupEntitlementGateway,
@@ -432,6 +434,7 @@ class ApplicationServices:
     builtin_tools: BuiltinTools
     runtime_credentials: RuntimeCredentialService
     model_catalog: ModelCatalogService
+    model_settings: ModelSettingsService
     workflow_test_credentials: WorkflowTestCredentialService
     accounts: AccountServices
     app_api_keys: AppApiKeyService
@@ -987,6 +990,7 @@ def build_application_services(
         workflow_composer=workflow_composer,
         runtime_credentials=build_runtime_credentials(credential_queries),
         model_catalog=build_model_catalog(database_client, credential_queries, redis),
+        model_settings=build_model_settings(database_client, credential_queries),
         workflow_test_credentials=build_workflow_test_credentials(
             definitions=app_definition_repository, queries=credential_queries
         ),

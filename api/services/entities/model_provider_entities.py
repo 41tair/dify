@@ -11,12 +11,6 @@ from core.entities.model_entities import (
     ModelWithProviderEntity,
     ProviderModelWithStatusEntity,
 )
-from core.entities.provider_entities import (
-    CredentialConfiguration,
-    CustomModelConfiguration,
-    QuotaConfiguration,
-    UnaddedModelConfiguration,
-)
 from core.plugin.entities.plugin import PluginInstallationSource
 from enums.provider import ProviderQuotaType
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -34,6 +28,12 @@ from graphon.model_runtime.entities.provider_entities import (
     ProviderHelpEntity,
 )
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import (
+    CredentialConfiguration,
+    CustomModelConfiguration,
+    QuotaConfiguration,
+    UnaddedModelConfiguration,
+)
 
 _DECIMAL_STRING_PATTERN = r"^(?![-+.]*$)[+-]?0*\d*\.?\d*$"
 CodegenSafeDecimal = Annotated[Decimal, Field(json_schema_extra={"pattern": _DECIMAL_STRING_PATTERN})]

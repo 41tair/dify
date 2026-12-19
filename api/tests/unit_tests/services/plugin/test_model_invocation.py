@@ -13,12 +13,6 @@ from configs import dify_config
 from controllers.inner_api.plugin.response import plugin_events
 from core.entities.embedding_type import EmbeddingInputType
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import (
-    CustomConfiguration,
-    QuotaConfiguration,
-    QuotaUnit,
-    SystemConfiguration,
-)
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
@@ -42,6 +36,12 @@ from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.provider import ProviderType
 from runtime_contracts.audio_mime import TTSAudioChunk
+from runtime_contracts.provider_entities import (
+    CustomConfiguration,
+    QuotaConfiguration,
+    QuotaUnit,
+    SystemConfiguration,
+)
 from services.billing_client import transport
 from services.plugin.invocation_contracts import (
     InvokableModelTokenLimits,

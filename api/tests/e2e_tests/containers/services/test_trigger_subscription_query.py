@@ -13,7 +13,6 @@ from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.helper.encrypter import encrypt_token
 from core.plugin.entities.plugin_daemon import CredentialType
 from extensions.ext_redis import RedisClientWrapper, redis_client
@@ -22,6 +21,7 @@ from models.credential_permission import CredentialType as PermissionCredentialT
 from models.enums import PermissionEnum
 from models.trigger import TriggerSubscription, WorkflowPluginTrigger
 from models.utils.trigger_endpoint import generate_plugin_trigger_endpoint_url
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.trigger.credential_encryption import TriggerProviderCredentialsCache, TriggerProviderPropertiesCache
 from tests.e2e_tests.containers import conftest as container_conftest
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client, test_trigger_provider_query

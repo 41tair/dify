@@ -2,7 +2,6 @@
 
 from core.app.entities.app_invoke_entities import ModelConfigWithCredentialsEntity
 from core.entities.provider_configuration import ProviderConfiguration, ProviderModelBundle
-from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.memory.token_buffer_memory import TokenBufferMemory
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
@@ -12,6 +11,7 @@ from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
 from models.model import Conversation
 from models.provider import ProviderType
+from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
 
 
 def make_model_config(*, provider: str, model: str, mode: str) -> ModelConfigWithCredentialsEntity:

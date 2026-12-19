@@ -1,6 +1,6 @@
 """The subscription codec uses the existing workspace key provider and schema semantics."""
 
-from core.entities.provider_entities import BasicProviderConfig, ProviderConfigType
+from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 from services.trigger.subscription_codec import ProviderTriggerSubscriptionCodec
 from tests.unit_tests.controllers.console.workspace import test_trigger_oauth_client
 from tests.unit_tests.controllers.console.workspace.test_trigger_oauth_client import _Harness

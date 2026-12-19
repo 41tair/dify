@@ -22,11 +22,6 @@ from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import (
-    CustomConfiguration,
-    CustomProviderConfiguration,
-    SystemConfiguration,
-)
 from core.plugin.entities.plugin_daemon import PluginDaemonBasicResponse, PluginModelSchemaEntity
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
 from core.provider_manager import ProviderManager
@@ -46,6 +41,11 @@ from models.provider import ProviderType
 from models.provider_ids import ModelProviderID
 from runtime_contracts.file_reference import resolve_file_record_id
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.provider_entities import (
+    CustomConfiguration,
+    CustomProviderConfiguration,
+    SystemConfiguration,
+)
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

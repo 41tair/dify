@@ -3,7 +3,6 @@ from collections.abc import Sequence
 from os import listdir, path
 from typing import Any, override
 
-from core.entities.provider_entities import ProviderConfig
 from core.helper.module_import_helper import load_single_subclass_from_source
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool_provider import ToolProviderController
@@ -16,6 +15,7 @@ from core.tools.errors import (
 )
 from core.tools.utils.yaml_utils import load_yaml_file_cached
 from enums.tool import ToolProviderType
+from runtime_contracts.provider_entities import ProviderConfig
 
 
 class BuiltinToolProviderController(ToolProviderController[ToolProviderEntity, BuiltinTool | None]):

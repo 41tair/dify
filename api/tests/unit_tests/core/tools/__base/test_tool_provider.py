@@ -6,7 +6,6 @@ from typing import Any, override
 import pytest
 from sqlalchemy.orm import Session
 
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -20,6 +19,7 @@ from core.tools.entities.tool_entities import (
 )
 from core.tools.errors import ToolProviderCredentialValidationError
 from enums.tool import ToolProviderType
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 
 
 class _DummyTool(Tool):

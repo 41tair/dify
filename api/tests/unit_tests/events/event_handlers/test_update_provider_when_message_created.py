@@ -16,12 +16,12 @@ from core.app.entities.app_invoke_entities import (
     ModelConfigWithCredentialsEntity,
 )
 from core.credit_usage import CreditUsageAppType
-from core.entities.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from enums.provider import ProviderQuotaType
 from events.event_handlers import update_provider_when_message_created
 from models import AppMode, Message
 from models.provider import ProviderType
 from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.provider_entities import QuotaConfiguration, QuotaUnit, SystemConfiguration
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
 

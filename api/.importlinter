@@ -5291,10 +5291,11 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:model-catalog-application]
-name = Model catalog policy uses application contracts for storage and runtime discovery
+name = Model catalog and settings use application contracts for storage, billing and runtime discovery
 type = forbidden
 source_modules =
     services.model_provider.catalog
+    services.model_provider.settings
 forbidden_modules =
     adapters
     configs
@@ -5304,16 +5305,20 @@ forbidden_modules =
     flask
     models
     repositories
+    services.billing_client
     services.model_provider.service
     sqlalchemy
     werkzeug
 allow_indirect_imports = True
 
 [importlinter:contract:model-catalog-controllers]
-name = Workspace catalog handlers use the application graph for discovery
+name = Workspace model handlers use the application graph for discovery and configuration
 type = forbidden
 source_modules =
     controllers.console.workspace.agent_providers
+    controllers.console.workspace.models
+    controllers.console.workspace.model_providers
+    controllers.console.workspace.load_balancing_config
     controllers.service_api.workspace.models
 forbidden_modules =
     adapters
@@ -5325,22 +5330,32 @@ forbidden_modules =
     models
     repositories
     services.agent_service
+    services.billing_service
+    services.billing_client
     services.model_provider.service
     sqlalchemy
 allow_indirect_imports = True
 
-[importlinter:contract:model-catalog-mixed-handlers]
-name = Mixed model read and write resources cannot import catalog implementations
+[importlinter:contract:model-settings-openapi]
+name = OpenAPI model administration only reaches persistence and Billing through the service graph
 type = forbidden
 source_modules =
-    controllers.console.workspace.model_providers
-    controllers.console.workspace.models
     controllers.openapi.model_providers
 forbidden_modules =
-    adapters.model_catalog
-    extensions.application_services.model_catalog
-    repositories.model_provider.catalog
-    repositories.credentials.query_repository
+    adapters
+    configs
+    controllers.common.session
+    core.entities.provider_configuration
+    core.plugin
+    core.provider_manager
+    extensions.ext_database
+    extensions.application_services
+    models
+    repositories
+    services.billing_service
+    services.billing_client
+    services.model_provider.service
+    sqlalchemy
 allow_indirect_imports = True
 
 [importlinter:contract:token-management-services]

@@ -15,7 +15,6 @@ from core.datasource.entities.datasource_entities import (
     GetOnlineDocumentPageContentRequest,
 )
 from core.entities.embedding_type import EmbeddingInputType
-from core.entities.provider_entities import BasicProviderConfig
 from graphon.model_runtime.entities.message_entities import (
     AssistantPromptMessage,
     PromptMessage,
@@ -29,6 +28,7 @@ from graphon.model_runtime.entities.model_entities import ModelType
 from graphon.nodes.llm.entities import ModelConfig as LLMModelConfig
 from graphon.nodes.parameter_extractor.entities import ParameterConfig
 from graphon.nodes.question_classifier.entities import ClassConfig
+from runtime_contracts.provider_entities import BasicProviderConfig
 
 
 class RequestInvokeTool(BaseModel):

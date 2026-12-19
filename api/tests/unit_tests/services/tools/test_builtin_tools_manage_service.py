@@ -12,7 +12,6 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.oauth import OAuthHandler
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.plugin.entities.oauth import OAuthSchema
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl import base as client_module
@@ -25,6 +24,7 @@ from extensions.ext_redis import redis_client
 from machinery.context import RequestContext
 from models.tools import BuiltinToolProvider, ToolOAuthSystemClient, ToolOAuthTenantClient
 from repositories.credentials.query_repository import CredentialQueryRepository
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.tools import builtin_tools_manage_service as service_module
 from services.tools.builtin_credentials import BuiltinToolCredentials
 from services.tools.builtin_tools_manage_service import BuiltinToolManageService

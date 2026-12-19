@@ -3,8 +3,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from core.entities.provider_entities import ProviderConfig
 from core.plugin.entities.base import BasePluginEntity
+from runtime_contracts.provider_entities import ProviderConfig
 
 
 class EndpointDeclaration(BaseModel):

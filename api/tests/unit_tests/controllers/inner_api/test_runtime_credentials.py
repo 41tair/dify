@@ -6,7 +6,6 @@ from sqlalchemy.orm import Session
 
 from adapters.model_catalog.models import ProviderConfigurations
 from core.entities.provider_configuration import ProviderConfiguration
-from core.entities.provider_entities import CustomConfiguration, SystemConfiguration
 from core.provider_manager import ProviderManager
 from core.tools.entities.tool_entities import ToolProviderEntityWithPlugin
 from core.tools.plugin_tool.provider import PluginToolProviderController
@@ -23,6 +22,7 @@ from graphon.model_runtime.entities.provider_entities import (
 )
 from models.provider import ProviderCredential, ProviderType
 from models.tools import BuiltinToolProvider
+from runtime_contracts.provider_entities import CustomConfiguration, SystemConfiguration
 
 URL = "/inner/api/enterprise/credentials/resolve"
 HEADERS = {"X-Inner-Api-Key": "enterprise-key"}

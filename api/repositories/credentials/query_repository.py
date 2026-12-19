@@ -305,12 +305,35 @@ class CredentialQueryRepository(CredentialQuery):
                 credentials=deepcopy(row.credentials),
             )
 
-    @override
-    def list_models(self, *, workspace_id: str, provider: str, actor_id: str | None) -> Sequence[ModelCredentialRecord]:
+    @staticmethod
+    def _model_provider_names(provider: str) -> list[str]:
+        """Accept the short alias only for first-party providers."""
         names = [provider]
         provider_id = ModelProviderID(provider)
         if provider_id.is_langgenius():
             names.append(provider_id.provider_name if "/" in provider else str(provider_id))
+        return names
+
+    def list_custom_model_credentials(
+        self, tenant_id: str, provider: str, model_type: str, model: str
+    ) -> list[ModelCredentialRecord]:
+        """Read only the named model's credential references, newest first."""
+        query = (
+            select(ProviderModelCredential.id, ProviderModelCredential.credential_name)
+            .where(
+                ProviderModelCredential.tenant_id == tenant_id,
+                ProviderModelCredential.provider_name.in_(self._model_provider_names(provider)),
+                ProviderModelCredential.model_name == model,
+                ProviderModelCredential.model_type == model_type,
+            )
+            .order_by(ProviderModelCredential.created_at.desc())
+        )
+        with self._session_factory() as session:
+            return [ModelCredentialRecord(row.id, row.credential_name) for row in session.execute(query)]
+
+    @override
+    def list_models(self, *, workspace_id: str, provider: str, actor_id: str | None) -> Sequence[ModelCredentialRecord]:
+        names = self._model_provider_names(provider)
         query = (
             select(ProviderCredential.id, ProviderCredential.credential_name)
             .where(ProviderCredential.tenant_id == workspace_id, ProviderCredential.provider_name.in_(names))

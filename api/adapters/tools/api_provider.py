@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools.api_tool import ApiTool
 from core.db.session_factory import sessionmaker_for
-from core.entities.provider_entities import ProviderConfig, ProviderConfigType
 from core.tools.__base.tool_provider import ToolProviderController
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -22,6 +21,7 @@ from core.tools.entities.tool_entities import (
 )
 from enums.tool import ToolProviderType
 from models.tools import ApiToolProvider
+from runtime_contracts.provider_entities import ProviderConfig, ProviderConfigType
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiProviderRecord
 
