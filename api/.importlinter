@@ -4909,6 +4909,7 @@ source_modules =
     controllers.openapi.auth.grant_access
     controllers.openapi.account
     controllers.openapi.apps
+    controllers.openapi.app_workflow
     controllers.openapi.files
     controllers.openapi.node_types
     controllers.openapi.workspaces
@@ -6753,3 +6754,44 @@ forbidden_modules =
     sqlalchemy
     tasks
     werkzeug
+
+[importlinter:contract:workflow-authoring-service-boundary]
+name = Workflow authoring and node validation use stable values and injected operations
+type = forbidden
+source_modules =
+    services.workflow.authoring
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    factories
+    flask
+    models
+    repositories
+    services.workflow_service
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:workflow-authoring-controller-boundary]
+name = OpenAPI workflow and node handlers use admitted identities and composed services
+type = forbidden
+source_modules =
+    controllers.openapi.node_types
+    controllers.openapi.app_workflow
+forbidden_modules =
+    adapters
+    controllers.openapi.auth.context
+    core
+    extensions.ext_database
+    factories
+    models
+    repositories
+    services.workflow.graph_check
+    services.workflow.node_defaults
+    services.workflow_service
+    services.workflow_variable_reference_validator
+    sqlalchemy
+allow_indirect_imports = True

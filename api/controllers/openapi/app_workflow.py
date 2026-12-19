@@ -3,15 +3,12 @@ publishing, draft execution and environment variables."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from http import HTTPStatus
 from typing import Any, Final
 
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
-from adapters.workflow.environment_variables import environment_variable_value_type
-from constants import HIDDEN_VALUE
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.common.errors import PaidPlanRequiredError
@@ -39,7 +36,6 @@ from controllers.openapi._models import (
     EnvVariableListResponse,
     EnvVariableRow,
     EnvVariableSetPayload,
-    EnvVariableValueType,
     NodeRunPayload,
     PublishPayload,
     PublishResponse,
@@ -48,40 +44,37 @@ from controllers.openapi._models import (
 )
 from controllers.openapi._upload import UploadParts
 from controllers.openapi.app_release import RELEASE_GUARDS, VERSION_READ_GUARDS
-from controllers.openapi.auth.context import Context, end_read_transaction, file_upload_context
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
-from core.helper import encrypter
-from enums.app import GRAPH_MODES
+from enums.app import GRAPH_MODES, AppMode
 from extensions.ext_application_services import application_services
-from factories import variable_factory
 from fields.workflow_run_fields import (
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,
     WorkflowRunNodeExecutionResponse,
-    node_execution_response_source,
 )
-from graphon.variables import SecretVariable, VariableBase
-from graphon.variables.exc import VariableError
-from libs.datetime_utils import naive_utc_now
 from libs.external_api import error_responses
 from libs.helper import to_timestamp
-from models import App, AppMode
-from models.workflow import Workflow, WorkflowDataError
+from machinery.context import AppRequestContext, RequestContext
+from services.errors.app import ConsoleAppNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
-from services.workflow.graph_check import CONTAINER_NODE_TYPES
-from services.workflow.graph_diff import stored_secret_ids
+from services.workflow.authoring import (
+    MissingDraftNodeError,
+    MissingEnvironmentVariableError,
+    SecretMaskTypeError,
+    UnknownMaskedSecretError,
+)
 from services.workflow.run_queries import WorkflowRunListArgs, WorkflowRunSnapshot
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
     WorkflowTriggerEndUserAuthError,
 )
-from services.workflow_service import WorkflowService
+from services.workflow.version_contracts import DraftMissingError
 from services.workflow_test_credentials import TestCredentialNotReadyError
-from services.workflow_variable_reference_validator import advisory_variable_reference_warning
 
 _RUN_READ_GUARDS: Final = account_app_guards(
     RBACPermission.APP_CREATE_AND_MANAGEMENT, scope=Scope.APPS_READ, roles=None, modes=GRAPH_MODES
@@ -91,9 +84,9 @@ _ENV_WRITE_GUARDS: Final = account_app_guards(
 )
 
 
-def _require_run(ctx: Context, run_id: str) -> WorkflowRunSnapshot:
+def _require_run(ctx: RequestContext, app_id: str, run_id: str) -> WorkflowRunSnapshot:
     run = application_services().workflow_runs.get_workflow_run(
-        ctx.request_context, app_id=ctx.app.id, run_id=require_uuid(run_id, not_found=RunNotFound)
+        ctx, app_id=app_id, run_id=require_uuid(run_id, not_found=RunNotFound)
     )
     if run is None:
         raise RunNotFound()
@@ -103,6 +96,7 @@ def _require_run(ctx: Context, run_id: str) -> WorkflowRunSnapshot:
 @openapi_ns.route("/apps/<string:app_id>/runs")
 class AppRunListApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.run",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
@@ -121,22 +115,22 @@ class AppRunListApi(Resource):
         query=RunListQuery,
         returns=(HTTPStatus.OK, RunListResponse, "Run list"),
     )
-    def get(self, ctx: Context, app_id: str, *, query: RunListQuery):
+    def get(self, ctx: RequestContext, app_id: str, *, query: RunListQuery):
         args: WorkflowRunListArgs = {"limit": query.limit}
         if query.last_id is not None:
             args["last_id"] = query.last_id
         if query.status is not None:
             args["status"] = query.status
         pagination = application_services().workflow_runs.get_paginate_workflow_runs(
-            ctx.request_context,
-            app_id=ctx.app.id,
+            ctx,
+            app_id=app_id,
             args=args,
             triggered_from=query.triggered_from,
         )
         page = RunListResponse.model_validate(pagination)
         page.hints = next_page_hint(
             op=op_of(AppRunListApi.get),
-            path_args={"app_id": ctx.app.id},
+            path_args={"app_id": app_id},
             query=query,
             page=cursor_after(last_id=page.data[-1].id if page.data else None, has_more=page.has_more),
         )
@@ -146,6 +140,7 @@ class AppRunListApi(Resource):
 @openapi_ns.route("/apps/<string:app_id>/runs/<string:run_id>")
 class AppRunDescribeApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.run",
         grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
@@ -155,14 +150,15 @@ class AppRunDescribeApi(Resource):
         requirements=_RUN_READ_GUARDS,
         returns=(HTTPStatus.OK, WorkflowRunDetailResponse, "Run detail"),
     )
-    def get(self, ctx: Context, app_id: str, run_id: str):
-        run = _require_run(ctx, run_id)
+    def get(self, ctx: RequestContext, app_id: str, run_id: str):
+        run = _require_run(ctx, app_id, run_id)
         return WorkflowRunDetailResponse.model_validate(run)
 
 
 @openapi_ns.route("/apps/<string:app_id>/runs/<string:run_id>/nodes")
 class AppRunNodeListApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.run.node",
         grant_scope=Scope.OPENAPI_WRITE,
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
@@ -172,11 +168,9 @@ class AppRunNodeListApi(Resource):
         requirements=_RUN_READ_GUARDS,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionListResponse, "Node steps"),
     )
-    def get(self, ctx: Context, app_id: str, run_id: str):
-        run = _require_run(ctx, run_id)
-        steps = application_services().workflow_runs.get_workflow_run_node_executions(
-            ctx.request_context, app_id=ctx.app.id, run_id=run.id
-        )
+    def get(self, ctx: RequestContext, app_id: str, run_id: str):
+        run = _require_run(ctx, app_id, run_id)
+        steps = application_services().workflow_runs.get_workflow_run_node_executions(ctx, app_id=app_id, run_id=run.id)
         return WorkflowRunNodeExecutionListResponse.model_validate({"data": steps})
 
 
@@ -184,6 +178,7 @@ class AppRunNodeListApi(Resource):
 class AppPublishApi(Resource):
     @error_responses(PaidPlanRequiredError, ServiceApiDisabled)
     @endpoint(
+        context="app_caller",
         op="publish.console_app",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -199,15 +194,13 @@ class AppPublishApi(Resource):
         body=PublishPayload,
         returns=(HTTPStatus.OK, PublishResponse, "Published"),
     )
-    def post(self, ctx: Context, app_id: str, *, body: PublishPayload):
+    def post(self, ctx: AppCallerContext, app_id: str, *, body: PublishPayload):
         try:
-            workflow = WorkflowService().publish_workflow(
-                session=ctx.session,
-                app_model=ctx.app,
-                account=ctx.account,
-                marked_name=body.marked_name,
-                marked_comment=body.marked_comment,
+            version = application_services().workflow_authoring.publish(
+                ctx, ctx.caller_id, body.marked_name, body.marked_comment
             )
+        except ConsoleAppNotFoundError as exc:
+            raise NotFound(str(exc)) from exc
         except WorkflowToolEndUserAuthError as exc:
             raise EndUserAuthInWorkflowTool(str(exc)) from exc
         except WorkflowTriggerEndUserAuthError as exc:
@@ -220,56 +213,17 @@ class AppPublishApi(Resource):
             raise PaidPlanRequiredError() from exc
         except EvaluationEntitlementUnavailableError as exc:
             raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
-        app_in_session = ctx.session.get(App, ctx.app.id)
-        if app_in_session:
-            app_in_session.workflow_id = workflow.id
-            app_in_session.updated_by = ctx.account.id
-            app_in_session.updated_at = naive_utc_now()
         return PublishResponse(
-            version_id=workflow.id,
-            created_at=to_timestamp(workflow.created_at),
-            warning=advisory_variable_reference_warning(workflow.graph),
+            version_id=version.version_id,
+            created_at=to_timestamp(version.created_at),
+            warning=version.warning,
         )
-
-
-def env_variable_rows(variables: Iterable[VariableBase]) -> list[EnvVariableRow]:
-    return [
-        EnvVariableRow(
-            id=variable.id,
-            name=variable.name,
-            description=variable.description,
-            value_type=environment_variable_value_type(variable),
-            value=encrypter.full_mask_token()
-            if isinstance(variable, SecretVariable) and variable.value
-            else variable.value,
-        )
-        for variable in variables
-    ]
-
-
-def require_draft(ctx: Context) -> Workflow:
-    draft = WorkflowService().get_draft_workflow(app_model=ctx.app, session=ctx.session)
-    if draft is None:
-        raise DraftNotFound()
-    return draft
-
-
-def _patch_env(ctx: Context, *, upserts: list[VariableBase], deletions: list[str]) -> None:
-    try:
-        WorkflowService().patch_draft_workflow_environment_variables(
-            app_model=ctx.app,
-            environment_variables=upserts,
-            deleted_environment_variable_ids=deletions,
-            account=ctx.account,
-            session=ctx.session,
-        )
-    except ValueError as exc:
-        raise BadRequest(str(exc)) from exc
 
 
 @openapi_ns.route("/apps/<string:app_id>/env")
 class AppEnvListApi(Resource):
     @endpoint(
+        context="app",
         op="get.console_app.env",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -279,13 +233,18 @@ class AppEnvListApi(Resource):
         requirements=VERSION_READ_GUARDS,
         returns=(HTTPStatus.OK, EnvVariableListResponse, "Environment variables"),
     )
-    def get(self, ctx: Context, app_id: str):
-        return EnvVariableListResponse(data=env_variable_rows(require_draft(ctx).environment_variables))
+    def get(self, ctx: AppRequestContext, app_id: str):
+        try:
+            rows = application_services().workflow_authoring.environment(ctx)
+        except DraftMissingError as exc:
+            raise DraftNotFound() from exc
+        return EnvVariableListResponse(data=[EnvVariableRow.model_validate(row, from_attributes=True) for row in rows])
 
 
 @openapi_ns.route("/apps/<string:app_id>/env/<string:env_id>")
 class AppEnvItemApi(Resource):
     @endpoint(
+        context="app_caller",
         op="set.console_app.env",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -307,21 +266,23 @@ class AppEnvItemApi(Resource):
         body=EnvVariableSetPayload,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Variable set"),
     )
-    def put(self, ctx: Context, app_id: str, env_id: str, *, body: EnvVariableSetPayload):
-        draft = require_draft(ctx)
-        if body.value == encrypter.full_mask_token() and body.value_type != EnvVariableValueType.SECRET:
-            raise SecretMaskNotSecret()
-        [mapping] = Workflow.normalize_environment_variable_mappings([{**body.model_dump(mode="json"), "id": env_id}])
-        if mapping["value"] == HIDDEN_VALUE and env_id not in stored_secret_ids(draft.environment_variables):
-            raise SecretMaskUnknownId()
+    def put(self, ctx: AppCallerContext, app_id: str, env_id: str, *, body: EnvVariableSetPayload):
         try:
-            variable = variable_factory.build_environment_variable_from_mapping(mapping)
-        except VariableError as exc:
+            application_services().workflow_authoring.set_variable(
+                ctx, ctx.caller_id, env_id, body.model_dump(mode="json")
+            )
+        except DraftMissingError as exc:
+            raise DraftNotFound() from exc
+        except SecretMaskTypeError as exc:
+            raise SecretMaskNotSecret() from exc
+        except UnknownMaskedSecretError as exc:
+            raise SecretMaskUnknownId() from exc
+        except ValueError as exc:
             raise BadRequest(str(exc)) from exc
-        _patch_env(ctx, upserts=[variable], deletions=[])
         return SimpleResultResponse(result="success")
 
     @endpoint(
+        context="app_caller",
         op="delete.console_app.env",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -331,10 +292,15 @@ class AppEnvItemApi(Resource):
         requirements=_ENV_WRITE_GUARDS,
         returns=(HTTPStatus.OK, SimpleResultResponse, "Variable removed"),
     )
-    def delete(self, ctx: Context, app_id: str, env_id: str):
-        if all(variable.id != env_id for variable in require_draft(ctx).environment_variables):
-            raise EnvVariableNotFound()
-        _patch_env(ctx, upserts=[], deletions=[env_id])
+    def delete(self, ctx: AppCallerContext, app_id: str, env_id: str):
+        try:
+            application_services().workflow_authoring.delete_variable(ctx, ctx.caller_id, env_id)
+        except DraftMissingError as exc:
+            raise DraftNotFound() from exc
+        except MissingEnvironmentVariableError as exc:
+            raise EnvVariableNotFound() from exc
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
         return SimpleResultResponse(result="success")
 
 
@@ -343,46 +309,33 @@ def _node_run_guards(mode: AppMode) -> tuple[Requirement, ...]:
 
 
 def run_draft_node(
-    ctx: Context, node_id: str, *, inputs: dict[str, Any], query: str, files: UploadParts | None = None
+    ctx: AppCallerContext, node_id: str, *, inputs: dict[str, Any], query: str, files: UploadParts | None = None
 ) -> WorkflowRunNodeExecutionResponse:
-    workflow_service = WorkflowService()
-    draft = require_draft(ctx)
     try:
-        node = draft.get_node_config_by_id(node_id)
-    except WorkflowDataError as exc:
-        raise NodeNotFound() from exc
-    except ValueError as exc:
-        raise BadRequest(str(exc)) from exc
-    node_type = Workflow.get_node_type_from_node_config(node)
-    if node_type in CONTAINER_NODE_TYPES:
-        raise BadRequest("Loop and iteration nodes can't run alone; test them with a full draft run")
-    uploader = file_upload_context(ctx)
-    if files:
-        end_read_transaction(ctx)
-    user_inputs = merge_files(inputs, files, uploader=uploader)
-    try:
-        execution = workflow_service.run_draft_workflow_node(
-            knowledge_retrieval=application_services().knowledge.retrieval,
-            app_model=ctx.app,
-            draft_workflow=draft,
-            node_id=node_id,
-            user_inputs=user_inputs,
-            account=ctx.account,
+        execution = application_services().workflow_authoring.run_node(
+            ctx,
+            ctx.caller_id,
+            node_id,
+            inputs=lambda: merge_files(inputs, files, uploader=ctx.uploader),
             query=query,
-            reject_unread_inputs=True,
         )
+    except DraftMissingError as exc:
+        raise DraftNotFound() from exc
+    except MissingDraftNodeError as exc:
+        raise NodeNotFound() from exc
+    except ConsoleAppNotFoundError as exc:
+        raise NotFound(str(exc)) from exc
     except TestCredentialNotReadyError as exc:
         raise TestCredentialsNotReady.listing(exc) from exc
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
-    return WorkflowRunNodeExecutionResponse.model_validate(
-        node_execution_response_source(execution, session=ctx.session), from_attributes=True
-    )
+    return WorkflowRunNodeExecutionResponse.model_validate(execution)
 
 
 @openapi_ns.route("/apps/<string:app_id>/draft/workflow/nodes/<string:node_id>:run")
 class WorkflowDraftNodeRunApi(Resource):
     @endpoint(
+        context="app_caller",
         op="test.node.workflow",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
@@ -398,13 +351,14 @@ class WorkflowDraftNodeRunApi(Resource):
         body=NodeRunPayload,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionResponse, "Node execution"),
     )
-    def post(self, ctx: Context, app_id: str, node_id: str, *, body: NodeRunPayload):
+    def post(self, ctx: AppCallerContext, app_id: str, node_id: str, *, body: NodeRunPayload):
         return run_draft_node(ctx, node_id, inputs=body.inputs, query="", files=body.files)
 
 
 @openapi_ns.route("/apps/<string:app_id>/draft/advanced-chat/nodes/<string:node_id>:run")
 class AdvancedChatDraftNodeRunApi(Resource):
     @endpoint(
+        context="app_caller",
         op="test.node.advanced_chat",
         pat_policy=PersonalAccessTokenPolicy.RESOURCE_CALLS,
         kind=Kind.OBJECT,
@@ -414,5 +368,5 @@ class AdvancedChatDraftNodeRunApi(Resource):
         body=AdvancedChatNodeRunPayload,
         returns=(HTTPStatus.OK, WorkflowRunNodeExecutionResponse, "Node execution"),
     )
-    def post(self, ctx: Context, app_id: str, node_id: str, *, body: AdvancedChatNodeRunPayload):
+    def post(self, ctx: AppCallerContext, app_id: str, node_id: str, *, body: AdvancedChatNodeRunPayload):
         return run_draft_node(ctx, node_id, inputs=body.inputs, query=body.query, files=body.files)

@@ -342,7 +342,7 @@ def build_evidence(
         else []
     )
     native_type = target_nodes[0]["data"].get("type") if len(target_nodes) == 1 else None
-    from core.workflow.node_factory import get_node_type_classes_mapping
+    from adapters.workflow.node_registry import get_node_type_classes_mapping
 
     known_type = isinstance(native_type, str) and native_type in get_node_type_classes_mapping()
     identity = "unavailable"

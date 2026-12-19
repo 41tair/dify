@@ -140,6 +140,7 @@ from extensions.application_services.trial_app import TrialAppServices, build_tr
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
 from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
+from extensions.application_services.workflow_authoring import build_workflow_authoring
 from extensions.application_services.workflow_collaboration import build_workflow_collaboration
 from extensions.application_services.workflow_draft import build_workflow_drafts
 from extensions.application_services.workflow_publication import build_workflow_publication
@@ -384,6 +385,7 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.authoring import WorkflowAuthoring
 from services.workflow.draft import WorkflowDraftService
 from services.workflow.events import WorkflowEventService
 from services.workflow.node_output_inspector_service import NodeOutputInspectorService
@@ -552,6 +554,7 @@ class ApplicationServices:
     workflow_collaboration: WorkflowCollaborationService
     workflow_versions: WorkflowVersions
     workflow_runs: WorkflowRunService
+    workflow_authoring: WorkflowAuthoring
     workflow_events: WorkflowEventService
     workflow_run_reader: RunReader
     workflow_output_inspector: NodeOutputInspectorService
@@ -1289,6 +1292,7 @@ def build_application_services(
             sessions=database_client, generation=app_generation, tasks=app_tasks, runs=run_services.reader
         ),
         workflow_runs=run_services.history,
+        workflow_authoring=build_workflow_authoring(database_client, workflow_service, knowledge.retrieval),
         workflow_events=run_services.events,
         workflow_run_reader=run_services.reader,
         workflow_output_inspector=run_services.inspector,

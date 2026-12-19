@@ -2,28 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from http import HTTPStatus
-from typing import Any
 
 from flask_restx import Resource
-from pydantic import BaseModel
 
 from constants.personal_access_token import PersonalAccessTokenPolicy
 from controllers.openapi import openapi_ns
 from controllers.openapi._contract import Example, Kind, endpoint
 from controllers.openapi._errors import NodeTypeNotFound
 from controllers.openapi._models import NodeTypeDetailResponse, NodeTypeListResponse, NodeTypeRow
-from core.workflow.node_factory import LATEST_VERSION, get_node_type_classes_mapping
-from services.workflow.node_defaults import complete_sub_models, node_data_type
-from services.workflow_service import WorkflowService
-
-
-def _complete_default_config(model: type[BaseModel], default_config: Mapping[str, Any]) -> dict[str, Any]:
-    config = default_config.get("config")
-    if not isinstance(config, Mapping):
-        return dict(default_config)
-    return {**default_config, "config": complete_sub_models(model, config)}
+from extensions.ext_application_services import application_services
 
 
 @openapi_ns.route("/node-types")
@@ -39,11 +27,8 @@ class NodeTypeListApi(Resource):
         returns=(HTTPStatus.OK, NodeTypeListResponse, "Node types"),
     )
     def get(self):
-        rows = [
-            NodeTypeRow(type=str(node_type), version=versions[LATEST_VERSION].version())
-            for node_type, versions in get_node_type_classes_mapping().items()
-        ]
-        return NodeTypeListResponse(data=sorted(rows, key=lambda row: row.type))
+        rows = application_services().workflow_authoring.node_types()
+        return NodeTypeListResponse(data=[NodeTypeRow(type=name, version=version) for name, version in rows])
 
 
 @openapi_ns.route("/node-types/<string:node_type>")
@@ -59,13 +44,7 @@ class NodeTypeDetailApi(Resource):
         returns=(HTTPStatus.OK, NodeTypeDetailResponse, "Node type"),
     )
     def get(self, node_type: str):
-        node_class = get_node_type_classes_mapping().get(node_type, {}).get(LATEST_VERSION)
-        if node_class is None:
+        definition = application_services().workflow_authoring.describe(node_type)
+        if definition is None:
             raise NodeTypeNotFound()
-        model = node_data_type(node_type, node_class)
-        return NodeTypeDetailResponse(
-            type=node_type,
-            version=node_class.version(),
-            schema=model.model_json_schema(),
-            default_config=_complete_default_config(model, WorkflowService().get_default_block_config(node_type)),
-        )
+        return NodeTypeDetailResponse.model_validate(definition, from_attributes=True)

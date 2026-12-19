@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from adapters.workflow.node_registry import resolve_workflow_node_class
 from context.connection_execution import ConnectionExecutionContext
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.entities.agent_strategy import AgentStrategyInfo
@@ -44,12 +45,7 @@ from core.app.entities.queue_entities import (
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.credit_usage import CreditUsageAppType
 from core.workflow.agent_log_events import NodeRunAgentLogEvent
-from core.workflow.node_factory import (
-    DifyGraphInitContext,
-    DifyNodeFactory,
-    get_default_root_node_id,
-    resolve_workflow_node_class,
-)
+from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, get_default_root_node_id
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback

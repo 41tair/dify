@@ -8,8 +8,8 @@ from typing import Any
 from sqlalchemy import delete, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.workflow.node_registry import LATEST_VERSION, get_node_type_classes_mapping
 from configs import dify_config
-from core.workflow.node_factory import LATEST_VERSION, NODE_TYPE_CLASSES_MAPPING
 from enums import DeploymentEdition
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from graphon.enums import BuiltinNodeTypes, NodeType
@@ -980,7 +980,7 @@ class SnippetService:
         :return: List of default configurations
         """
         default_block_configs: list[dict[str, Any]] = []
-        for node_class_mapping in NODE_TYPE_CLASSES_MAPPING.values():
+        for node_class_mapping in get_node_type_classes_mapping().values():
             node_class = node_class_mapping[LATEST_VERSION]
             default_config = node_class.get_default_config()
             if default_config:
@@ -998,10 +998,11 @@ class SnippetService:
         """
         node_type_enum: NodeType = node_type
 
-        if node_type_enum not in NODE_TYPE_CLASSES_MAPPING:
+        registry = get_node_type_classes_mapping()
+        if node_type_enum not in registry:
             return None
 
-        node_class = NODE_TYPE_CLASSES_MAPPING[node_type_enum][LATEST_VERSION]
+        node_class = registry[node_type_enum][LATEST_VERSION]
         default_config = node_class.get_default_config(filters=filters)
         if not default_config:
             return None

@@ -11,6 +11,7 @@ from sqlalchemy import and_, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import DatabaseFileAccessController
+from adapters.workflow.node_registry import LATEST_VERSION, get_node_type_classes_mapping
 from configs import dify_config
 from constants.trigger import is_trigger_node_type
 from core.plugin.impl.model_runtime_factory import create_plugin_model_assembly, create_plugin_provider_manager
@@ -21,11 +22,7 @@ from core.workflow.llm_environment_variable import (
     should_resolve_llm_model_selector,
     validate_llm_environment_model_references,
 )
-from core.workflow.node_factory import (
-    LATEST_VERSION,
-    get_node_type_classes_mapping,
-    is_start_node_type,
-)
+from core.workflow.node_factory import is_start_node_type
 from core.workflow.node_runtime import (
     apply_dify_debug_email_recipient,
 )
@@ -139,7 +136,6 @@ from services.workflow.draft_contracts import DraftChanges
 from services.workflow.draft_creation_lock import lock_draft_creation
 from services.workflow.draft_preparation import check_draft_agent_access
 from services.workflow.draft_validation import validate_features_structure, validate_graph_structure
-from services.workflow.environment_variable_patch import merge_environment_variable_patch
 from services.workflow.publication_contracts import WorkflowPublishEntitlement
 from services.workflow.reference import WorkflowRef
 from services.workflow.tool_credential_validation import check_tool_credentials
@@ -469,34 +465,6 @@ class WorkflowService:
 
         # return draft workflow
         return workflow
-
-    def patch_draft_workflow_environment_variables(
-        self,
-        *,
-        app_model: App,
-        environment_variables: Sequence[VariableBase],
-        deleted_environment_variable_ids: Sequence[str],
-        account: Account,
-        session: Session,
-    ) -> None:
-        """Atomically merge per-ID environment-variable upserts and deletions into a draft workflow.
-
-        The draft row is locked before reading its current variables so concurrent patches preserve
-        variables they do not touch. Existing variables keep their order and new variables are appended.
-        The transaction is committed before this method returns.
-        """
-        workflow = self.get_draft_workflow_for_update(app_model=app_model, session=session)
-        if not workflow:
-            raise ValueError("No draft workflow found.")
-
-        workflow.environment_variables = merge_environment_variable_patch(
-            workflow.environment_variables,
-            environment_variables,
-            deleted_environment_variable_ids,
-        )
-        workflow.updated_by = account.id
-        workflow.updated_at = naive_utc_now()
-        session.commit()
 
     def publish_workflow(
         self,

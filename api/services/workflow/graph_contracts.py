@@ -7,6 +7,10 @@ from typing import Any, Final
 
 from pydantic import BaseModel, Field
 
+from graphon.enums import BuiltinNodeTypes
+
+CONTAINER_NODE_TYPES: Final = frozenset({BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP})
+
 
 class IssueSeverity(StrEnum):
     ERROR = "error"

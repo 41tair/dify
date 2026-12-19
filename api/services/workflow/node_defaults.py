@@ -11,7 +11,7 @@ from typing import Any, Final, Union, get_args, get_origin
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
-from core.workflow.node_factory import resolve_workflow_node_class
+from adapters.workflow.node_registry import resolve_workflow_node_class
 from core.workflow.nodes.human_input.entities import HumanInputNodeData
 from core.workflow.nodes.human_input_v2.entities import HUMAN_INPUT_V2_VERSION, DebugModeConfig, MessageTemplateConfig
 from core.workflow.nodes.human_input_v2.entities import HumanInputNodeData as HumanInputV2NodeData

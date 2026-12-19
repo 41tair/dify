@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import create_dify_workflow_file_runtime
+from adapters.workflow.node_registry import resolve_workflow_node_class
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import build_dify_run_context
@@ -16,12 +17,7 @@ from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
 from core.db.session_factory import create_session
-from core.workflow.node_factory import (
-    DifyGraphInitContext,
-    DifyNodeFactory,
-    is_start_node_type,
-    resolve_workflow_node_class,
-)
+from core.workflow.node_factory import DifyGraphInitContext, DifyNodeFactory, is_start_node_type
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (

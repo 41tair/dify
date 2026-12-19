@@ -8,8 +8,8 @@ from adapters.external_agents.workflow_node import (
     ensure_supported_workflow_owner,
     task_parts,
 )
+from adapters.workflow.node_registry import resolve_workflow_node_class
 from core.app.entities.app_invoke_entities import DifyRunContext
-from core.workflow.node_factory import resolve_workflow_node_class
 from core.workflow.workflow_entry import WorkflowEntry
 from graphon.enums import BuiltinNodeTypes
 from graphon.file import File

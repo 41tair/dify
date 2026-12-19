@@ -1,7 +1,5 @@
 import json
-import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from datetime import datetime
 from io import BytesIO
 from typing import Protocol, cast, runtime_checkable
@@ -9,12 +7,12 @@ from typing import Protocol, cast, runtime_checkable
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import event, select
+from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, HTTPException, NotFound
 
-from constants.oauth_bearer import TokenType
+from adapters.workflow.authoring import WorkflowDraftOperations
 from controllers.common.errors import PaidPlanRequiredError
 from controllers.openapi import app_release, app_workflow
 from controllers.openapi._errors import (
@@ -22,6 +20,7 @@ from controllers.openapi._errors import (
     EndUserAuthInTriggerWorkflow,
     EndUserAuthInWorkflowTool,
     EnvVariableNotFound,
+    NodeNotFound,
     OpenApiError,
     RunNotFound,
     SecretMaskNotSecret,
@@ -32,6 +31,7 @@ from controllers.openapi._errors import (
 from controllers.openapi._hints import cursor_after, next_page_hint
 from controllers.openapi._models import (
     AdvancedChatNodeRunPayload,
+    EnvVariableListResponse,
     EnvVariableSetPayload,
     NodeRunPayload,
     PublishPayload,
@@ -45,28 +45,26 @@ from controllers.openapi._upload import UploadParts, file_fields
 from controllers.openapi.app_release import AppVersionListApi, AppVersionRestoreApi
 from controllers.openapi.app_workflow import (
     AppEnvItemApi,
+    AppEnvListApi,
     AppPublishApi,
     AppRunNodeListApi,
-    env_variable_rows,
     run_draft_node,
 )
 from controllers.openapi.auth.admission import AppCallerContext
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from core.helper import encrypter
 from enums.creator import CreatorUserRole
 from events.app_event import app_draft_workflow_was_synced
 from extensions.ext_application_services import ApplicationServices
+from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.variables import SecretVariable, StringVariable, VariableBase
-from models.account import Account, Tenant
+from machinery.context import RequestContext
+from models.account import Account
 from models.enums import AppStatus
 from models.model import App, AppMode, IconType
-from models.workflow import Workflow, WorkflowType
+from models.workflow import Workflow, WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom, WorkflowType
 from repositories.workflow.app_versions import read_dsl_revision
 from services.entities.upload_file import FileUploadActor, FileUploadContext
 from services.errors.evaluation import EvaluationDisabledError, EvaluationPlanRequiredError
-from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
     WorkflowTriggerEndUserAuthError,
@@ -78,7 +76,7 @@ from services.workflow_test_credentials import (
     TestCredentialState,
     TestCredentialStatus,
 )
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
+from tests.unit_tests.controllers.openapi.conftest import openapi_endpoint_spec
 
 WORKSPACE_ID = "00000000-0000-4000-8000-000000000001"
 APP_ID = "00000000-0000-4000-8000-000000000002"
@@ -100,34 +98,22 @@ def _identity_secret_encryption(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(encrypter, "decrypt_token", lambda **kwargs: kwargs["token"])
 
 
+@pytest.fixture(autouse=True)
+def _services(monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices) -> None:
+    monkeypatch.setattr(app_workflow, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(app_release, "application_services", lambda: application_service_graph)
+
+
 @pytest.fixture
-def knowledge_retrieval(
-    monkeypatch: pytest.MonkeyPatch,
-    account_application_services: ApplicationServices,
-) -> KnowledgeRetriever:
-    port = make_knowledge_retriever()
-    services = replace(
-        account_application_services,
-        knowledge=replace(account_application_services.knowledge, retrieval=port),
-    )
-    monkeypatch.setattr(app_workflow, "application_services", lambda: services)
-    return port
+def service(application_service_graph: ApplicationServices) -> WorkflowService:
+    drafts = application_service_graph.workflow_authoring.drafts
+    assert isinstance(drafts, WorkflowDraftOperations)
+    return drafts.workflow
 
 
-def _app_context(session: Session, **view_args: str) -> Context:
-    auth = AuthContext(
-        token_type=TokenType.OAUTH_ACCOUNT,
-        subject_email="tester@example.com",
-        subject_issuer="dify:account",
-        account_id=uuid.UUID(ACCOUNT_ID),
-        client_id="difyctl",
-        token_id=uuid.uuid4(),
-        expires_at=None,
-    )
-    ctx = Context(AccountSubject(auth), session, {"app_id": APP_ID, **view_args}, grant_scopes=frozenset())
-    ctx._workspace = Tenant(name="w")
-    ctx._workspace.id = WORKSPACE_ID
-    ctx._app = App(
+@pytest.fixture
+def ctx(sqlite_session: Session) -> AppCallerContext:
+    app = App(
         id=APP_ID,
         tenant_id=WORKSPACE_ID,
         name="a",
@@ -140,20 +126,17 @@ def _app_context(session: Session, **view_args: str) -> Context:
         enable_site=True,
         enable_api=True,
     )
-    session.add(ctx._app)
-    session.commit()
-    account = Account(name="tester", email="tester@example.com")
-    account.id = ACCOUNT_ID
-    ctx._caller = account
-    return ctx
-
-
-def _workflow_service(monkeypatch: pytest.MonkeyPatch, session_factory: sessionmaker[Session]) -> WorkflowService:
-    """`WorkflowService()` builds its sessions from db.engine, which the bare Flask app these tests run
-    under does not have; hand the handlers the real service over the test database instead."""
-    service = WorkflowService(session_factory)
-    monkeypatch.setattr(app_workflow, "WorkflowService", lambda: service)
-    return service
+    actor = Account(name="tester", email="tester@example.com")
+    actor.id = ACCOUNT_ID
+    sqlite_session.add_all([app, actor])
+    sqlite_session.commit()
+    return AppCallerContext(
+        tenant_id=WORKSPACE_ID,
+        app_id=APP_ID,
+        caller_id=ACCOUNT_ID,
+        caller_role=CreatorUserRole.ACCOUNT,
+        mode=AppMode.WORKFLOW,
+    )
 
 
 def _workflow(
@@ -180,16 +163,19 @@ def _add_draft(session: Session, *, graph: str = "{}", environment_variables: Se
     return draft
 
 
-def _env(draft: Workflow) -> list[tuple[str, object, type]]:
+def _env(session: Session, draft: Workflow) -> list[tuple[str, object, type]]:
+    session.refresh(draft)
     return [(variable.id, variable.value, type(variable)) for variable in draft.environment_variables]
 
 
-def test_env_variable_view_masks_only_secrets_that_have_a_value() -> None:
+def test_env_variable_view_masks_only_secrets_that_have_a_value(ctx: AppCallerContext, sqlite_session: Session) -> None:
     """An empty secret reads back empty, not masked: masking it would claim a value that is not there."""
     secret = SecretVariable(id="s", name="KEY", value="plain", selector=["env", "KEY"])
     empty_secret = SecretVariable(id="e", name="BLANK", value="", selector=["env", "BLANK"])
     plain = StringVariable(id="p", name="URL", value="https://x", selector=["env", "URL"])
-    rows = env_variable_rows([secret, empty_secret, plain])
+    _add_draft(sqlite_session, environment_variables=[secret, empty_secret, plain])
+    api = AppEnvListApi()
+    rows = cast(EnvVariableListResponse, cast(_EndpointView, api.get).__handler__(api, ctx, APP_ID)).data
     assert [row.value for row in rows] == [encrypter.full_mask_token(), "", "https://x"]
 
 
@@ -205,14 +191,11 @@ def test_run_list_hints_the_next_cursor() -> None:
 
 def test_set_env_rejects_mask_for_unknown_id(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """Sending the mask for an id that is not a stored secret must not encrypt the
     literal mask into the draft (the bug: it silently succeeded, storing `[__HIDDEN__]`)."""
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="unknown-id")
     draft = _add_draft(sqlite_session)
 
     body = EnvVariableSetPayload(name="KEY", value_type="secret", value=encrypter.full_mask_token())
@@ -221,19 +204,16 @@ def test_set_env_rejects_mask_for_unknown_id(
         with pytest.raises(SecretMaskUnknownId):
             cast(_EndpointView, api.put).__handler__(api, ctx, "app-1", "unknown-id", body=body)
 
-    assert _env(draft) == []
+    assert _env(sqlite_session, draft) == []
 
 
 def test_set_env_accepts_mask_for_a_stored_secret(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """The same mask for an id that *is* a stored secret keeps the existing flow working."""
     stored = SecretVariable(id="s-1", name="KEY", value="plain", selector=["env", "KEY"])
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="s-1")
     draft = _add_draft(sqlite_session, environment_variables=[stored])
 
     body = EnvVariableSetPayload(name="KEY", value_type="secret", value=encrypter.full_mask_token())
@@ -241,21 +221,73 @@ def test_set_env_accepts_mask_for_a_stored_secret(
     with app.test_request_context("/openapi/v1/apps/app-1/env/s-1", method="PUT"):
         cast(_EndpointView, api.put).__handler__(api, ctx, "app-1", "s-1", body=body)
 
-    assert _env(draft) == [("s-1", "plain", SecretVariable)]
+    assert _env(sqlite_session, draft) == [("s-1", "plain", SecretVariable)]
     assert draft.updated_by == ACCOUNT_ID
+
+
+def test_new_secret_is_encrypted_under_the_draft_lock_and_preserves_other_variables(
+    ctx: AppCallerContext,
+    sqlite_session: Session,
+    sqlite_session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = StringVariable(id="existing", name="URL", value="https://x", selector=["env", "URL"])
+    draft = _add_draft(sqlite_session, environment_variables=[original])
+    actions: list[str] = []
+
+    def prepare(tenant_id: str) -> Callable[[str], str]:
+        assert tenant_id == WORKSPACE_ID
+        actions.append("prepare")
+
+        def encrypt(value: str) -> str:
+            assert value == "private"
+            actions.append("encrypt")
+            return "ciphertext"
+
+        return encrypt
+
+    def capture_lock(state: ORMExecuteState) -> None:
+        if "FOR UPDATE" in str(state.statement):
+            actions.append("lock")
+
+    monkeypatch.setattr("adapters.workflow.authoring.prepare_token_encryption", prepare)
+    event.listen(sqlite_session_factory, "do_orm_execute", capture_lock)
+    try:
+        body = EnvVariableSetPayload(name="KEY", value_type="secret", value="private")
+        api = AppEnvItemApi()
+        cast(_EndpointView, api.put).__handler__(api, ctx, APP_ID, "secret-id", body=body)
+    finally:
+        event.remove(sqlite_session_factory, "do_orm_execute", capture_lock)
+
+    assert actions == ["prepare", "lock", "encrypt"]
+    sqlite_session.refresh(draft)
+    values = json.loads(draft._environment_variables)
+    assert [(name, item["value"]) for name, item in values.items()] == [("URL", "https://x"), ("KEY", "ciphertext")]
+
+
+@pytest.mark.parametrize("invalid_name", ["", "EXISTING"])
+def test_invalid_variable_rolls_back_without_replacing_the_existing_value(
+    ctx: AppCallerContext,
+    sqlite_session: Session,
+    invalid_name: str,
+) -> None:
+    original = StringVariable(id="existing", name="EXISTING", value="old", selector=["env", "EXISTING"])
+    draft = _add_draft(sqlite_session, environment_variables=[original])
+    body = EnvVariableSetPayload(name=invalid_name, value_type="string", value="new")
+    api = AppEnvItemApi()
+    with pytest.raises(BadRequest):
+        cast(_EndpointView, api.put).__handler__(api, ctx, APP_ID, "other", body=body)
+    assert _env(sqlite_session, draft) == [("existing", "old", StringVariable)]
 
 
 def test_set_env_rejects_the_mask_as_a_plain_value(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """Re-typing a stored secret as a string while sending the mask would store the mask text
     and destroy the secret."""
     stored = SecretVariable(id="s-1", name="KEY", value="plain", selector=["env", "KEY"])
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="s-1")
     draft = _add_draft(sqlite_session, environment_variables=[stored])
 
     body = EnvVariableSetPayload(name="KEY", value_type="string", value=encrypter.full_mask_token())
@@ -264,18 +296,14 @@ def test_set_env_rejects_the_mask_as_a_plain_value(
         with pytest.raises(SecretMaskNotSecret):
             cast(_EndpointView, api.put).__handler__(api, ctx, "app-1", "s-1", body=body)
 
-    assert _env(draft) == [("s-1", "plain", SecretVariable)]
+    assert _env(sqlite_session, draft) == [("s-1", "plain", SecretVariable)]
 
 
 def test_set_env_without_a_draft_is_not_found(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="e-1")
-
     body = EnvVariableSetPayload(name="KEY", value_type="string", value="v")
     api = AppEnvItemApi()
     with app.test_request_context("/openapi/v1/apps/app-1/env/e-1", method="PUT"):
@@ -287,13 +315,9 @@ def test_set_env_without_a_draft_is_not_found(
 
 def test_delete_env_without_a_draft_is_not_found(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="e-1")
-
     api = AppEnvItemApi()
     with app.test_request_context("/openapi/v1/apps/app-1/env/e-1", method="DELETE"):
         with pytest.raises(DraftNotFound):
@@ -304,14 +328,11 @@ def test_delete_env_without_a_draft_is_not_found(
 
 def test_delete_env_with_an_unknown_id_is_not_found(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     """An unknown id must not report success while deleting nothing."""
     stored = StringVariable(id="e-1", name="KEY", value="v", selector=["env", "KEY"])
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="typo")
     draft = _add_draft(sqlite_session, environment_variables=[stored])
 
     api = AppEnvItemApi()
@@ -319,26 +340,23 @@ def test_delete_env_with_an_unknown_id_is_not_found(
         with pytest.raises(EnvVariableNotFound):
             cast(_EndpointView, api.delete).__handler__(api, ctx, "app-1", "typo")
 
-    assert _env(draft) == [("e-1", "v", StringVariable)]
+    assert _env(sqlite_session, draft) == [("e-1", "v", StringVariable)]
 
 
 def test_delete_env_removes_a_stored_variable(
     app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
+    ctx: AppCallerContext,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     stored = StringVariable(id="e-1", name="KEY", value="v", selector=["env", "KEY"])
     kept = StringVariable(id="e-2", name="URL", value="https://x", selector=["env", "URL"])
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session, env_id="e-1")
     draft = _add_draft(sqlite_session, environment_variables=[stored, kept])
 
     api = AppEnvItemApi()
     with app.test_request_context("/openapi/v1/apps/app-1/env/e-1", method="DELETE"):
         cast(_EndpointView, api.delete).__handler__(api, ctx, "app-1", "e-1")
 
-    assert _env(draft) == [("e-2", "https://x", StringVariable)]
+    assert _env(sqlite_session, draft) == [("e-2", "https://x", StringVariable)]
 
 
 def test_set_env_payload_rejects_a_value_type_the_console_does_not_allow() -> None:
@@ -346,28 +364,13 @@ def test_set_env_payload_rejects_a_value_type_the_console_does_not_allow() -> No
         EnvVariableSetPayload(name="KEY", value_type="boolean", value=True)
 
 
-@pytest.fixture
-def version_context(
-    sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
-) -> AppCallerContext:
-    monkeypatch.setattr(app_release, "application_services", lambda: application_service_graph)
-    _app_context(sqlite_session)
-    return AppCallerContext(
-        mode="workflow",
-        tenant_id=WORKSPACE_ID,
-        app_id=APP_ID,
-        caller_id=ACCOUNT_ID,
-        caller_role=CreatorUserRole.ACCOUNT,
-    )
-
-
-def test_restore_rejects_a_garbage_version_id(version_context: AppCallerContext) -> None:
+def test_restore_rejects_a_garbage_version_id(ctx: AppCallerContext) -> None:
     api = AppVersionRestoreApi()
     with pytest.raises(VersionNotFound):
-        cast(_EndpointView, api.post).__handler__(api, version_context, APP_ID, "not-a-uuid")
+        cast(_EndpointView, api.post).__handler__(api, ctx, APP_ID, "not-a-uuid")
 
 
-def test_version_list_excludes_the_draft(version_context: AppCallerContext, sqlite_session: Session) -> None:
+def test_version_list_excludes_the_draft(ctx: AppCallerContext, sqlite_session: Session) -> None:
     _add_draft(sqlite_session)
     published = _workflow(version=Workflow.version_from_datetime(datetime(2026, 10, 1, 12, 0, 0)))
     sqlite_session.add(published)
@@ -377,11 +380,11 @@ def test_version_list_excludes_the_draft(version_context: AppCallerContext, sqli
     sqlite_session.commit()
 
     api = AppVersionListApi()
-    response = cast(_EndpointView, api.get).__handler__(api, version_context, APP_ID, query=VersionListQuery())
+    response = cast(_EndpointView, api.get).__handler__(api, ctx, APP_ID, query=VersionListQuery())
     assert [(row.id, row.current) for row in cast(VersionListResponse, response).data] == [(published.id, True)]
 
 
-def test_restore_returns_the_hash_an_import_checks(version_context: AppCallerContext, sqlite_session: Session) -> None:
+def test_restore_returns_the_hash_an_import_checks(ctx: AppCallerContext, sqlite_session: Session) -> None:
     source = _workflow(version="v1", graph=_branch_skipping_graph())
     source.id = VERSION_ID
     sqlite_session.add(source)
@@ -389,7 +392,7 @@ def test_restore_returns_the_hash_an_import_checks(version_context: AppCallerCon
 
     api = AppVersionRestoreApi()
     with app_draft_workflow_was_synced.muted():
-        response = cast(_EndpointView, api.post).__handler__(api, version_context, APP_ID, VERSION_ID)
+        response = cast(_EndpointView, api.post).__handler__(api, ctx, APP_ID, VERSION_ID)
     restored = sqlite_session.scalar(select(Workflow).where(Workflow.version == Workflow.VERSION_DRAFT))
     assert restored is not None
     assert restored.created_by == ACCOUNT_ID
@@ -399,24 +402,22 @@ def test_restore_returns_the_hash_an_import_checks(version_context: AppCallerCon
 def test_run_node_list_is_not_found_for_a_run_of_another_app(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    account_application_services: ApplicationServices,
+    application_service_graph: ApplicationServices,
 ) -> None:
     """Match describe: an unknown run is a 404, not an empty step list."""
-    monkeypatch.setattr(app_workflow, "application_services", lambda: account_application_services)
     step_reads: list[object] = []
     monkeypatch.setattr(
-        account_application_services.workflow_runs,
+        application_service_graph.workflow_runs,
         "get_workflow_run_node_executions",
         lambda *args, **kwargs: step_reads.append((args, kwargs)),
     )
     run_id = "11111111-1111-4111-8111-111111111111"
-    ctx = _app_context(sqlite_session, run_id=run_id)
+    ctx = RequestContext("r", None, ACCOUNT_ID, WORKSPACE_ID)
 
     api = AppRunNodeListApi()
     with app.test_request_context(f"/openapi/v1/apps/app-1/runs/{run_id}/nodes"):
         with pytest.raises(RunNotFound):
-            cast(_EndpointView, api.get).__handler__(api, ctx, "app-1", run_id)
+            cast(_EndpointView, api.get).__handler__(api, ctx, APP_ID, run_id)
 
     assert step_reads == []
 
@@ -439,11 +440,10 @@ def _upload_part() -> FileStorage:
 def test_run_draft_node_merges_local_files_into_the_inputs(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    knowledge_retrieval: KnowledgeRetriever,
+    ctx: AppCallerContext,
+    service: WorkflowService,
+    application_service_graph: ApplicationServices,
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session)
     _add_draft(sqlite_session, graph=_code_node_graph("n1"))
     merges: list[tuple[object, ...]] = []
 
@@ -458,33 +458,54 @@ def test_run_draft_node_merges_local_files_into_the_inputs(
 
     node_runs: list[dict[str, object]] = []
     monkeypatch.setattr(app_workflow, "merge_files", merge_files)
-    monkeypatch.setattr(service, "run_draft_workflow_node", lambda **kwargs: node_runs.append(kwargs))
-    monkeypatch.setattr(app_workflow, "node_execution_response_source", lambda *_args, **_kwargs: {"id": "e-1"})
+
+    def run(**kwargs: object) -> WorkflowNodeExecutionModel:
+        node_runs.append(kwargs)
+        execution = WorkflowNodeExecutionModel(
+            id="e-1",
+            app_id=APP_ID,
+            tenant_id=WORKSPACE_ID,
+            workflow_id="draft",
+            triggered_from=WorkflowNodeExecutionTriggeredFrom.SINGLE_STEP,
+            node_id="n1",
+            node_type="code",
+            inputs=json.dumps(kwargs["user_inputs"]),
+            outputs='{"done":true}',
+            process_data="{}",
+            created_by=ACCOUNT_ID,
+            created_by_role=CreatorUserRole.ACCOUNT,
+            status=WorkflowNodeExecutionStatus.SUCCEEDED,
+        )
+        execution.created_at = datetime(2026, 1, 1)
+        return execution
+
+    monkeypatch.setattr(service, "run_draft_workflow_node", run)
     parts: UploadParts = {"doc": _upload_part()}
 
-    run_draft_node(ctx, "n1", inputs={"x": 1}, query="", files=parts)
+    response = run_draft_node(ctx, "n1", inputs={"x": 1}, query="", files=parts)
+    assert response.outputs == {"done": True}
+    assert response.created_by_account
+    assert response.created_by_account.id == ACCOUNT_ID
 
     assert merges == [
         (
             {"x": 1},
             parts,
-            FileUploadActor(id=ctx.caller.id, creator_role=ctx.subject.caller_role),
-            ctx.workspace.id,
+            FileUploadActor(id=ctx.caller_id, creator_role=ctx.caller_role),
+            ctx.tenant_id,
         )
     ]
     assert [run["user_inputs"] for run in node_runs] == [{"x": 1, "doc": {"id": "file-1"}}]
-    assert node_runs[0]["knowledge_retrieval"] is knowledge_retrieval
+    assert node_runs[0]["knowledge_retrieval"] is application_service_graph.knowledge.retrieval
     assert node_runs[0]["reject_unread_inputs"] is True
 
 
-@pytest.mark.usefixtures("knowledge_retrieval")
 def test_run_draft_node_lists_unready_test_credentials(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
+    service: WorkflowService,
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session)
     _add_draft(sqlite_session, graph=_code_node_graph("n1"))
     readiness = TestCredentialReadiness(
         credentials=(
@@ -512,35 +533,61 @@ def test_node_run_payloads_take_files_as_multipart_parts() -> None:
     assert file_fields(AdvancedChatNodeRunPayload) == {"files"}
 
 
-@pytest.mark.parametrize(("with_files", "ends_transaction"), [(True, True), (False, False)])
-def test_run_draft_node_ends_the_read_transaction_before_uploading(
+@pytest.mark.parametrize("with_files", [True, False])
+def test_run_draft_node_closes_read_before_consuming_inputs(
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
     sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
     with_files: bool,
-    ends_transaction: bool,
-    knowledge_retrieval: KnowledgeRetriever,
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session)
     _add_draft(sqlite_session, graph=_code_node_graph("n1"))
-    names: list[str] = []
-    monkeypatch.setattr(app_workflow, "end_read_transaction", lambda _session: names.append("end"))
+    readers: list[Session] = []
 
-    def merge_files(inputs: dict[str, object], *_args: object, **_kwargs: object) -> dict[str, object]:
-        names.append("merge")
-        return inputs
+    def record_reader(session: Session, *_args: object) -> None:
+        readers.append(session)
+
+    def merge_files(*_args: object, **_kwargs: object) -> None:
+        assert readers
+        assert not any(reader.in_transaction() for reader in readers)
+        raise RuntimeError("stop before execution")
 
     monkeypatch.setattr(app_workflow, "merge_files", merge_files)
-    node_runs: list[dict[str, object]] = []
-    monkeypatch.setattr(service, "run_draft_workflow_node", lambda **kwargs: node_runs.append(kwargs))
-    monkeypatch.setattr(app_workflow, "node_execution_response_source", lambda *_args, **_kwargs: {"id": "e-1"})
-    files: UploadParts | None = {"doc": _upload_part()} if with_files else None
+    event.listen(sqlite_session_factory, "after_begin", record_reader)
+    try:
+        with pytest.raises(RuntimeError, match="stop before execution"):
+            run_draft_node(ctx, "n1", inputs={}, query="", files={"doc": _upload_part()} if with_files else None)
+    finally:
+        event.remove(sqlite_session_factory, "after_begin", record_reader)
 
-    run_draft_node(ctx, "n1", inputs={}, query="", files=files)
 
-    assert names == (["end", "merge"] if ends_transaction else ["merge"])
-    assert node_runs[0]["knowledge_retrieval"] is knowledge_retrieval
+@pytest.mark.parametrize("node_type", ["loop", "iteration", "missing"])
+def test_invalid_target_never_uploads_files(
+    ctx: AppCallerContext,
+    sqlite_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    node_type: str,
+) -> None:
+    _add_draft(sqlite_session, graph=_code_node_graph("n1").replace("code", node_type))
+    monkeypatch.setattr(app_workflow, "merge_files", lambda *_args, **_kwargs: pytest.fail("unexpected upload"))
+    with pytest.raises(NodeNotFound if node_type == "missing" else BadRequest):
+        run_draft_node(
+            ctx, "missing" if node_type == "missing" else "n1", inputs={}, query="", files={"doc": _upload_part()}
+        )
+
+
+def test_workflow_routes_use_stable_contexts() -> None:
+    for view in (app_workflow.AppRunListApi.get, app_workflow.AppRunDescribeApi.get, AppRunNodeListApi.get):
+        assert openapi_endpoint_spec(view).context == "workspace"
+    assert openapi_endpoint_spec(AppEnvListApi.get).context == "app"
+    for view in (
+        AppPublishApi.post,
+        AppEnvItemApi.put,
+        AppEnvItemApi.delete,
+        app_workflow.WorkflowDraftNodeRunApi.post,
+        app_workflow.AdvancedChatDraftNodeRunApi.post,
+    ):
+        assert openapi_endpoint_spec(view).context == "app_caller"
 
 
 def _branch_skipping_graph() -> str:
@@ -573,10 +620,10 @@ def test_publish_points_the_app_at_the_new_version(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
+    service: WorkflowService,
     graph: str,
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
     publishes: list[dict[str, object]] = []
 
     def publish_workflow(**kwargs: object) -> Workflow:
@@ -584,7 +631,6 @@ def test_publish_points_the_app_at_the_new_version(
         return _published_version(graph)
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
-    ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
@@ -602,12 +648,10 @@ def test_publish_points_the_app_at_the_new_version(
 def test_publish_warns_about_references_to_a_skipped_branch(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
+    service: WorkflowService,
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
     monkeypatch.setattr(service, "publish_workflow", lambda **_kwargs: _published_version(_branch_skipping_graph()))
-    ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
@@ -623,15 +667,14 @@ def test_publish_refusal_is_a_bad_request(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
     sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
+    service: WorkflowService,
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
 
     def publish_workflow(**_kwargs: object) -> Workflow:
         raise ValueError("Node l (llm): Missing provider or model configuration")
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
-    ctx = _app_context(sqlite_session)
 
     api = AppPublishApi()
     with app.test_request_context("/openapi/v1/apps/app-1:publish", method="POST"):
@@ -653,19 +696,17 @@ def test_publish_refusal_is_a_bad_request(
 def test_publish_refusal_names_the_end_user_auth_mutual_exclusion(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
+    service: WorkflowService,
     raised: ValueError,
     expected: type[OpenApiError],
 ) -> None:
     """Both publish-time EndUser restrictions answer with their own code and a way out."""
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
 
     def publish_workflow(**_kwargs: object) -> Workflow:
         raise raised
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
-    ctx = _app_context(sqlite_session)
     api = AppPublishApi()
 
     endpoint_view: object = type(api).post
@@ -685,18 +726,16 @@ def test_publish_refusal_names_the_end_user_auth_mutual_exclusion(
 def test_publish_evaluator_maps_evaluation_denial(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
+    ctx: AppCallerContext,
+    service: WorkflowService,
     service_error: type[Exception],
     http_error: type[HTTPException],
 ) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
 
     def publish_workflow(**_kwargs: object) -> Workflow:
         raise service_error()
 
     monkeypatch.setattr(service, "publish_workflow", publish_workflow)
-    ctx = _app_context(sqlite_session)
     api = AppPublishApi()
 
     endpoint_view: object = type(api).post

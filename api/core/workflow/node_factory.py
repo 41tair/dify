@@ -1,14 +1,13 @@
-import importlib
-import pkgutil
-from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, cast, final, override
 
 from sqlalchemy import select
 
 from adapters.files import remote_fetcher
+from adapters.workflow import node_registry
 from configs import dify_config
 from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
@@ -58,7 +57,6 @@ from core.workflow.system_variables import SystemVariableKey, get_system_text, s
 from core.workflow.template_rendering import CodeExecutorJinja2TemplateRenderer
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
 from domain.human_input.delivery import parse_human_input_delivery_methods
-from domain.workflow.agent_node import is_dify_agent_node_data
 from domain.workflow.node_payload import adapt_node_config_for_graph
 from extensions.application_services.data_sources import build_data_source_credentials
 from graphon.entities.base_node_data import BaseNodeData
@@ -96,7 +94,6 @@ if TYPE_CHECKING:
     from graphon.runtime import InitParams, RuntimeState
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
-LATEST_VERSION = "latest"
 _START_NODE_TYPES: frozenset[NodeType] = frozenset(
     (BuiltinNodeTypes.START, BuiltinNodeTypes.DATASOURCE, *TRIGGER_NODE_TYPES)
 )
@@ -130,77 +127,6 @@ class DifyGraphInitContext:
         )
 
 
-def _import_node_package(package_name: str, *, excluded_modules: frozenset[str] = frozenset()) -> None:
-    package = importlib.import_module(package_name)
-    for _, module_name, _ in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
-        if module_name in excluded_modules:
-            continue
-        importlib.import_module(module_name)
-
-
-@lru_cache(maxsize=1)
-def register_nodes() -> None:
-    """Import production node modules so they self-register with ``Node``."""
-    _import_node_package("graphon.nodes")
-    _import_node_package("core.workflow.nodes")
-    importlib.import_module("adapters.trigger.webhook_node")
-    _import_node_package("services.knowledge_fs.knowledge_retrieval_v2")
-
-
-def get_node_type_classes_mapping() -> Mapping[NodeType, Mapping[str, type[Node]]]:
-    """Return a read-only snapshot of the current production node registry.
-
-    The workflow layer owns node bootstrap because it must compose built-in
-    `graphon.nodes.*` implementations with workflow-local nodes under
-    `core.workflow.nodes.*`. Keeping this import side effect here avoids
-    reintroducing registry bootstrapping into lower-level graph primitives.
-    """
-    register_nodes()
-    return Node.get_node_type_classes_mapping()
-
-
-def resolve_workflow_node_class(
-    *,
-    node_type: NodeType,
-    node_version: str,
-    node_data: Mapping[str, Any] | BaseNodeData | None = None,
-) -> type[Node]:
-    """Resolve the production node class for the requested type/version."""
-    if node_type == BuiltinNodeTypes.AGENT and node_data is not None:
-        kind = node_data.get("agent_node_kind")
-        if kind == "external_a2a":
-            from adapters.external_agents.workflow_node import ExternalAgentNode
-
-            if node_version != "2":
-                raise ValueError("External Agent nodes require version=2.")
-            return ExternalAgentNode
-        if kind == "dify_agent" and node_version == DifyAgentNode.version():
-            # The native and External Agent share a Graphon registry slot.
-            return DifyAgentNode
-        if kind not in {None, "dify_agent"}:
-            raise ValueError(f"Unsupported Agent node kind: {kind}")
-    node_mapping = get_node_type_classes_mapping().get(node_type)
-    if not node_mapping:
-        raise ValueError(f"No class mapping found for node type: {node_type}")
-
-    # Historical Agent nodes used version=2 for their tool-parameter format.
-    # Only the explicit kind marker identifies the newer Dify Agent node.
-    if (
-        node_data is not None
-        and node_type == BuiltinNodeTypes.AGENT
-        and node_version == "2"
-        and not is_dify_agent_node_data(node_data)
-    ):
-        node_version = "1"
-
-    latest_node_class = node_mapping.get(LATEST_VERSION)
-    matched_node_class = node_mapping.get(node_version)
-    node_class = matched_node_class or latest_node_class
-    if not node_class:
-        raise ValueError(f"No latest version class found for node type: {node_type}")
-    return node_class
-
-
 def is_start_node_type(node_type: NodeType) -> bool:
     """Return True when the node type can serve as a workflow entry point."""
     return node_type in _START_NODE_TYPES
@@ -210,7 +136,7 @@ def get_default_root_node_id(graph_config: Mapping[str, Any]) -> str:
     """Resolve the default entry node for a persisted top-level workflow graph.
 
     This workflow-layer helper depends on start-node semantics defined by
-    `is_start_node_type`, so it intentionally lives next to the node registry
+    `is_start_node_type`, so it intentionally lives alongside the node factory
     instead of in the raw `graphon.entities.graph_config` schema module.
     """
     nodes = graph_config.get("nodes")
@@ -234,60 +160,6 @@ def get_default_root_node_id(graph_config: Mapping[str, Any]) -> str:
             return node_id
 
     raise ValueError("Unable to determine default root node ID from workflow graph")
-
-
-class _LazyNodeTypeClassesMapping(MutableMapping[NodeType, Mapping[str, type[Node]]]):
-    """Mutable dict-like view over the current node registry."""
-
-    def __init__(self) -> None:
-        self._cached_snapshot: dict[NodeType, Mapping[str, type[Node]]] = {}
-        self._cached_version = -1
-        self._deleted: set[NodeType] = set()
-        self._overrides: dict[NodeType, Mapping[str, type[Node]]] = {}
-
-    def _snapshot(self) -> dict[NodeType, Mapping[str, type[Node]]]:
-        current_version = Node.get_registry_version()
-        if self._cached_version != current_version:
-            self._cached_snapshot = dict(get_node_type_classes_mapping())
-            self._cached_version = current_version
-        if not self._deleted and not self._overrides:
-            return self._cached_snapshot
-
-        snapshot = {key: value for key, value in self._cached_snapshot.items() if key not in self._deleted}
-        snapshot.update(self._overrides)
-        return snapshot
-
-    @override
-    def __getitem__(self, key: NodeType) -> Mapping[str, type[Node]]:
-        return self._snapshot()[key]
-
-    @override
-    def __setitem__(self, key: NodeType, value: Mapping[str, type[Node]]) -> None:
-        self._deleted.discard(key)
-        self._overrides[key] = value
-
-    @override
-    def __delitem__(self, key: NodeType) -> None:
-        if key in self._overrides:
-            del self._overrides[key]
-            return
-        if key in self._cached_snapshot:
-            self._deleted.add(key)
-            return
-        raise KeyError(key)
-
-    @override
-    def __iter__(self) -> Iterator[NodeType]:
-        return iter(self._snapshot())
-
-    @override
-    def __len__(self) -> int:
-        return len(self._snapshot())
-
-
-# Keep the canonical node-class mapping in the workflow layer that also bootstraps
-# legacy `core.workflow.nodes.*` registrations.
-NODE_TYPE_CLASSES_MAPPING: MutableMapping[NodeType, Mapping[str, type[Node]]] = _LazyNodeTypeClassesMapping()
 
 
 type LLMCompatibleNodeData = LLMNodeData | QuestionClassifierNodeData | ParameterExtractorNodeData
@@ -781,7 +653,7 @@ class DifyNodeFactory(NodeFactory):
     ) -> type[Node]:
         if node_type == BuiltinNodeTypes.LLM:
             return DifyLLMNode
-        return resolve_workflow_node_class(
+        return node_registry.resolve_workflow_node_class(
             node_type=node_type,
             node_version=node_version,
             node_data=node_data,

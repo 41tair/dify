@@ -534,8 +534,8 @@ def test_get_default_block_configs_skips_empty_defaults(
     node_with_default = SimpleNamespace(get_default_config=Mock(return_value={"type": "llm"}))
     node_without_default = SimpleNamespace(get_default_config=Mock(return_value=None))
     monkeypatch.setattr(
-        "services.snippet_service.NODE_TYPE_CLASSES_MAPPING",
-        {
+        "services.snippet_service.get_node_type_classes_mapping",
+        lambda: {
             "llm": {"1": node_with_default},
             "empty": {"1": node_without_default},
         },
@@ -549,7 +549,7 @@ def test_get_default_block_configs_skips_empty_defaults(
 def test_get_default_block_config_returns_none_for_unknown_node(
     monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
 ) -> None:
-    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {})
+    monkeypatch.setattr("services.snippet_service.get_node_type_classes_mapping", lambda: {})
     service = _snippet_service(unbound_session_factory)
 
     assert service.get_default_block_config("missing") is None
@@ -559,7 +559,7 @@ def test_get_default_block_config_returns_node_default(
     monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
 ) -> None:
     node_class = SimpleNamespace(get_default_config=Mock(return_value={"type": "llm"}))
-    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
+    monkeypatch.setattr("services.snippet_service.get_node_type_classes_mapping", lambda: {"llm": {"1": node_class}})
     monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
     service = _snippet_service(unbound_session_factory)
 
@@ -571,7 +571,7 @@ def test_get_default_block_config_returns_none_for_empty_default(
     monkeypatch: pytest.MonkeyPatch, unbound_session_factory: sessionmaker[Session]
 ) -> None:
     node_class = SimpleNamespace(get_default_config=Mock(return_value=None))
-    monkeypatch.setattr("services.snippet_service.NODE_TYPE_CLASSES_MAPPING", {"llm": {"1": node_class}})
+    monkeypatch.setattr("services.snippet_service.get_node_type_classes_mapping", lambda: {"llm": {"1": node_class}})
     monkeypatch.setattr("services.snippet_service.LATEST_VERSION", "1")
     service = _snippet_service(unbound_session_factory)
 

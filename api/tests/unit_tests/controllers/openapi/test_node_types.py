@@ -3,10 +3,11 @@ from typing import Protocol, cast
 
 import pytest
 from flask import Flask
-from sqlalchemy.orm import Session, sessionmaker
 
 from controllers.openapi import node_types
-from controllers.openapi._models import NodeTypeDetailResponse
+from controllers.openapi._errors import NodeTypeNotFound
+from controllers.openapi._models import NodeTypeDetailResponse, NodeTypeListResponse
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.code import CodeNode
 from graphon.nodes.http_request import HttpRequestNode
@@ -21,10 +22,9 @@ class _EndpointView(Protocol):
 def describe(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
+    application_service_graph: ApplicationServices,
 ) -> Callable[[str], NodeTypeDetailResponse]:
-    # `WorkflowService()` builds its sessions from db.engine, which the bare Flask app does not have
-    monkeypatch.setattr(node_types, "WorkflowService", lambda: WorkflowService(sqlite_session_factory))
+    monkeypatch.setattr(node_types, "application_services", lambda: application_service_graph)
 
     def run(node_type: str) -> NodeTypeDetailResponse:
         api = node_types.NodeTypeDetailApi()
@@ -48,10 +48,8 @@ def test_http_request_default_body_carries_an_empty_data_list(
     assert response.default_config["retry_config"] == graphon_default["retry_config"]
 
 
-def test_keys_the_default_already_has_are_kept(
-    describe: Callable[[str], NodeTypeDetailResponse], sqlite_session_factory: sessionmaker[Session]
-) -> None:
-    graphon_default = WorkflowService(sqlite_session_factory).get_default_block_config(BuiltinNodeTypes.HTTP_REQUEST)
+def test_keys_the_default_already_has_are_kept(describe: Callable[[str], NodeTypeDetailResponse]) -> None:
+    graphon_default = WorkflowService.get_default_block_config(BuiltinNodeTypes.HTTP_REQUEST)
     graphon_timeout = cast(Mapping[str, object], cast(Mapping[str, object], graphon_default["config"])["timeout"])
 
     response = describe(BuiltinNodeTypes.HTTP_REQUEST)
@@ -87,3 +85,17 @@ def test_human_input_description_matches_version_two(describe: Callable[[str], N
     }
     assert config["debug_mode"] == {"enabled": False, "channels": []}
     assert "delivery_methods" not in config
+
+
+def test_unknown_node_type_is_not_found(describe: Callable[[str], NodeTypeDetailResponse]) -> None:
+    with pytest.raises(NodeTypeNotFound):
+        describe("not-installed")
+
+
+def test_list_reports_latest_versions_in_type_order(
+    describe: Callable[[str], NodeTypeDetailResponse],
+) -> None:
+    api = node_types.NodeTypeListApi()
+    rows = cast(NodeTypeListResponse, cast(_EndpointView, api.get).__handler__(api)).data
+    assert [row.type for row in rows] == sorted({row.type for row in rows})
+    assert {row.type: row.version for row in rows}[BuiltinNodeTypes.HUMAN_INPUT] == describe("human-input").version

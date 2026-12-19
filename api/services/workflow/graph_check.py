@@ -9,8 +9,9 @@ from typing import Any, Final
 
 from pydantic import ValidationError
 
+from adapters.workflow.node_registry import resolve_workflow_node_class
 from constants.trigger import TRIGGER_NODE_TYPES
-from core.workflow.node_factory import DifyNodeFactory, resolve_workflow_node_class
+from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.variable_prefixes import ROOT_VARIABLE_NODE_IDS
 from domain.human_input.delivery import parse_human_input_delivery_methods
 from domain.workflow.node_payload import adapt_node_config_for_graph
@@ -19,7 +20,7 @@ from graphon.entities.base_node_data import BaseNodeData
 from graphon.entities.graph_config import NodeConfigDictAdapter
 from graphon.enums import BuiltinNodeTypes
 from graphon.nodes.base.node import Node
-from services.workflow.graph_contracts import GraphIssue, IssueCode
+from services.workflow.graph_contracts import CONTAINER_NODE_TYPES, GraphIssue, IssueCode
 from services.workflow.node_defaults import complete_sub_models, editor_defaults, node_data_type
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch_handles
@@ -27,7 +28,6 @@ from services.workflow_variable_reference_validator import SOURCE_HANDLE, branch
 logger = logging.getLogger(__name__)
 
 
-CONTAINER_NODE_TYPES: Final = frozenset({BuiltinNodeTypes.ITERATION, BuiltinNodeTypes.LOOP})
 _CANVAS_NOTE_TYPE: Final = "custom-note"
 
 

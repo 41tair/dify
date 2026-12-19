@@ -81,6 +81,12 @@ def _user(user: EndUser | None) -> dict[str, Any] | None:
     )
 
 
+def detach_execution_creators(trace: WorkflowNodeExecutionTrace) -> None:
+    """Replace session-backed creators with the public fields shared by node execution responses."""
+    trace.created_by_account = _account(trace.created_by_account)
+    trace.created_by_end_user = _user(trace.created_by_end_user)
+
+
 def read_replay_nodes(
     nodes: DifyAPIWorkflowNodeExecutionRepository, run: WorkflowRun | WorkflowRunSnapshot
 ) -> Sequence[WorkflowNodeExecutionSnapshot]:
@@ -240,8 +246,7 @@ class WorkflowRunQueries:
         with self._session_factory() as session:
             traces = assemble_workflow_node_execution_traces(rows, self._node_executions, session=session)
             for trace in traces:
-                trace.created_by_account = _account(trace.created_by_account)
-                trace.created_by_end_user = _user(trace.created_by_end_user)
+                detach_execution_creators(trace)
         return traces
 
     def cancellations(self, scope: AppRequestContext, run_id: str) -> Mapping[str, SentExternalCancellation]:

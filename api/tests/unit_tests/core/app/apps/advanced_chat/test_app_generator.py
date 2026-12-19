@@ -28,6 +28,7 @@ import core.workflow.nodes.human_input.entities  # noqa: F401
 from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from adapters.human_input_v2.submissions import grant_submitted_file_access
+from adapters.workflow import node_registry
 from constants import UUID_NIL
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.advanced_chat import app_generator as adv_app_gen_module
@@ -45,7 +46,6 @@ from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity,
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.task_pipeline import message_cycle_manager
 from core.app.task_pipeline.message_cycle_manager import MessageCycleManager
-from core.workflow import node_factory as node_factory_module
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.system_variables import build_system_variables
 from domain.human_input_v2.form import Form
@@ -2218,7 +2218,7 @@ class _StubToolNode(Node[_StubToolNodeData]):
 
 
 def _patch_tool_node(mocker: MockerFixture):
-    original_resolve_node_class = node_factory_module.resolve_workflow_node_class
+    original_resolve_node_class = node_registry.resolve_workflow_node_class
 
     def _patched_resolve_node_class(
         *,
@@ -2234,7 +2234,7 @@ def _patch_tool_node(mocker: MockerFixture):
             node_data=node_data,
         )
 
-    mocker.patch.object(node_factory_module, "resolve_workflow_node_class", side_effect=_patched_resolve_node_class)
+    mocker.patch.object(node_registry, "resolve_workflow_node_class", side_effect=_patched_resolve_node_class)
 
 
 def _node_data(node_type: NodeType, data: BaseNodeData) -> dict[str, object]:

@@ -1,6 +1,6 @@
 import pytest
 
-from core.workflow.node_factory import get_node_type_classes_mapping
+from adapters.workflow.node_registry import get_node_type_classes_mapping
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, NodeType
 from graphon.nodes.base.node import Node

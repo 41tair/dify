@@ -1,4 +1,3 @@
-import types
 from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec, patch, sentinel
@@ -14,7 +13,7 @@ from core.plugin.plugin_service import PluginService
 from core.workflow import node_factory
 from core.workflow import template_rendering as workflow_template_rendering
 from core.workflow.llm_node import DifyLLMNode
-from core.workflow.node_factory import DifyNodeFactory, get_node_type_classes_mapping
+from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyPreparedLLM, DifyToolFileManager
 from core.workflow.nodes.knowledge_index import KNOWLEDGE_INDEX_NODE_TYPE
 from graphon.entities.base_node_data import BaseNodeData
@@ -24,18 +23,11 @@ from graphon.graph.validation import GraphValidationError
 from graphon.model_runtime.entities.common_entities import I18nObject
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelFeature, ModelType
 from graphon.model_runtime.model_providers.base.large_language_model import LargeLanguageModel
-from graphon.nodes.base.node import Node
 from graphon.nodes.code.entities import CodeLanguage
 from graphon.nodes.llm.entities import LLMNodeData
 from graphon.nodes.llm.node import LLMNode
 from graphon.nodes.llm.runtime_protocols import LLMPollingCapableProtocol
 from graphon.nodes.parameter_extractor.entities import ParameterExtractorNodeData
-from graphon.nodes.variable_assigner.v1.node import (
-    VariableAssignerNode as VariableAssignerV1,
-)
-from graphon.nodes.variable_assigner.v2.node import (
-    VariableAssignerNode as VariableAssignerV2,
-)
 from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, StringSegment
 from models.base import TypeBase
@@ -133,7 +125,7 @@ class TestNodeFactoryCases:
         @staticmethod
         def _stub_node_resolution(monkeypatch: pytest.MonkeyPatch, node_class):
             monkeypatch.setattr(
-                "core.workflow.node_factory.resolve_workflow_node_class",
+                "adapters.workflow.node_registry.resolve_workflow_node_class",
                 lambda **_kwargs: node_class,
             )
 
@@ -172,7 +164,7 @@ class TestNodeFactoryCases:
 
         def test_create_node_missing_mapping(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
-            monkeypatch.setattr("core.workflow.node_factory.get_node_type_classes_mapping", lambda: {})
+            monkeypatch.setattr("adapters.workflow.node_registry.get_node_type_classes_mapping", lambda: {})
 
             with pytest.raises(ValueError, match="No class mapping found for node type: start"):
                 factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START}})
@@ -180,10 +172,9 @@ class TestNodeFactoryCases:
         def test_create_node_missing_latest_class(self, monkeypatch: pytest.MonkeyPatch):
             factory = self._factory()
             monkeypatch.setattr(
-                "core.workflow.node_factory.get_node_type_classes_mapping",
+                "adapters.workflow.node_registry.get_node_type_classes_mapping",
                 lambda: {BuiltinNodeTypes.START: {"1": None}},
             )
-            monkeypatch.setattr("core.workflow.node_factory.LATEST_VERSION", "latest")
 
             with pytest.raises(ValueError, match="No latest version class found for node type: start"):
                 factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START}})
@@ -199,7 +190,7 @@ class TestNodeFactoryCases:
                 selected_versions.append(("snapshot", "called"))
                 return {BuiltinNodeTypes.START: {"1": DummyNode, "2": DummyNodeV2}}
 
-            monkeypatch.setattr("core.workflow.node_factory.get_node_type_classes_mapping", _get_mapping)
+            monkeypatch.setattr("adapters.workflow.node_registry.get_node_type_classes_mapping", _get_mapping)
 
             node = factory.create_node({"id": "node-1", "data": {"type": BuiltinNodeTypes.START, "version": "2"}})
 
@@ -251,81 +242,6 @@ class TestNodeFactoryCases:
 
             assert isinstance(node, DummyDocumentExtractorNode)
             assert "unstructured_api_config" in node.kwargs
-
-
-# Import concrete nodes we will assert on (numeric version path)
-
-
-class TestGetNodeTypeClassesMappingCases:
-    @staticmethod
-    def test_variable_assigner_latest_prefers_highest_numeric_version():
-        # Act
-        mapping: Mapping[NodeType, Mapping[str, type[Node]]] = get_node_type_classes_mapping()
-
-        # Assert basic presence
-        assert BuiltinNodeTypes.VARIABLE_ASSIGNER in mapping
-        va_versions = mapping[BuiltinNodeTypes.VARIABLE_ASSIGNER]
-
-        # Both concrete versions must be present
-        assert va_versions.get("1") is VariableAssignerV1
-        assert va_versions.get("2") is VariableAssignerV2
-
-        # And latest should point to numerically-highest version ("2")
-        assert va_versions.get("latest") is VariableAssignerV2
-
-    @staticmethod
-    def test_latest_prefers_highest_numeric_version():
-        # Arrange: define two ephemeral subclasses with numeric versions under a NodeType
-        # that has no concrete implementations in production to avoid interference.
-        class _Version1(Node[BaseNodeData]):  # type: ignore[misc]
-            node_type = BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR
-
-            def init_node_data(self, data):
-                pass
-
-            def _run(self):
-                raise NotImplementedError
-
-            @classmethod
-            def version(cls) -> str:
-                return "1"
-
-            def _get_error_strategy(self):
-                return None
-
-            def _get_retry_config(self):
-                return types.SimpleNamespace()  # not used
-
-            def _get_title(self) -> str:
-                return "version1"
-
-            def _get_description(self):
-                return None
-
-            def _get_default_value_dict(self):
-                return {}
-
-            def get_base_node_data(self):
-                return types.SimpleNamespace(title="version1")
-
-        class _Version2(_Version1):  # type: ignore[misc]
-            @classmethod
-            def version(cls) -> str:
-                return "2"
-
-            def _get_title(self) -> str:
-                return "version2"
-
-        # Act: build a fresh mapping (it should now see our ephemeral subclasses)
-        mapping: Mapping[NodeType, Mapping[str, type[Node]]] = get_node_type_classes_mapping()
-
-        # Assert: both numeric versions exist for this NodeType; 'latest' points to the higher numeric version
-        assert BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR in mapping
-        legacy_versions = mapping[BuiltinNodeTypes.LEGACY_VARIABLE_AGGREGATOR]
-
-        assert legacy_versions.get("1") is _Version1
-        assert legacy_versions.get("2") is _Version2
-        assert legacy_versions.get("latest") is _Version2
 
 
 def _persist_conversation(session_maker: sessionmaker[Session]) -> None:
@@ -406,43 +322,6 @@ class TestNodeFactoryCasesWorkflow:
         session_maker = sessionmaker(sqlite_engine, expire_on_commit=False)
         monkeypatch.setattr(node_factory.session_factory, "create_session", session_maker)
         return session_maker
-
-    class TestResolveWorkflowNodeClass:
-        def test_matching_version_uses_registry_mapping(self, monkeypatch) -> None:
-            document_extractor_class = sentinel.document_extractor_class
-            latest_node_class = sentinel.latest_document_extractor_class
-            monkeypatch.setattr(
-                node_factory,
-                "get_node_type_classes_mapping",
-                lambda: {
-                    BuiltinNodeTypes.DOCUMENT_EXTRACTOR: {
-                        "1": document_extractor_class,
-                        node_factory.LATEST_VERSION: latest_node_class,
-                    }
-                },
-            )
-
-            resolved = node_factory.resolve_workflow_node_class(
-                node_type=BuiltinNodeTypes.DOCUMENT_EXTRACTOR,
-                node_version="1",
-            )
-
-            assert resolved is document_extractor_class
-
-        def test_document_extractor_latest_falls_back_to_registry_mapping(self, monkeypatch) -> None:
-            latest_node_class = sentinel.latest_document_extractor_class
-            monkeypatch.setattr(
-                node_factory,
-                "get_node_type_classes_mapping",
-                lambda: {BuiltinNodeTypes.DOCUMENT_EXTRACTOR: {node_factory.LATEST_VERSION: latest_node_class}},
-            )
-
-            resolved = node_factory.resolve_workflow_node_class(
-                node_type=BuiltinNodeTypes.DOCUMENT_EXTRACTOR,
-                node_version=node_factory.LATEST_VERSION,
-            )
-
-            assert resolved is latest_node_class
 
     class TestFetchMemory:
         @pytest.mark.parametrize(
