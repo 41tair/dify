@@ -1,17 +1,14 @@
-from enum import StrEnum, auto
 from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from enums.invocation import ExecutionContentType
 
 from .base import Base, DefaultFieldsMixin
 from .types import EnumText, StringUUID
 
 if TYPE_CHECKING:
     from .human_input import HumanInputForm
-
-
-class ExecutionContentType(StrEnum):
-    HUMAN_INPUT = auto()
 
 
 class ExecutionExtraContent(DefaultFieldsMixin, Base):

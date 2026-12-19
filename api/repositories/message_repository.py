@@ -39,6 +39,7 @@ from services.entities.message_entities import (
     MessageAccount,
     MessageActor,
     MessageEndUser,
+    MessageFeedbackRecord,
     MessagePage,
     MessageRecord,
     MessageSource,
@@ -52,7 +53,6 @@ from services.errors.message import (
     MessageNotExistsError,
 )
 from services.installed_app_access_service import InstalledAppNotFoundError, InstalledAppRef
-from services.message_feedback_service import MessageFeedbackRecord
 from services.message_more_like_this_service import (
     MoreLikeThisFile,
     MoreLikeThisNotCompletionError,

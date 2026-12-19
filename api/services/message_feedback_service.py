@@ -1,29 +1,13 @@
 """Message feedback shared by user-facing and Console management endpoints."""
 
 import logging
-from dataclasses import dataclass
 from typing import Protocol
 
-from models.enums import FeedbackRating
-from services.entities.message_entities import MessageAccount, MessageActor
+from enums.invocation import FeedbackRating
+from services.entities.message_entities import MessageAccount, MessageActor, MessageFeedbackRecord
 from services.installed_app_access_service import InstalledAppRef
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class MessageFeedbackRecord:
-    id: str
-    app_id: str
-    conversation_id: str
-    message_id: str
-    rating: str
-    content: str | None
-    from_source: str
-    from_end_user_id: str | None
-    from_account_id: str | None
-    created_at: str
-    updated_at: str
 
 
 class MessageFeedbackStore(Protocol):
@@ -47,8 +31,16 @@ class MessageFeedbackStore(Protocol):
     ) -> list[MessageFeedbackRecord]: ...
 
 
+class FeedbackTelemetry(Protocol):
+    def __call__(self, *, tenant_id: str, actor: MessageActor, feedback: MessageFeedbackRecord) -> None:
+        """Publish a committed user rating. Never invoked on revocation or administrative writes."""
+        ...
+
+
 class MessageFeedbackService:
-    def __init__(self, *, repository: MessageFeedbackStore) -> None:
+    def __init__(self, *, repository: MessageFeedbackStore, publish: FeedbackTelemetry) -> None:
+        """Bind the feedback store and post-commit publisher without starting a transaction."""
+        self._publish = publish
         self._repository: MessageFeedbackStore = repository
 
     def set_feedback(
@@ -84,23 +76,7 @@ class MessageFeedbackService:
         # The repository has committed and closed its session. Telemetry failure
         # must not turn a successful feedback write into a failed HTTP request.
         try:
-            from core.telemetry import FeedbackCreatedEvent, TelemetryContext, emit
-
-            emit(
-                FeedbackCreatedEvent(
-                    context=TelemetryContext(tenant_id=app_owner_tenant_id),
-                    payload={
-                        "message_id": feedback.message_id,
-                        "app_id": feedback.app_id,
-                        "conversation_id": feedback.conversation_id,
-                        "from_end_user_id": None if isinstance(actor, MessageAccount) else actor.end_user_id,
-                        "from_account_id": actor.account_id if isinstance(actor, MessageAccount) else None,
-                        "rating": feedback.rating,
-                        "from_source": feedback.from_source,
-                        "content": feedback.content,
-                    },
-                )
-            )
+            self._publish(tenant_id=app_owner_tenant_id, actor=actor, feedback=feedback)
         except Exception:
             logger.warning("Failed to emit feedback telemetry for message %s", message_id, exc_info=True)
 

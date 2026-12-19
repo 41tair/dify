@@ -6,6 +6,7 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.message_feedback import publish_feedback
 from clients.plugin.auth import PluginCredentialAuthClient
 from configs import dify_config
 from core.plugin.plugin_service import PluginService
@@ -25,6 +26,7 @@ from repositories.app.enterprise_app_repository import EnterpriseAppRepository
 from repositories.app.export_repository import AppExportRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo
+from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.end_user_connection_repository import EndUserConnectionRepository
 from repositories.message_repository import MessageRepository
 from repositories.trigger.app_repository import SQLAlchemyAppTriggerRepository
@@ -57,11 +59,13 @@ from services.app_package_service import AppPackageService
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_service import AppService
+from services.app_statistic_query import StatisticQueryService, WorkflowStatisticQuery
 from services.app_tracing_config_service import AppTracingConfigService
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
+from services.message_feedback_service import MessageFeedbackService
 from services.oauth_server_service import OAuthServerService
 from services.plugin.catalog_service import PluginContent
 from services.rbac.members import MemberService
@@ -266,3 +270,24 @@ def build_app_scoped_end_users(*, database_client: sessionmaker[Session]) -> App
         commands=AppScopedEndUserService(end_users=end_users),
         queries=AppScopedEndUserQueryService(end_users=end_users),
     )
+
+
+def build_app_statistics(
+    *,
+    database_client: sessionmaker[Session],
+    admission: ConsoleAppAdmission,
+    accounts: SQLAlchemyAccountRepository,
+    workflows: WorkflowStatisticQuery,
+) -> StatisticQueryService:
+    """Reuse the admitted App and account readers and the configured SQL or logstore workflow backend."""
+    return StatisticQueryService(
+        admission=admission,
+        get_account=accounts.get,
+        messages=AppStatisticQueryRepository(session_factory=database_client),
+        workflows=workflows,
+    )
+
+
+def build_message_feedback(messages: MessageRepository) -> MessageFeedbackService:
+    """Share the message repository with the post-commit feedback use case."""
+    return MessageFeedbackService(repository=messages, publish=publish_feedback)

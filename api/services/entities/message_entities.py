@@ -169,3 +169,18 @@ class ConsoleMessageRecord(MessageRecord):
     workflow_run_id: str | None
     annotation: MessageAnnotationRecord | None
     annotation_hit_history: MessageAnnotationHitRecord | None
+
+
+@dataclass(frozen=True, slots=True)
+class MessageFeedbackRecord:
+    id: str
+    app_id: str
+    conversation_id: str
+    message_id: str
+    rating: str
+    content: str | None
+    from_source: str
+    from_end_user_id: str | None
+    from_account_id: str | None
+    created_at: str
+    updated_at: str

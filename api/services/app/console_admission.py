@@ -2,11 +2,26 @@
 
 from collections.abc import Collection
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
 from enums.app import AppMode
 from machinery.context import AppRequestContext, RequestContext
 from services.errors.app import ConsoleAppNotFoundError
+
+CHAT_MODES = (AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT)
+
+
+class ChatOperation(StrEnum):
+    MESSAGES = "chat messages"
+    SUGGESTIONS = "suggested questions"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ConsoleMessageApp(AppRequestContext):
+    """The mode must come from the same visibility read as the app identity."""
+
+    mode: AppMode
 
 
 class ConsoleAppVisibility(Protocol):
@@ -36,9 +51,25 @@ class ConsoleAppAdmission:
 
         Visibility precedes mode restrictions. No request transaction or mutable model escapes the lookup.
         """
-        workspace = context.active_workspace_id
-        mode = self.apps.find_console_mode(workspace_id=workspace, app_id=app_id)
+        mode = self._visible_mode(context, app_id)
+        require_app_mode(mode, modes)
+        return AppRequestContext(tenant_id=context.active_workspace_id, app_id=app_id)
+
+    def require_message_app(
+        self, context: RequestContext, app_id: str, *, chat: ChatOperation | None
+    ) -> ConsoleMessageApp:
+        """Bind a visible message target after validation. Detail and feedback accept all modes.
+
+        Chat lists and suggestions retain their distinct mode errors. Missing and hidden apps share the same 404.
+        """
+        mode = self._visible_mode(context, app_id)
+        if chat is not None and mode not in CHAT_MODES:
+            raise ConsoleAppNotFoundError(f"App mode does not support {chat.value}")
+        return ConsoleMessageApp(tenant_id=context.active_workspace_id, app_id=app_id, mode=mode)
+
+    def _visible_mode(self, context: RequestContext, app_id: str) -> AppMode:
+        """Read the active workspace's visible mode or fail without revealing foreign and hidden apps."""
+        mode = self.apps.find_console_mode(workspace_id=context.active_workspace_id, app_id=app_id)
         if mode is None:
             raise ConsoleAppNotFoundError("App not found.")
-        require_app_mode(mode, modes)
-        return AppRequestContext(tenant_id=workspace, app_id=app_id)
+        return mode

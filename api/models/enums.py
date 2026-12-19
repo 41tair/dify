@@ -16,6 +16,7 @@ CreatorUserRole = _CreatorUserRole
 PermissionEnum = _PermissionEnum
 ProviderQuotaType = _ProviderQuotaType
 MessageStatus = invocation.MessageStatus
+FeedbackRating = invocation.FeedbackRating
 WorkflowRunTriggeredFrom = invocation.WorkflowRunTriggeredFrom
 
 
@@ -122,13 +123,6 @@ class CustomizeTokenStrategy(StrEnum):
     ALLOW = "allow"
     NOT_ALLOW = "not_allow"
     UUID = "uuid"
-
-
-class FeedbackRating(StrEnum):
-    """MessageFeedback rating"""
-
-    LIKE = "like"
-    DISLIKE = "dislike"
 
 
 class InvokeFrom(StrEnum):

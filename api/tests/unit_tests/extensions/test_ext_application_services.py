@@ -123,6 +123,7 @@ from services.app_preview_query_service import AppPreviewRef, AppPreviewUnavaila
 from services.app_scoped_end_user_query_service import AppScopedEndUserQueryService
 from services.app_scoped_end_user_service import AppScopedEndUserService
 from services.app_site_service import AppSiteService
+from services.app_statistic_query import StatisticQueryService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.billing_portal_service import BillingPortalService
 from services.billing_service import BillingService
@@ -218,7 +219,6 @@ from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
 from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_service import WorkflowRunService
-from services.workflow_statistic_query_service import WorkflowStatisticQueryService
 from tasks.delete_conversation_task import delete_conversation_related_data
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.model_factories import make_app
@@ -351,7 +351,7 @@ def test_init_app_registers_services_for_the_current_app(
         assert isinstance(repository, AppScopedEndUserRepo)
         assert services.app_scoped_end_users.commands._app_scoped_end_users is repository
         assert repository._session_factory is sqlite_session_factory
-        assert isinstance(services.workflow_statistics, WorkflowStatisticQueryService)
+        assert isinstance(services.app_statistics, StatisticQueryService)
         assert isinstance(services.apps, AppServices)
         assert services.apps.console._apps is services.apps.discovery._apps
         dataset_operations = services.knowledge.datasets._operations
@@ -869,8 +869,9 @@ def test_build_application_services_wires_app_statistic_boundary(
         redis=_redis(),
     )
 
-    assert isinstance(services.app_statistics, AppStatisticQueryRepository)
-    assert services.app_statistics._session_factory is sqlite_session_factory
+    assert services.app_statistics.admission is services.apps.admission
+    assert isinstance(services.app_statistics.messages, AppStatisticQueryRepository)
+    assert services.app_statistics.messages._session_factory is sqlite_session_factory
 
 
 def test_build_application_services_wires_workflow_run_service(

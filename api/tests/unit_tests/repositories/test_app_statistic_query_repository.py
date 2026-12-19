@@ -6,10 +6,11 @@ import pytest
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session, sessionmaker
 
+from models.enums import ConversationFromSource
 from repositories import app_statistic_query_repository as repository_module
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from runtime_contracts.generation import InvokeFrom
-from services.app_statistic_query import (
+from services.entities.app_statistics import (
     AverageResponseTimeStatisticRecord,
     AverageSessionInteractionStatisticRecord,
     DailyConversationStatisticRecord,
@@ -19,6 +20,7 @@ from services.app_statistic_query import (
     TokensPerSecondStatisticRecord,
     UserSatisfactionRateStatisticRecord,
 )
+from tests.helpers.unit.model_factories import make_app, make_message
 
 
 class _RecordingRepository(AppStatisticQueryRepository):
@@ -47,6 +49,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", message_count=2),)
     assert repository.get_daily_messages(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -55,6 +58,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", conversation_count=3),)
     assert repository.get_daily_conversations(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -63,6 +67,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", terminal_count=4),)
     assert repository.get_daily_terminals(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -71,6 +76,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", token_count=Decimal(5), total_price=Decimal("0.25")),)
     assert repository.get_daily_token_costs(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -86,6 +92,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", interactions=Decimal("2.345")),)
     assert repository.get_average_session_interactions(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -94,6 +101,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", message_count=10, feedback_count=1),)
     assert repository.get_user_satisfaction_rates(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -102,6 +110,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", latency=1.234),)
     assert repository.get_average_response_times(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -110,6 +119,7 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     repository.rows = (_row(date="2024-01-01", tokens_per_second=15.55555),)
     assert repository.get_tokens_per_second(
+        tenant_id="workspace-1",
         app_id="app-1",
         start_date=start_date,
         end_date=end_date,
@@ -118,10 +128,12 @@ def test_app_statistic_repository_maps_results_and_preserves_query_scope(
 
     assert len(repository.calls) == 8
     for sql_query, parameters in repository.calls:
+        assert "FROM apps WHERE id = :app_id AND tenant_id = :tenant_id" in sql_query
         assert "created_at >= :start_date" in sql_query
         assert "created_at < :end_date" in sql_query
         assert parameters == {
             "tz": "Asia/Shanghai",
+            "tenant_id": "workspace-1",
             "app_id": "app-1",
             "excluded_invoke_from": InvokeFrom.DEBUGGER,
             "start_date": start_date,
@@ -137,6 +149,7 @@ def test_daily_messages_omit_time_range_when_not_provided(
 
     assert (
         repository.get_daily_messages(
+            tenant_id="workspace-1",
             app_id="app-1",
             start_date=None,
             end_date=None,
@@ -150,6 +163,37 @@ def test_daily_messages_omit_time_range_when_not_provided(
     assert ":end_date" not in sql_query
     assert parameters == {
         "tz": "Asia/Shanghai",
+        "tenant_id": "workspace-1",
         "app_id": "app-1",
         "excluded_invoke_from": InvokeFrom.DEBUGGER,
     }
+
+
+def test_message_statistics_recheck_app_ownership_and_exclude_debugger(
+    sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only adapt the date expression for SQLite. Keep ownership and traffic filtering in real SQL."""
+    monkeypatch.setattr(repository_module, "convert_datetime_to_date", lambda field: f"date({field})")
+    with sqlite_session_factory.begin() as session:
+        session.add(make_app())
+        for channel in (InvokeFrom.WEB_APP, InvokeFrom.DEBUGGER):
+            session.add(
+                make_message(
+                    message_id=channel.value,
+                    query="test",
+                    message=[],
+                    answer="yes",
+                    from_source=ConversationFromSource.API,
+                    invoke_from=channel.value,
+                    created_at=datetime(2024, 1, 1, tzinfo=UTC),
+                )
+            )
+    repository = AppStatisticQueryRepository(session_factory=sqlite_session_factory)
+
+    def read(tenant_id: str) -> tuple[DailyMessageStatisticRecord, ...]:
+        return repository.get_daily_messages(
+            tenant_id=tenant_id, app_id="app-1", start_date=None, end_date=None, timezone="UTC"
+        )
+
+    assert read("tenant-1") == (DailyMessageStatisticRecord("2024-01-01", 1),)
+    assert read("foreign-workspace") == ()

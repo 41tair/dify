@@ -11,7 +11,7 @@ from werkzeug.exceptions import Forbidden, UnprocessableEntity
 from werkzeug.local import LocalProxy
 
 from controllers.common.rbac import locators
-from controllers.console.app import admission, agent, test_credentials
+from controllers.console.app import admission, agent, message, test_credentials
 from controllers.console.app.error import AppNotFoundError
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
@@ -21,6 +21,7 @@ from libs import login
 from machinery.context import AppRequestContext, RequestContext
 from models.account import Account
 from models.agent import Agent, AgentScope, AgentSource, AgentStatus
+from services.app.console_admission import ChatOperation, ConsoleMessageApp
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -47,7 +48,7 @@ def member(
     )
     monkeypatch.setattr(login, "current_user", LocalProxy(lambda: account))
     monkeypatch.setattr(login, "check_csrf_token", lambda *_: None)
-    for module in (admission, agent, locators, test_credentials):
+    for module in (admission, agent, locators, message, test_credentials):
         monkeypatch.setattr(module, "application_services", lambda: application_service_graph)
     return account
 
@@ -131,3 +132,30 @@ def test_legacy_viewer_cannot_preflight_a_draft(app: Flask, member: Account) -> 
     member.role = TenantAccountRole.NORMAL
     with app.test_request_context("/preflight", method="POST"), pytest.raises(Forbidden):
         test_credentials.TestCredentialPreflightApi().post(app_id=str(APP_ID))
+
+
+@pytest.mark.usefixtures("member")
+def test_chat_list_validates_payload_before_hiding_missing_app(app: Flask) -> None:
+    """A malformed conversation filter precedes app lookup, unlike statistics date bounds."""
+    get: Callable[..., object] = message.ChatMessageListApi().get
+    with app.test_request_context("/chat-messages"), pytest.raises(UnprocessableEntity):
+        get(app_id=APP_ID)
+    with app.test_request_context(f"/chat-messages?conversation_id={APP_ID}"), pytest.raises(AppNotFoundError) as error:
+        get(app_id=APP_ID)
+    assert error.value.description == "App not found."
+
+
+@pytest.mark.usefixtures("member")
+@pytest.mark.parametrize("chat", [ChatOperation.MESSAGES, ChatOperation.SUGGESTIONS])
+def test_console_message_modes_preserve_diagnostics_and_unrestricted_detail(
+    sqlite_session: Session, application_service_graph: ApplicationServices, chat: ChatOperation
+) -> None:
+    """Only list and suggestion admission restrict modes. Feedback and detail accept visible completion apps."""
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.COMPLETION))
+    sqlite_session.commit()
+    with pytest.raises(AppNotFoundError) as error:
+        message._message_app(CONTEXT, APP_ID, chat=chat)
+    assert error.value.description == f"App mode does not support {chat.value}"
+    assert application_service_graph.apps.admission.require_message_app(
+        CONTEXT, str(APP_ID), chat=None
+    ) == ConsoleMessageApp(tenant_id=CONTEXT.active_workspace_id, app_id=str(APP_ID), mode=AppMode.COMPLETION)

@@ -10,13 +10,6 @@ from typing import Any, override
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from core.entities.execution_extra_content import (
-    HumanInputContent as HumanInputContentDomainModel,
-)
-from core.entities.execution_extra_content import (
-    HumanInputFormDefinition,
-    HumanInputFormSubmissionData,
-)
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import FormDefinition
 from core.workflow.nodes.human_input.enums import HumanInputFormStatus
@@ -31,6 +24,13 @@ from repositories.execution_extra_content_repository import (
     ExecutionExtraContentRepository,
     HumanInputFormReference,
     StoredExecutionExtraContent,
+)
+from runtime_contracts.execution_extra_content import (
+    HumanInputContent as HumanInputContentDomainModel,
+)
+from runtime_contracts.execution_extra_content import (
+    HumanInputFormDefinition,
+    HumanInputFormSubmissionData,
 )
 
 logger = logging.getLogger(__name__)

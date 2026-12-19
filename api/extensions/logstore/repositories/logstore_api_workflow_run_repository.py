@@ -36,13 +36,13 @@ from models.workflow import WorkflowRun, WorkflowType
 from repositories.api_workflow_run_repository import APIWorkflowRunRepository
 from repositories.entities.workflow_pause import WorkflowPauseEntity
 from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from repositories.types import (
+from services.entities.app_invocation_stats import AppWorkflowRunStats
+from services.entities.app_statistics import (
     AverageInteractionStats,
     DailyRunsStats,
     DailyTerminalsStats,
     DailyTokenCostStats,
 )
-from services.entities.app_invocation_stats import AppWorkflowRunStats
 
 logger = logging.getLogger(__name__)
 

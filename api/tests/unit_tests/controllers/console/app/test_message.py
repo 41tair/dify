@@ -8,8 +8,11 @@ from flask import Flask
 from sqlalchemy.orm import Session
 
 from controllers.console.app import message as message_module
+from controllers.console.app.error import message_model_error
+from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from enums.creator import CreatorUserRole
 from fields.conversation_fields import MessageResponseSource
+from graphon.model_runtime.errors.invoke import InvokeError
 from models.account import Account
 from models.enums import (
     ConversationFromSource,
@@ -284,3 +287,24 @@ class TestMessageApiCases:
             "parent_message_id": None,
             "extra_contents": [],
         }
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "include_details"),
+    [
+        (ProviderTokenNotInitError("provider detail"), "provider_not_initialize", True),
+        (InvokeError("provider detail"), "completion_request_error", True),
+        (QuotaExceededError("provider detail"), "provider_quota_exceeded", False),
+        (ModelCurrentlyNotSupportError("provider detail"), "model_currently_not_support", False),
+    ],
+)
+def test_message_model_errors_preserve_public_detail_policy(
+    error: ProviderTokenNotInitError | InvokeError | QuotaExceededError | ModelCurrentlyNotSupportError,
+    code: str,
+    include_details: bool,
+) -> None:
+    """Shared Console message mappings retain the original status, error code and provider detail policy."""
+    response = message_model_error(error)
+    assert response.code == 400
+    assert response.error_code == code
+    assert (response.description == "provider detail") is include_details

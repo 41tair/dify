@@ -41,6 +41,8 @@ from extensions.application_services.app import (
     build_app_definitions,
     build_app_scoped_end_users,
     build_app_services,
+    build_app_statistics,
+    build_message_feedback,
     build_service_api_services,
     build_workflow_test_credentials,
 )
@@ -136,7 +138,6 @@ from repositories.app.tracing_config_repository import SQLAlchemyAppTracingConfi
 from repositories.app.workflow_comment_repository import WorkflowCommentRepository
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.app_preview_query_repository import AppPreviewQueryRepository
-from repositories.app_statistic_query_repository import AppStatisticQueryRepository
 from repositories.conversation.message_file_preview_repository import MessageFilePreviewQueryRepository
 from repositories.conversation_repository import ConversationRepository
 from repositories.conversation_variable_repository import ConversationVariableRepository
@@ -207,7 +208,7 @@ from services.app_preview_details_adapters import AppPreviewDetailsRuntime
 from services.app_preview_details_service import AppPreviewDetails
 from services.app_preview_query_service import AppPreviewQueryService
 from services.app_site_service import AppSiteService
-from services.app_statistic_query import AppStatisticQuery
+from services.app_statistic_query import StatisticQueryService
 from services.app_task_service import AppTaskControlService
 from services.app_tracing_config_service import AppTracingConfigService
 from services.billing_portal_service import BillingPortalService
@@ -363,7 +364,6 @@ from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
 from services.workflow_service import WorkflowService
-from services.workflow_statistic_query_service import WorkflowStatisticQueryService
 from services.workflow_test_credentials import WorkflowTestCredentialService
 from services.workspace.gateways import WorkspaceInvitationGateway
 from tasks.annotation.add_annotation_to_index_task import add_annotation_to_index_task
@@ -436,7 +436,7 @@ class ApplicationServices:
     app_sites: AppSiteService
     conversation_variables: ConversationVariableQuery
     conversation_variable_commands: ConversationVariableCommandService
-    app_statistics: AppStatisticQuery
+    app_statistics: StatisticQueryService
     app_tracing_configs: AppTracingConfigService
     agent_tracing_configs: AgentTracingConfigService
     billing_portal: BillingPortalService
@@ -516,7 +516,6 @@ class ApplicationServices:
     end_user_connection_oauth: OAuthConnectionService
     end_user_connection_preflight: ConnectionPreflightService
     tags: TagApplicationService
-    workflow_statistics: WorkflowStatisticQueryService
     tracing: TracingServices
     external_agents: ExternalAgentServices
 
@@ -1037,7 +1036,12 @@ def build_application_services(
         openapi_executions=OpenApiExecutionService(
             runs=lambda: WorkflowRepositoryFactory.create_api_workflow_run_repository(database_client),
         ),
-        app_statistics=AppStatisticQueryRepository(session_factory=database_client),
+        app_statistics=build_app_statistics(
+            database_client=database_client,
+            admission=apps.admission,
+            accounts=accounts,
+            workflows=workflow_run_query_repository,
+        ),
         app_tracing_configs=tracing_configs,
         agent_tracing_configs=AgentTracingConfigService(
             owners=agent_app_repository,
@@ -1121,7 +1125,7 @@ def build_application_services(
             files=file_service,
             remote_files=remote_file_service,
         ),
-        message_feedbacks=MessageFeedbackService(repository=messages),
+        message_feedbacks=build_message_feedback(messages),
         message_queries=MessageQueryService(
             messages=messages,
             files=message_files,
@@ -1255,9 +1259,6 @@ def build_application_services(
             probe=APIBasedExtensionPingProbe(),
         ),
         tags=tags,
-        workflow_statistics=WorkflowStatisticQueryService(
-            workflow_runs=workflow_run_query_repository,
-        ),
         tracing=tracing,
         external_agents=external_agents,
     )

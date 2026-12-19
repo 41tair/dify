@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from core.entities.execution_extra_content import ExecutionExtraContentDomainModel
+from runtime_contracts.execution_extra_content import ExecutionExtraContentDomainModel
 
 
 @dataclass(frozen=True, slots=True)
