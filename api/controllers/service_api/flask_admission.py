@@ -194,6 +194,7 @@ type _EndUserContextFactory[C] = Callable[[ServiceApiAppRecord, ServiceApiCreden
 def service_api_end_user_admission[T, **P, R](
     *,
     fetch_user_arg: FetchUserArg,
+    document_app_errors: bool = True,
 ) -> Callable[[Callable[Concatenate[T, ServiceApiEndUserContext, P], R]], Callable[Concatenate[T, P], R]]: ...
 
 
@@ -209,6 +210,7 @@ def service_api_end_user_admission[T, M, C, **P, R](
 def service_api_end_user_admission(
     *,
     fetch_user_arg: FetchUserArg,
+    document_app_errors: bool = True,
     parse: Callable[[], object] | None = None,
     build_context: _EndUserContextFactory[object] | None = None,
 ) -> Callable:
@@ -234,7 +236,9 @@ def service_api_end_user_admission(
             return view(self, context, *args, **kwargs)
 
         document_app_token_contract(admitted, fetch_user_arg)
-        document_errors(admitted, *_APP_ADMISSION_ERRORS)
+        # Upload and preview publish their own 403 schemas while sharing the same admission.
+        if document_app_errors:
+            document_errors(admitted, *_APP_ADMISSION_ERRORS)
         return admitted
 
     return decorator

@@ -107,7 +107,9 @@ class FilePreviewApi(Resource):
         }
     )
     @service_api_ns.response(200, "File retrieved successfully")
-    @service_api_end_user_admission(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY))
+    @service_api_end_user_admission(
+        fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY), document_app_errors=False
+    )
     @model_validate(FilePreviewQuery)
     def get(self, args: FilePreviewQuery, context: ServiceApiEndUserContext, file_id: UUID) -> Response:
         """
