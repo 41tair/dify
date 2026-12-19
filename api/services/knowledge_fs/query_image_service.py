@@ -11,7 +11,7 @@ from services.knowledge_fs.image_contracts import (
     QueryImageRecord,
     WorkflowQueryImageGrant,
 )
-from services.knowledge_fs.image_validation import DATASET_API_KEY_SUBJECT_PREFIX
+from services.knowledge_fs.query_images import DATASET_API_KEY_SUBJECT_PREFIX
 
 
 class VerifyGrant(Protocol):
