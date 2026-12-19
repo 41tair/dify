@@ -59,7 +59,7 @@ def execute_message(
     except AppUnavailableError as error:
         raise McpRequestError(mcp_types.INVALID_REQUEST, str(error)) from error
     except InvalidFormError as error:
-        raise McpRequestError(mcp_types.INVALID_PARAMS, str(error)) from error
+        raise McpRequestError(mcp_types.INVALID_PARAMS, "Invalid user_input_form") from error
     except ForwardedIdentityError as error:
         return failure(request_id, mcp_types.INVALID_REQUEST, str(error))
     except TriggerWorkflowServiceModeUnavailableError as error:

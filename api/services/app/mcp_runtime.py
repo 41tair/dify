@@ -103,22 +103,26 @@ class MCPUsers(Protocol):
 
 
 def _variable(item: dict[str, Any]) -> VariableEntity:
-    """Convert one legacy form entry, retaining its original type and validation failures."""
+    """Convert a legacy form entry, rejecting invalid variable types and missing definitions before provisioning."""
     raw = item.get("type", "") or next(iter(item), "")
     try:
         variable_type = VariableEntityType(raw)
     except ValueError as error:
         raise InvalidFormError(f"Invalid user_input_form variable type: {raw}") from error
-    variable = item[raw]
-    return VariableEntity(
-        type=variable_type,
-        variable=variable.get("variable"),
-        description=variable.get("description") or "",
-        label=variable.get("label"),
-        required=variable.get("required", False),
-        max_length=variable.get("max_length"),
-        options=variable.get("options") or [],
-        json_schema=variable.get("json_schema"),
+    variable = item.get(raw)
+    if not isinstance(variable, dict):
+        raise InvalidFormError("Invalid user_input_form entry")
+    return VariableEntity.model_validate(
+        {
+            "type": variable_type,
+            "variable": variable.get("variable"),
+            "description": variable.get("description") or "",
+            "label": variable.get("label"),
+            "required": variable.get("required", False),
+            "max_length": variable.get("max_length"),
+            "options": variable.get("options") or [],
+            "json_schema": variable.get("json_schema"),
+        }
     )
 
 

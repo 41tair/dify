@@ -66,25 +66,23 @@ class MCPAppApi(Resource):
         args = MCPRequestPayload.model_validate(mcp_ns.payload or {})
         try:
             message = parse_method(args.model_dump(exclude_none=True))
+            header = request.headers.get("MCP-Protocol-Version")
+            version = negotiate_protocol_version(header, isinstance(message.root, mcp_types.InitializeRequest))
+            if version is None:
+                if not isinstance(message, mcp_types.ClientNotification):
+                    return helper.compact_generate_response(
+                        failure(args.id, mcp_types.INVALID_REQUEST, f"Unsupported MCP-Protocol-Version: {header}")
+                    )
+                version = mcp_types.DEFAULT_NEGOTIATED_VERSION
+            result = execute_message(
+                runtime, identity, message, args.id, version, request.headers.get(FORWARDED_IDENTITY_HEADER)
+            )
         except McpRequestError as error:
             if "id" not in args.model_fields_set:
                 return Response("", status=202)
             response = helper.compact_generate_response(failure(args.id, error.code, error.message))
             response.status_code = 400
             return response
-
-        header = request.headers.get("MCP-Protocol-Version")
-        version = negotiate_protocol_version(header, isinstance(message.root, mcp_types.InitializeRequest))
-        if version is None:
-            if not isinstance(message, mcp_types.ClientNotification):
-                return helper.compact_generate_response(
-                    failure(args.id, mcp_types.INVALID_REQUEST, f"Unsupported MCP-Protocol-Version: {header}")
-                )
-            version = mcp_types.DEFAULT_NEGOTIATED_VERSION
-        try:
-            result = execute_message(
-                runtime, identity, message, args.id, version, request.headers.get(FORWARDED_IDENTITY_HEADER)
-            )
         except ServerUnavailableError:
             return mcp_server_not_found_response()
         if result is None:

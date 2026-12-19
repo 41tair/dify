@@ -3,7 +3,7 @@
 import json
 import logging
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -122,17 +122,18 @@ def extract_answer_from_response(mode: AppMode, response: Any) -> str:
 
 
 def process_streaming_response(response: RateLimitGenerator) -> str:
-    """Process streaming response for agent chat mode"""
+    """Collect agent deltas and release the admitted slot on completion or decoding failure."""
     answer = ""
-    for item in response.generator:
-        if isinstance(item, str) and item.startswith("data: "):
-            try:
-                json_str = item[6:].strip()
-                parsed_data = json.loads(json_str)
-                if parsed_data.get("event") == "agent_message":
-                    answer += parsed_data.get("answer", "")
-            except json.JSONDecodeError:
-                pass
+    with closing(response):
+        for item in response:
+            if isinstance(item, str) and item.startswith("data: "):
+                try:
+                    json_str = item[6:].strip()
+                    parsed_data = json.loads(json_str)
+                    if parsed_data.get("event") == "agent_message":
+                        answer += parsed_data.get("answer", "")
+                except json.JSONDecodeError:
+                    pass
     return answer
 
 
