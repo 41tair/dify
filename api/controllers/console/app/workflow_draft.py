@@ -9,15 +9,13 @@ from werkzeug.exceptions import ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import SimpleResultResponse
-from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import register_response_schema_models, register_schema_models
 from controllers.console import console_ns
 from controllers.console.app.admission import console_app_admission
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
+from controllers.console.app.workflow_versions import VIEW_LAYOUT, WORKFLOW_MODES, workflow_write_admission
 from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import edit_permission_required, model_validate, rbac_permission_required
-from domain.rbac.permissions import RBACPermission
-from enums.app import AppMode
+from controllers.console.wraps import model_validate
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.workflow_version_fields import WorkflowResponse
@@ -29,9 +27,6 @@ from services.errors.app import WorkflowHashNotEqualError
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 from services.workflow.draft_contracts import DraftSync, EmptyDraftError
 from services.workflow_test_credentials import BUILDER_EDIT_ROLES
-
-_MODES = (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)
-_VIEW_LAYOUT = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
 
 
 class SyncEnvironmentVariablePatchPayload(BaseModel):
@@ -174,8 +169,8 @@ class DraftWorkflowApi(Resource):
         console_ns.models[WorkflowResponse.__name__],
     )
     @console_ns.response(404, "Draft workflow not found")
-    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[_VIEW_LAYOUT])
-    @console_app_admission(modes=_MODES)
+    @console_account_admission(allowed_roles=BUILDER_EDIT_ROLES, rbac_checks=[VIEW_LAYOUT])
+    @console_app_admission(modes=WORKFLOW_MODES)
     def get(self, context: RequestContext, app: AppRequestContext):
         """Get draft workflow"""
         draft = application_services().workflow_drafts.read(app)
@@ -195,10 +190,7 @@ class DraftWorkflowApi(Resource):
     @console_ns.response(400, "Invalid workflow configuration")
     @console_ns.response(403, "Permission denied")
     # Writes hide inaccessible apps before checking the editor role and layout permission.
-    @console_account_admission()
-    @console_app_admission(modes=_MODES)
-    @edit_permission_required
-    @rbac_permission_required(_VIEW_LAYOUT)
+    @workflow_write_admission(VIEW_LAYOUT)
     def post(self, context: RequestContext, app: AppRequestContext):
         """Sync draft workflow"""
         content_type = request.headers.get("Content-Type", "")
@@ -259,10 +251,7 @@ class WorkflowFeaturesApi(Resource):
         "Workflow features updated successfully",
         console_ns.models[SimpleResultResponse.__name__],
     )
-    @console_account_admission()
-    @console_app_admission(modes=_MODES)
-    @edit_permission_required
-    @rbac_permission_required(_VIEW_LAYOUT)
+    @workflow_write_admission(VIEW_LAYOUT)
     @model_validate(WorkflowFeaturesPayload)
     def post(self, args: WorkflowFeaturesPayload, context: RequestContext, app: AppRequestContext):
         features = args.features.model_dump(mode="json", exclude_unset=True)

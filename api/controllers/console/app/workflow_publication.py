@@ -15,19 +15,12 @@ from controllers.common.fields import NewAppResponse
 from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.console import console_ns
-from controllers.console.app.admission import console_app_admission
 from controllers.console.app.error import (
     TriggerNodeLimitExceededError,
 )
-from controllers.console.app.workflow_versions import PublishedWorkflowQuery
+from controllers.console.app.workflow_versions import RELEASE, PublishedWorkflowQuery, workflow_write_admission
 from controllers.console.error import PaidPlanRequiredError
-from controllers.console.flask_admission import console_account_admission
-from controllers.console.wraps import (
-    edit_permission_required,
-    evaluation_edition_required,
-    model_validate,
-    rbac_permission_required,
-)
+from controllers.console.wraps import evaluation_edition_required, model_validate
 from domain.rbac.permissions import RBACPermission
 from enums import WorkflowKind
 from enums.app import AppMode
@@ -51,9 +44,6 @@ from services.errors.workflow_service import DraftWorkflowDeletionError, Workflo
 from services.workflow.publication_contracts import PublishVersion
 from services.workflow.tool_credentials import WorkflowToolEndUserAuthError
 
-_MODES = (AppMode.ADVANCED_CHAT, AppMode.WORKFLOW)
-_VIEW = RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp())
-_RELEASE = RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp())
 _EDIT = RBACCheck(RBACPermission.APP_EDIT, PlainApp())
 
 
@@ -115,9 +105,7 @@ class PublishedWorkflowApi(PublishedWorkflowQuery):
     @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
-    @console_account_admission(rbac_checks=[_RELEASE])
-    @console_app_admission(modes=_MODES)
-    @edit_permission_required
+    @workflow_write_admission(RELEASE, rbac_before_app=True)
     @model_validate(PublishWorkflowPayload)
     def post(self, args: PublishWorkflowPayload, context: RequestContext, app: AppRequestContext):
         """Publish workflow"""
@@ -153,9 +141,7 @@ class EvaluationPublishedWorkflowApi(Resource):
         console_ns.models[WorkflowPublishResponse.__name__],
     )
     @evaluation_edition_required
-    @console_account_admission(rbac_checks=[_RELEASE])
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
+    @workflow_write_admission(RELEASE, modes=(AppMode.WORKFLOW,), rbac_before_app=True)
     @model_validate(PublishWorkflowPayload)
     def post(self, args: PublishWorkflowPayload, context: RequestContext, app: AppRequestContext):
         with _evaluation_errors():
@@ -186,9 +172,7 @@ class WorkflowKindConvertApi(Resource):
         console_ns.models[WorkflowKindConvertResponse.__name__],
     )
     @evaluation_edition_required
-    @console_account_admission(rbac_checks=[_RELEASE])
-    @console_app_admission(modes=(AppMode.WORKFLOW,))
-    @edit_permission_required
+    @workflow_write_admission(RELEASE, modes=(AppMode.WORKFLOW,), rbac_before_app=True)
     def post(self, context: RequestContext, app: AppRequestContext):
         query = WorkflowKindConvertQuery.model_validate(request.args.to_dict(flat=True))
         target = WorkflowKind.EVALUATION if query.target_type == "evaluation" else WorkflowKind.STANDARD
@@ -224,10 +208,7 @@ class ConvertToWorkflowApi(Resource):
     )
     @console_ns.response(400, "Application cannot be converted")
     @console_ns.response(403, "Permission denied")
-    @console_account_admission()
-    @console_app_admission(modes=(AppMode.CHAT, AppMode.COMPLETION))
-    @edit_permission_required
-    @rbac_permission_required(_EDIT)
+    @workflow_write_admission(_EDIT, modes=(AppMode.CHAT, AppMode.COMPLETION))
     @model_validate(ConvertToWorkflowPayload)
     def post(self, payload: ConvertToWorkflowPayload, context: RequestContext, app: AppRequestContext):
         """
@@ -250,10 +231,7 @@ class WorkflowByIdApi(Resource):
     @console_ns.response(200, "Workflow updated successfully", console_ns.models[WorkflowResponse.__name__])
     @console_ns.response(404, "Workflow not found")
     @console_ns.response(403, "Permission denied")
-    @console_account_admission()
-    @console_app_admission(modes=_MODES)
-    @edit_permission_required
-    @rbac_permission_required(_EDIT)
+    @workflow_write_admission(_EDIT)
     @model_validate(WorkflowUpdatePayload)
     def patch(self, args: WorkflowUpdatePayload, context: RequestContext, app: AppRequestContext, workflow_id: str):
         """Update workflow attributes"""
@@ -266,10 +244,7 @@ class WorkflowByIdApi(Resource):
             raise NotFound(str(error)) from error
         return dump_response(WorkflowResponse, version)
 
-    @console_account_admission()
-    @console_app_admission(modes=_MODES)
-    @edit_permission_required
-    @rbac_permission_required(_EDIT)
+    @workflow_write_admission(_EDIT)
     @console_ns.response(204, "Workflow deleted successfully")
     def delete(self, context: RequestContext, app: AppRequestContext, workflow_id: str):
         """Delete workflow"""

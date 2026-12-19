@@ -40,6 +40,7 @@ from runtime_contracts.generation import InvokeFrom
 from services.app.console_admission import ChatOperation, ConsoleMessageApp
 from services.app.console_generation import CHAT_MODES, COMPLETION_MODES, DebugTasks
 from services.errors.app import ConsoleAppNotFoundError
+from tests.helpers.unit.controllers.rbac_introspection import all_rbac_checks
 from tests.helpers.unit.model_factories import make_account, make_app, make_tenant
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -444,3 +445,127 @@ def test_publication_release_gate_and_restore_have_distinct_order(
             "resource_id": str(APP_ID),
         }
     ] * 2
+
+
+@pytest.mark.parametrize(
+    "read", [workflow_publication.PublishedWorkflowApi().get, workflow_versions.PublishedAllWorkflowApi().get]
+)
+@pytest.mark.parametrize("enabled", [False, True])
+def test_version_reads_deny_before_app_lookup(
+    app: Flask,
+    member: Account,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    read: Callable[..., object],
+    enabled: bool,
+) -> None:
+    """A missing App must not mask role or layout denials on either version query."""
+    config_overrides(RBAC_ENABLED=enabled)
+    member.role = TenantAccountRole.NORMAL
+    rbac_domain.transport.response = {"allowed": False}
+    with app.test_request_context("/workflows?limit=0"), pytest.raises(Forbidden):
+        read(app_id=APP_ID)
+    assert [(call.json or {}).get("scene") for call in rbac_domain.transport.requests] == (
+        ["app_view_layout"] if enabled else []
+    )
+
+
+# spec: workspace-rbac/legacy-workspace-roles-govern-access-when-rbac-is-disabled
+@pytest.mark.parametrize(
+    "publish",
+    [
+        workflow_publication.PublishedWorkflowApi().post,
+        workflow_publication.EvaluationPublishedWorkflowApi().post,
+        workflow_publication.WorkflowKindConvertApi().post,
+    ],
+)
+def test_release_role_follows_app_visibility(
+    app: Flask,
+    member: Account,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    publish: Callable[..., object],
+) -> None:
+    """Without RBAC, hide missing Apps before denying non-editors and before parsing input."""
+    config_overrides(ENABLE_EVALUATION=True)
+    member.role = TenantAccountRole.NORMAL
+    with app.test_request_context("/publish", method="POST"), pytest.raises(AppNotFoundError):
+        publish(app_id=APP_ID)
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    with app.test_request_context("/publish", method="POST"), pytest.raises(Forbidden):
+        publish(app_id=APP_ID)
+
+
+@pytest.mark.parametrize(
+    ("view", "method", "mode"),
+    [
+        (workflow_publication.ConvertToWorkflowApi().post, "POST", AppMode.CHAT),
+        (workflow_publication.WorkflowByIdApi().patch, "PATCH", AppMode.WORKFLOW),
+        (workflow_publication.WorkflowByIdApi().delete, "DELETE", AppMode.WORKFLOW),
+    ],
+)
+@pytest.mark.usefixtures("member")
+def test_workflow_edit_checks_app_before_rbac(
+    app: Flask,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    view: Callable[..., object],
+    method: str,
+    mode: AppMode,
+) -> None:
+    """Conversion and version edits check the declared App permission once, only after mode admission."""
+    config_overrides(RBAC_ENABLED=True)
+    rbac_domain.transport.response = {"allowed": False}
+    path = {"app_id": APP_ID} if method == "POST" else {"app_id": APP_ID, "workflow_id": "source"}
+    with app.test_request_context("/workflows", method=method), pytest.raises(AppNotFoundError):
+        view(**path)
+    assert not rbac_domain.transport.requests
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=mode))
+    sqlite_session.commit()
+    with app.test_request_context("/workflows", method=method) as request_context:
+        request_context.request.view_args = path
+        with pytest.raises(Forbidden):
+            view(**path)
+    assert [check.scene.value for check in all_rbac_checks(view)] == ["app_edit"]
+    assert [(call.json or {}).get("scene") for call in rbac_domain.transport.requests] == ["app_edit"]
+
+
+# spec: workspace-rbac/ee-resource-owners-bypass-explicit-rbac-checks-while-other-members-require-permission
+@pytest.mark.parametrize(
+    ("write", "scene"),
+    [
+        (workflow_draft.WorkflowFeaturesApi().post, "app_view_layout"),
+        (workflow_publication.PublishedWorkflowApi().post, "app_release_and_version"),
+    ],
+)
+def test_workflow_grant_replaces_editor_role_once(
+    app: Flask,
+    member: Account,
+    sqlite_session: Session,
+    config_overrides: Callable[..., None],
+    rbac_domain: RBACDomain,
+    write: Callable[..., object],
+    scene: str,
+) -> None:
+    """A granted non-editor reaches validation with one check whether RBAC runs before or after App lookup."""
+    config_overrides(RBAC_ENABLED=True)
+    member.role = TenantAccountRole.NORMAL
+    rbac_domain.transport.response = {"allowed": True}
+    sqlite_session.add(make_app(app_id=str(APP_ID), mode=AppMode.WORKFLOW))
+    sqlite_session.commit()
+    with app.test_request_context("/workflows", method="POST", json={"marked_name": "x" * 21}) as request_context:
+        request_context.request.view_args = {"app_id": APP_ID}
+        with pytest.raises(UnprocessableEntity):
+            write(app_id=APP_ID)
+    assert [check.scene.value for check in all_rbac_checks(write)] == [scene]
+    assert [call.json for call in rbac_domain.transport.requests] == [
+        {
+            "account_id": CONTEXT.account_id,
+            "tenant_id": CONTEXT.active_workspace_id,
+            "scene": scene,
+            "resource_type": "app",
+            "resource_id": str(APP_ID),
+        }
+    ]
