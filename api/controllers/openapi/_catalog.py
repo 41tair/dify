@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final, TypedDict
 
-from flask import Blueprint, Flask, Response, current_app, request
+from flask import Blueprint, Flask, Response, request
 from flask.globals import app_ctx
 from pydantic import BaseModel
 from werkzeug.routing import Rule
@@ -210,7 +210,7 @@ def op_registry() -> Mapping[str, RegisteredOp]:
 
 def current_catalog() -> tuple[bytes, str]:
     """The catalog and fingerprint of the app handling this request."""
-    return catalog_for(current_app._get_current_object())  # type: ignore[attr-defined]
+    return catalog_for(app_ctx.app)
 
 
 def catalog_response() -> Response:

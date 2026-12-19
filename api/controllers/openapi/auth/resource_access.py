@@ -23,8 +23,8 @@ from services.auth.resource_access_token_contracts import ResourceAccessTokenInv
 def authenticate_resource_token(token: str) -> AuthContext:
     try:
         access = application_services().resource_access_tokens.authenticate(token)
-    except ResourceAccessTokenInvalidError as error:
-        raise Unauthorized("invalid_bearer") from error
+    except ResourceAccessTokenInvalidError:
+        raise Unauthorized("invalid bearer") from None
     return AuthContext(
         subject_email=None,
         subject_issuer=None,

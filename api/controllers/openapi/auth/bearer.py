@@ -52,5 +52,5 @@ def admit_bearer() -> AuthContext:
     enforce_bearer_rate_limit(token)
     try:
         return _AUTHENTICATORS[token_type](token)
-    except InvalidToken as caught_error:
-        raise Unauthorized(INVALID_BEARER) from caught_error
+    except InvalidToken:
+        raise Unauthorized(INVALID_BEARER) from None
