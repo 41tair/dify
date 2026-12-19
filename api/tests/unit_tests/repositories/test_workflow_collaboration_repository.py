@@ -1,23 +1,47 @@
 import json
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
 from repositories import workflow_collaboration_repository as repo_module
 from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
+from services.workflow.collaboration_contracts import OnlineUser
 
 
 class TestWorkflowCollaborationRepository:
     @pytest.fixture
-    def mock_redis(self, monkeypatch: pytest.MonkeyPatch) -> Mock:
-        mock_redis = Mock()
-        monkeypatch.setattr(repo_module, "redis_client", mock_redis)
-        return mock_redis
+    def mock_redis(self) -> Mock:
+        return Mock()
+
+    def test_online_users_batches_legacy_rows_and_skips_invalid_profiles(self, mock_redis: Mock) -> None:
+        app_ids = [f"wf-{index}" for index in range(repo_module.WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE + 1)]
+        first, last = Mock(), Mock()
+        first.execute.return_value = [{} for _ in app_ids[:-1]]
+        last.execute.return_value = [
+            {
+                b"1": b'{"user_id":"alice","username":"Alice","avatar":"stale"}',
+                b"2": b'{"user_id":"alice","username":"Alice"}',
+                b"3": b'{"user_id":3,"username":"Bob"}',
+                b"4": b'{"user_id":"bob"}',
+                b"5": b"not json",
+                b"6": b"[]",
+                b"7": bytes([255]),
+            }
+        ]
+        mock_redis.pipeline.side_effect = [first, last]
+        rows = WorkflowCollaborationRepository(mock_redis).online_users(app_ids)
+
+        assert list(rows) == app_ids
+        assert rows[app_ids[0]] == []
+        assert rows[app_ids[-1]] == [OnlineUser("alice", "Alice"), OnlineUser("alice", "Alice")]
+        assert mock_redis.pipeline.call_args_list == [call(transaction=False), call(transaction=False)]
+        assert first.hgetall.call_count == len(app_ids) - 1
+        last.hgetall.assert_called_once_with(f"workflow_online_users:{app_ids[-1]}")
 
     def test_get_sid_mapping_returns_mapping(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.get.return_value = b'{"workflow_id":"wf-1","user_id":"u-1","server_id":"server-1"}'
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.get_sid_mapping("sid-1")
@@ -32,7 +56,7 @@ class TestWorkflowCollaborationRepository:
             b"sid-2": b'{"username":"Missing","sid":"sid-2"}',
             b"sid-3": b"not-json",
         }
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.list_sessions("wf-1")
@@ -53,7 +77,7 @@ class TestWorkflowCollaborationRepository:
         mock_redis.hgetall.return_value = {
             b"sid-1": b'{"user_id":"u-1","username":"Jane","sid":"sid-1","connected_at":2,"graph_active":false}',
         }
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.list_sessions("wf-1")
@@ -67,7 +91,7 @@ class TestWorkflowCollaborationRepository:
             b'{"user_id":"u-1","username":"Jane","sid":"sid-1","connected_at":2,'
             b'"server_id":"server-1","graph_active":false}'
         )
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.get_session_info("wf-1", "sid-1")
@@ -85,7 +109,7 @@ class TestWorkflowCollaborationRepository:
         mock_redis.hget.assert_called_once_with("workflow_online_users:wf-1", "sid-1")
 
     def test_get_session_info_returns_none_on_missing_or_bad_json(self, mock_redis: Mock) -> None:
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         mock_redis.hget.return_value = None
         assert repository.get_session_info("wf-1", "sid-1") is None
@@ -102,7 +126,7 @@ class TestWorkflowCollaborationRepository:
         # Arrange
         mock_redis.eval.return_value = 1
         monkeypatch.setattr(repo_module, "serialize_redis_name", lambda key: f"dify-prefix:{key}")
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.update_session_graph_active("wf-1", "sid-1", active=False, sequence=7)
@@ -121,7 +145,7 @@ class TestWorkflowCollaborationRepository:
     def test_update_session_graph_active_returns_false_when_lua_ignores_update(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.eval.return_value = 0
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.update_session_graph_active("wf-1", "sid-1", active=True, sequence=3)
@@ -133,7 +157,7 @@ class TestWorkflowCollaborationRepository:
     def test_room_state_lock_is_scoped_to_workflow(self, mock_redis: Mock) -> None:
         expected_lock = Mock()
         mock_redis.lock.return_value = expected_lock
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         lock = repository.room_state_lock("wf-1")
 
@@ -146,7 +170,7 @@ class TestWorkflowCollaborationRepository:
     def test_set_session_info_persists_payload(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.exists.return_value = True
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
         payload = {
             "user_id": "u-1",
             "username": "Jane",
@@ -175,7 +199,7 @@ class TestWorkflowCollaborationRepository:
 
     def test_delete_session_removes_server_session_mapping(self, mock_redis: Mock) -> None:
         mock_redis.get.return_value = b'{"workflow_id":"wf-1","user_id":"u-1","server_id":"server-1"}'
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         repository.delete_session("wf-1", "sid-1")
 
@@ -186,7 +210,7 @@ class TestWorkflowCollaborationRepository:
     def test_refresh_session_state_expires_keys(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.exists.return_value = True
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         repository.refresh_session_state("wf-1", "sid-1")
@@ -197,7 +221,7 @@ class TestWorkflowCollaborationRepository:
     def test_get_current_leader_decodes_bytes(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.get.return_value = b"sid-1"
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.get_current_leader("wf-1")
@@ -208,7 +232,7 @@ class TestWorkflowCollaborationRepository:
     def test_set_leader_if_absent_uses_nx(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.set.return_value = True
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.set_leader_if_absent("wf-1", "sid-1")
@@ -224,7 +248,7 @@ class TestWorkflowCollaborationRepository:
     def test_get_session_sids_decodes(self, mock_redis: Mock) -> None:
         # Arrange
         mock_redis.hkeys.return_value = [b"sid-1", "sid-2"]
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         # Act
         result = repository.get_session_sids("wf-1")
@@ -233,7 +257,7 @@ class TestWorkflowCollaborationRepository:
         assert result == ["sid-1", "sid-2"]
 
     def test_refresh_server_heartbeat_sets_ttl(self, mock_redis: Mock) -> None:
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         repository.refresh_server_heartbeat("server-1")
 
@@ -245,7 +269,7 @@ class TestWorkflowCollaborationRepository:
 
     def test_server_heartbeat_exists(self, mock_redis: Mock) -> None:
         mock_redis.exists.return_value = 1
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         assert repository.server_heartbeat_exists("server-1") is True
         mock_redis.exists.assert_called_once_with("ws_server_heartbeat:server-1")
@@ -257,7 +281,7 @@ class TestWorkflowCollaborationRepository:
             b'{"sid":"sid-1","sequence":1}',
         ]
         mock_redis.exists.return_value = 1
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         repository.refresh_server_sessions("server-1")
 
@@ -269,7 +293,7 @@ class TestWorkflowCollaborationRepository:
     def test_refresh_server_sessions_drops_stale_sid(self, mock_redis: Mock) -> None:
         mock_redis.hgetall.return_value = {b"sid-stale": b"wf-1"}
         mock_redis.get.return_value = None
-        repository = WorkflowCollaborationRepository()
+        repository = WorkflowCollaborationRepository(mock_redis)
 
         repository.refresh_server_sessions("server-1")
 

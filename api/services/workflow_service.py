@@ -317,18 +317,6 @@ class WorkflowService:
 
         return active_version(session, app_model)
 
-    def get_tenant_app_maintainers(
-        self, app_ids: Sequence[str], tenant_id: str, *, session: Session
-    ) -> dict[str, str | None]:
-        """Return requested normal apps and their maintainers within a tenant."""
-        if not app_ids:
-            return {}
-
-        stmt = select(App.id, App.maintainer).where(
-            App.id.in_(app_ids), App.tenant_id == tenant_id, App.status == "normal"
-        )
-        return {str(app_id): maintainer for app_id, maintainer in session.execute(stmt)}
-
     def list_published_evaluation_workflows(
         self,
         *,

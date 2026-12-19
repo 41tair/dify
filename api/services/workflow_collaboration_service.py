@@ -1,53 +1,30 @@
-from __future__ import annotations
+"""Workflow editor admission, online presence, room leadership and event policy."""
 
 import logging
-import os
-import socket
 import time
-import uuid
-from collections.abc import Mapping
-from typing import Any, NamedTuple, override
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 
-from socketio.exceptions import TimeoutError as SocketIOTimeoutError  # type: ignore[reportMissingTypeStubs]
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
-from configs import dify_config
-from domain.rbac.permissions import RBACPermission, RBACResourceScope
-from models.account import Account
-from models.model import App
-from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository, WorkflowSessionInfo
-from services.account_avatar_service import AccountAvatarService
-from services.enterprise.rbac_service import RBACService
-from services.feature_service import FeatureService
+from domain.rbac.permissions import RBACPermission, RBACResourceScope, ResourceIdentity
+from machinery.context import RequestContext
+from services.rbac.admission import RBACAdmission
+from services.rbac.contracts import AdmissionDecision, LocatedCheck
+from services.workflow.collaboration_contracts import (
+    AppPresence,
+    AppVisibility,
+    CollaborationApps,
+    CollaborationStore,
+    ProfileAvatars,
+    RoomTransport,
+    WorkflowCollaborationNotEntitledError,
+    WorkflowEditor,
+    WorkflowPageResume,
+    WorkflowSessionInfo,
+    WorkflowSyncTimeoutError,
+)
 
 logger = logging.getLogger(__name__)
-
-SERVER_HEARTBEAT_INTERVAL_SECONDS = 30
 SYNC_REQUEST_TIMEOUT_SECONDS = 15
-_PROCESS_SERVER_ID: str | None = None
-_PROCESS_SERVER_ID_PID: int | None = None
-
-
-class WorkflowCollaborationNotEntitledError(Exception):
-    """The workspace cannot use workflow collaboration."""
-
-
-class WorkflowPageResume(NamedTuple):
-    """Browser page UUID and positive join sequence, validated at the transport boundary."""
-
-    page_id: str
-    sequence: int
-
-
-def _get_process_server_id() -> str:
-    global _PROCESS_SERVER_ID, _PROCESS_SERVER_ID_PID  # pylint: disable=global-statement
-
-    pid = os.getpid()
-    if _PROCESS_SERVER_ID is None or pid != _PROCESS_SERVER_ID_PID:
-        _PROCESS_SERVER_ID_PID = pid
-        _PROCESS_SERVER_ID = f"{socket.gethostname()}:{pid}:{uuid.uuid4().hex}"
-    return _PROCESS_SERVER_ID
 
 
 class WorkflowCollaborationService:
@@ -60,61 +37,76 @@ class WorkflowCollaborationService:
     ordered per socket, and sync requests wait for the selected saver to acknowledge its draft write.
     """
 
-    _heartbeat_started: bool
-    _repository: WorkflowCollaborationRepository
-    _server_id_override: str | None
-    _socketio: Any
-
     def __init__(
-        self, repository: WorkflowCollaborationRepository, socketio: Any, server_id: str | None = None
+        self,
+        *,
+        repository: CollaborationStore,
+        transport: RoomTransport,
+        authenticate: Callable[[str, str], WorkflowEditor | None],
+        apps: CollaborationApps,
+        avatars: ProfileAvatars,
+        visibility: Callable[[RequestContext], AppVisibility],
+        admission: RBACAdmission,
+        entitled: Callable[[str], bool],
     ) -> None:
         self._repository = repository
-        self._socketio = socketio
-        self._server_id_override = server_id
-        self._heartbeat_started = False
+        self._transport = transport
+        self._authenticate = authenticate
+        self._apps = apps
+        self._avatars = avatars
+        self._visibility = visibility
+        self._admission = admission
+        self._entitled = entitled
+        self._heartbeat_owner: str | None = None
 
-    @override
-    def __repr__(self) -> str:
-        return f"{self.__class__.__name__}(repository={self._repository})"
+    def connect(self, sid: str, token: str) -> bool:
+        """Bind an authenticated editor without joining a room. Verification or storage errors propagate."""
+        editor = self._authenticate(sid, token)
+        if editor is None:
+            return False
+        self._transport.save_editor(sid, editor)
+        return True
 
-    @property
-    def server_id(self) -> str:
-        return self._server_id_override or _get_process_server_id()
-
-    def _refresh_server_heartbeat(self) -> None:
-        self._repository.refresh_server_heartbeat(self.server_id)
-
-    def _server_heartbeat_loop(self) -> None:
-        while True:
+    def online_users(self, context: RequestContext, app_ids: Sequence[str]) -> list[AppPresence]:
+        """List visible rooms in request order, keeping repeated sessions and tolerating avatar failures."""
+        if not app_ids:
+            return []
+        visibility = self._visibility(context)
+        owners = self._apps.normal_app_maintainers(context.active_workspace_id, app_ids)
+        visible = [
+            app_id
+            for app_id in app_ids
+            if app_id in owners and visibility.is_app_accessible(app_id, owners[app_id], context.account_id)
+        ]
+        rows = self._repository.online_users(visible)
+        account_ids = tuple(dict.fromkeys(user.user_id for app_id in visible for user in rows.get(app_id, ())))
+        urls: dict[str, str] = {}
+        if account_ids:
             try:
-                self._refresh_server_heartbeat()
-                self._repository.refresh_server_sessions(self.server_id)
+                urls = self._avatars.resolve_current_for_accounts(account_ids=account_ids)
             except Exception:
-                logger.exception("Failed to refresh workflow collaboration server heartbeat")
-            self._socketio.sleep(SERVER_HEARTBEAT_INTERVAL_SECONDS)
+                logger.warning("Failed to resolve workflow online user avatars", exc_info=True)
+        return [
+            AppPresence(app_id, [replace(user, avatar=urls.get(user.user_id)) for user in rows.get(app_id, ())])
+            for app_id in visible
+        ]
+
+    def _refresh_server_sessions(self) -> None:
+        """Refresh this worker before extending its owned sessions."""
+        self._repository.refresh_server_heartbeat(self._transport.server_id)
+        self._repository.refresh_server_sessions(self._transport.server_id)
 
     def _ensure_server_heartbeat_started(self) -> None:
-        if self._heartbeat_started:
+        """Start one heartbeat per worker after the first authorized join."""
+        server_id = self._transport.server_id
+        if self._heartbeat_owner == server_id:
             return
-
-        self._heartbeat_started = True
-        self._refresh_server_heartbeat()
-        self._socketio.start_background_task(self._server_heartbeat_loop)
-
-    def save_socket_identity(self, sid: str, user: Account) -> None:
-        """Persist the authenticated console user on the raw socket session."""
-        self._socketio.save_session(
-            sid,
-            {
-                "user_id": user.id,
-                "username": user.name,
-                "avatar": user.avatar,
-                "tenant_id": user.current_tenant_id,
-            },
-        )
+        self._heartbeat_owner = server_id
+        self._repository.refresh_server_heartbeat(server_id)
+        self._transport.start_heartbeat(self._refresh_server_sessions)
 
     def authorize_and_join_workflow_room(
-        self, workflow_id: str, sid: str, *, session: Session, resume: WorkflowPageResume | None = None
+        self, workflow_id: str, sid: str, *, resume: WorkflowPageResume | None = None
     ) -> tuple[str, bool] | None:
         """
         Join a collaboration room only after validating the socket session, app access, and workspace entitlement.
@@ -124,16 +116,11 @@ class WorkflowCollaborationService:
         raises `WorkflowCollaborationNotEntitledError`. With no resume credential, the SID joins as an
         independent editor. A resume can replace the prior SID only for this workflow, account, and page.
         """
-        try:
-            socket_session = self._socketio.get_session(sid)
-        except KeyError:
+        editor = self._transport.editor(sid)
+        if editor is None or not editor.tenant_id:
             return None
-        user_id = socket_session.get("user_id")
-        tenant_id = socket_session.get("tenant_id")
-        if not user_id or not tenant_id:
-            return None
-
-        if not self._can_access_workflow(workflow_id, str(tenant_id), str(user_id), session=session):
+        tenant_id, user_id = editor.tenant_id, editor.user_id
+        if not self._can_access_workflow(workflow_id, tenant_id, user_id):
             logger.warning(
                 "Workflow collaboration join rejected: workflow_id=%s tenant_id=%s user_id=%s sid=%s",
                 workflow_id,
@@ -143,18 +130,18 @@ class WorkflowCollaborationService:
             )
             return None
 
-        if not FeatureService.can_use_workflow_collaboration(str(tenant_id)):
+        if not self._entitled(tenant_id):
             raise WorkflowCollaborationNotEntitledError
 
         self._ensure_server_heartbeat_started()
 
         session_info: WorkflowSessionInfo = {
-            "user_id": str(user_id),
-            "username": str(socket_session.get("username", "Unknown")),
-            "avatar": socket_session.get("avatar"),
+            "user_id": user_id,
+            "username": editor.username,
+            "avatar": editor.avatar,
             "sid": sid,
             "connected_at": int(time.time()),
-            "server_id": self.server_id,
+            "server_id": self._transport.server_id,
             # Joins are assumed visible; hidden tabs re-report via a graph_view_state
             # event right after receiving the post-join "status" emit.
             "graph_active": True,
@@ -163,7 +150,7 @@ class WorkflowCollaborationService:
         previous_sid = None
         replaced_sid = None
         with self._repository.room_state_lock(workflow_id):
-            if not self._is_socket_connected_locally(sid):
+            if not self._transport.is_connected(sid):
                 return None
             if resume is not None:
                 previous = self._repository.get_page_session(workflow_id, session_info["user_id"], resume.page_id)
@@ -182,7 +169,7 @@ class WorkflowCollaborationService:
                         ) == (workflow_id, session_info["user_id"], resume.page_id):
                             replaced_sid = previous_sid
 
-            self._socketio.enter_room(sid, workflow_id)
+            self._transport.enter_room(sid, workflow_id)
             self._repository.set_session_info(workflow_id, session_info, page_id=resume.page_id if resume else None)
             if resume is not None:
                 self._repository.set_page_session(
@@ -198,38 +185,29 @@ class WorkflowCollaborationService:
             status = {"isLeader": is_leader}
             if is_leader and previous_sid is not None:
                 status["requiresGraphReload"] = True
-            self._socketio.emit("status", status, room=sid)
+            self._transport.emit("status", status, room=sid)
 
         # Socket.IO can run the disconnect handler synchronously. Room state already fences this SID.
         if replaced_sid is not None:
             try:
-                self._socketio.disconnect(replaced_sid)
+                self._transport.disconnect(replaced_sid)
             except Exception:
                 logger.exception("Failed to close superseded workflow collaboration session: sid=%s", replaced_sid)
 
-        return str(user_id), is_leader
+        return user_id, is_leader
 
-    def _can_access_workflow(self, workflow_id: str, tenant_id: str, user_id: str, *, session: Session) -> bool:
-        """Check tenant and app permission without relying on Flask's scoped session."""
-        with session.begin():
-            app = session.execute(
-                select(App.id, App.maintainer).where(
-                    App.id == workflow_id, App.tenant_id == tenant_id, App.status == "normal"
-                )
-            ).one_or_none()
-        if app is None:
+    def _can_access_workflow(self, workflow_id: str, tenant_id: str, user_id: str) -> bool:
+        """Require a normal tenant app before applying the edit check and maintainer exemption."""
+        owners = self._apps.normal_app_maintainers(tenant_id, [workflow_id])
+        if not owners:
             return False
-
-        app_id, maintainer = app
-        if not dify_config.RBAC_ENABLED or maintainer == user_id:
-            return True
-        return RBACService.CheckAccess.check(
-            tenant_id,
-            user_id,
+        app_id, maintainer = next(iter(owners.items()))
+        check = LocatedCheck(
             scene=RBACPermission.APP_EDIT,
-            resource_type=RBACResourceScope.APP,
-            resource_id=app_id,
+            identity=ResourceIdentity(scope=RBACResourceScope.APP, id=app_id),
+            owner_id=lambda _tenant, _resource: maintainer,
         )
+        return self._admission.decide(tenant_id, user_id, [check]) is AdmissionDecision.ALLOWED
 
     def disconnect_session(self, sid: str) -> None:
         """Remove an admitted socket and update leadership and presence under the room lock.
@@ -311,13 +289,13 @@ class WorkflowCollaborationService:
             target_data = dict(event_data)
             target_data["requestId"] = request_id
             try:
-                result = self._socketio.call(
+                result = self._transport.call(
                     "collaboration_update",
                     {"type": event_type, "userId": user_id, "data": target_data, "timestamp": timestamp},
                     to=target_sid,
                     timeout=SYNC_REQUEST_TIMEOUT_SECONDS,
                 )
-            except SocketIOTimeoutError:
+            except WorkflowSyncTimeoutError:
                 logger.warning(
                     "Workflow collaboration sync request timed out: workflow_id=%s requester_sid=%s target_sid=%s",
                     workflow_id,
@@ -360,14 +338,14 @@ class WorkflowCollaborationService:
             if not resync_target_sid:
                 return {"msg": "no_active_leader"}, 503
 
-            self._socketio.emit(
+            self._transport.emit(
                 "collaboration_update",
                 {"type": event_type, "userId": user_id, "data": event_data, "timestamp": timestamp},
                 to=resync_target_sid,
             )
             return {"msg": "graph_resync_request_forwarded"}, 200
 
-        self._socketio.emit(
+        self._transport.emit(
             "collaboration_update",
             {"type": event_type, "userId": user_id, "data": event_data, "timestamp": timestamp},
             room=workflow_id,
@@ -404,7 +382,7 @@ class WorkflowCollaborationService:
         workflow_id = mapping["workflow_id"]
         self.refresh_session_state(workflow_id, sid)
 
-        self._socketio.emit("graph_update", data, room=workflow_id, skip_sid=sid)
+        self._transport.emit("graph_update", data, room=workflow_id, skip_sid=sid)
 
         return {"msg": "graph_update_broadcasted"}, 200
 
@@ -457,12 +435,9 @@ class WorkflowCollaborationService:
             if sid != skip_sid:
                 try:
                     is_leader = new_leader_sid is not None and sid == new_leader_sid
-                    self._socketio.emit("status", {"isLeader": is_leader}, room=sid)
+                    self._transport.emit("status", {"isLeader": is_leader}, room=sid)
                 except Exception:
                     logging.exception("Failed to emit leader status to session %s", sid)
-
-    def get_current_leader(self, workflow_id: str) -> str | None:
-        return self._repository.get_current_leader(workflow_id)
 
     def _prune_inactive_sessions(self, workflow_id: str) -> list[WorkflowSessionInfo]:
         """Remove inactive sessions from storage and return active sessions only."""
@@ -489,7 +464,7 @@ class WorkflowCollaborationService:
         users = self._prune_inactive_sessions(workflow_id)
         users.sort(key=lambda x: x.get("connected_at") or 0)
 
-        leader_sid = self.get_current_leader(workflow_id)
+        leader_sid = self._repository.get_current_leader(workflow_id)
         previous_leader = leader_sid
         active_sids = {user["sid"] for user in users}
         if leader_sid and leader_sid not in active_sids:
@@ -504,14 +479,14 @@ class WorkflowCollaborationService:
         if leader_sid != previous_leader:
             self.broadcast_leader_change(workflow_id, leader_sid, skip_sid=joining_sid)
 
-        self._socketio.emit(
+        self._transport.emit(
             "online_users",
             {"workflow_id": workflow_id, "users": users, "leader": leader_sid},
             room=workflow_id,
         )
         return leader_sid
 
-    def get_online_user_avatars(self, sid: str, *, avatar_service: AccountAvatarService) -> dict[str, str]:
+    def get_online_user_avatars(self, sid: str) -> dict[str, str]:
         """Resolve current profiles for active room sessions; an unjoined socket receives no URLs.
 
         The room and account IDs come from server-managed sessions; profile avatars are read in one batch.
@@ -529,13 +504,13 @@ class WorkflowCollaborationService:
             for user in self._repository.list_sessions(workflow_id)
             if self.is_session_active(workflow_id, user["sid"])
         ]
-        urls_by_account = avatar_service.resolve_current_for_accounts(
+        urls_by_account = self._avatars.resolve_current_for_accounts(
             account_ids=tuple(dict.fromkeys(user["user_id"] for user in active_users))
         )
         return {user["sid"]: url for user in active_users if (url := urls_by_account.get(user["user_id"])) is not None}
 
     def refresh_session_state(self, workflow_id: str, sid: str) -> None:
-        self._refresh_server_heartbeat()
+        self._repository.refresh_server_heartbeat(self._transport.server_id)
         self._repository.refresh_session_state(workflow_id, sid)
         self._ensure_leader(workflow_id, sid)
 
@@ -623,16 +598,7 @@ class WorkflowCollaborationService:
             return False
 
         server_id = mapping.get("server_id")
-        if not server_id:
-            return self._is_socket_connected_locally(sid)
-
-        if server_id == self.server_id:
-            return self._is_socket_connected_locally(sid)
+        if not server_id or server_id == self._transport.server_id:
+            return self._transport.is_connected(sid)
 
         return self._repository.server_heartbeat_exists(server_id)
-
-    def _is_socket_connected_locally(self, sid: str) -> bool:
-        try:
-            return bool(self._socketio.manager.is_connected(sid, "/"))
-        except AttributeError:
-            return False

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import json
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
@@ -12,7 +12,6 @@ from unittest.mock import Mock
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from pytest_mock import MockerFixture
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import BadRequest, Forbidden, HTTPException, NotFound
@@ -33,9 +32,7 @@ from models.account import Account
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
 from services import workflow_variable_reference_validator as variable_reference_validator
-from services.app.access import AppAccessFilter
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
-from tests.helpers.unit.config_override import apply_config_overrides
 
 
 @pytest.fixture(autouse=True)
@@ -808,196 +805,6 @@ def test_trigger_run_loads_draft_with_request_session(
     get_draft_workflow.assert_called_once_with(app_model, session=session)
 
 
-def test_workflow_online_users_filters_inaccessible_workflow(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
-    unbound_session: Session,
-    account_application_services: ApplicationServices,
-) -> None:
-    app_id_1 = "11111111-1111-1111-1111-111111111111"
-    app_id_2 = "22222222-2222-2222-2222-222222222222"
-    current_avatar_urls = {
-        "u-1": "https://console.example.com/accounts/u-1/avatar-1",
-        "u-2": "https://console.example.com/accounts/u-2/avatar-2",
-    }
-    resolve_current_avatars = mocker.patch.object(
-        account_application_services.accounts.avatar,
-        "resolve_current_for_accounts",
-        return_value=current_avatar_urls,
-    )
-    queries: list[tuple[list[str], str, Session]] = []
-    actors: list[tuple[str, str]] = []
-
-    class WorkflowQueries:
-        def get_tenant_app_maintainers(self, app_ids: list[str], tenant_id: str, *, session: Session) -> dict[str, str]:
-            queries.append((app_ids, tenant_id, session))
-            return {app_id_1: "owner-1", app_id_2: "owner-2"}
-
-    def resolve_access(tenant_id: str, account_id: str) -> AppAccessFilter:
-        actors.append((tenant_id, account_id))
-        return AppAccessFilter(accessible_app_ids={app_id_1})
-
-    monkeypatch.setattr(workflow_module, "WorkflowService", WorkflowQueries)
-    monkeypatch.setattr(workflow_module, "resolve_app_access_filter", resolve_access)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=True)
-    monkeypatch.setattr(workflow_module, "application_services", lambda: account_application_services)
-    monkeypatch.setattr(workflow_module.session_factory, "create_session", lambda: nullcontext(unbound_session))
-
-    redis_result = [
-        {
-            b"sid-1": json.dumps(
-                {
-                    "user_id": "u-1",
-                    "username": "Alice",
-                    "avatar": "avatar-file-id",
-                    "sid": "sid-1",
-                }
-            ),
-            b"sid-malformed": json.dumps({"avatar": "avatar-file-id", "sid": "sid-malformed"}),
-            b"sid-invalid-avatar": json.dumps(
-                {
-                    "user_id": "u-2",
-                    "username": "Bob",
-                    "avatar": {"file_id": "avatar-file-id"},
-                }
-            ),
-            b"sid-invalid-user-id": json.dumps(
-                {
-                    "user_id": 42,
-                    "username": "Carol",
-                    "avatar": "avatar-file-id",
-                }
-            ),
-            b"sid-invalid-username": json.dumps(
-                {
-                    "user_id": "u-4",
-                    "username": ["Dave"],
-                    "avatar": "avatar-file-id",
-                }
-            ),
-        }
-    ]
-    redis_keys: list[str] = []
-    pipeline_transactions: list[bool] = []
-    executions: list[bool] = []
-
-    class PresencePipeline:
-        def hgetall(self, key: str) -> None:
-            redis_keys.append(key)
-
-        def execute(self) -> list[dict[bytes, str]]:
-            executions.append(True)
-            return redis_result
-
-    def pipeline(*, transaction: bool) -> PresencePipeline:
-        pipeline_transactions.append(transaction)
-        return PresencePipeline()
-
-    monkeypatch.setattr(workflow_module.redis_client, "pipeline", pipeline)
-
-    api = workflow_module.WorkflowOnlineUsersApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/workflows/online-users",
-        method="POST",
-        json={"app_ids": [app_id_1, app_id_2]},
-    ):
-        args = workflow_module.WorkflowOnlineUsersPayload.model_validate({"app_ids": [app_id_1, app_id_2]})
-        actor = _account()
-        actor.id = "account-1"
-        response = handler(api, args, "tenant-1", actor)
-
-    assert response == {
-        "data": [
-            {
-                "app_id": app_id_1,
-                "users": [
-                    {
-                        "user_id": "u-1",
-                        "username": "Alice",
-                        "avatar": current_avatar_urls["u-1"],
-                    },
-                    {
-                        "user_id": "u-2",
-                        "username": "Bob",
-                        "avatar": current_avatar_urls["u-2"],
-                    },
-                ],
-            }
-        ]
-    }
-    assert pipeline_transactions == [False]
-    assert redis_keys == [f"{workflow_module.WORKFLOW_ONLINE_USERS_PREFIX}{app_id_1}"]
-    assert executions == [True]
-    resolve_current_avatars.assert_called_once_with(account_ids=("u-1", "u-2"))
-    assert queries == [([app_id_1, app_id_2], "tenant-1", unbound_session)]
-    assert actors == [("tenant-1", "account-1")]
-
-
-def test_workflow_online_users_batches_redis_reads(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    app_ids = [f"wf-{index}" for index in range(workflow_module.WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE + 1)]
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(get_tenant_app_maintainers=lambda app_ids, tenant_id, session: dict.fromkeys(app_ids)),
-    )
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
-    monkeypatch.setattr(workflow_module.session_factory, "create_session", lambda: nullcontext(Mock()))
-
-    first_pipeline = Mock()
-    first_pipeline.execute.return_value = [{} for _ in range(workflow_module.WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE)]
-    second_pipeline = Mock()
-    second_pipeline.execute.return_value = [{}]
-    redis_pipeline_factory = Mock(side_effect=[first_pipeline, second_pipeline])
-    monkeypatch.setattr(workflow_module.redis_client, "pipeline", redis_pipeline_factory)
-
-    api = workflow_module.WorkflowOnlineUsersApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/workflows/online-users",
-        method="POST",
-        json={"app_ids": app_ids},
-    ):
-        args = workflow_module.WorkflowOnlineUsersPayload.model_validate({"app_ids": app_ids})
-        response = handler(api, args, "tenant-1", SimpleNamespace(id="account-1"))
-
-    assert len(response["data"]) == len(app_ids)
-    assert redis_pipeline_factory.call_count == 2
-    assert first_pipeline.hgetall.call_count == workflow_module.WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE
-    assert second_pipeline.hgetall.call_count == 1
-
-
-def test_workflow_online_users_rejects_excessive_workflow_ids(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    get_tenant_app_maintainers = Mock(return_value={})
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(get_tenant_app_maintainers=get_tenant_app_maintainers),
-    )
-
-    excessive_ids = [f"wf-{index}" for index in range(workflow_module.MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS + 1)]
-
-    api = workflow_module.WorkflowOnlineUsersApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/workflows/online-users",
-        method="POST",
-        json={"app_ids": excessive_ids},
-    ):
-        args = workflow_module.WorkflowOnlineUsersPayload.model_validate({"app_ids": excessive_ids})
-        with pytest.raises(HTTPException) as exc:
-            handler(api, args, "tenant-1", SimpleNamespace(id="account-1"))
-
-    assert exc.value.code == 400
-    assert exc.value.description is not None
-    assert "Maximum" in exc.value.description
-    get_tenant_app_maintainers.assert_not_called()
-
-
 @pytest.mark.parametrize("resource_class", [EvaluationPublishedWorkflowApi, WorkflowKindConvertApi])
 def test_evaluation_workflow_mutations_reject_community(
     app: Flask,
@@ -1042,68 +849,6 @@ def test_publish_workflow_reports_the_trigger_node_limit(
         "status": 403,
         "details": {"count": 3, "limit": 2},
     }
-
-
-def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    mocker: MockerFixture,
-    unbound_session: Session,
-    account_application_services: ApplicationServices,
-) -> None:
-    app_id = "11111111-1111-1111-1111-111111111111"
-    resolve_current_avatars = mocker.patch.object(
-        account_application_services.accounts.avatar,
-        "resolve_current_for_accounts",
-        side_effect=RuntimeError("avatar lookup failed"),
-    )
-    monkeypatch.setattr(workflow_module, "application_services", lambda: account_application_services)
-
-    class WorkflowQueries:
-        def get_tenant_app_maintainers(
-            self, app_ids: list[str], tenant_id: str, *, session: Session
-        ) -> dict[str, str | None]:
-            assert tenant_id == "tenant-1"
-            assert session is unbound_session
-            return dict.fromkeys(app_ids)
-
-    monkeypatch.setattr(workflow_module, "WorkflowService", WorkflowQueries)
-    apply_config_overrides(monkeypatch, RBAC_ENABLED=False)
-    monkeypatch.setattr(workflow_module.session_factory, "create_session", lambda: nullcontext(unbound_session))
-
-    pipeline_factory = mocker.patch.object(workflow_module.redis_client, "pipeline")
-    pipeline_factory.return_value.execute.return_value = [
-        {
-            b"sid-1": json.dumps({"user_id": "user-1", "username": "Alice", "avatar": "avatar-file-id-1"}),
-            b"sid-2": json.dumps({"user_id": "user-2", "username": "Bob", "avatar": "avatar-file-id-2"}),
-        }
-    ]
-
-    api = workflow_module.WorkflowOnlineUsersApi()
-    handler = inspect.unwrap(api.post)
-    with app.test_request_context(
-        "/apps/workflows/online-users",
-        method="POST",
-        json={"app_ids": [app_id]},
-    ):
-        args = workflow_module.WorkflowOnlineUsersPayload.model_validate({"app_ids": [app_id]})
-        actor = _account()
-        actor.id = "account-1"
-        response = handler(api, args, "tenant-1", actor)
-
-    assert response == {
-        "data": [
-            {
-                "app_id": app_id,
-                "users": [
-                    {"user_id": "user-1", "username": "Alice", "avatar": None},
-                    {"user_id": "user-2", "username": "Bob", "avatar": None},
-                ],
-            }
-        ]
-    }
-    resolve_current_avatars.assert_called_once_with(account_ids=("user-1", "user-2"))
-    pipeline_factory.assert_called_once_with(transaction=False)
 
 
 @pytest.mark.parametrize(
