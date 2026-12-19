@@ -7,7 +7,6 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from core.base.tts.audio_mime import get_model_audio_mime_type, inspect_audio_stream
 from core.credit_usage import CreditUsageCreatedBy
 from core.db.session_factory import session_factory
 from core.llm_generator.output_parser.structured_output import invoke_llm_with_structured_output
@@ -48,6 +47,7 @@ from graphon.model_runtime.entities.message_entities import (
 from graphon.model_runtime.entities.model_entities import ModelType
 from models.account import Tenant
 from models.provider_ids import ModelProviderID
+from runtime_contracts.audio_mime import get_model_audio_mime_type, inspect_audio_stream
 
 
 def _json_compatible(value: Any) -> Any:

@@ -84,7 +84,6 @@ from controllers.console.wraps import cloud_edition_billing_resource_check, mode
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.apps.agent_app.errors import AgentAppGeneratorError
 from core.app.entities.app_invoke_entities import InvokeFrom
-from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from core.errors.error import (
     AppInvokeQuotaExceededError,
     ModelCurrentlyNotSupportError,
@@ -108,6 +107,7 @@ from libs.helper import dump_response, to_timestamp, uuid_value
 from libs.url_utils import normalize_api_base_url
 from machinery.context import RequestContext
 from models.model import AppMode
+from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from services.account_errors import AccountNotFoundError
 from services.agent.errors import AgentVersionNotFoundError
 from services.app.audio.contracts import AudioAppRef, SpeechRequest

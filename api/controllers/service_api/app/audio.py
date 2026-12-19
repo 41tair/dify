@@ -26,10 +26,10 @@ from controllers.service_api.app.error import (
 from controllers.service_api.flask_admission import service_api_end_user_admission
 from controllers.service_api.schema import expect_with_user, multipart_file_params
 from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
-from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from libs.helper import UUIDStr, dump_response
+from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from services.app.audio.contracts import ServiceApiAudioAppRef, SpeechRequest
 from services.app.audio.upload import FILE_SIZE_LIMIT, read_audio
 from services.app_definition_query_service import ServiceApiAppRecord

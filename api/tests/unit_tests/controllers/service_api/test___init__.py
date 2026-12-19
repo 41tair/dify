@@ -276,7 +276,7 @@ def test_console_node_data_migration_documents_canonical_delivery_method_union(
 
 def test_agent_tts_routes_document_voice_queries_and_binary_audio(openapi_json: OpenAPIJSONLoader) -> None:
     from controllers.console import bp as console_bp
-    from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
+    from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 
     payload = json.loads(openapi_json(console_bp, "/console/api/openapi.json", False))
 

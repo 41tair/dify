@@ -2,7 +2,7 @@
 
 from flask import Response, request, stream_with_context
 
-from core.base.tts.audio_mime import inspect_audio_stream, resolve_audio_mime_type
+from runtime_contracts.audio_mime import inspect_audio_stream, resolve_audio_mime_type
 from services.app.audio.contracts import AudioOutput, AudioUpload
 
 

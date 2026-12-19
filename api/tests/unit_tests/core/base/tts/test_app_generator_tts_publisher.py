@@ -13,12 +13,12 @@ from core.app.entities.queue_entities import (
 from core.base.tts.app_generator_tts_publisher import AppGeneratorTTSPublisher, AudioTrunk
 from core.credit_usage import CreditUsageAppType, CreditUsageCreatedBy
 from core.model_manager import ModelInstance, ModelManager
-from core.plugin.entities.plugin_daemon import TTSAudioChunk
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey
 from graphon.model_runtime.errors.invoke import InvokeBadRequestError
 from libs.datetime_utils import naive_utc_now
 from models.model import AppMode
+from runtime_contracts.audio_mime import TTSAudioChunk
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
 
 

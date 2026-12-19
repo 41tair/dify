@@ -5,7 +5,6 @@ from contextlib import contextmanager
 
 from pydantic import BaseModel, Field, RootModel
 
-from configs import dify_config
 from controllers.common.audio_errors import AudioErrors, audio_errors
 from controllers.common.errors import ForbiddenError, UnauthorizedError
 from controllers.common.fields import AudioBinaryResponse, AudioTranscriptResponse
@@ -34,6 +33,7 @@ from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.agent_config_contracts import AgentConfigVersionMissingError
 from services.app.audio.contracts import SpeechRequest
 from services.errors.app import ConsoleAppNotFoundError
+from services.errors.base import NoPermissionError
 
 CONSOLE_AUDIO_ERRORS = AudioErrors(
     AppUnavailableError,
@@ -48,7 +48,7 @@ CONSOLE_AUDIO_ERRORS = AudioErrors(
 )
 
 
-AUDIO_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
+AUDIO_EDIT_ROLES = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
 
 
 class TextToSpeechPayload(BaseModel):
@@ -94,15 +94,13 @@ AUDIO_TRANSCRIPT_FILE_PARAM = {
 
 
 def recheck_audio_run(context: RequestContext, checks: Sequence[RBACCheck]) -> None:
-    """After parsing, require a live editor or a live member with the current run permission for this route."""
+    """After parsing, reject lost membership or run permission before dispatching Studio audio."""
     try:
-        role = application_services().workspaces.members.require_active_role(
-            context.active_workspace_id, context.account_id
-        )
+        application_services().workspaces.members.require_active_member(context, allowed_roles=AUDIO_EDIT_ROLES)
     except AccountNotFoundError:
         raise UnauthorizedError() from None
-    if not dify_config.RBAC_ENABLED and role not in AUDIO_EDIT_ROLES:
-        raise ForbiddenError()
+    except NoPermissionError:
+        raise ForbiddenError() from None
     enforce_rbac_checks(tenant_id=context.active_workspace_id, account_id=context.account_id, checks=checks)
 
 

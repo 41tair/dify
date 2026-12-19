@@ -26,11 +26,11 @@ from controllers.console.audio_common import CONSOLE_AUDIO_ERRORS
 from controllers.console.explore.installed_app_admission import get_installed_app, installed_app_access_errors
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
-from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from services.app.audio.contracts import InstalledAudioAppRef, SpeechRequest
 from services.entities.message_entities import MessageAccount
 from services.installed_app_access_service import InstalledAppRef

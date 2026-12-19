@@ -3,16 +3,16 @@ from typing import override
 
 import pytest
 
-from core.base.tts.audio_mime import (
+from core.model_manager import ModelManager
+from graphon.model_runtime.entities.model_entities import AIModelEntity, ModelPropertyKey, ModelType
+from graphon.model_runtime.errors.invoke import InvokeBadRequestError
+from runtime_contracts.audio_mime import (
+    TTSAudioChunk,
     get_model_audio_mime_type,
     inspect_audio_stream,
     resolve_audio_mime_type,
     sniff_audio_mime_type,
 )
-from core.model_manager import ModelManager
-from core.plugin.entities.plugin_daemon import TTSAudioChunk
-from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
-from graphon.model_runtime.errors.invoke import InvokeBadRequestError
 from tests.helpers.unit.audio_runtime_fixtures import AudioRuntimeObservations
 
 
@@ -211,3 +211,15 @@ def test_iterator_creation_failure_closes_provider_response() -> None:
 
     assert raised.value is error
     assert source.closed
+
+
+def test_unavailable_model_schema_falls_back_to_stream_signature() -> None:
+    class MissingSchema:
+        def get_model_schema(self) -> AIModelEntity:
+            raise ValueError("missing model schema")
+
+    declared = get_model_audio_mime_type(MissingSchema())
+    assert declared is None
+    stream, mime_type = inspect_audio_stream([b"", b"Og", b"gS", b"opus"], declared)
+    assert mime_type == "audio/ogg"
+    assert b"".join(stream) == b"OggSopus"

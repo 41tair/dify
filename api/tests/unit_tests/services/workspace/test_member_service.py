@@ -129,19 +129,28 @@ class RecordedRoleAssignments:
 
 class TestMemberServiceCases:
     @staticmethod
-    def test_active_role_rechecks_account_status(
-        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session
+    @pytest.mark.parametrize("rbac_enabled", [False, True])
+    def test_active_membership_precedes_role_policy(
+        account_domain: AccountDomain, members: tuple[str, str, str], sqlite_session: Session, rbac_enabled: bool
     ) -> None:
         workspace_id, _, member_id = members
+        context = RequestContext("request", None, member_id, workspace_id)
+        account_domain.access.rbac_enabled = rbac_enabled
+        editors = frozenset(filter(TenantAccountRole.is_editing_role, TenantAccountRole))
         member = sqlite_session.get_one(Account, member_id)
         member.status = AccountStatus.ACTIVE
         sqlite_session.commit()
-        assert account_domain.members.require_active_role(workspace_id, member_id) == TenantAccountRole.NORMAL
+        if rbac_enabled:
+            account_domain.members.require_active_member(context, allowed_roles=editors)
+        else:
+            with pytest.raises(NoPermissionError):
+                account_domain.members.require_active_member(context, allowed_roles=editors)
+            account_domain.members.require_active_member(context, allowed_roles=frozenset({TenantAccountRole.NORMAL}))
 
         member.status = AccountStatus.BANNED
         sqlite_session.commit()
         with pytest.raises(AccountNotFoundError):
-            account_domain.members.require_active_role(workspace_id, member_id)
+            account_domain.members.require_active_member(context, allowed_roles=editors)
 
     @staticmethod
     @pytest.mark.parametrize("existing_member", [True, False])

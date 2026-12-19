@@ -3,7 +3,6 @@ from typing import Any, override
 
 from sqlalchemy.orm import Session
 
-from core.base.tts.audio_mime import get_model_audio_mime_type, inspect_audio_stream
 from core.credit_usage import CreditUsageCreatedBy
 from core.model_context import with_credit_usage_created_by
 from core.model_manager import ModelManager
@@ -13,6 +12,7 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolInvokeMessage, ToolParameter
 from graphon.model_runtime.entities.model_entities import ModelPropertyKey, ModelType
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
+from runtime_contracts.audio_mime import get_model_audio_mime_type, inspect_audio_stream
 from services.model_provider.service import ModelProviderService
 
 

@@ -32,11 +32,11 @@ from controllers.console.audio_common import (
 )
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import validate_request
-from core.base.tts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
+from runtime_contracts.audio_mime import SUPPORTED_TTS_AUDIO_MIME_TYPES
 from services.app.audio.upload import read_audio
 
 _RUN_AUDIO = (

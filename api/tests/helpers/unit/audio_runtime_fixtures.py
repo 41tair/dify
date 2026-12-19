@@ -18,7 +18,6 @@ from core.plugin.entities.plugin_daemon import (
     PluginTTSResultResponse,
     PluginVoiceEntity,
     PluginVoicesResponse,
-    TTSAudioChunk,
 )
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
@@ -31,6 +30,7 @@ from graphon.model_runtime.entities.provider_entities import ProviderEntity
 from graphon.model_runtime.protocols.tts_runtime import TTSModelVoice
 from libs.stream import close_stream
 from models.provider import ProviderType
+from runtime_contracts.audio_mime import TTSAudioChunk
 
 PROVIDER = "langgenius/openai/openai"
 

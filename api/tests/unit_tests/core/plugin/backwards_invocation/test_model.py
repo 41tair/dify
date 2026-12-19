@@ -21,7 +21,6 @@ from core.entities.provider_entities import (
 from core.model_context import get_credit_usage_metadata
 from core.model_manager import ModelInstance
 from core.plugin.backwards_invocation.model import PluginModelBackwardsInvocation
-from core.plugin.entities.plugin_daemon import TTSAudioChunk
 from core.plugin.entities.request import (
     InvokableModelTokenLimits,
     RequestInvokeLLM,
@@ -52,6 +51,7 @@ from graphon.model_runtime.model_providers.base.tts_model import TTSModel
 from graphon.model_runtime.protocols.tts_runtime import TTSChunk
 from models.account import Tenant
 from models.provider import ProviderType
+from runtime_contracts.audio_mime import TTSAudioChunk
 from services.billing_client import transport
 from tests.helpers.unit.knowledge_fs_core_fakes import Marker
 
