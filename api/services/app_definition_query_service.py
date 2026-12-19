@@ -8,6 +8,7 @@ from pydantic import Field
 
 from machinery.context import AppRequestContext
 from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
+from runtime_contracts.tools.labels import emoji_icon_adapter
 from services.app.definition_contracts import (
     AppDefinitionNotPublishedError,
     AppDefinitionSummary,
@@ -213,7 +214,10 @@ class AppDefinitionQueryService:
                 try:
                     if tool.provider_icon is None:
                         raise ValueError("API tool provider not found")
-                    tool_icons[tool.tool_name] = json.loads(tool.provider_icon)
+                    icon = json.loads(tool.provider_icon)
+                    tool_icons[tool.tool_name] = (
+                        icon if isinstance(icon, str) else emoji_icon_adapter.validate_python(icon)
+                    )
                 except (TypeError, ValueError):
                     tool_icons[tool.tool_name] = _API_TOOL_FALLBACK_ICON.copy()
 

@@ -1,10 +1,13 @@
 """Workspace-scoped API tool reads and atomic provider and label writes."""
 
+from collections.abc import Iterable
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.tool import ToolProviderType
+from libs.uuid_utils import filter_uuid_strings, uuid_value
 from models.account import Account
 from models.tools import ApiToolProvider
 from repositories.tools.tool_labels import read_tool_labels, replace_tool_labels
@@ -41,6 +44,23 @@ def _records(session: Session, tenant_id: str, name: str | None) -> list[ApiProv
         )
         for row, author in rows
     ]
+
+
+def read_provider_icons(session: Session, tenant_id: str, provider_ids: Iterable[str]) -> dict[str, str]:
+    """Batch only the public icons of the workspace's providers, skipping invalid and missing references."""
+    ids = {value: uuid_value(value) for value in filter_uuid_strings(provider_ids)}
+    if not ids:
+        return {}
+    icons = dict(
+        session.execute(
+            select(ApiToolProvider.id, ApiToolProvider.icon).where(
+                ApiToolProvider.tenant_id == tenant_id, ApiToolProvider.id.in_(set(ids.values()))
+            )
+        )
+        .tuples()
+        .all()
+    )
+    return {raw: icons[key] for raw, key in ids.items() if key in icons}
 
 
 def read_provider(session: Session, tenant_id: str, name: str) -> ApiProviderRecord | None:

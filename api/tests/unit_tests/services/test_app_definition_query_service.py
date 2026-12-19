@@ -102,7 +102,9 @@ def test_get_tool_icons_maps_builtin_and_api_icons() -> None:
     definitions.get_tool_icon_sources.assert_called_once_with(_CONTEXT)
 
 
-@pytest.mark.parametrize("provider_icon", [None, "not-json"])
+@pytest.mark.parametrize(
+    "provider_icon", [None, "not-json", "null", "[]", '{"content":"W"}', '{"background":0,"content":"W"}']
+)
 def test_get_tool_icons_falls_back_for_unavailable_api_icon(provider_icon: str | None) -> None:
     service, definitions = _service()
     definitions.get_tool_icon_sources.return_value = (AppToolIconSource("api", "provider-1", "weather", provider_icon),)

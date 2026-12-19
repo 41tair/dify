@@ -7,6 +7,7 @@ from typing import Any, cast, override
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, String, and_, or_, select
 from sqlalchemy import cast as sql_cast
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from domain.agent.app_variables import agent_app_variables_to_user_input_form
@@ -21,13 +22,13 @@ from models.resource_access_token import (
     ResourceAccessTokenRelation,
     ResourceAccessTokenResourceType,
 )
-from models.tools import ApiToolProvider
 from models.workflow import Workflow
 from repositories.agent.agent_drafts import find_agent_snapshot
 from repositories.agent.app_parameters import merge_agent_app_features
 from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.app.audio import speech_enabled, speech_settings, speech_source, workflow_speech_settings
 from repositories.installed_app_repository import find_installed_target
+from repositories.tools.api_tool_providers import read_provider_icons
 from repositories.web_passport_repository import find_web_audio_app, generation_app_snapshot
 from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.app.audio.contracts import (
@@ -565,34 +566,22 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             if app is None:
                 return None
 
-            records: list[AppToolIconSource] = []
-            for tool in (item for item in self._get_tools(session, app) if len(item) >= 4):
-                provider_type = str(tool.get("provider_type", ""))
-                provider_id = str(tool.get("provider_id", ""))
-                tool_name = str(tool.get("tool_name", ""))
-                provider_icon: str | None = None
-                if provider_type == "api":
-                    try:
-                        provider = session.scalar(
-                            select(ApiToolProvider).where(
-                                ApiToolProvider.id == provider_id, ApiToolProvider.tenant_id == context.tenant_id
-                            )
-                        )
-                        provider_icon = provider.icon if provider is not None else None
-                    except Exception:
-                        # Preserve the legacy response fallback when a provider cannot be loaded.
-                        provider_icon = None
-
-                records.append(
-                    AppToolIconSource(
-                        provider_type=provider_type,
-                        provider_id=provider_id,
-                        tool_name=tool_name,
-                        provider_icon=provider_icon,
-                    )
+            tools = [
+                (str(item.get("provider_type", "")), str(item.get("provider_id", "")), str(item.get("tool_name", "")))
+                for item in self._get_tools(session, app)
+                if isinstance(item, dict) and len(item) >= 4
+            ]
+            try:
+                icons = read_provider_icons(
+                    session, context.tenant_id, (provider_id for kind, provider_id, _ in tools if kind == "api")
                 )
-
-            return tuple(records)
+            except SQLAlchemyError:
+                # Optional icons must not prevent the rest of the metadata from loading.
+                icons = {}
+            return tuple(
+                AppToolIconSource(kind, provider_id, name, icons.get(provider_id) if kind == "api" else None)
+                for kind, provider_id, name in tools
+            )
 
     @override
     def get_summary(self, context: AppRequestContext) -> AppDefinitionSummary | None:

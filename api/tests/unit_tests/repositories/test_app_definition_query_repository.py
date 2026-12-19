@@ -745,6 +745,7 @@ def test_get_tool_icon_sources_reads_workflow_tools(
 
 
 def test_get_tool_icon_sources_reads_model_config_and_api_provider_icons(
+    sqlite_engine: Engine,
     sqlite_session_factory: sessionmaker[Session],
 ) -> None:
     with sqlite_session_factory() as session:
@@ -752,6 +753,7 @@ def test_get_tool_icon_sources_reads_model_config_and_api_provider_icons(
         tools = [
             _tool("builtin", "search", "search"),
             _tool("api", _PROVIDER_ID, "weather"),
+            _tool("api", "invalid-id", "malformed"),
             _tool("api", _MISSING_PROVIDER_ID, "missing"),
             _tool("api", _OTHER_TENANT_ID, "private"),
             _tool("workflow", "workflow-provider", "workflow-tool"),
@@ -790,11 +792,23 @@ def test_get_tool_icon_sources_reads_model_config_and_api_provider_icons(
         app.app_model_config_id = app_model_config.id
         session.commit()
 
-    result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_tool_icon_sources(_CONTEXT)
+    queries: list[str] = []
 
+    def capture(_conn: Connection, _cursor: object, statement: str, *_args: object) -> None:
+        if "tool_api_providers" in statement:
+            queries.append(statement)
+
+    event.listen(sqlite_engine, "before_cursor_execute", capture)
+    try:
+        result = AppDefinitionQueryRepository(session_factory=sqlite_session_factory).get_tool_icon_sources(_CONTEXT)
+    finally:
+        event.remove(sqlite_engine, "before_cursor_execute", capture)
+    (query,) = queries
+    assert "credentials" not in query
     assert result == (
         AppToolIconSource("builtin", "search", "search", None),
         AppToolIconSource("api", _PROVIDER_ID, "weather", '{"background":"#fff","content":"W"}'),
+        AppToolIconSource("api", "invalid-id", "malformed", None),
         AppToolIconSource("api", _MISSING_PROVIDER_ID, "missing", None),
         AppToolIconSource("api", _OTHER_TENANT_ID, "private", None),
         AppToolIconSource("workflow", "workflow-provider", "workflow-tool", None),

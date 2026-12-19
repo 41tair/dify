@@ -5,16 +5,18 @@ from uuid import uuid4
 
 import pytest
 from flask import Flask
+from flask_login import user_logged_in
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from controllers.service_api.end_user.end_user import EndUserApi
 from controllers.service_api.end_user.error import EndUserNotFoundError
 from machinery.context import AppRequestContext
 from models.enums import EndUserType
-from models.model import EndUser
+from models.model import App, EndUser
 
 
-@pytest.mark.parametrize("scope", ["same", "other_app", "other_tenant", "missing"])
+@pytest.mark.parametrize("scope", ["same", "other_app", "other_tenant", "missing", "removed_after_login"])
 def test_get_end_user(app: Flask, admitted_resource: AppRequestContext, sqlite_session: Session, scope: str) -> None:
     end_user_id = uuid4()
     user = EndUser(
@@ -33,7 +35,15 @@ def test_get_end_user(app: Flask, admitted_resource: AppRequestContext, sqlite_s
         sqlite_session.add(user)
         sqlite_session.commit()
 
-    with app.test_request_context(f"/end-users/{end_user_id}", headers={"Authorization": "Bearer token"}):
+    def remove_app(_sender: object, **_kwargs: object) -> None:
+        if scope == "removed_after_login":
+            sqlite_session.execute(delete(App).where(App.id == admitted_resource.app_id))
+            sqlite_session.commit()
+
+    with (
+        user_logged_in.connected_to(remove_app, app),
+        app.test_request_context(f"/end-users/{end_user_id}", headers={"Authorization": "Bearer token"}),
+    ):
         if scope != "same":
             with pytest.raises(EndUserNotFoundError):
                 EndUserApi().get(end_user_id=end_user_id)
