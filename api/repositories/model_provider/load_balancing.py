@@ -404,7 +404,8 @@ class ModelLoadBalancingRepository:
         token_cipher: LoadBalancingTokenCipher | None = None,
     ):
         """
-        Update load balancing configurations.
+        Replace one model's entries atomically. A saved credential supplies both the link and
+        ciphertext, even when a client resubmits masked values. Invalid entries leave the list intact.
         :param tenant_id: workspace id
         :param provider: provider name
         :param model: model name
@@ -430,7 +431,9 @@ class ModelLoadBalancingRepository:
         scope = _model_configs(tenant_id, provider_configuration.provider.provider, model_type_enum, model)
         # Hidden keys need the stored ciphertext. Release the connection before using the token cipher.
         existing_ids = [
-            str(item["id"]) for item in configs if isinstance(item, dict) and item.get("id") and item.get("credentials")
+            str(item["id"])
+            for item in configs
+            if isinstance(item, dict) and item.get("id") and item.get("credentials") and not item.get("credential_id")
         ]
         originals: dict[str, str | None] = {}
         if existing_ids:
@@ -449,7 +452,7 @@ class ModelLoadBalancingRepository:
             if not isinstance(item, dict):
                 raise ValueError("Invalid load balancing config")
             config_id = str(item["id"]) if item.get("id") else None
-            if not item.get("credentials") or (not config_id and item.get("credential_id")):
+            if not item.get("credentials") or item.get("credential_id"):
                 continue
             if config_id and config_id not in originals:
                 raise ValueError(f"Invalid load balancing config id: {config_id}")
@@ -466,6 +469,9 @@ class ModelLoadBalancingRepository:
                     token_cipher=token_cipher or self._token_cipher,
                 ).model_dump_json()
 
+        credential_source = (
+            CredentialSourceType.PROVIDER if config_from == "predefined-model" else CredentialSourceType.CUSTOM_MODEL
+        )
         # Lock and replace this model's rows as a unit. Failed entries cannot leave a partial list.
         with self._sessions.begin() as active_session:
             lock_model_settings(active_session, tenant_id)
@@ -528,7 +534,11 @@ class ModelLoadBalancingRepository:
 
                     load_balancing_config = current_load_balancing_configs_dict[config_id]
 
-                    if index in encrypted:
+                    if credential_record is not None:
+                        load_balancing_config.credential_id = credential_record.id
+                        load_balancing_config.credential_source_type = credential_source
+                        load_balancing_config.encrypted_config = credential_record.encrypted_config
+                    elif index in encrypted:
                         if load_balancing_config.encrypted_config != originals[config_id]:
                             raise ValueError(f"Load balancing config {config_id} changed during update.")
                         load_balancing_config.encrypted_config = encrypted[index]
@@ -544,19 +554,14 @@ class ModelLoadBalancingRepository:
                     if name == "__inherit__":
                         raise ValueError("Invalid load balancing config name")
 
-                    if credential_id:
-                        credential_source = (
-                            CredentialSourceType.PROVIDER
-                            if config_from == "predefined-model"
-                            else CredentialSourceType.CUSTOM_MODEL
-                        )
-                        assert credential_record is not None
+                    if credential_record is not None:
                         load_balancing_model_config = LoadBalancingModelConfig(
                             tenant_id=tenant_id,
                             provider_name=provider_configuration.provider.provider,
                             model_type=model_type_enum,
                             model_name=model,
                             name=credential_record.credential_name,
+                            enabled=enabled,
                             encrypted_config=credential_record.encrypted_config,
                             credential_id=credential_id,
                             credential_source_type=credential_source,
@@ -572,6 +577,7 @@ class ModelLoadBalancingRepository:
                             model_type=model_type_enum,
                             model_name=model,
                             name=name,
+                            enabled=enabled,
                             encrypted_config=encrypted[index],
                         )
 

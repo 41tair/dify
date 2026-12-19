@@ -1507,6 +1507,23 @@ def test_update_default_model_record_raises_for_unknown_model() -> None:
         )
 
 
+def test_default_requires_an_active_model_on_the_selected_provider(
+    sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    """Reject a disabled model even if another installed provider offers the same model."""
+    manager = _fallback_provider_manager(
+        _fallback_provider_configuration(
+            provider="langgenius/openai/openai", models=["shared"], configured=True, disabled_models=("shared",)
+        ),
+        _fallback_provider_configuration(provider="other", models=["shared"], configured=True),
+        session_maker=sqlite_session_factory,
+    )
+    defaults = ModelDefaultsRepository(manager, sqlite_session_factory)
+    with pytest.raises(ValueError, match="Model shared does not exist"):
+        defaults.update_default_model_record("tenant-id", ModelType.LLM, "openai", "shared")
+    assert sqlite_session.scalar(select(TenantDefaultModel)) is None
+
+
 def test_update_default_model_record_updates_existing_record(
     sqlite_session: Session, sqlite_session_factory: sessionmaker[Session]
 ) -> None:
@@ -1708,17 +1725,16 @@ def test_replace_default_model_records_preserves_defaults_when_validation_fails(
     sqlite_session.add_all(existing_defaults)
     sqlite_session.commit()
     original_defaults = {(record.id, record.provider_name, record.model_name) for record in existing_defaults}
-    configurations = MagicMock()
-    configurations.__contains__.side_effect = lambda name: name == "openai"
-    configurations.get_models.side_effect = lambda model_type, **_kwargs: {
-        ModelType.LLM: [Mock(model="gpt-4")],
-        ModelType.TEXT_EMBEDDING: [Mock(model="text-embedding-3-small")],
-    }[model_type]
+    _seed_provider_configurations(
+        manager,
+        _fallback_multi_type_provider_configuration(
+            provider="langgenius/openai/openai",
+            models=[("gpt-4", ModelType.LLM), ("text-embedding-3-small", ModelType.TEXT_EMBEDDING)],
+            configured=True,
+        ),
+    )
 
-    with (
-        patch.object(manager, "get_configurations", return_value=configurations),
-        pytest.raises(ValueError, match=error),
-    ):
+    with pytest.raises(ValueError, match=error):
         ModelDefaultsRepository(manager, manager._session_maker).replace_default_model_records(
             "tenant-id",
             [
