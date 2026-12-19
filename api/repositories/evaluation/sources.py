@@ -1,5 +1,7 @@
 """Short, workspace-scoped reads used before running or inspecting evaluations."""
 
+from collections.abc import Callable
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -10,9 +12,10 @@ from models.dataset import Dataset
 from models.evaluation import EvaluationConfiguration, EvaluationRun, EvaluationTargetType
 from models.model import App, UploadFile
 from models.snippet import CustomizedSnippet
-from models.workflow import Workflow, WorkflowKind, WorkflowType
 from repositories.agent.agent_app_queries import active_app_backed_agent_filter
 from repositories.app.console_repository import find_console_app
+from repositories.evaluation.workflows import published_evaluators
+from services.app.access import AppRunAccessFilter
 from services.errors.evaluation import EvaluationNotFoundError
 from services.evaluation.console import EvaluationTarget, EvaluationUpload, TargetKind
 
@@ -50,8 +53,12 @@ def workflow_app_names(session: Session, tenant_id: str, app_ids: set[str]) -> d
 
 
 class EvaluationSources:
-    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+    def __init__(
+        self, session_factory: sessionmaker[Session], run_access: Callable[[str, str], AppRunAccessFilter | None]
+    ) -> None:
+        """Resolve evaluator grants before checking out the database connection."""
         self._sessions = session_factory
+        self._run_access = run_access
 
     def exists(self, target: EvaluationTarget) -> bool:
         """Check the workspace and roster binding before allowing the request body to be parsed."""
@@ -90,23 +97,9 @@ class EvaluationSources:
     def associated_targets(self, context: RequestContext, workflow_id: str) -> list[dict[str, str]] | None:
         """The route's workflow ID denotes an evaluator app, whose published version must still exist."""
         tenant_id = context.active_workspace_id
+        access = self._run_access(tenant_id, context.account_id)
         with self._sessions() as session:
-            workflow = session.scalar(
-                select(Workflow)
-                .join(App, App.workflow_id == Workflow.id)
-                .where(
-                    App.tenant_id == tenant_id,
-                    App.id == workflow_id,
-                    App.status == "normal",
-                    Workflow.tenant_id == tenant_id,
-                    Workflow.app_id == App.id,
-                )
-            )
-            if (
-                workflow is None
-                or workflow.type != WorkflowType.WORKFLOW
-                or workflow.resolved_kind != WorkflowKind.EVALUATION
-            ):
+            if session.scalar(published_evaluators(tenant_id, access).where(App.id == workflow_id)) is None:
                 return None
             targets = session.execute(
                 select(EvaluationConfiguration.target_type, EvaluationConfiguration.target_id).where(

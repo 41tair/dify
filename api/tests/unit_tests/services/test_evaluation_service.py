@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, create_autospec
 import pytest
 from openpyxl import load_workbook
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.evaluation.evaluation_manager import EvaluationManager
@@ -30,7 +30,11 @@ from domain.evaluation.evaluation_entity import (
     EvaluationRunSnapshot,
     NodeInfo,
 )
-from domain.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError, WorkflowTargetError
+from domain.evaluation.exceptions import (
+    EvaluationErrorCode,
+    EvaluationWorkflowVersionNotFoundError,
+    WorkflowTargetError,
+)
 from domain.evaluation.judgment_entity import JudgmentCondition, JudgmentConfig
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from extensions.ext_application_services import ApplicationServices
@@ -1908,13 +1912,45 @@ def test_validate_config_rejects_unknown_judgment_selector(
         )
 
 
+def test_cancel_does_not_overwrite_completed_run_in_stale_session(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+) -> None:
+    """A worker finishing after the initial read must keep its terminal result."""
+    from celery import current_app as celery_app
+
+    sqlite_session.expire_on_commit = False
+    run = _running_run(sqlite_session, EvaluationTargetType.APPS, "app-1")
+    sqlite_session.execute(
+        update(EvaluationRun)
+        .where(EvaluationRun.id == run.id)
+        .values(status=EvaluationRunStatus.COMPLETED)
+        .execution_options(synchronize_session=False)
+    )
+    sqlite_session.commit()
+    assert run.status == EvaluationRunStatus.RUNNING
+
+    celery_control = _RecordingCeleryControl()
+    monkeypatch.setattr(celery_app, "control", celery_control)
+    monkeypatch.setattr(
+        EvaluationService, "_stop_workflow_tasks", lambda *_args: pytest.fail("Stopped a completed run")
+    )
+    with pytest.raises(ValueError, match="Cannot cancel"):
+        EvaluationService.cancel_evaluation_run(sqlite_session, "tenant-1", "apps", "app-1", run.id)
+
+    sqlite_session.refresh(run)
+    assert run.status == EvaluationRunStatus.COMPLETED
+    assert celery_control.revocations == []
+
+
 def test_cancel_run_stops_each_possible_workflow_task(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
     from celery import current_app as celery_app
 
+    sqlite_session.expire_on_commit = True
     run = _running_run(sqlite_session, EvaluationTargetType.APPS, "app-1")
     stopped_workflow_tasks: list[tuple[str, int]] = []
 
     def stop_workflow_tasks(run_id: str, total_items: int) -> None:
+        assert not sqlite_session.in_transaction()
         stopped_workflow_tasks.append((run_id, total_items))
 
     monkeypatch.setattr(EvaluationService, "_stop_workflow_tasks", stop_workflow_tasks)
@@ -1940,14 +1976,17 @@ def test_cancel_agent_run_stops_backend_and_customized_evaluator_tasks(
 ) -> None:
     from celery import current_app as celery_app
 
+    sqlite_session.expire_on_commit = True
     run = _running_run(sqlite_session, EvaluationTargetType.AGENTS, "agent-1")
     stopped_agent_tasks: list[tuple[str, str, int]] = []
     stopped_workflow_tasks: list[tuple[str, int]] = []
 
     def stop_agent_evaluation_tasks(*, tenant_id: str, evaluation_run_id: str, total_items: int) -> None:
+        assert not sqlite_session.in_transaction()
         stopped_agent_tasks.append((tenant_id, evaluation_run_id, total_items))
 
     def stop_workflow_tasks(run_id: str, total_items: int) -> None:
+        assert not sqlite_session.in_transaction()
         stopped_workflow_tasks.append((run_id, total_items))
 
     monkeypatch.setattr(EvaluationService, "_stop_agent_evaluation_tasks", stop_agent_evaluation_tasks)
@@ -2423,6 +2462,64 @@ def test_retry_failed_run_rechecks_customized_evaluator_permission(
 
     assert retried.status == EvaluationRunStatus.PENDING
     assert len(dispatched) == 1
+
+
+@pytest.mark.parametrize(
+    "concurrent_status", [None, EvaluationRunStatus.CANCELLED, EvaluationRunStatus.RUNNING, EvaluationRunStatus.PENDING]
+)
+def test_retry_dispatch_failure_only_fails_the_pending_attempt(
+    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch, concurrent_status: EvaluationRunStatus | None
+) -> None:
+    """A broker timeout must not overwrite a cancellation or a worker's successful claim."""
+    snapshot = EvaluationRunSnapshot(
+        file_id="file-1", evaluation_framework=EvaluationFrameworkEnum.DEEPEVAL, dataset_input_types={"query": "string"}
+    )
+    run = EvaluationRun(
+        tenant_id="tenant-1",
+        target_type=EvaluationTargetType.APPS,
+        target_id="app-1",
+        evaluation_config_id="config-1",
+        config_snapshot=snapshot.model_dump_json(),
+        status=EvaluationRunStatus.FAILED,
+        dataset_file_id="file-1",
+        total_items=1,
+        created_by="account-1",
+    )
+    sqlite_session.add_all([make_tenant(), run])
+    sqlite_session.commit()
+    run_id = run.id
+
+    def dispatch(**_kwargs: object) -> None:
+        assert not sqlite_session.in_transaction()
+        if concurrent_status is not None:
+            change = update(EvaluationRun).where(EvaluationRun.id == run_id).values(status=concurrent_status)
+            if concurrent_status == EvaluationRunStatus.PENDING:
+                change = change.values(celery_task_id="newer-dispatch")
+            sqlite_session.execute(change)
+            sqlite_session.commit()
+        raise TimeoutError("broker timeout")
+
+    monkeypatch.setattr("tasks.evaluation_task.run_evaluation.apply_async", dispatch)
+    with pytest.raises(TimeoutError, match="broker timeout"):
+        EvaluationService.retry_evaluation_run(
+            session=sqlite_session,
+            tenant_id="tenant-1",
+            target_type="apps",
+            target_id="app-1",
+            run_id=run_id,
+            account_id="account-1",
+            dataset_file_content=b"index,query\n1,hello\n",
+            dataset_filename="data.csv",
+        )
+    sqlite_session.refresh(run)
+    if concurrent_status is None:
+        assert run.status == EvaluationRunStatus.FAILED
+        assert run.error is not None
+        assert run.error.startswith(EvaluationErrorCode.RUN_DISPATCH_FAILED.value)
+        assert run.completed_at is not None
+    else:
+        assert run.status == concurrent_status
+        assert run.error is None
 
 
 def test_retry_failed_run_redispatches_snapshot_and_keeps_checkpoints(

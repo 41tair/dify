@@ -73,6 +73,7 @@ from models.model import App, AppMode, UploadFile
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
+from repositories.evaluation.runs import fail_pending_dispatch, lock_run
 from repositories.snippet.store import SnippetRepository
 from services.agent.evaluation_target_service import AgentEvaluationTargetService
 from services.app.access import can_run_app
@@ -1188,23 +1189,24 @@ class EvaluationService:
         if target_type != EvaluationTargetType.KNOWLEDGE_BASE.value:
             session.commit()
 
+        cls._dispatch_run(session, run_data, celery_task_id)
+        return evaluation_run
+
+    @staticmethod
+    def _dispatch_run(session: Session, run_data: EvaluationRunData, celery_task_id: str) -> None:
+        """Publish a committed attempt and record a public error only if it remains unclaimed."""
         from tasks.evaluation_task import run_evaluation
 
         try:
-            run_evaluation.apply_async(
-                args=(run_data.model_dump(mode="json"),),
-                task_id=celery_task_id,
-            )
+            run_evaluation.apply_async(args=(run_data.model_dump(mode="json"),), task_id=celery_task_id)
         except Exception:
             failure = new_public_evaluation_error(EvaluationErrorCode.RUN_DISPATCH_FAILED)
-            logger.exception("Failed to dispatch evaluation run %s (error_id=%s)", evaluation_run.id, failure.error_id)
-            evaluation_run.status = EvaluationRunStatus.FAILED
-            evaluation_run.error = failure.text
-            evaluation_run.completed_at = naive_utc_now()
+            logger.exception(
+                "Failed to dispatch evaluation run %s (error_id=%s)", run_data.evaluation_run_id, failure.error_id
+            )
+            fail_pending_dispatch(session, run_data, task_id=celery_task_id, error=failure.text)
             session.commit()
             raise
-
-        return evaluation_run
 
     @classmethod
     def retry_evaluation_run(
@@ -1325,18 +1327,7 @@ class EvaluationService:
                 f"Maximum concurrent runs ({max_concurrent}) reached.", limit=max_concurrent
             )
 
-        locked_run = session.scalar(
-            select(EvaluationRun)
-            .where(
-                EvaluationRun.id == run_id,
-                EvaluationRun.tenant_id == tenant_id,
-                EvaluationRun.target_type == target_type,
-                EvaluationRun.target_id == target_id,
-            )
-            .with_for_update()
-        )
-        if locked_run is None:
-            raise EvaluationNotFoundError("Evaluation run not found.")
+        locked_run = lock_run(session, tenant_id=tenant_id, target_type=target_type, target_id=target_id, run_id=run_id)
         if locked_run.status != EvaluationRunStatus.FAILED:
             raise ValueError("Only failed evaluation runs can be retried.")
 
@@ -1404,22 +1395,7 @@ class EvaluationService:
                 checkpoints=agent_checkpoints_to_reset,
             )
 
-        from tasks.evaluation_task import run_evaluation
-
-        try:
-            run_evaluation.apply_async(
-                args=(run_data.model_dump(mode="json"),),
-                task_id=celery_task_id,
-            )
-        except Exception:
-            failure = new_public_evaluation_error(EvaluationErrorCode.RUN_DISPATCH_FAILED)
-            logger.exception("Failed to dispatch evaluation run %s (error_id=%s)", locked_run.id, failure.error_id)
-            locked_run.status = EvaluationRunStatus.FAILED
-            locked_run.error = failure.text
-            locked_run.completed_at = naive_utc_now()
-            session.commit()
-            raise
-
+        cls._dispatch_run(session, run_data, celery_task_id)
         return locked_run
 
     @classmethod
@@ -1598,7 +1574,8 @@ class EvaluationService:
         target_id: str,
         run_id: str,
     ) -> EvaluationRun:
-        run = cls.get_evaluation_run_detail(session, tenant_id, target_type, target_id, run_id)
+        """Cancel a still-active run under lock and commit before notifying workers."""
+        run = lock_run(session, tenant_id=tenant_id, target_type=target_type, target_id=target_id, run_id=run_id)
         if run.status not in (EvaluationRunStatus.PENDING, EvaluationRunStatus.RUNNING):
             raise ValueError(f"Cannot cancel evaluation run in status: {run.status}")
 
@@ -1607,15 +1584,16 @@ class EvaluationService:
         run.heartbeat_at = None
         run.completed_at = naive_utc_now()
         celery_task_id = run.celery_task_id
+        total_items = run.total_items
         session.commit()
 
         if target_type in {EvaluationTargetType.APPS.value, EvaluationTargetType.SNIPPETS.value}:
-            cls._stop_workflow_tasks(run.id, run.total_items)
+            cls._stop_workflow_tasks(run_id, total_items)
         elif target_type == EvaluationTargetType.AGENTS.value:
             cls._stop_agent_evaluation_tasks(
                 tenant_id=tenant_id,
-                evaluation_run_id=run.id,
-                total_items=run.total_items,
+                evaluation_run_id=run_id,
+                total_items=total_items,
             )
 
         # Persist cancellation before notifying Celery so cooperative checks in

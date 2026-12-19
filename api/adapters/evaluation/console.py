@@ -16,11 +16,11 @@ from machinery.context import RequestContext
 from models.account import Account
 from models.evaluation import EvaluationRun
 from repositories.evaluation.sources import require_target, workflow_app_names
+from repositories.evaluation.workflows import list_published_evaluation_workflows
 from services.app.access import AppRunAccessFilter
 from services.errors.base import NoPermissionError
 from services.evaluation.console import EvaluationTarget
 from services.evaluation_service import EvaluationService, EvaluationTemplateColumn
-from services.workflow_service import WorkflowService
 
 
 def _run(run: EvaluationRun) -> dict[str, Any]:
@@ -232,7 +232,7 @@ class EvaluationOperations:
         tenant_id = context.active_workspace_id
         access = self._run_access(tenant_id, context.account_id)
         with self._sessions() as session:
-            workflows, has_more = WorkflowService(session_maker=self._sessions).list_published_evaluation_workflows(
+            workflows, has_more = list_published_evaluation_workflows(
                 session=session,
                 tenant_id=tenant_id,
                 page=page,

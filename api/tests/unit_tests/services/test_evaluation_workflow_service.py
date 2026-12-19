@@ -16,6 +16,7 @@ from graphon.enums import BuiltinNodeTypes
 from models.enums import AppStatus
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowKind, WorkflowType
+from repositories.evaluation.workflows import list_published_evaluation_workflows
 from services.app.access import AppRunAccessFilter
 from services.billing_client import billing
 from services.errors.billing import BillingUpstreamUnavailableError
@@ -333,8 +334,7 @@ def test_list_evaluation_workflows_returns_only_each_apps_active_version(sqlite_
     sqlite_session.add_all([app, active_workflow, historical_workflow, chat_app, chat_workflow])
     sqlite_session.commit()
 
-    workflow_service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-    workflows, has_more = workflow_service.list_published_evaluation_workflows(
+    workflows, has_more = list_published_evaluation_workflows(
         session=sqlite_session,
         tenant_id=tenant_id,
         page=1,
@@ -384,14 +384,13 @@ def test_list_evaluation_workflows_filters_owner_name_and_escaped_keyword(sqlite
     sqlite_session.add_all([*apps, *workflows])
     sqlite_session.commit()
 
-    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
-    first_page, has_more = service.list_published_evaluation_workflows(
+    first_page, has_more = list_published_evaluation_workflows(
         session=sqlite_session, tenant_id=tenant_id, page=1, limit=1
     )
     assert len(first_page) == 1
     assert has_more is True
 
-    filtered, has_more = service.list_published_evaluation_workflows(
+    filtered, has_more = list_published_evaluation_workflows(
         session=sqlite_session,
         tenant_id=tenant_id,
         page=1,
@@ -433,14 +432,13 @@ def test_list_evaluation_workflows_filters_run_access_before_pagination(sqlite_s
         workflows_by_name[name] = workflow
     sqlite_session.commit()
 
-    service = WorkflowService(sessionmaker(bind=sqlite_session.get_bind(), expire_on_commit=False))
     run_access = AppRunAccessFilter(
         account_id, allowed_app_ids={workflows_by_name["allowed"].app_id}, denied_app_ids=set()
     )
-    first_page, first_has_more = service.list_published_evaluation_workflows(
+    first_page, first_has_more = list_published_evaluation_workflows(
         session=sqlite_session, tenant_id=tenant_id, page=1, limit=1, run_access=run_access
     )
-    second_page, second_has_more = service.list_published_evaluation_workflows(
+    second_page, second_has_more = list_published_evaluation_workflows(
         session=sqlite_session, tenant_id=tenant_id, page=2, limit=1, run_access=run_access
     )
 
@@ -449,7 +447,7 @@ def test_list_evaluation_workflows_filters_run_access_before_pagination(sqlite_s
     assert [workflow.id for workflow in second_page] == [workflows_by_name["maintained"].id]
     assert second_has_more is False
 
-    maintained_only, has_more = service.list_published_evaluation_workflows(
+    maintained_only, has_more = list_published_evaluation_workflows(
         session=sqlite_session,
         tenant_id=tenant_id,
         page=1,
@@ -464,7 +462,7 @@ def test_list_evaluation_workflows_filters_run_access_before_pagination(sqlite_s
         allowed_app_ids=None,
         denied_app_ids={workflows_by_name["newer-denied"].app_id},
     )
-    page, has_more = service.list_published_evaluation_workflows(
+    page, has_more = list_published_evaluation_workflows(
         session=sqlite_session, tenant_id=tenant_id, page=1, limit=1, run_access=default_access
     )
     assert [workflow.id for workflow in page] == [workflows_by_name["allowed"].id]

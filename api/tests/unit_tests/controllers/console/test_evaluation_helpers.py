@@ -38,7 +38,7 @@ from models.evaluation import (
 )
 from models.model import App, AppMode
 from models.snippet import CustomizedSnippet
-from models.workflow import WorkflowKind
+from models.workflow import Workflow, WorkflowKind
 from services.errors.base import NoPermissionError
 from services.errors.evaluation import (
     EvaluationDatasetInvalidError,
@@ -51,7 +51,6 @@ from services.evaluation_service import EvaluationService
 from services.knowledge.dataset_access import DatasetAccessDeniedError, DatasetNotFoundError
 from services.knowledge.entities.resource_scope import DatasetRef
 from services.rbac.contracts import MyPermissionsResponse, ResourceWhitelistResources
-from services.workflow_service import WorkflowService
 from tests.helpers.unit.agent_model_factories import make_test_agent
 from tests.helpers.unit.model_factories import make_account, make_app, make_dataset, make_upload_file, make_workflow
 
@@ -880,29 +879,27 @@ def test_dataset_routes_scope_config_runs_and_files_to_the_dataset(
     assert file_response["id"] == upload.id
 
 
-def test_evaluator_workflow_routes_list_versions_and_associated_apps(
-    sqlite_session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_evaluator_workflow_routes_list_versions_and_associated_apps(sqlite_session: Session) -> None:
     account = make_account()
     app = make_app(app_id=str(uuid4()), mode=AppMode.WORKFLOW, created_by=account.id)
     workflow = make_workflow(
-        workflow_id=str(uuid4()), app_id=app.id, version="1", kind=WorkflowKind.EVALUATION, created_by=account.id
+        workflow_id=str(uuid4()),
+        app_id=app.id,
+        version="1",
+        marked_name="Judge",
+        kind=WorkflowKind.EVALUATION,
+        created_by=account.id,
     )
     app.workflow_id = workflow.id
     sqlite_session.add_all([account, app, workflow])
     run = _evaluation_run(sqlite_session, target_id=app.id)
     config = sqlite_session.get(EvaluationConfiguration, run.evaluation_config_id)
     assert config is not None
-    monkeypatch.setattr(
-        WorkflowService,
-        "list_published_evaluation_workflows",
-        lambda _self, **_kwargs: ([workflow], True),
-    )
     config.evaluator_app_id = app.id
     sqlite_session.commit()
     flask_app = Flask(__name__)
 
-    with flask_app.test_request_context("/?page=2&limit=5&named_only=true&keyword=judge"):
+    with flask_app.test_request_context("/?page=1&limit=5&named_only=true&keyword=judge"):
         listed = unwrap(controller.AvailableEvaluationWorkflowsApi.get)(
             controller.AvailableEvaluationWorkflowsApi(), _CONTEXT
         )
@@ -912,12 +909,20 @@ def test_evaluator_workflow_routes_list_versions_and_associated_apps(
 
     assert listed["items"][0]["app_name"] == app.name
     assert listed["items"][0]["kind"] == "evaluation"
-    assert listed["has_more"] is True
+    assert listed["has_more"] is False
     assert associated["items"] == [{"target_type": "apps", "target_id": app.id, "target_name": app.name}]
 
     with flask_app.test_request_context("/?user_id=another-account"), pytest.raises(Forbidden):
         unwrap(controller.AvailableEvaluationWorkflowsApi.get)(controller.AvailableEvaluationWorkflowsApi(), _CONTEXT)
 
+    workflow.version = Workflow.VERSION_DRAFT
+    sqlite_session.commit()
+    with pytest.raises(NotFound):
+        unwrap(controller.EvaluationWorkflowAssociatedTargetsApi.get)(
+            controller.EvaluationWorkflowAssociatedTargetsApi(), _CONTEXT, UUID(app.id)
+        )
+
+    workflow.version = "1"
     app.workflow_id = None
     sqlite_session.commit()
     with pytest.raises(NotFound):
@@ -972,6 +977,13 @@ def test_available_evaluation_workflows_excludes_apps_without_run_permission(
         listed = unwrap(controller.AvailableEvaluationWorkflowsApi.get)(
             controller.AvailableEvaluationWorkflowsApi(), _CONTEXT
         )
+
+        associated = unwrap(controller.EvaluationWorkflowAssociatedTargetsApi.get)
+        assert associated(controller.EvaluationWorkflowAssociatedTargetsApi(), _CONTEXT, UUID(apps[0].id)) == {
+            "items": []
+        }
+        with pytest.raises(NotFound):
+            associated(controller.EvaluationWorkflowAssociatedTargetsApi(), _CONTEXT, UUID(apps[1].id))
 
     assert [item["app_id"] for item in listed["items"]] == [apps[0].id]
     assert listed["has_more"] is False
