@@ -81,9 +81,8 @@ class WorkspaceMemberQueryService:
         return tuple(self._members.list_for_workspace(workspace_id, role=role))
 
     def list_page(self, context: RequestContext, *, page: int, limit: int) -> WorkspaceMemberPage:
-        records = self.list_members(context.active_workspace_id)
-        start = (page - 1) * limit
-        return WorkspaceMemberPage(members=records[start : start + limit], total=len(records))
+        """Read one stable OpenAPI page for the admitted workspace without resolving Console roles."""
+        return self._members.member_page(context.active_workspace_id, page=page, limit=limit, keyword="")
 
     def list_current(
         self,

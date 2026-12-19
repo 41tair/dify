@@ -1640,7 +1640,16 @@ class TestWorkspaceMemberQueryServiceCases:
         [(5, 2, 2, ["2", "3"]), (5, 3, 2, ["4"]), (5, 4, 2, []), (0, 1, 20, [])],
     )
     def test_member_page_preserves_total_and_order(count: int, page: int, limit: int, expected_ids: list[str]) -> None:
-        members = RecordingMemberQuery([make_member(str(index)) for index in range(count)])
+        class PageQuery(RecordingMemberQuery):
+            @override
+            def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage:
+                self.workspace_ids.append(workspace_id)
+                assert (page, limit, keyword) == expected_query
+                start = (page - 1) * limit
+                return WorkspaceMemberPage(self.records[start : start + limit], len(self.records))
+
+        expected_query = (page, limit, "")
+        members = PageQuery([make_member(str(index)) for index in range(count)])
         roles = RecordingRoleResolver({})
         service = WorkspaceMemberQueryService(members=members, roles=roles)
 
@@ -1649,6 +1658,7 @@ class TestWorkspaceMemberQueryServiceCases:
         assert result.total == count
         assert [member.id for member in result.members] == expected_ids
         assert members.workspace_ids == ["workspace-1"]
+        assert members.requested_roles == []
         assert roles.calls == []
 
 
