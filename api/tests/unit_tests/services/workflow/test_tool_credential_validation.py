@@ -5,7 +5,8 @@ import pytest
 
 from graphon.nodes.tool.entities import ToolNodeData
 from models import AppMode
-from services.workflow.graph_check import IssueCode, check_graph
+from services.workflow.graph_check import check_graph
+from services.workflow.graph_contracts import IssueCode
 from services.workflow.node_defaults import node_data_type
 from services.workflow.tool_credential_validation import check_tool_credentials
 from services.workflow.tool_credentials import (

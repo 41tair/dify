@@ -10,12 +10,11 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import cast, override
 
+from adapters.workflow.environment_variables import dump_environment_variable, load_environment_variables
 from core.agent.tool_configuration import mask_agent_tool_parameters
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.tool_manager import ToolManager
-from core.workflow.environment_variables import load_environment_variables
-from core.workflow.llm_environment_variable import dump_environment_variable
 from models.model import AppMode
 from models.provider_ids import GenericProviderID
 from services.app_preview_details_service import (

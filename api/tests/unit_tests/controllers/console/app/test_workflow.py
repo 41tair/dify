@@ -13,20 +13,23 @@ import pytest
 from flask import Flask
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, HTTPException, NotFound, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, Forbidden, HTTPException, NotFound, ServiceUnavailable
 
 from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
+from controllers.console.app import workflow_versions
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
 from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, WorkflowKindConvertApi
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
+from events.app_event import app_draft_workflow_was_synced
 from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.variables import RAGPipelineVariable
+from machinery.context import AppRequestContext, RequestContext
 from models.account import Account
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
@@ -704,157 +707,75 @@ def test_sync_draft_workflow_variable_validation_error(app: Flask, monkeypatch: 
     assert exc.value.description == "description too long"
 
 
-def test_restore_published_workflow_to_draft_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
-
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(restore_published_workflow_to_draft=lambda **_kwargs: workflow),
-    )
-
-    api = workflow_module.DraftWorkflowRestoreApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/published-workflow/restore",
-        method="POST",
-    ):
-        response = handler(
-            api,
-            _account(),
-            app_model=_app(tenant_id="tenant-1"),
-            workflow_id="published-workflow",
-        )
-
-    assert response["result"] == "success"
-    assert response["hash"] == workflow.unique_hash
-
-
-def test_restore_published_workflow_to_draft_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(
-            restore_published_workflow_to_draft=lambda **_kwargs: (_ for _ in ()).throw(
-                workflow_module.WorkflowNotFoundError("Workflow not found")
-            )
-        ),
-    )
-
-    api = workflow_module.DraftWorkflowRestoreApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/published-workflow/restore",
-        method="POST",
-    ):
-        with pytest.raises(NotFound):
-            handler(
-                api,
-                _account(),
-                app_model=_app(tenant_id="tenant-1"),
-                workflow_id="published-workflow",
-            )
-
-
-def test_restore_published_workflow_to_draft_returns_400_for_draft_source(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(
-            restore_published_workflow_to_draft=lambda **_kwargs: (_ for _ in ()).throw(
-                workflow_module.IsDraftWorkflowError(
-                    "Cannot use draft workflow version. Workflow ID: draft-workflow. "
-                    "Please use a published workflow version or leave workflow_id empty."
-                )
-            )
-        ),
-    )
-
-    api = workflow_module.DraftWorkflowRestoreApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft-workflow/restore",
-        method="POST",
-    ):
-        with pytest.raises(HTTPException) as exc:
-            handler(
-                api,
-                _account(),
-                app_model=_app(tenant_id="tenant-1"),
-                workflow_id="draft-workflow",
-            )
-
-    assert exc.value.code == 400
-    assert exc.value.description == workflow_module.RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE
-
-
-def test_restore_published_workflow_to_draft_returns_400_for_invalid_structure(
-    app: Flask, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(
-            restore_published_workflow_to_draft=lambda **_kwargs: (_ for _ in ()).throw(
-                ValueError("invalid workflow graph")
-            )
-        ),
-    )
-
-    api = workflow_module.DraftWorkflowRestoreApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/published-workflow/restore",
-        method="POST",
-    ):
-        with pytest.raises(HTTPException) as exc:
-            handler(
-                api,
-                _account(),
-                app_model=_app(tenant_id="tenant-1"),
-                workflow_id="published-workflow",
-            )
-
-    assert exc.value.code == 400
-    assert exc.value.description == "invalid workflow graph"
-
-
-def test_get_published_workflows_uses_the_request_session(
-    app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    api = workflow_module.PublishedAllWorkflowApi()
-    handler = inspect.unwrap(api.get)
-    workflow = _make_workflow()
-    sqlite_session.add_all([_account(), workflow])
+@pytest.fixture
+def version_scope(
+    sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> AppRequestContext:
+    monkeypatch.setattr(workflow_versions, "application_services", lambda: application_service_graph)
+    owner = _app()
+    publication = _make_workflow()
+    owner.workflow_id = publication.id
+    sqlite_session.add_all([owner, _account(), publication])
     sqlite_session.commit()
+    return AppRequestContext(tenant_id=owner.tenant_id, app_id=owner.id)
 
-    def get_all_published_workflow(*, session: Session, **_kwargs):
-        assert session is sqlite_session
-        return [workflow], False
 
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(get_all_published_workflow=get_all_published_workflow),
+_EDITOR = RequestContext("request", None, "user-1", "t1")
+
+
+def test_restore_returns_editor_hash_and_does_not_republish(
+    version_scope: AppRequestContext, sqlite_session: Session
+) -> None:
+    api = workflow_versions.DraftWorkflowRestoreApi()
+    with app_draft_workflow_was_synced.muted():
+        response = inspect.unwrap(api.post)(api, _EDITOR, version_scope, "workflow-1")
+    draft = sqlite_session.scalar(select(Workflow).where(Workflow.version == Workflow.VERSION_DRAFT))
+    assert draft is not None
+    assert response == {"result": "success", "hash": draft.unique_hash, "updated_at": int(draft.updated_at.timestamp())}
+    assert draft.created_by == _EDITOR.account_id
+    owner = sqlite_session.get(App, version_scope.app_id)
+    assert owner is not None
+    assert owner.workflow_id == "workflow-1"
+
+
+@pytest.mark.parametrize(
+    ("source", "error", "detail"),
+    [
+        ("unknown", NotFound, "Workflow not found."),
+        ("foreign", NotFound, "Workflow not found."),
+        ("draft", BadRequest, "source workflow must be published"),
+        ("invalid", BadRequest, "Start node and trigger nodes cannot coexist"),
+    ],
+)
+def test_restore_refusal_leaves_draft_untouched(
+    version_scope: AppRequestContext, sqlite_session: Session, source: str, error: type[Exception], detail: str
+) -> None:
+    draft = _make_workflow()
+    draft.id, draft.version = "draft", Workflow.VERSION_DRAFT
+    candidate = _make_workflow(
+        graph_dict={"nodes": [{"data": {"type": "start"}}, {"data": {"type": "trigger-webhook"}}]}
     )
+    candidate.id = "invalid"
+    foreign = _make_workflow()
+    foreign.id, foreign.tenant_id = "foreign", "other"
+    sqlite_session.add_all([draft, candidate, foreign])
+    sqlite_session.commit()
+    before = draft.graph
+    api = workflow_versions.DraftWorkflowRestoreApi()
+    with pytest.raises(error, match=detail):
+        inspect.unwrap(api.post)(api, _EDITOR, version_scope, source)
+    sqlite_session.refresh(draft)
+    assert draft.graph == before
 
-    with app.test_request_context(
-        "/apps/app/workflows",
-        method="GET",
-        query_string={"page": 1, "limit": 10, "user_id": "", "named_only": "false"},
-    ):
-        query = workflow_module.WorkflowListQuery.model_validate(
-            {"page": "1", "limit": "10", "user_id": "", "named_only": "false"}
-        )
-        response = handler(api, query, sqlite_session, _account(), app_model=_app())
 
+def test_editor_page_has_masked_versions_and_forbids_another_author(version_scope: AppRequestContext) -> None:
+    api = workflow_versions.PublishedAllWorkflowApi()
+    handler = inspect.unwrap(api.get)
+    with pytest.raises(Forbidden):
+        handler(api, workflow_versions.WorkflowListQuery(user_id="other"), _EDITOR, version_scope)
+    response = handler(api, workflow_versions.WorkflowListQuery(user_id=""), _EDITOR, version_scope)
     assert response["items"][0]["id"] == "workflow-1"
+    assert response["items"][0]["environment_variables"][0]["value"] == encrypter.full_mask_token()
     assert response["page"] == 1
     assert response["limit"] == 10
     assert response["has_more"] is False
@@ -919,22 +840,9 @@ def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.Monkey
     ]
 
 
-def test_published_workflow_get_uses_session_aware_response_source(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-) -> None:
-    sqlite_session.add(_account())
-    sqlite_session.commit()
-    workflow = _make_workflow()
-    monkeypatch.setattr(workflow_module.db, "session", lambda: sqlite_session)
-    monkeypatch.setattr(
-        workflow_module, "WorkflowService", lambda: SimpleNamespace(get_published_workflow=lambda **_kwargs: workflow)
-    )
-
+def test_published_workflow_get_reads_detached_version(version_scope: AppRequestContext) -> None:
     api = workflow_module.PublishedWorkflowApi()
-    handler = inspect.unwrap(api.get)
-
-    response = handler(api, app_model=SimpleNamespace(id="app"))
-
+    response = inspect.unwrap(api.get)(api, _EDITOR, version_scope)
     assert response["id"] == "workflow-1"
     assert response["created_by"] == {"id": "user-1", "name": "Alice", "email": "alice@example.com"}
     assert response["updated_by"] is None

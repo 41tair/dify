@@ -1,11 +1,12 @@
 """Load persisted workflow environment variables without requiring an ORM model."""
 
-from typing import Protocol
+from typing import Any, Protocol
 
 from pydantic import TypeAdapter, ValidationError
 
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from factories import variable_factory
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, StringVariable, VariableBase
 from graphon.variables.exc import VariableError
@@ -61,3 +62,26 @@ def load_environment_variables(
                 raise AssertionError(f"Unexpected variable type for environment variable: {type(var)}")
 
     return [decrypt_func(var) for var in results]
+
+
+def mask_secret_token(*, tenant_id: str, token: str) -> str:
+    """Substitute the fixed mask for stored secret ciphertext without decrypting it."""
+    del tenant_id, token
+    return encrypter.full_mask_token()
+
+
+def dump_environment_variable(variable: VariableBase, *, mode: str = "python") -> dict[str, Any]:
+    """Serialize a variable while preserving its workflow-level semantic type."""
+
+    result = variable.model_dump(mode=mode)
+    if isinstance(variable, LLMEnvironmentVariable):
+        result["value_type"] = LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
+    return result
+
+
+def environment_variable_value_type(variable: VariableBase) -> str:
+    """Return the public value type used by workflow environment-variable APIs."""
+
+    if isinstance(variable, LLMEnvironmentVariable):
+        return LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
+    return str(variable.value_type.exposed_type())

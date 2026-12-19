@@ -15,13 +15,13 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, InternalServerError, NotFound, ServiceUnavailable
 
 import services
 from adapters.files.access import DatabaseFileAccessController
 from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
-from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowListQuery, WorkflowUpdatePayload
+from controllers.common.controller_schemas import DefaultBlockConfigQuery, WorkflowUpdatePayload
 from controllers.common.errors import InvalidArgumentError
 from controllers.common.fields import GeneratedAppResponse, NewAppResponse, SimpleResultResponse
 from controllers.common.rbac import PlainApp, RBACCheck
@@ -40,6 +40,7 @@ from controllers.console.app.error import (
 )
 from controllers.console.app.permission_keys import get_app_permission_keys
 from controllers.console.app.test_credentials import test_credential_errors
+from controllers.console.app.workflow_versions import PublishedWorkflowQuery
 from controllers.console.app.wraps import get_app_model, with_session
 from controllers.console.error import PaidPlanRequiredError
 from controllers.console.wraps import (
@@ -72,7 +73,6 @@ from fields.workflow_run_fields import (
 from fields.workflow_version_fields import (
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
-    WorkflowPaginationResponse,
     WorkflowResponse,
     WorkflowResponseSource,
 )
@@ -93,8 +93,8 @@ from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS
 from runtime_contracts.generation import InvokeFrom
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
-from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
+from services.errors.app import WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
@@ -113,7 +113,6 @@ logger = logging.getLogger(__name__)
 _file_access_controller = DatabaseFileAccessController()
 LISTENING_RETRY_IN = 2000
 
-RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE = "source workflow must be published"
 MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS = 1000
 WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE = 50
 
@@ -328,12 +327,6 @@ class SyncDraftWorkflowResponse(ResponseModel):
     updated_at: int
 
 
-class WorkflowRestoreResponse(ResponseModel):
-    result: str
-    hash: str
-    updated_at: int
-
-
 class DefaultBlockConfigItemResponse(ResponseModel):
     type: str
     config: dict[str, Any]
@@ -388,7 +381,6 @@ register_schema_models(
     DefaultBlockConfigQuery,
     ConvertToWorkflowPayload,
     WorkflowKindConvertQuery,
-    WorkflowListQuery,
     WorkflowUpdatePayload,
     WorkflowFeatureTogglePayload,
     WorkflowSuggestedQuestionsAfterAnswerPayload,
@@ -412,14 +404,12 @@ register_response_schema_models(
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
     WorkflowResponse,
-    WorkflowPaginationResponse,
     WorkflowOnlineUser,
     WorkflowOnlineUsersByApp,
     WorkflowOnlineUsersResponse,
     WorkflowPublishResponse,
     WorkflowKindConvertResponse,
     SyncDraftWorkflowResponse,
-    WorkflowRestoreResponse,
     DefaultBlockConfigsResponse,
     DefaultBlockConfigResponse,
     HumanInputFormPreviewResponse,
@@ -1166,36 +1156,7 @@ class DraftWorkflowNodeRunApi(Resource):
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/publish")
-class PublishedWorkflowApi(Resource):
-    @console_ns.doc("get_published_workflow")
-    @console_ns.doc(description="Get published workflow for an application")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Published workflow retrieved successfully, or null if not found",
-        console_ns.models[WorkflowResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, app_model: App):
-        """
-        Get published workflow
-        """
-        # fetch published workflow by app_model
-        workflow_service = WorkflowService()
-        session = db.session()
-        workflow = workflow_service.get_published_workflow(app_model=app_model, session=session)
-
-        # return workflow, if not found, return None
-        if workflow is None:
-            return None
-
-        return dump_response(WorkflowResponse, WorkflowResponseSource(workflow, session=session))
-
+class PublishedWorkflowApi(PublishedWorkflowQuery):
     @error_responses(PaidPlanRequiredError, TriggerNodeLimitExceededError)
     @console_ns.expect(console_ns.models[PublishWorkflowPayload.__name__])
     @console_ns.response(200, "Workflow published successfully", console_ns.models[WorkflowPublishResponse.__name__])
@@ -1478,98 +1439,6 @@ class WorkflowFeaturesApi(Resource):
         )
 
         return {"result": "success"}
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows")
-class PublishedAllWorkflowApi(Resource):
-    @console_ns.doc(params=query_params_from_model(WorkflowListQuery))
-    @console_ns.doc("get_all_published_workflows")
-    @console_ns.doc(description="Get all published workflows for an application")
-    @console_ns.doc(params={"app_id": "Application ID"})
-    @console_ns.response(
-        200,
-        "Published workflows retrieved successfully",
-        console_ns.models[WorkflowPaginationResponse.__name__],
-    )
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_VIEW_LAYOUT, PlainApp()))
-    @with_current_user
-    @edit_permission_required
-    @with_session(write=False)
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @model_validate(WorkflowListQuery)
-    def get(self, args: WorkflowListQuery, session: Session, current_user: Account, app_model: App):
-        """
-        Get published workflows
-        """
-
-        page = args.page
-        limit = args.limit
-        user_id = args.user_id
-        named_only = args.named_only
-
-        if user_id:
-            if user_id != current_user.id:
-                raise Forbidden()
-
-        workflow_service = WorkflowService()
-        workflows, has_more = workflow_service.get_all_published_workflow(
-            session=session,
-            app_model=app_model,
-            page=page,
-            limit=limit,
-            user_id=user_id,
-            named_only=named_only,
-        )
-        return WorkflowPaginationResponse.model_validate(
-            {
-                "items": [WorkflowResponseSource(workflow, session=session) for workflow in workflows],
-                "page": page,
-                "limit": limit,
-                "has_more": has_more,
-            }
-        ).model_dump(mode="json")
-
-
-@console_ns.route("/apps/<uuid:app_id>/workflows/<string:workflow_id>/restore")
-class DraftWorkflowRestoreApi(Resource):
-    @console_ns.doc("restore_workflow_to_draft")
-    @console_ns.doc(description="Restore a published workflow version into the draft workflow")
-    @console_ns.doc(params={"app_id": "Application ID", "workflow_id": "Published workflow ID"})
-    @console_ns.response(200, "Workflow restored successfully", console_ns.models[WorkflowRestoreResponse.__name__])
-    @console_ns.response(400, "Source workflow must be published")
-    @console_ns.response(404, "Workflow not found")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    @with_current_user
-    @edit_permission_required
-    @rbac_permission_required(RBACCheck(RBACPermission.APP_RELEASE_AND_VERSION, PlainApp()))
-    def post(self, current_user: Account, app_model: App, workflow_id: str):
-        workflow_service = WorkflowService()
-
-        try:
-            workflow = workflow_service.restore_published_workflow_to_draft(
-                app_model=app_model,
-                workflow_id=workflow_id,
-                account=current_user,
-                session=db.session(),
-            )
-        except IsDraftWorkflowError as exc:
-            raise BadRequest(RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE) from exc
-        except WorkflowNotFoundError as exc:
-            raise NotFound(str(exc)) from exc
-        except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
-
-        return {
-            "result": "success",
-            "hash": workflow.unique_hash,
-            "updated_at": TimestampField().format(workflow.updated_at or workflow.created_at),
-        }
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/<string:workflow_id>")

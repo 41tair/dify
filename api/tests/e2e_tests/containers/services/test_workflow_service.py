@@ -17,13 +17,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
 from events.app_event import app_draft_workflow_was_synced
+from extensions.ext_application_services import application_services
 from graphon.entities.base_node_data import BaseNodeData
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy, WorkflowNodeExecutionStatus
+from machinery.context import AppRequestContext
 from models import Account, AccountStatus, App, TenantStatus, Workflow
 from models.model import AppMode
 from models.workflow import WorkflowType
+from repositories.workflow.version_repository import list_app_versions
 from services.errors.app import WorkflowHashNotEqualError
 from services.workflow.reference import WorkflowRef
+from services.workflow.version_contracts import RevisionKind
 from services.workflow_service import WorkflowService
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
@@ -449,7 +453,7 @@ class TestWorkflowService:
         # Assert
         assert result is None
 
-    def test_get_all_published_workflow_pagination(self, db_session_with_containers: Session):
+    def test_list_app_versions_pagination(self, db_session_with_containers: Session) -> None:
         """
         Test pagination of published workflows.
 
@@ -475,10 +479,8 @@ class TestWorkflowService:
 
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act - First page
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers,
             app_model=app,
             page=1,
@@ -491,7 +493,7 @@ class TestWorkflowService:
         assert has_more is True
 
         # Act - Second page
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers,
             app_model=app,
             page=2,
@@ -503,7 +505,7 @@ class TestWorkflowService:
         assert len(result_workflows) == 2
         assert has_more is False
 
-    def test_get_all_published_workflow_user_filter(self, db_session_with_containers: Session):
+    def test_list_app_versions_user_filter(self, db_session_with_containers: Session) -> None:
         """
         Test filtering published workflows by user.
 
@@ -531,10 +533,8 @@ class TestWorkflowService:
 
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act - Filter by account1
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers, app_model=app, page=1, limit=10, user_id=account1.id
         )
 
@@ -542,7 +542,7 @@ class TestWorkflowService:
         assert len(result_workflows) == 1
         assert result_workflows[0].created_by == account1.id
 
-    def test_get_all_published_workflow_named_only_filter(self, db_session_with_containers: Session):
+    def test_list_app_versions_named_only_filter(self, db_session_with_containers: Session) -> None:
         """
         Test filtering published workflows to show only named workflows.
 
@@ -573,10 +573,8 @@ class TestWorkflowService:
 
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act - Filter named only
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers, app_model=app, page=1, limit=10, user_id=None, named_only=True
         )
 
@@ -584,7 +582,7 @@ class TestWorkflowService:
         assert len(result_workflows) == 2
         assert all(wf.marked_name for wf in result_workflows)
 
-    def test_get_all_published_workflow_no_workflow_id(self, db_session_with_containers: Session):
+    def test_list_app_versions_no_workflow_id(self, db_session_with_containers: Session) -> None:
         """Test that an app with no workflow_id returns empty results."""
         # Arrange
         fake = Faker()
@@ -592,10 +590,8 @@ class TestWorkflowService:
         app.workflow_id = None
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers, app_model=app, page=1, limit=10, user_id=None
         )
 
@@ -603,7 +599,7 @@ class TestWorkflowService:
         assert result_workflows == []
         assert has_more is False
 
-    def test_get_all_published_workflow_basic(self, db_session_with_containers: Session):
+    def test_list_app_versions_basic(self, db_session_with_containers: Session) -> None:
         """Test basic retrieval of published workflows."""
         # Arrange
         fake = Faker()
@@ -618,10 +614,8 @@ class TestWorkflowService:
         app.workflow_id = workflow1.id
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers, app_model=app, page=1, limit=10, user_id=None
         )
 
@@ -629,7 +623,7 @@ class TestWorkflowService:
         assert len(result_workflows) == 2
         assert has_more is False
 
-    def test_get_all_published_workflow_combined_filters(self, db_session_with_containers: Session):
+    def test_list_app_versions_combined_filters(self, db_session_with_containers: Session) -> None:
         """Test combined user_id and named_only filters."""
         # Arrange
         fake = Faker()
@@ -658,10 +652,8 @@ class TestWorkflowService:
         app.workflow_id = wf1.id
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act - Filter by account1 + named_only
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers,
             app_model=app,
             page=1,
@@ -675,7 +667,7 @@ class TestWorkflowService:
         assert result_workflows[0].marked_name == "Named by user1"
         assert result_workflows[0].created_by == account1.id
 
-    def test_get_all_published_workflow_empty_result(self, db_session_with_containers: Session):
+    def test_list_app_versions_empty_result(self, db_session_with_containers: Session) -> None:
         """Test that querying with no matching workflows returns empty."""
         # Arrange
         fake = Faker()
@@ -687,10 +679,8 @@ class TestWorkflowService:
         app.workflow_id = workflow.id
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
         # Act - Filter by a user that has no workflows
-        result_workflows, has_more = workflow_service.get_all_published_workflow(
+        result_workflows, has_more = list_app_versions(
             session=db_session_with_containers,
             app_model=app,
             page=1,
@@ -1026,14 +1016,14 @@ class TestWorkflowService:
 
     def test_restore_published_workflow_to_draft_does_not_persist_normalized_source_features(
         self, db_session_with_containers: Session
-    ):
+    ) -> None:
         """Restore copies legacy feature JSON into draft without rewriting the source row."""
         fake = Faker()
         account = self._create_test_account(db_session_with_containers, fake)
         app = self._create_test_app(db_session_with_containers, fake)
         app.mode = AppMode.ADVANCED_CHAT
 
-        legacy_features = {
+        legacy_features: dict[str, object] = {
             "file_upload": {
                 "image": {
                     "enabled": True,
@@ -1079,10 +1069,11 @@ class TestWorkflowService:
         db_session_with_containers.add(draft_workflow)
         db_session_with_containers.commit()
 
-        workflow_service = WorkflowService()
-
-        restored_workflow = workflow_service.restore_published_workflow_to_draft(
-            app_model=app, workflow_id=published_workflow.id, account=account, session=db_session_with_containers
+        restored_workflow = application_services().workflow_versions.restore(
+            AppRequestContext(tenant_id=app.tenant_id, app_id=app.id),
+            published_workflow.id,
+            account.id,
+            RevisionKind.GRAPH,
         )
 
         db_session_with_containers.expire_all()

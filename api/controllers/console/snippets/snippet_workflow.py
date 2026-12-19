@@ -17,12 +17,13 @@ from controllers.common.session import with_session
 from controllers.console import console_ns
 from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync
 from controllers.console.app.workflow import (
-    RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
     DefaultBlockConfigsResponse,
-    WorkflowPaginationResponse,
     WorkflowPublishResponse,
     WorkflowResponse,
     WorkflowResponseSource,
+)
+from controllers.console.app.workflow_versions import (
+    RESTORE_SOURCE_WORKFLOW_MUST_BE_PUBLISHED_MESSAGE,
     WorkflowRestoreResponse,
 )
 from controllers.console.snippets.payloads import (
@@ -115,8 +116,6 @@ register_response_schema_models(
     SnippetWorkflowResponse,
     SnippetWorkflowPaginationResponse,
     WorkflowPublishResponse,
-    WorkflowPaginationResponse,
-    WorkflowRestoreResponse,
     WorkflowRunPaginationResponse,
     WorkflowRunDetailResponse,
     WorkflowRunNodeExecutionListResponse,

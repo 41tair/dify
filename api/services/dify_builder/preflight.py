@@ -43,7 +43,8 @@ from services.dify_builder import credentials, graph_ops, trace_diagnostics
 from services.dify_builder.agent import graph_prompt
 from services.dify_builder.native_http_output_contract import native_http_condition_problems
 from services.dify_builder.node_policy import proposal_policy_rejections
-from services.workflow.graph_check import GraphIssue, is_canvas_note, new_graph_structure_issues, validate_runtime_node
+from services.workflow.graph_check import is_canvas_note, new_graph_structure_issues, validate_runtime_node
+from services.workflow.graph_contracts import GraphIssue
 from services.workflow_generation.graph_normalizers import heal_nodes_for_preflight
 
 # Stands in for a pydantic error location when validation did not raise a

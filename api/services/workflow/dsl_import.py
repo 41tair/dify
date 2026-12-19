@@ -23,13 +23,8 @@ from services.dsl_content import DSL_MAX_SIZE, dsl_content_size
 from services.dsl_source import fetch_yaml_url
 from services.entities.dsl_import_status import ImportMode
 from services.errors.app import DraftChangedError
-from services.workflow.graph_check import (
-    GRAPH_MODES,
-    GraphIssue,
-    IssueSeverity,
-    ResourceCheck,
-    check_graph,
-)
+from services.workflow.graph_check import ResourceCheck, check_graph
+from services.workflow.graph_contracts import GRAPH_MODES, GraphIssue, IssueSeverity
 from services.workflow.node_defaults import fill_graph
 
 

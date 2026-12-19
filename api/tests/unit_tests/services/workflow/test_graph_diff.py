@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
-from services.workflow.graph_diff import WorkflowSnapshot, current_draft_token, diff_workflows, draft_token
+from services.workflow.graph_contracts import WorkflowSnapshot
+from services.workflow.graph_diff import current_draft_token, diff_workflows, draft_token
 from services.workflow.node_defaults import fill_graph
 
 

@@ -21,7 +21,8 @@ from services.workflow.dsl_import import (
     DslNotCheckableError,
     DslRefusedError,
 )
-from services.workflow.graph_check import IssueCode, IssueSeverity, ResourceCheck
+from services.workflow.graph_check import ResourceCheck
+from services.workflow.graph_contracts import IssueCode, IssueSeverity
 
 _CONTEXT = RequestContext("request-1", None, "account-1", "workspace-1")
 _START: dict[str, object] = {"id": "start", "data": {"type": "start", "title": "Start", "variables": []}}

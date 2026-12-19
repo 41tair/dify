@@ -9,14 +9,12 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from configs import dify_config
-from core.workflow.llm_environment_variable import (
-    LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE,
-    LLMEnvironmentVariable,
-)
+from core.workflow.llm_environment_variable import LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
 from core.workflow.variable_prefixes import (
     CONVERSATION_VARIABLE_NODE_ID,
     ENVIRONMENT_VARIABLE_NODE_ID,
 )
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from graphon.variables.exc import VariableError
 from graphon.variables.factory import (
     TypeMismatchError,

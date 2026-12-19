@@ -5212,3 +5212,42 @@ forbidden_modules =
     sqlalchemy
     tasks
 allow_indirect_imports = True
+
+[importlinter:contract:workflow-version-service-boundary]
+name = Workflow version policy and records stay independent of transport and persistence
+type = forbidden
+source_modules =
+    services.workflow.versions
+    services.workflow.version_contracts
+    services.workflow.graph_contracts
+    domain.workflow.llm_environment_variable
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:workflow-version-controller-boundary]
+name = Workflow version and release controllers use stable admission and the application service graph
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_versions
+    controllers.openapi.app_release
+forbidden_modules =
+    adapters
+    controllers.console.app.wraps
+    controllers.openapi.auth.context
+    core
+    extensions.ext_database
+    models
+    repositories
+    services.workflow_service
+    sqlalchemy
+allow_indirect_imports = True

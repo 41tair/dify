@@ -24,10 +24,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from adapters.workflow.environment_variables import dump_environment_variable, load_environment_variables
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, is_trigger_node_type
-from core.workflow.environment_variables import load_environment_variables
 from core.workflow.human_input_adapter import adapt_node_config_for_graph
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from core.workflow.nodes.human_input.pause_reason import (
     HumanInputRequired,
@@ -40,6 +39,7 @@ from core.workflow.variable_prefixes import (
     CONVERSATION_VARIABLE_NODE_ID,
     SYSTEM_VARIABLE_NODE_ID,
 )
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import WorkflowKind
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage

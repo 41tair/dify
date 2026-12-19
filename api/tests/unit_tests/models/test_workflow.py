@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, configure_mappers
 
 from constants import HIDDEN_VALUE
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from extensions.storage.storage_type import StorageType
 from factories import variable_factory
 from factories.variable_factory import build_segment

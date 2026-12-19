@@ -16,7 +16,7 @@ from werkzeug.exceptions import BadRequest, HTTPException, NotFound
 
 from constants.oauth_bearer import TokenType
 from controllers.common.errors import PaidPlanRequiredError
-from controllers.openapi import app_workflow
+from controllers.openapi import app_release, app_workflow
 from controllers.openapi._errors import (
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
@@ -42,19 +42,21 @@ from controllers.openapi._models import (
     VersionListResponse,
 )
 from controllers.openapi._upload import UploadParts, file_fields
+from controllers.openapi.app_release import AppVersionListApi, AppVersionRestoreApi
 from controllers.openapi.app_workflow import (
     AppEnvItemApi,
     AppPublishApi,
     AppRunNodeListApi,
-    AppVersionListApi,
-    AppVersionRestoreApi,
     env_variable_rows,
     run_draft_node,
 )
+from controllers.openapi.auth.admission import AppCallerContext
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from core.helper import encrypter
+from enums.creator import CreatorUserRole
+from events.app_event import app_draft_workflow_was_synced
 from extensions.ext_application_services import ApplicationServices
 from graphon.variables import SecretVariable, StringVariable, VariableBase
 from models.account import Account, Tenant
@@ -344,51 +346,49 @@ def test_set_env_payload_rejects_a_value_type_the_console_does_not_allow() -> No
         EnvVariableSetPayload(name="KEY", value_type="boolean", value=True)
 
 
-def test_restore_rejects_a_garbage_version_id(app: Flask, sqlite_session: Session) -> None:
+@pytest.fixture
+def version_context(
+    sqlite_session: Session, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> AppCallerContext:
+    monkeypatch.setattr(app_release, "application_services", lambda: application_service_graph)
+    _app_context(sqlite_session)
+    return AppCallerContext(
+        tenant_id=WORKSPACE_ID, app_id=APP_ID, caller_id=ACCOUNT_ID, caller_role=CreatorUserRole.ACCOUNT
+    )
+
+
+def test_restore_rejects_a_garbage_version_id(version_context: AppCallerContext) -> None:
     api = AppVersionRestoreApi()
-    ctx = _app_context(sqlite_session, version_id="not-a-uuid")
-    with app.test_request_context("/openapi/v1/apps/app-1/versions/not-a-uuid:restore", method="POST"):
-        with pytest.raises(VersionNotFound):
-            cast(_EndpointView, api.post).__handler__(api, ctx, "app-1", "not-a-uuid")
+    with pytest.raises(VersionNotFound):
+        cast(_EndpointView, api.post).__handler__(api, version_context, APP_ID, "not-a-uuid")
 
 
-def test_version_list_excludes_the_draft(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    _workflow_service(monkeypatch, sqlite_session_factory)
-    ctx = _app_context(sqlite_session)
+def test_version_list_excludes_the_draft(version_context: AppCallerContext, sqlite_session: Session) -> None:
     _add_draft(sqlite_session)
     published = _workflow(version=Workflow.version_from_datetime(datetime(2026, 10, 1, 12, 0, 0)))
     sqlite_session.add(published)
+    owner = sqlite_session.get(App, APP_ID)
+    assert owner
+    owner.workflow_id = published.id
     sqlite_session.commit()
-    ctx.app.workflow_id = published.id
 
     api = AppVersionListApi()
-    with app.test_request_context("/openapi/v1/apps/app-1/versions"):
-        response = cast(_EndpointView, api.get).__handler__(api, ctx, "app-1", query=VersionListQuery())
-
-    assert [row.id for row in cast(VersionListResponse, response).data] == [published.id]
+    response = cast(_EndpointView, api.get).__handler__(api, version_context, APP_ID, query=VersionListQuery())
+    assert [(row.id, row.current) for row in cast(VersionListResponse, response).data] == [(published.id, True)]
 
 
-def test_restore_returns_the_hash_an_import_checks(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-) -> None:
-    service = _workflow_service(monkeypatch, sqlite_session_factory)
-    restored = _workflow(graph=_branch_skipping_graph())
-    monkeypatch.setattr(service, "restore_published_workflow_to_draft", lambda **_kwargs: restored)
-    version_id = "11111111-1111-4111-8111-111111111111"
-    ctx = _app_context(sqlite_session, version_id=version_id)
+def test_restore_returns_the_hash_an_import_checks(version_context: AppCallerContext, sqlite_session: Session) -> None:
+    source = _workflow(version="v1", graph=_branch_skipping_graph())
+    source.id = VERSION_ID
+    sqlite_session.add(source)
+    sqlite_session.commit()
 
     api = AppVersionRestoreApi()
-    with app.test_request_context(f"/openapi/v1/apps/app-1/versions/{version_id}:restore", method="POST"):
-        response = cast(_EndpointView, api.post).__handler__(api, ctx, "app-1", version_id)
-
+    with app_draft_workflow_was_synced.muted():
+        response = cast(_EndpointView, api.post).__handler__(api, version_context, APP_ID, VERSION_ID)
+    restored = sqlite_session.scalar(select(Workflow).where(Workflow.version == Workflow.VERSION_DRAFT))
+    assert restored is not None
+    assert restored.created_by == ACCOUNT_ID
     assert cast(RestoreResponse, response).draft_hash == draft_token(restored)
 
 

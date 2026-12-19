@@ -50,8 +50,7 @@ from services.entities.dsl_entities import CheckDependenciesResult, Import
 from services.entities.dsl_import_status import ImportMode
 from services.knowledge.entities.knowledge_entities import RetrievalModel
 from services.run_job import JobResult
-from services.workflow.graph_check import GraphIssue
-from services.workflow.graph_diff import WorkflowDiff
+from services.workflow.graph_contracts import GraphIssue, WorkflowDiff
 
 # Server-side cap on `limit` query param for /openapi/v1/* list endpoints.
 MAX_PAGE_LIMIT = 100

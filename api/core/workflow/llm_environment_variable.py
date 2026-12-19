@@ -1,57 +1,14 @@
-"""LLM environment-variable types and model-reference resolution helpers.
-
-Graphon does not have an LLM segment type, so the runtime representation stays
-an object variable. Workflow persistence and API boundaries use the semantic
-``llm`` value type through the serialization helpers in this module.
-"""
+"""Resolve LLM model references for workflow execution and pipeline validation."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
 from core.workflow.variable_prefixes import ENVIRONMENT_VARIABLE_NODE_ID
-from graphon.nodes.llm.entities import LLMMode, ModelConfig
-from graphon.variables.variables import ObjectVariable, VariableBase
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable, LLMModelSelection
+from graphon.nodes.llm.entities import ModelConfig
+from graphon.variables.variables import VariableBase
 
 LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE = "llm"
-
-
-class LLMModelSelection(BaseModel):
-    """The shared model configuration stored by an LLM environment variable."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
-
-    provider: str = Field(min_length=1)
-    name: str = Field(min_length=1)
-    mode: LLMMode
-    completion_params: dict[str, Any] | None = None
-
-
-class LLMEnvironmentVariable(ObjectVariable):
-    """An object variable with a strictly validated LLM model-selection value."""
-
-    @field_validator("value", mode="before")
-    @classmethod
-    def validate_model_selection(cls, value: object) -> dict[str, Any]:
-        return LLMModelSelection.model_validate(value).model_dump(mode="json", exclude_none=True)
-
-
-def dump_environment_variable(variable: VariableBase, *, mode: str = "python") -> dict[str, Any]:
-    """Serialize a variable while preserving its workflow-level semantic type."""
-
-    result = variable.model_dump(mode=mode)
-    if isinstance(variable, LLMEnvironmentVariable):
-        result["value_type"] = LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
-    return result
-
-
-def environment_variable_value_type(variable: VariableBase) -> str:
-    """Return the public value type used by workflow environment-variable APIs."""
-
-    if isinstance(variable, LLMEnvironmentVariable):
-        return LLM_ENVIRONMENT_VARIABLE_VALUE_TYPE
-    return str(variable.value_type.exposed_type())
 
 
 def parse_llm_model_selector(selector: object) -> tuple[str, str]:

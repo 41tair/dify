@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from core.workflow.environment_variables import load_environment_variables
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
+from adapters.workflow.environment_variables import dump_environment_variable, load_environment_variables
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from graphon.variables import FloatVariable, IntegerVariable, SecretVariable, StringVariable
 from graphon.variables.exc import VariableError
 

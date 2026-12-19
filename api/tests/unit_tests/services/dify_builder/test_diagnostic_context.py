@@ -203,7 +203,7 @@ def captured_private_dsl(sqlite_engine: Engine, monkeypatch: pytest.MonkeyPatch)
         assert token == "encrypted-synthetic-value"
         return "SYNTHETIC_ENV_SECRET"
 
-    monkeypatch.setattr("core.workflow.environment_variables.encrypter.decrypt_token", decrypt)
+    monkeypatch.setattr("adapters.workflow.environment_variables.encrypter.decrypt_token", decrypt)
     factory = sessionmaker(sqlite_engine, expire_on_commit=False)
     monkeypatch.setattr("services.dify_builder.dify_port._session_factory", lambda: factory)
     monkeypatch.setattr("services.dify_builder.dify_port.WorkflowService", lambda: WorkflowService(factory))

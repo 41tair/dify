@@ -1,5 +1,5 @@
 """Build routes on /openapi/v1 for workflow and advanced-chat apps: run history,
-publishing and versions, and draft environment variables."""
+publishing, draft execution and environment variables."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any, Final
 from flask_restx import Resource
 from werkzeug.exceptions import BadRequest, NotFound, ServiceUnavailable
 
+from adapters.workflow.environment_variables import environment_variable_value_type
 from constants import HIDDEN_VALUE
 from constants.oauth_bearer import Scope
 from constants.personal_access_token import PersonalAccessTokenPolicy
@@ -17,7 +18,7 @@ from controllers.common.errors import PaidPlanRequiredError
 from controllers.common.fields import SimpleResultResponse
 from controllers.common.rbac import RBACPermission
 from controllers.openapi import openapi_ns
-from controllers.openapi._contract import Effect, Example, Kind, endpoint, op_of
+from controllers.openapi._contract import Example, Kind, endpoint, op_of
 from controllers.openapi._errors import (
     DraftNotFound,
     EndUserAuthInTriggerWorkflow,
@@ -29,12 +30,10 @@ from controllers.openapi._errors import (
     SecretMaskUnknownId,
     ServiceApiDisabled,
     TestCredentialsNotReady,
-    VersionNotFound,
-    VersionNotRestorable,
     require_uuid,
 )
 from controllers.openapi._files import end_read_transaction, merge_files
-from controllers.openapi._hints import cursor_after, next_page_hint, page_after
+from controllers.openapi._hints import cursor_after, next_page_hint
 from controllers.openapi._models import (
     AdvancedChatNodeRunPayload,
     EnvVariableListResponse,
@@ -44,18 +43,14 @@ from controllers.openapi._models import (
     NodeRunPayload,
     PublishPayload,
     PublishResponse,
-    RestoreResponse,
     RunListQuery,
     RunListResponse,
-    VersionListQuery,
-    VersionListResponse,
-    VersionRow,
 )
 from controllers.openapi._upload import UploadParts
+from controllers.openapi.app_release import RELEASE_GUARDS, VERSION_READ_GUARDS
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import EDITOR_ROLES, Requirement, account_app_guards
 from core.helper import encrypter
-from core.workflow.llm_environment_variable import environment_variable_value_type
 from extensions.ext_application_services import application_services
 from factories import variable_factory
 from fields.workflow_run_fields import (
@@ -74,15 +69,14 @@ from libs.helper import to_timestamp
 from models import App, AppMode
 from models.workflow import Workflow, WorkflowDataError, WorkflowRun
 from services.entities.upload_file import FileUploadActor
-from services.errors.app import IsDraftWorkflowError, WorkflowNotFoundError
 from services.errors.evaluation import (
     EvaluationDisabledError,
     EvaluationEntitlementUnavailableError,
     EvaluationPlanRequiredError,
 )
 from services.workflow.dsl_import import stored_secret_ids
-from services.workflow.graph_check import CONTAINER_NODE_TYPES, GRAPH_MODES
-from services.workflow.graph_diff import draft_token
+from services.workflow.graph_check import CONTAINER_NODE_TYPES
+from services.workflow.graph_contracts import GRAPH_MODES
 from services.workflow.tool_credentials import (
     WorkflowToolEndUserAuthError,
     WorkflowTriggerEndUserAuthError,
@@ -94,12 +88,6 @@ from services.workflow_variable_reference_validator import advisory_variable_ref
 
 _RUN_READ_GUARDS: Final = account_app_guards(
     RBACPermission.APP_CREATE_AND_MANAGEMENT, scope=Scope.APPS_READ, roles=None, modes=GRAPH_MODES
-)
-VERSION_READ_GUARDS: Final = account_app_guards(
-    RBACPermission.APP_VIEW_LAYOUT, scope=Scope.APPS_READ, roles=EDITOR_ROLES, modes=GRAPH_MODES
-)
-_RELEASE_GUARDS: Final = account_app_guards(
-    RBACPermission.APP_RELEASE_AND_VERSION, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES, modes=GRAPH_MODES
 )
 _ENV_WRITE_GUARDS: Final = account_app_guards(
     RBACPermission.APP_EDIT, scope=Scope.WORKSPACE_WRITE, roles=EDITOR_ROLES, modes=GRAPH_MODES
@@ -210,7 +198,7 @@ class AppPublishApi(Resource):
                 input={"app_id": "<app_id>", "marked_name": "v2", "marked_comment": "Adds a retry"},
             ),
         ),
-        requirements=_RELEASE_GUARDS,
+        requirements=RELEASE_GUARDS,
         body=PublishPayload,
         returns=(HTTPStatus.OK, PublishResponse, "Published"),
     )
@@ -245,78 +233,6 @@ class AppPublishApi(Resource):
             created_at=to_timestamp(workflow.created_at),
             warning=advisory_variable_reference_warning(workflow.graph),
         )
-
-
-@openapi_ns.route("/apps/<string:app_id>/versions")
-class AppVersionListApi(Resource):
-    @endpoint(
-        op="get.console_app.version",
-        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
-        kind=Kind.OBJECT,
-        summary="List published versions, newest first",
-        examples=(
-            Example(title="Latest versions", input={"app_id": "<app_id>"}),
-            Example(title="Only named versions", input={"app_id": "<app_id>", "named_only": True}),
-        ),
-        requirements=VERSION_READ_GUARDS,
-        query=VersionListQuery,
-        returns=(HTTPStatus.OK, VersionListResponse, "Version list"),
-    )
-    def get(self, ctx: Context, app_id: str, *, query: VersionListQuery):
-        workflows, has_more = WorkflowService().get_all_published_workflow(
-            session=ctx.session,
-            app_model=ctx.app,
-            page=query.page,
-            limit=query.limit,
-            user_id=None,
-            named_only=query.named_only,
-            include_draft=False,
-        )
-        page = VersionListResponse(
-            page=query.page,
-            limit=query.limit,
-            has_more=has_more,
-            data=[
-                VersionRow.model_validate(workflow).model_copy(update={"current": workflow.id == ctx.app.workflow_id})
-                for workflow in workflows
-            ],
-        )
-        page.hints = next_page_hint(
-            op=op_of(AppVersionListApi.get),
-            path_args={"app_id": ctx.app.id},
-            query=query,
-            page=page_after(page=query.page, limit=query.limit, has_more=has_more),
-        )
-        return page
-
-
-@openapi_ns.route("/apps/<string:app_id>/versions/<string:version_id>:restore")
-class AppVersionRestoreApi(Resource):
-    @endpoint(
-        op="restore.console_app.version",
-        pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
-        kind=Kind.OBJECT,
-        effect=Effect.DESTRUCTIVE,
-        summary="Copy a published version into the draft; publish again to make it live",
-        examples=(
-            Example(title="Restore an older version", input={"app_id": "<app_id>", "version_id": "<version_id>"}),
-        ),
-        requirements=_RELEASE_GUARDS,
-        returns=(HTTPStatus.OK, RestoreResponse, "Restored into the draft"),
-    )
-    def post(self, ctx: Context, app_id: str, version_id: str):
-        version_id = require_uuid(version_id, not_found=VersionNotFound)
-        try:
-            draft = WorkflowService().restore_published_workflow_to_draft(
-                app_model=ctx.app, workflow_id=version_id, account=ctx.account, session=ctx.session
-            )
-        except IsDraftWorkflowError as exc:
-            raise VersionNotRestorable() from exc
-        except WorkflowNotFoundError as exc:
-            raise VersionNotFound() from exc
-        except ValueError as exc:
-            raise BadRequest(str(exc)) from exc
-        return RestoreResponse(result="success", draft_hash=draft_token(draft))
 
 
 def env_variable_rows(variables: Iterable[VariableBase]) -> list[EnvVariableRow]:

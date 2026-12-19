@@ -111,6 +111,7 @@ from extensions.application_services.trial_app import TrialAppServices, build_tr
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
 from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
+from extensions.application_services.workflow_versions import build_workflow_versions
 from extensions.application_services.workspace import (
     WorkspaceServices,
     build_workspace_membership_services,
@@ -360,6 +361,7 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.versions import WorkflowVersions
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -497,6 +499,7 @@ class ApplicationServices:
     file_transfers: FileTransferService
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
+    workflow_versions: WorkflowVersions
     workflow_runs: WorkflowRunService
     workspaces: WorkspaceServices
     triggers: TriggerServices
@@ -1204,6 +1207,7 @@ def build_application_services(
             sign_download_url=sign_workflow_run_archive_download_url,
             deletion_dispatcher=dispatch_workflow_run_archive_deletion_task,
         ),
+        workflow_versions=build_workflow_versions(database_client, workflow_run_repository, workflow_agent_retirement),
         workflow_runs=WorkflowRunService(
             workflow_runs=workflow_run_repository,
             node_executions=workflow_node_execution_repository,

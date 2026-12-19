@@ -33,7 +33,8 @@ from services.run_job.contracts import (
 )
 from services.run_job.frames import RunFrame
 from services.run_job.reader import read_in_request, run_finished_ending
-from services.workflow.graph_check import GRAPH_MODES, MESSAGE_MODES
+from services.workflow.graph_check import MESSAGE_MODES
+from services.workflow.graph_contracts import GRAPH_MODES
 
 WAIT_MAX_SECONDS: Final = 10
 POLL_INTERVAL_SECONDS: Final = 1.0

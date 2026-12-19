@@ -43,7 +43,7 @@ from services.errors.app import (
 )
 from services.errors.base import NoPermissionError
 from services.workflow.dsl_import import DslNotCheckableError, DslRefusedError
-from services.workflow.graph_check import IssueSeverity
+from services.workflow.graph_contracts import IssueSeverity
 from services.workflow.graph_diff import current_draft_token
 
 _DSL_READ_GUARDS: Final = account_app_guards(

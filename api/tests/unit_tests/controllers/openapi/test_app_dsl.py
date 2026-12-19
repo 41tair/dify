@@ -42,7 +42,7 @@ from services.errors.app import (
 )
 from services.errors.base import NoPermissionError
 from services.workflow import graph_check
-from services.workflow.graph_check import IssueCode, IssueSeverity
+from services.workflow.graph_contracts import IssueCode, IssueSeverity
 from services.workflow.graph_diff import current_draft_token, draft_token
 from tests.unit_tests.controllers.conftest import ControllerTestServices
 
@@ -231,7 +231,7 @@ def _recorded_import(
 @pytest.fixture
 def credentials(monkeypatch: pytest.MonkeyPatch) -> Callable[[str | None], None]:
     def set_problem(problem: str | None) -> None:
-        monkeypatch.setattr(graph_check, "WorkflowService", lambda: _CredentialValidator(problem))
+        monkeypatch.setattr(graph_check, "WorkflowService", lambda _sessions: _CredentialValidator(problem))
 
     set_problem(None)
     return set_problem

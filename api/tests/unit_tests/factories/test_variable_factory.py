@@ -7,7 +7,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
+from adapters.workflow.environment_variables import dump_environment_variable
+from domain.workflow.llm_environment_variable import LLMEnvironmentVariable
 from factories import variable_factory
 from factories.variable_factory import TypeMismatchError, build_segment, build_segment_with_type
 from graphon.file import File, FileTransferMethod, FileType
