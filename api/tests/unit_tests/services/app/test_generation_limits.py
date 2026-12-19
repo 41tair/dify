@@ -1,10 +1,11 @@
 """Ownership and cleanup around the generation dispatch boundary."""
 
 from dataclasses import dataclass, field
-from typing import Never
+from typing import Never, override
 
 import pytest
 
+from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from libs.generation_stream import RateLimitGenerator
 from services.app.generation_limits import active_request_limit, run_with_generation_limits
 
@@ -103,3 +104,27 @@ def test_live_response_owns_slot_until_closed() -> None:
     result.close()
     assert slots.released == ["admitted"]
     assert charge == Charge(commits=1)
+
+
+def test_failed_claim_refunds_without_releasing_an_unowned_slot() -> None:
+    class FullSlots(Slots):
+        @override
+        def enter(self, request_id: str) -> str:
+            assert request_id == "candidate"
+            raise AppInvokeQuotaExceededError("full")
+
+    charge, slots = Charge(), FullSlots()
+
+    def unexpected_dispatch(_slots: Slots, _request_id: str) -> Never:
+        pytest.fail("a failed claim must stop dispatch")
+
+    with pytest.raises(AppInvokeQuotaExceededError, match="full"):
+        run_with_generation_limits(
+            tenant_id="workspace",
+            reserve=lambda: charge,
+            limiter=lambda: slots,
+            streaming=False,
+            action=unexpected_dispatch,
+        )
+    assert charge == Charge(refunds=1)
+    assert slots.released == []

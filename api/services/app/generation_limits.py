@@ -38,6 +38,7 @@ def run_with_generation_limits[Slots: AppSlots, Result](
 
     The action must return a response mapping or a stream that releases the slot on close.
     Before handoff, admission and execution failures refund the reservation.
+    An unsuccessful claim owns no slot and must not attempt to delete a candidate key.
     """
     try:
         charge = reserve()
@@ -46,14 +47,13 @@ def run_with_generation_limits[Slots: AppSlots, Result](
 
     try:
         slots = limiter()
-        request_id = slots.gen_request_key()
+        request_id = slots.enter(slots.gen_request_key())
     except BaseException:
         charge.refund()
         raise
 
     handed_off = False
     try:
-        request_id = slots.enter(request_id)
         charge.commit()
         response = action(slots, request_id)
         handed_off = streaming and not isinstance(response, Mapping)
