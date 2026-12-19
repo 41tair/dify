@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Generator, Iterable, Mapping
-from typing import Any, Final, Protocol, runtime_checkable
+from typing import Any, Final
 
 from pydantic import BaseModel, ValidationError
 
 from controllers.openapi._models import Hint, Hinted, PageQuery
-from libs.stream import decode_data_frame, encode_data_frame
+from libs.stream import close_stream, decode_data_frame, encode_data_frame
 
 logger = logging.getLogger(__name__)
 
@@ -24,11 +24,6 @@ logger = logging.getLogger(__name__)
 _EVENT_FIELD: Final = "event"
 
 HintBuilder = Callable[[Mapping[str, Any]], list[Hint]]
-
-
-@runtime_checkable
-class _ClosableStream(Protocol):
-    def close(self) -> None: ...
 
 
 def page_after(*, page: int, limit: int, has_more: bool) -> dict[str, Any] | None:
@@ -78,7 +73,17 @@ def attach_stream_hints(events: Iterable[str], *, event: str, build: HintBuilder
     Closing this generator closes the source (the run stream is a `RateLimitGenerator` that
     releases its slot on close).
     """
+    frames = _hinted_frames(events, event, build)
+    # Enter the cleanup block without advancing the provider. Closing an unstarted
+    # generator would otherwise skip its finally block on an early disconnect.
+    next(frames)
+    return frames
+
+
+def _hinted_frames(events: Iterable[str], event: str, build: HintBuilder) -> Generator[str]:
+    """Yield a private priming marker, then the original or enriched SSE frames until close."""
     try:
+        yield ""
         for chunk in events:
             parsed = _wanted_event(chunk, event)
             if parsed is None:
@@ -96,5 +101,4 @@ def attach_stream_hints(events: Iterable[str], *, event: str, build: HintBuilder
             parsed |= Hinted(hints=hints).model_dump(exclude_none=True)
             yield encode_data_frame(parsed)
     finally:
-        if isinstance(events, _ClosableStream):
-            events.close()
+        close_stream(events)

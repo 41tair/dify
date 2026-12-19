@@ -20,7 +20,7 @@ from werkzeug.test import TestResponse
 
 from configs import dify_config
 from constants import HEADER_NAME_IDEMPOTENCY_KEY, HEADER_NAME_JOB_WAIT_SECONDS, HEADER_NAME_STREAM_RESULT
-from controllers.openapi import app_run, jobs, workflow_events
+from controllers.openapi import _stream_result, app_run, jobs, workflow_events
 from controllers.openapi._catalog import iter_handlers
 from controllers.openapi._contract import Kind, endpoint, op_of
 from controllers.openapi._errors import OpenApiErrorCode
@@ -569,3 +569,46 @@ def test_a_stream_op_that_cannot_run_as_a_job_fails_at_import(case: Refused) -> 
     )
     with pytest.raises(TypeError, match=case.reason):
         declare(case.handler)
+
+
+@pytest.mark.parametrize("layers", [0, 1, 2])
+def test_closing_sse_before_first_frame_closes_the_run(app: Flask, layers: int) -> None:
+    """A client disconnect before iteration must release the admitted run, even through nested hints."""
+
+    class Source:
+        reads = 0
+        closes = 0
+
+        def __iter__(self) -> Iterator[str]:
+            self.reads += 1
+            yield "event: ping\n\n"
+
+        def close(self) -> None:
+            self.closes += 1
+
+    source = Source()
+    frames: Iterable[str] = source
+    for _ in range(layers):
+        frames = app_run.with_reply_hints(frames, op="run", app_id="app")
+    with app.test_request_context("/"):
+        response = _stream_result.stream_response(frames)
+        response.close()
+    assert source.reads == 0
+    assert source.closes == 1
+
+
+def test_failed_transfer_release_closes_the_unread_run(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    frames = ClosableFrames()
+
+    def unavailable() -> None:
+        raise ConnectionError("slot release failed")
+
+    monkeypatch.setattr(_stream_result, "let_go_of_transfer_inputs", unavailable)
+
+    @_stream_result.answers_stream_or_job("run")
+    def start() -> Iterable[str]:
+        return app_run.with_reply_hints(frames, op="run", app_id="app")
+
+    with app.test_request_context("/"), pytest.raises(ConnectionError, match="slot release failed"):
+        start()
+    assert frames.closed
