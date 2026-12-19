@@ -38,10 +38,8 @@ class UpgradeSettings:
         if self.upgrade_mode == TenantPluginAutoUpgradeMode.ALL:
             return replace(self, upgrade_mode=TenantPluginAutoUpgradeMode.EXCLUDE, exclude_plugins=(plugin_id,))
         if self.upgrade_mode == TenantPluginAutoUpgradeMode.PARTIAL:
-            included = list(self.include_plugins)
-            if plugin_id in included:
-                included.remove(plugin_id)
-            return replace(self, include_plugins=tuple(included))
+            # Historical settings may contain duplicates. A single remaining entry still schedules an upgrade.
+            return replace(self, include_plugins=tuple(item for item in self.include_plugins if item != plugin_id))
         if plugin_id in self.exclude_plugins:
             return self
         return replace(self, exclude_plugins=(*self.exclude_plugins, plugin_id))
