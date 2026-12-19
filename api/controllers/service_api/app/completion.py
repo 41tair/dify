@@ -6,14 +6,15 @@ from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
-import services
-from configs import dify_config
 from controllers.common.fields import ChatBlockingResponse, CompletionBlockingResponse, SimpleResultResponse
 from controllers.common.schema import register_response_schema_models, register_schema_models
-from controllers.console.app.wraps import with_session
+from controllers.common.trace_headers import (
+    get_external_trace_id,
+    get_trace_session_id,
+    omit_trace_session_id_from_payload,
+)
 from controllers.service_api import service_api_ns
 from controllers.service_api.app.error import (
     AgentNotPublishedError,
@@ -33,40 +34,30 @@ from controllers.service_api.schema import (
     expect_with_user,
     json_or_event_stream_response,
 )
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.wraps import service_api_generation_admission
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.helper.trace_id_helper import get_external_trace_id, get_trace_session_id, omit_trace_session_id_from_payload
+from domain.conversation.modes import supports_conversation_history
 from domain.model_runtime.errors import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
     QuotaExceededError,
 )
-from enums import CloudPlan, DeploymentEdition
+from enums.app import AppMode
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import UUIDStrOrEmpty
-from models.model import App, AppMode, EndUser
 from runtime_contracts.agent_app import AgentAppNotPublishedError
 from runtime_contracts.generation import InvokeFrom
+from services.app.public_generation import AgentBlockingUnsupportedError
 from services.app.service_api_contracts import ServiceApiEndUserAuthError
-from services.app_task_service import AppTaskService
-from services.conversation_service import ConversationService
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
+from services.errors import app_model_config, conversation
 from services.errors.app import IsDraftWorkflowError, WorkflowIdFormatError, WorkflowNotFoundError
 from services.errors.llm import InvokeRateLimitError
-from services.feature_service import FeatureService
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_agent_app_streaming(*, app_mode: AppMode, response_mode: str | None) -> bool:
-    """Agent App runtime is SSE-only until backend blocking runs are supported."""
-    if app_mode != AppMode.AGENT:
-        return response_mode == "streaming"
-    if response_mode == "blocking":
-        raise BadRequest("Agent App only supports streaming response mode.")
-    return True
 
 
 class CompletionRequestPayload(BaseModel):
@@ -230,9 +221,8 @@ class CompletionApi(Resource):
         "Completion created successfully",
         service_api_ns.models[CompletionBlockingResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Create a completion for the given prompt.
 
         For a completion app, return a blocking response or an event stream.
@@ -253,27 +243,18 @@ class CompletionApi(Resource):
         if external_trace_id:
             args["external_trace_id"] = external_trace_id
 
-        streaming = payload.response_mode == "streaming"
-
-        args["auto_generate_name"] = False
-
         try:
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=end_user,
-                args=args,
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=streaming,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.SERVICE_API
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except AgentAppNotPublishedError as caught_error:
@@ -323,19 +304,14 @@ class CompletionStopApi(Resource):
         }
     )
     @service_api_ns.response(200, "Task stopped successfully", service_api_ns.models[SimpleResultResponse.__name__])
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    def post(self, app_model: App, end_user: EndUser, task_id: str):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         """Stop a running completion task."""
         if app_model.mode != AppMode.COMPLETION:
             raise AppUnavailableError()
 
-        AppTaskService.stop_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            invoke_from=InvokeFrom.SERVICE_API,
-            user_id=end_user.id,
-            app_mode=AppMode.value_of(app_model.mode),
+        application_services().public_generation.stop(
+            app=app_model, actor=end_user, task_id=task_id, invoke_from=InvokeFrom.SERVICE_API
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200
@@ -409,27 +385,21 @@ class ChatApi(Resource):
         "Message sent successfully",
         service_api_ns.models[ChatBlockingResponse.__name__],
     )
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """Send a message in a chat conversation.
 
         This endpoint handles chat messages for chat, agent chat, and advanced chat applications.
         Supports conversation management and both blocking and streaming response modes.
         """
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
         payload = ChatRequestPayload.model_validate(omit_trace_session_id_from_payload(service_api_ns.payload) or {})
 
-        if (
-            app_mode == AppMode.ADVANCED_CHAT
-            and payload.workflow_id
-            and dify_config.DEPLOYMENT_EDITION == DeploymentEdition.CLOUD
-        ):
-            if FeatureService.get_workspace_plan(app_model.tenant_id) == CloudPlan.SANDBOX:
-                raise WorkflowVersionExecutionNotAllowedError()
+        if not application_services().public_generation.allows_chat_version(app_model, payload.workflow_id):
+            raise WorkflowVersionExecutionNotAllowedError()
 
         external_trace_id = get_external_trace_id(request)
         args = payload.model_dump(exclude_none=True)
@@ -439,29 +409,15 @@ class ChatApi(Resource):
         if external_trace_id:
             args["external_trace_id"] = external_trace_id
 
-        streaming = _resolve_agent_app_streaming(app_mode=app_mode, response_mode=payload.response_mode)
-
         try:
-            # Eagerly validate conversation to avoid hanging on invalid conversation_id
-            if payload.conversation_id:
-                ConversationService.get_conversation(
-                    app_model=app_model,
-                    conversation_id=payload.conversation_id,
-                    user=end_user,
-                    session=session,
-                )
-
-            response = application_services().app_generation.generate(
-                session=session,
-                app_model=app_model,
-                user=end_user,
-                args=args,
-                invoke_from=InvokeFrom.SERVICE_API,
-                streaming=streaming,
+            response = application_services().public_generation.generate(
+                app=app_model, actor=end_user, args=args, invoke_from=InvokeFrom.SERVICE_API
             )
 
             # response-contract:ignore compact_generate_response
             return helper.compact_generate_response(response)
+        except AgentBlockingUnsupportedError as error:
+            raise BadRequest(str(error)) from error
         except ServiceApiEndUserAuthError as error:
             raise Forbidden(str(error)) from error
         except WorkflowNotFoundError as ex:
@@ -470,11 +426,11 @@ class ChatApi(Resource):
             raise BadRequest(str(ex)) from ex
         except WorkflowIdFormatError as ex:
             raise BadRequest(str(ex)) from ex
-        except services.errors.conversation.ConversationNotExistsError as caught_error:
+        except conversation.ConversationNotExistsError as caught_error:
             raise NotFound("Conversation Not Exists.") from caught_error
-        except services.errors.conversation.ConversationCompletedError as caught_error:
+        except conversation.ConversationCompletedError as caught_error:
             raise ConversationCompletedError() from caught_error
-        except services.errors.app_model_config.AppModelConfigBrokenError as caught_error:
+        except app_model_config.AppModelConfigBrokenError as caught_error:
             logger.exception("App model config broken.")
             raise AppUnavailableError() from caught_error
         except AgentAppNotPublishedError as caught_error:
@@ -524,20 +480,15 @@ class ChatStopApi(Resource):
         }
     )
     @service_api_ns.response(200, "Task stopped successfully", service_api_ns.models[SimpleResultResponse.__name__])
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.JSON, required=True))
-    def post(self, app_model: App, end_user: EndUser, task_id: str):
+    @service_api_generation_admission
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         """Stop a running chat message generation."""
         app_mode = AppMode.value_of(app_model.mode)
-        if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
+        if not supports_conversation_history(app_mode):
             raise NotChatAppError()
 
-        AppTaskService.stop_task(
-            tenant_id=app_model.tenant_id,
-            app_id=app_model.id,
-            task_id=task_id,
-            invoke_from=InvokeFrom.SERVICE_API,
-            user_id=end_user.id,
-            app_mode=app_mode,
+        application_services().public_generation.stop(
+            app=app_model, actor=end_user, task_id=task_id, invoke_from=InvokeFrom.SERVICE_API
         )
 
         return SimpleResultResponse(result="success").model_dump(mode="json"), 200

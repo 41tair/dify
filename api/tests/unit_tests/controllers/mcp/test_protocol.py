@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 import jsonschema
 import pytest
 
+from adapters.app_rate_limit import RateLimit
 from controllers.mcp.mcp import (
     build_parameter_schema,
     convert_input_form_to_parameters,
@@ -18,9 +19,9 @@ from controllers.mcp.mcp import (
     prepare_tool_arguments,
     process_mapping_response,
 )
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from core.mcp import types
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
+from libs.generation_stream import RateLimitGenerator
 from models.model import App, AppMCPServer, AppMode, EndUser
 from services.errors.app import TriggerWorkflowServiceModeUnavailableError
 

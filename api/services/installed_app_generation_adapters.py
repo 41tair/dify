@@ -1,23 +1,18 @@
 """Bridge pure installed app requests to the existing generation runtime."""
 
-import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import override
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.generation_session import run_generation
 from models import Account, App
-from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.generation import GenerationResponse, InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app.definition_contracts import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService
 from services.conversation_service import ConversationService
-from services.installed_app_generation_service import (
-    GenerationResponse,
-    InstalledAppGenerationRuntime,
-)
-
-logger = logging.getLogger(__name__)
+from services.installed_app_generation_service import InstalledAppGenerationRuntime
 
 
 class AppGenerateServiceRuntime(InstalledAppGenerationRuntime):
@@ -45,7 +40,8 @@ class AppGenerateServiceRuntime(InstalledAppGenerationRuntime):
             account_id=account_id,
             conversation_id=conversation_id if isinstance(conversation_id, str) else None,
         )
-        return self._run_generation(
+        return run_generation(
+            self._session_factory,
             lambda session: self._app_generation.generate(
                 session=session,
                 app_model=app,
@@ -53,7 +49,7 @@ class AppGenerateServiceRuntime(InstalledAppGenerationRuntime):
                 args=args,
                 invoke_from=InvokeFrom.EXPLORE,
                 streaming=streaming,
-            )
+            ),
         )
 
     def _load_generation_context(
@@ -77,22 +73,3 @@ class AppGenerateServiceRuntime(InstalledAppGenerationRuntime):
                     session=read_session,
                 )
         return app, account
-
-    def _run_generation(self, generate: Callable[[Session], GenerationResponse]) -> GenerationResponse:
-        # Release actor/app reads before the runtime's quota and rate-limit checks.
-        # Legacy generators still own their internal database and external I/O.
-        response: GenerationResponse | None = None
-        try:
-            with self._session_factory(expire_on_commit=False) as session:
-                generated_response = generate(session)
-                response = generated_response
-                session.commit()
-        except BaseException:
-            if response is not None and not isinstance(response, Mapping):
-                try:
-                    response.close()
-                except BaseException:
-                    logger.exception("Failed to close the generation response after an error")
-            raise
-
-        return generated_response

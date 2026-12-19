@@ -28,7 +28,7 @@ from repositories.agent.app_parameters import merge_agent_app_features
 from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.app.audio import speech_enabled, speech_settings, speech_source, workflow_speech_settings
 from repositories.installed_app_repository import find_installed_target
-from repositories.web_passport_repository import find_web_audio_app
+from repositories.web_passport_repository import find_web_audio_app, generation_app_snapshot
 from runtime_contracts.agent_app import AgentAppGeneratorError, AgentAppNotPublishedError
 from services.app.audio.contracts import (
     AudioAppRef,
@@ -51,6 +51,7 @@ from services.app.service_api_contracts import ServiceApiAppNotFoundError, Servi
 from services.app_definition_query_service import AppDefinitionQuery
 from services.auth.api_key_contracts import ServiceApiCredential
 from services.entities.message_entities import MessageActor
+from services.entities.passport_entities import WebPassportApp
 from services.errors.app import AppAbnormalStatusError, IsDraftWorkflowError, WorkflowNotFoundError
 from services.human_input_v2.form_contracts import FormSiteUnavailableError
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
@@ -367,6 +368,13 @@ class AppDefinitionQueryRepository(AppDefinitionQuery):
             version=workflow.version,
             graph=workflow.graph,
         )
+
+    def get_service_api_generation_identity(
+        self, tenant_id: str | None, app_id: str | None
+    ) -> tuple[WebPassportApp, ServiceApiAppRecord]:
+        """Use the token's app lookup and return only its execution snapshot and lifecycle facts."""
+        app, record = self.get_service_api_identity(tenant_id, app_id)
+        return generation_app_snapshot(app), record
 
     def get_service_api_identity(self, tenant_id: str | None, app_id: str | None) -> tuple[App, ServiceApiAppRecord]:
         """Load a detached App for handlers still requiring the full runtime model.

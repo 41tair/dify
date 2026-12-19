@@ -1,14 +1,25 @@
 import logging
 import time
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from typing import Any
 
 from domain.model_runtime.errors import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
 from extensions.ext_redis import redis_client
+from libs.generation_stream import RateLimitGenerator
 
 logger = logging.getLogger(__name__)
+
+
+# Check and claim in one operation so parallel workers cannot both take the last slot.
+_CLAIM_SLOT = """
+if redis.call('HLEN', KEYS[1]) >= tonumber(ARGV[1]) then
+    return 0
+end
+redis.call('HSET', KEYS[1], ARGV[2], ARGV[3])
+return 1
+"""
 
 
 class RateLimit:
@@ -77,13 +88,13 @@ class RateLimit:
         if not request_id:
             request_id = RateLimit.gen_request_key()
 
-        active_requests_count = redis_client.hlen(self.active_requests_key)
-        if active_requests_count >= self.max_active_requests:
+        claim = redis_client.register_script(_CLAIM_SLOT)
+        acquired = claim(keys=[self.active_requests_key], args=[self.max_active_requests, request_id, str(time.time())])
+        if not acquired:
             raise AppInvokeQuotaExceededError(
                 f"Too many requests. Please try again later. The current maximum concurrent requests allowed "
                 f"for {self.client_id} is {self.max_active_requests}."
             )
-        redis_client.hset(self.active_requests_key, request_id, str(time.time()))
         return request_id
 
     def enter_with_wait(
@@ -132,7 +143,7 @@ class RateLimit:
     def gen_request_key() -> str:
         return str(uuid.uuid4())
 
-    def generate(self, generator: Generator[str] | Mapping[str, Any], request_id: str):
+    def generate(self, generator: Iterator[str] | Mapping[str, Any], request_id: str):
         if isinstance(generator, Mapping):
             return generator
         else:
@@ -141,30 +152,3 @@ class RateLimit:
                 generator=generator,
                 request_id=request_id,
             )
-
-
-class RateLimitGenerator:
-    def __init__(self, rate_limit: RateLimit, generator: Generator[str], request_id: str):
-        self.rate_limit = rate_limit
-        self.generator = generator
-        self.request_id = request_id
-        self.closed = False
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self.closed:
-            raise StopIteration
-        try:
-            return next(self.generator)
-        except Exception:
-            self.close()
-            raise
-
-    def close(self):
-        if not self.closed:
-            self.closed = True
-            self.rate_limit.exit(self.request_id)
-            if self.generator is not None and hasattr(self.generator, "close"):
-                self.generator.close()

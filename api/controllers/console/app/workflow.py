@@ -31,6 +31,7 @@ from controllers.common.schema import (
     register_response_schema_models,
     register_schema_models,
 )
+from controllers.common.trace_headers import get_external_trace_id
 from controllers.console import console_ns
 from controllers.console.app.error import (
     ConversationCompletedError,
@@ -56,7 +57,6 @@ from controllers.console.wraps import (
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import get_external_trace_id
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services

@@ -21,12 +21,12 @@ from pydantic.functional_validators import AfterValidator
 from typing_extensions import TypedDict
 
 from configs import dify_config
-from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from extensions.ext_redis import redis_client
 from extensions.redis_names import serialize_redis_name
 from graphon.file import helpers as file_helpers
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs import uuid_utils
+from libs.generation_stream import RateLimitGenerator
 
 # Keep the established helper imports while the implementation lives in the
 # framework-neutral UUID library used by shared domain contracts.
@@ -385,12 +385,16 @@ def compact_generate_response(
         def generate() -> Generator[str]:
             yield from stream_response
 
-        return Response(
+        result = Response(
             _stream_with_request_context(generate()),
             status=200,
             mimetype="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+        # Closing an unstarted generator does not enter its yield-from delegation.
+        if isinstance(response, RateLimitGenerator):
+            result.call_on_close(response.close)
+        return result
 
 
 def length_prefixed_response(

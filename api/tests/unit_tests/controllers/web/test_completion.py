@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
-from inspect import unwrap
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import InternalServerError
+from werkzeug.exceptions import BadRequest, InternalServerError
 
-from controllers.web import completion as completion_module
 from controllers.web.completion import ChatApi, ChatStopApi, CompletionApi, CompletionStopApi
 from controllers.web.error import (
     AgentNotPublishedError,
@@ -25,25 +21,22 @@ from controllers.web.error import (
     ProviderQuotaExceededError,
 )
 from domain.model_runtime.errors import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
+from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from graphon.model_runtime.errors.invoke import InvokeError
 from models.model import AppMode
 from runtime_contracts.agent_app import AgentAppNotPublishedError
 from services.app_generate_service import AppGenerateService
 from tests.helpers.unit.web_passport import passport_app, passport_user
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-
-
-@dataclass(frozen=True, slots=True)
-class _ApplicationServicesStub:
-    app_generation: AppGenerateService
 
 
 @pytest.fixture(autouse=True)
-def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
-    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
-    services = _ApplicationServicesStub(app_generation=service)
-    monkeypatch.setattr(completion_module, "application_services", lambda: services)
-    return service
+def app_generation(
+    monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> AppGenerateService:
+    """Keep the real application policies and session ownership, substituting only dispatch in route tests."""
+    monkeypatch.setattr("controllers.web.completion.application_services", lambda: application_service_graph)
+    return application_service_graph.app_generation
 
 
 @pytest.mark.parametrize(
@@ -146,7 +139,7 @@ class TestCompletionStopApi:
             with pytest.raises(NotCompletionAppError):
                 CompletionStopApi().post(passport_app(AppMode.CHAT), passport_user(), "task-1")
 
-    @patch("controllers.web.completion.AppTaskService.stop_task")
+    @patch("services.app_task_service.AppTaskControlService.stop_task")
     def test_stop_success(self, mock_stop: MagicMock, app: Flask) -> None:
         with app.test_request_context("/completion-messages/task-1/stop", method="POST"):
             result, status = CompletionStopApi().post(passport_app(AppMode.COMPLETION), passport_user(), "task-1")
@@ -255,25 +248,25 @@ class TestChatApi:
     @patch("services.app_generate_service.AppGenerateService.generate", return_value="response")
     @patch("services.conversation_service.ConversationService.get_conversation")
     @patch("controllers.web.completion.web_ns")
-    def test_conversation_validation_uses_request_session(
+    def test_conversation_validation_releases_read_session_before_generation(
         self,
         mock_ns: MagicMock,
         mock_get_conversation: MagicMock,
         mock_generate: MagicMock,
         app: Flask,
-        unbound_session: Session,
     ) -> None:
         mock_ns.payload = {
             "inputs": dict[str, object](),
             "query": "hi",
             "conversation_id": str(uuid.uuid4()),
         }
-        session = unbound_session
 
         with app.test_request_context("/chat-messages", method="POST"):
-            unwrap(ChatApi.post)(ChatApi(), session, passport_app(AppMode.CHAT), passport_user())
+            ChatApi().post(passport_app(AppMode.CHAT), passport_user())
 
-        assert mock_get_conversation.call_args.kwargs["session"] is session
+        read_session = mock_get_conversation.call_args.kwargs["session"]
+        assert not read_session.in_transaction()
+        assert read_session is not mock_generate.call_args.kwargs["session"]
         assert "external_retrieval" not in mock_generate.call_args.kwargs
         assert mock_get_conversation.call_args.kwargs["conversation_id"] == mock_ns.payload["conversation_id"]
         assert mock_generate.call_args.kwargs["args"]["conversation_id"] == mock_ns.payload["conversation_id"]
@@ -288,10 +281,44 @@ class TestChatStopApi:
             with pytest.raises(NotChatAppError):
                 ChatStopApi().post(passport_app(AppMode.COMPLETION), passport_user(), "task-1")
 
-    @patch("controllers.web.completion.AppTaskService.stop_task")
+    @patch("services.app_task_service.AppTaskControlService.stop_task")
     def test_stop_success(self, mock_stop: MagicMock, app: Flask) -> None:
         with app.test_request_context("/chat-messages/task-1/stop", method="POST"):
             result, status = ChatStopApi().post(passport_app(AppMode.CHAT), passport_user(), "task-1")
 
         assert status == 200
         assert result == {"result": "success"}
+
+
+@pytest.mark.parametrize("mode", [None, "streaming", "blocking"])
+def test_agent_only_allows_streaming(app: Flask, app_generation: AppGenerateService, mode: str | None) -> None:
+    body = {"inputs": {}, "query": "hello", "response_mode": mode}
+    with (
+        app.test_request_context("/chat-messages", method="POST", json=body),
+        patch.object(app_generation, "generate", return_value={}) as dispatch,
+    ):
+        if mode == "blocking":
+            with pytest.raises(BadRequest, match="Agent App only supports streaming response mode"):
+                ChatApi().post(passport_app(AppMode.AGENT), passport_user())
+            dispatch.assert_not_called()
+        else:
+            ChatApi().post(passport_app(AppMode.AGENT), passport_user())
+            assert dispatch.call_args.kwargs["streaming"] is True
+            assert dispatch.call_args.kwargs["args"]["auto_generate_name"] is False
+
+
+def test_chatflow_stop_checks_actor_and_app(app: Flask) -> None:
+    publication = passport_app(AppMode.ADVANCED_CHAT)
+    user = passport_user()
+    with (
+        app.test_request_context("/chat-messages/task-1/stop", method="POST"),
+        patch("services.app_task_service.AppTaskControlService.stop_workflow_task") as stop,
+    ):
+        ChatStopApi().post(publication, user, "task-1")
+    stop.assert_called_once_with(
+        tenant_id=publication.tenant_id,
+        app_id=publication.id,
+        task_id="task-1",
+        app_mode=AppMode.ADVANCED_CHAT,
+        owner=(CreatorUserRole.END_USER, user.id),
+    )

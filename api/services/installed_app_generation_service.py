@@ -1,22 +1,12 @@
 """Generate completion, chat, and workflow responses for an admitted installation."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Protocol
 
 from libs.datetime_utils import naive_utc_now
+from runtime_contracts.generation import GenerationResponse
 from services.installed_app_access_service import InstalledAppRef
-
-
-class GenerationStream(Protocol):
-    def __iter__(self) -> Iterator[str]: ...
-
-    def __next__(self) -> str: ...
-
-    def close(self) -> None: ...
-
-
-type GenerationResponse = Mapping[str, object] | GenerationStream
 
 
 class InstalledAppNotCompletionError(ValueError):

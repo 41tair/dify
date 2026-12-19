@@ -14,15 +14,16 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 import services.app_generate_service as ags_module
+from adapters import app_rate_limit as rate_limit_module
+from adapters.app_rate_limit import RateLimit
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_generator import MessageGenerator
-from core.app.features.rate_limiting import rate_limit as rate_limit_module
-from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from domain.model_runtime.errors import AppInvokeQuotaExceededError
 from enums import DeploymentEdition, QuotaType
 from extensions.ext_database import db
 from libs.broadcast_channel.redis.pubsub_channel import BroadcastChannel
 from libs.broadcast_channel.redis.streams_channel import StreamsBroadcastChannel
+from libs.generation_stream import RateLimitGenerator
 from models.account import Account
 from models.enums import AppStatus
 from models.model import App, AppMode
@@ -47,7 +48,7 @@ Covers:
   - _build_streaming_task_on_subscribe  (streams / pubsub / exception / idempotency)
   - generate                           (COMPLETION / AGENT_CHAT / CHAT / ADVANCED_CHAT / WORKFLOW / invalid mode,
                                          streaming & blocking, billing, quota-refund-on-error, rate_limit.exit)
-  - _get_max_active_requests            (all limit combos)
+  - get_max_active_requests            (all limit combos)
   - generate_single_iteration           (ADVANCED_CHAT / WORKFLOW / invalid mode)
   - generate_single_loop                (ADVANCED_CHAT / WORKFLOW / invalid mode)
   - generate_more_like_this
@@ -233,8 +234,16 @@ class _RateLimitRedis:
     def hlen(self, key: str) -> int:
         return len(self.hashes.get(key, {}))
 
-    def hset(self, key: str, field: str, value: str) -> None:
-        self.hashes.setdefault(key, {})[field] = value.encode()
+    def register_script(self, _script: str):
+        def claim(*, keys: list[str], args: tuple[int, str, str]) -> int:
+            limit, request_id, timestamp = args
+            (key,) = keys
+            if self.hlen(key) >= limit:
+                return 0
+            self.hashes.setdefault(key, {})[request_id] = timestamp.encode()
+            return 1
+
+        return claim
 
     def hdel(self, key: str, *fields: str) -> None:
         for field in fields:
@@ -368,33 +377,33 @@ class TestAppGenerateServiceCases:
             assert call_count == 1
 
     # ---------------------------------------------------------------------------
-    # _get_max_active_requests
+    # get_max_active_requests
     # ---------------------------------------------------------------------------
     class TestGetMaxActiveRequests:
         def test_both_zero_returns_zero(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
-            assert AppGenerateService._get_max_active_requests(app) == 0
+            assert AppGenerateService.get_max_active_requests(app) == 0
 
         def test_app_limit_only(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=5)
-            assert AppGenerateService._get_max_active_requests(app) == 5
+            assert AppGenerateService.get_max_active_requests(app) == 5
 
         def test_config_limit_only(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=10, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
-            assert AppGenerateService._get_max_active_requests(app) == 10
+            assert AppGenerateService.get_max_active_requests(app) == 10
 
         def test_both_non_zero_returns_min(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=20, APP_DEFAULT_ACTIVE_REQUESTS=0)
             app = _make_app(AppMode.CHAT, max_active_requests=5)
-            assert AppGenerateService._get_max_active_requests(app) == 5
+            assert AppGenerateService.get_max_active_requests(app) == 5
 
         def test_default_active_requests_used_when_app_has_none(self, config_overrides: Callable[..., None]) -> None:
             config_overrides(APP_MAX_ACTIVE_REQUESTS=0, APP_DEFAULT_ACTIVE_REQUESTS=15)
             app = _make_app(AppMode.CHAT, max_active_requests=0)
-            assert AppGenerateService._get_max_active_requests(app) == 15
+            assert AppGenerateService.get_max_active_requests(app) == 15
 
     # ---------------------------------------------------------------------------
     # generate – every AppMode branch
@@ -905,6 +914,7 @@ class TestAppGenerateServiceCases:
                 return response
 
             first = generate()
+            assert isinstance(first.rate_limit, RateLimit)
             active_key = first.rate_limit.active_requests_key
             assert set(redis.hgetall(active_key)) == {first.request_id}
 

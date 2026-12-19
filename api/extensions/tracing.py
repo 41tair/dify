@@ -13,7 +13,7 @@ from dify_trace_sdk.emitter import TraceScope
 from dify_trace_sdk.events import TraceCorrelation
 from flask import Flask, current_app, has_app_context
 
-from core.helper.trace_id_helper import ParentTraceContext
+from libs.trace_context import ParentTraceContext
 
 if TYPE_CHECKING:
     from dify_agent.layers.execution_context import ApplicationTracingContext

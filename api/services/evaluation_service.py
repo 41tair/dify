@@ -16,8 +16,8 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 
+from adapters.app_rate_limit import RateLimit
 from configs import dify_config
-from core.app.features.rate_limiting.rate_limit import RateLimit
 from core.db.session_factory import session_factory
 from core.evaluation.agent.customized_workflow_adapter import (
     AGENT_CUSTOM_EVALUATOR_DATASET_COLUMNS,

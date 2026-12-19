@@ -1,12 +1,13 @@
 import threading
-import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
 
-from core.app.features.rate_limiting.rate_limit import RateLimit
+from adapters.app_rate_limit import RateLimit
 from domain.model_runtime.errors import AppInvokeQuotaExceededError, AppInvokeQuotaWaitTimeoutError
+from libs.generation_stream import RateLimitGenerator
 
 
 class TestRateLimit:
@@ -188,55 +189,24 @@ class TestRateLimit:
 class TestRateLimitEnterExit:
     """Rate limiting enter/exit logic tests."""
 
-    def test_should_allow_request_within_limit(self, redis_patch):
-        """Test allowing requests within the rate limit."""
-        redis_patch.configure_mock(
-            **{
-                "exists.return_value": False,
-                "setex.return_value": True,
-                "hlen.return_value": 2,
-                "hset.return_value": True,
-            }
-        )
-
+    @pytest.mark.parametrize("requested", [None, "custom_request_123"])
+    def test_single_claim_uses_provided_or_generated_id(self, redis_patch, requested: str | None) -> None:
+        redis_patch.exists.return_value = False
+        claim = redis_patch.register_script.return_value
+        claim.return_value = 1
         rate_limit = RateLimit("test_client", 5)
-        request_id = rate_limit.enter()
+        with patch("adapters.app_rate_limit.time.time", return_value=123.0):
+            request_id = rate_limit.enter(requested)
 
-        assert request_id != RateLimit._UNLIMITED_REQUEST_ID
-        redis_patch.hset.assert_called_once()
-
-    def test_should_generate_request_id_if_not_provided(self, redis_patch):
-        """Test auto-generation of request ID."""
-        redis_patch.configure_mock(
-            **{
-                "exists.return_value": False,
-                "setex.return_value": True,
-                "hlen.return_value": 0,
-                "hset.return_value": True,
-            }
+        if requested is None:
+            assert len(request_id) == 36
+        else:
+            assert request_id == requested
+        claim.assert_called_once_with(
+            keys=["dify:rate_limit:test_client:active_requests"], args=[5, request_id, "123.0"]
         )
-
-        rate_limit = RateLimit("test_client", 5)
-        request_id = rate_limit.enter()
-
-        assert len(request_id) == 36  # UUID format
-
-    def test_should_use_provided_request_id(self, redis_patch):
-        """Test using provided request ID."""
-        redis_patch.configure_mock(
-            **{
-                "exists.return_value": False,
-                "setex.return_value": True,
-                "hlen.return_value": 0,
-                "hset.return_value": True,
-            }
-        )
-
-        rate_limit = RateLimit("test_client", 5)
-        custom_id = "custom_request_123"
-        request_id = rate_limit.enter(custom_id)
-
-        assert request_id == custom_id
+        redis_patch.hlen.assert_not_called()
+        redis_patch.hset.assert_not_called()
 
     def test_should_remove_request_on_exit(self, redis_patch):
         """Test request removal on exit."""
@@ -252,42 +222,18 @@ class TestRateLimitEnterExit:
         redis_patch.hdel.assert_called_once_with("dify:rate_limit:test_client:active_requests", "test_request_id")
 
     def test_should_raise_quota_exceeded_when_at_limit(self, redis_patch):
-        """Test quota exceeded error when at limit."""
-        redis_patch.configure_mock(
-            **{
-                "exists.return_value": False,
-                "setex.return_value": True,
-                "hlen.return_value": 5,  # At limit
-            }
-        )
-
+        redis_patch.exists.return_value = False
+        redis_patch.register_script.return_value.return_value = 0
         rate_limit = RateLimit("test_client", 5)
-
-        with pytest.raises(AppInvokeQuotaExceededError) as exc_info:
+        with pytest.raises(AppInvokeQuotaExceededError, match="Too many requests.*test_client"):
             rate_limit.enter()
 
-        assert "Too many requests" in str(exc_info.value)
-        assert "test_client" in str(exc_info.value)
-
     def test_should_allow_request_after_previous_exit(self, redis_patch):
-        """Test allowing new request after previous exit."""
-        redis_patch.configure_mock(
-            **{
-                "exists.return_value": False,
-                "setex.return_value": True,
-                "hlen.return_value": 4,  # Under limit after exit
-                "hset.return_value": True,
-                "hdel.return_value": 1,
-            }
-        )
-
-        rate_limit = RateLimit("test_client", 5)
-
-        request_id = rate_limit.enter()
-        rate_limit.exit(request_id)
-
-        new_request_id = rate_limit.enter()
-        assert new_request_id is not None
+        rate_limit = RateLimit("test_client", 1)
+        first = rate_limit.enter()
+        rate_limit.exit(first)
+        assert rate_limit.enter() != first
+        redis_patch.hdel.assert_called_once_with(rate_limit.active_requests_key, first)
 
     @patch("time.time")
     def test_should_flush_cache_when_interval_exceeded(self, mock_time, redis_patch):
@@ -296,7 +242,6 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 0,
             }
         )
 
@@ -333,12 +278,11 @@ class TestRateLimitEnterExit:
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.side_effect": [1, 1, 0],
-                "hset.return_value": True,
+                "register_script.return_value.side_effect": [0, 0, 1],
             }
         )
         sleeps: list[float] = []
-        monkeypatch.setattr("core.app.features.rate_limiting.rate_limit.time.sleep", sleeps.append)
+        monkeypatch.setattr("adapters.app_rate_limit.time.sleep", sleeps.append)
         rate_limit = RateLimit("waiting-client", 1)
 
         request_id = rate_limit.enter_with_wait(
@@ -349,19 +293,19 @@ class TestRateLimitEnterExit:
 
         assert request_id == "evaluation-request"
         assert sleeps == [0.25, 0.25]
-        redis_patch.hset.assert_called_once()
+        assert redis_patch.register_script.return_value.call_count == 3
 
     def test_enter_with_wait_raises_after_the_deadline(self, redis_patch, monkeypatch: pytest.MonkeyPatch) -> None:
         redis_patch.configure_mock(
             **{
                 "exists.return_value": False,
                 "setex.return_value": True,
-                "hlen.return_value": 1,
+                "register_script.return_value.return_value": 0,
             }
         )
         monotonic_values = iter([10.0, 11.0])
         monkeypatch.setattr(
-            "core.app.features.rate_limiting.rate_limit.time.monotonic",
+            "adapters.app_rate_limit.time.monotonic",
             lambda: next(monotonic_values),
         )
         rate_limit = RateLimit("timed-out-client", 1)
@@ -369,7 +313,7 @@ class TestRateLimitEnterExit:
         with pytest.raises(AppInvokeQuotaWaitTimeoutError, match="timed-out-client"):
             rate_limit.enter_with_wait(timeout_seconds=0.5)
 
-        redis_patch.hset.assert_not_called()
+        redis_patch.register_script.return_value.assert_called_once()
 
     def test_enter_with_wait_observes_cancellation_before_acquiring(self, redis_patch) -> None:
         redis_patch.configure_mock(
@@ -386,8 +330,7 @@ class TestRateLimitEnterExit:
         with pytest.raises(RuntimeError, match="evaluation cancelled"):
             rate_limit.enter_with_wait(timeout_seconds=5, cancellation_check=cancel)
 
-        redis_patch.hlen.assert_not_called()
-        redis_patch.hset.assert_not_called()
+        redis_patch.register_script.assert_not_called()
 
     @pytest.mark.parametrize(
         ("kwargs", "expected_message"),
@@ -407,7 +350,10 @@ class TestRateLimitEnterExit:
         rate_limit = RateLimit(f"invalid-wait-{expected_message}", 0)
 
         with pytest.raises(ValueError, match=expected_message):
-            rate_limit.enter_with_wait(**kwargs)
+            rate_limit.enter_with_wait(
+                timeout_seconds=kwargs["timeout_seconds"],
+                poll_interval_seconds=kwargs.get("poll_interval_seconds", 0.5),
+            )
 
 
 class TestRateLimitGenerator:
@@ -476,6 +422,7 @@ class TestRateLimitGenerator:
         request_id = "test_request"
 
         wrapped_gen = rate_limit.generate(generator, request_id)
+        assert isinstance(wrapped_gen, RateLimitGenerator)
         wrapped_gen.close()
 
         redis_patch.hdel.assert_called_once()
@@ -510,6 +457,7 @@ class TestRateLimitGenerator:
         generator = SimpleGenerator()
 
         wrapped_gen = rate_limit.generate(generator, "test_request")
+        assert isinstance(wrapped_gen, RateLimitGenerator)
         wrapped_gen.close()  # Should not raise error
 
         redis_patch.hdel.assert_called_once()
@@ -528,6 +476,7 @@ class TestRateLimitGenerator:
         generator = sample_generator()
 
         wrapped_gen = rate_limit.generate(generator, "test_request")
+        assert isinstance(wrapped_gen, RateLimitGenerator)
         wrapped_gen.close()
 
         with pytest.raises(StopIteration):
@@ -567,115 +516,36 @@ class TestRateLimitConcurrency:
         assert len({id(inst) for inst in instances}) == 1  # All same instance
 
     def test_should_handle_concurrent_enter_requests(self, redis_patch):
-        """Test concurrent enter requests handling."""
-        # Setup mock to simulate realistic Redis behavior
-        request_count = 0
-
-        def mock_hlen(key):
-            nonlocal request_count
-            return request_count
-
-        def mock_hset(key, field, value):
-            nonlocal request_count
-            request_count += 1
-            return True
-
-        redis_patch.configure_mock(
-            **{
-                "exists.return_value": False,
-                "setex.return_value": True,
-                "hlen.side_effect": mock_hlen,
-                "hset.side_effect": mock_hset,
-            }
-        )
-
-        rate_limit = RateLimit("concurrent_client", 3)
-        results = []
-        errors = []
-
-        def try_enter():
-            try:
-                request_id = rate_limit.enter()
-                results.append(request_id)
-            except AppInvokeQuotaExceededError as e:
-                errors.append(e)
-
-        threads = [threading.Thread(target=try_enter) for _ in range(5)]
-
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        # Should have some successful requests and some quota exceeded
-        assert len(results) + len(errors) == 5
-        assert len(errors) > 0  # Some should be rejected
-
-    @patch("time.time")
-    def test_should_maintain_accurate_count_under_load(self, mock_time, redis_patch):
-        """Test accurate count maintenance under concurrent load."""
-        mock_time.return_value = 1000.0
-
-        # Use real mock_redis fixture for better simulation
-        mock_client = self._create_mock_redis()
-        redis_patch.configure_mock(**mock_client)
-
-        rate_limit = RateLimit("load_test_client", 10)
-        active_requests = []
-
-        def enter_and_exit():
-            try:
-                request_id = rate_limit.enter()
-                active_requests.append(request_id)
-                time.sleep(0.01)  # Simulate some work
-                rate_limit.exit(request_id)
-                active_requests.remove(request_id)
-            except AppInvokeQuotaExceededError:
-                pass  # Expected under load
-
-        threads = [threading.Thread(target=enter_and_exit) for _ in range(20)]
-
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        # All requests should have been cleaned up
-        assert len(active_requests) == 0
-
-    def _create_mock_redis(self):
-        """Create a thread-safe mock Redis for concurrency tests."""
-        import threading
-
+        active: set[str] = set()
         lock = threading.Lock()
-        hashes = {}
 
-        def mock_hlen(key):
+        def claim(*, keys: list[str], args: tuple[int, str, str]) -> int:
+            assert keys == ["dify:rate_limit:concurrent_client:active_requests"]
+            limit, request_id, _ = args
             with lock:
-                return len(hashes.get(key, {}))
+                if len(active) >= limit:
+                    return 0
+                active.add(request_id)
+                return 1
 
-        def mock_hset(key, field, value):
-            with lock:
-                if key not in hashes:
-                    hashes[key] = {}
-                hashes[key][field] = str(value).encode("utf-8")
-                return True
+        redis_patch.exists.return_value = False
+        redis_patch.register_script.return_value.side_effect = claim
+        redis_patch.hdel.side_effect = lambda _key, field: active.remove(field)
+        rate_limit = RateLimit("concurrent_client", 3)
 
-        def mock_hdel(key, *fields):
-            with lock:
-                if key in hashes:
-                    count = 0
-                    for field in fields:
-                        if field in hashes[key]:
-                            del hashes[key][field]
-                            count += 1
-                    return count
-                return 0
+        def try_enter(index: int) -> str | None:
+            try:
+                return rate_limit.enter(str(index))
+            except AppInvokeQuotaExceededError:
+                return None
 
-        return {
-            "exists.return_value": False,
-            "setex.return_value": True,
-            "hlen.side_effect": mock_hlen,
-            "hset.side_effect": mock_hset,
-            "hdel.side_effect": mock_hdel,
-        }
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            results = list(pool.map(try_enter, range(5)))
+        accepted = {result for result in results if result is not None}
+        assert active == accepted
+        assert len(accepted) == 3
+        assert results.count(None) == 2
+        for request_id in accepted:
+            rate_limit.exit(request_id)
+        assert not active
+        assert rate_limit.enter("next") == "next"

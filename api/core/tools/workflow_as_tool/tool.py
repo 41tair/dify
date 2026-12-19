@@ -11,11 +11,6 @@ from sqlalchemy.orm import Session
 
 from adapters.files.access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
-from core.helper.trace_id_helper import (
-    ParentTraceContext,
-    extract_parent_trace_context_from_args,
-    extract_trace_session_id_from_args,
-)
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import (
@@ -29,6 +24,11 @@ from factories.file_factory import build_from_mapping
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file import FILE_MODEL_IDENTITY, File, FileTransferMethod
 from graphon.model_runtime.entities.llm_entities import LLMUsage, LLMUsageMetadata
+from libs.trace_context import (
+    ParentTraceContext,
+    extract_parent_trace_context_from_args,
+    extract_trace_session_id_from_args,
+)
 from models import Account, Tenant
 from models.model import App, EndUser
 from models.utils.file_input_compat import build_file_from_stored_mapping

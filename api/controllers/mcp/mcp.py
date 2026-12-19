@@ -13,7 +13,6 @@ from configs import dify_config
 from controllers.common.access_response import mcp_server_not_found_response
 from controllers.common.schema import register_response_schema_models, register_schema_model
 from controllers.mcp import mcp_ns
-from core.app.features.rate_limiting.rate_limit import RateLimitGenerator
 from core.db.session_factory import session_factory, sessionmaker_for
 from core.mcp import types as mcp_types
 from core.mcp.types import negotiate_protocol_version
@@ -21,6 +20,7 @@ from core.tools.mcp_tool.tool import FORWARDED_IDENTITY_HEADER
 from fields.base import ResponseModel
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
 from libs import helper
+from libs.generation_stream import RateLimitGenerator
 from models.enums import EndUserType
 from models.model import App, AppMCPServer, AppMode, EndUser
 from repositories.app_scoped_end_user_repository import AppScopedEndUserRepo

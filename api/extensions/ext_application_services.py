@@ -99,6 +99,7 @@ from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
 from extensions.application_services.plugin import build_plugin_catalog
 from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
+from extensions.application_services.public_generation import build_public_generation
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.application_services.system import (
@@ -201,6 +202,7 @@ from services.api_based_extension_application_service import APIBasedExtensionAp
 from services.app.advanced_prompt_template_service import AdvancedPromptTemplateService
 from services.app.api_key_service import AppApiKeyService
 from services.app.mcp_server_service import AppMCPServerService
+from services.app.public_generation import PublicGenerationService
 from services.app.workflow_comment_mention_gateway import CeleryWorkflowCommentMentionNotifier
 from services.app.workflow_comment_service import WorkflowCommentService
 from services.app_definition_query_service import AppDefinitionQueryService
@@ -410,6 +412,7 @@ class ApplicationServices:
     snippets: SnippetService
     draft_variables: DraftVariableServices
     snippet_generation: SnippetGenerateService
+    public_generation: PublicGenerationService
     app_generation: AppGenerateService
     workflow_composer: WorkflowComposer
     agent_versions: AgentVersionService
@@ -1213,6 +1216,9 @@ def build_application_services(
             dispatcher=dispatch_workflow_run_archive_download_task,
             sign_download_url=sign_workflow_run_archive_download_url,
             deletion_dispatcher=dispatch_workflow_run_archive_deletion_task,
+        ),
+        public_generation=build_public_generation(
+            sessions=database_client, generation=app_generation, tasks=app_tasks, runs=run_services.reader
         ),
         workflow_runs=run_services.history,
         workflow_run_reader=run_services.reader,

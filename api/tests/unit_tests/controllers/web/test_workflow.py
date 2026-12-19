@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from unittest.mock import MagicMock, patch
 
 import pytest
 from flask import Flask
 
-from controllers.web import workflow as workflow_module
 from controllers.web.error import (
     NotWorkflowAppError,
     ProviderNotInitializeError,
@@ -17,26 +15,22 @@ from controllers.web.error import (
 )
 from controllers.web.workflow import WorkflowRunApi, WorkflowTaskStopApi
 from domain.model_runtime.errors import ProviderTokenNotInitError, QuotaExceededError
+from extensions.ext_application_services import ApplicationServices
 from models.model import AppMode
 from services.app_generate_service import AppGenerateService
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
 from tests.helpers.unit.web_passport import passport_app, passport_user
-from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-
-
-@dataclass(frozen=True, slots=True)
-class _ApplicationServicesStub:
-    app_generation: AppGenerateService
 
 
 @pytest.fixture(autouse=True)
-def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
-    service = AppGenerateService(knowledge_retrieval=make_knowledge_retriever())
-    services = _ApplicationServicesStub(app_generation=service)
-    monkeypatch.setattr(workflow_module, "application_services", lambda: services)
-    return service
+def app_generation(
+    monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> AppGenerateService:
+    """Keep the real application policies and session ownership, substituting only dispatch in route tests."""
+    monkeypatch.setattr("controllers.web.workflow.application_services", lambda: application_service_graph)
+    return application_service_graph.app_generation
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +59,7 @@ class TestWorkflowRunApi:
             result = WorkflowRunApi().post(passport_app(AppMode.WORKFLOW), passport_user())
 
         assert result == {"result": "ok"}
-        assert "external_retrieval" not in mock_gen.call_args.kwargs
+        assert mock_gen.call_args.kwargs["streaming"] is True
 
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
@@ -124,7 +118,7 @@ class TestWorkflowTaskStopApi:
             with pytest.raises(NotWorkflowAppError):
                 WorkflowTaskStopApi().post(passport_app(AppMode.CHAT), passport_user(), "task-1")
 
-    @patch("controllers.web.workflow.AppTaskService.stop_workflow_task")
+    @patch("services.app_task_service.AppTaskControlService.stop_workflow_task")
     def test_stop_passes_app_scope(self, stop: MagicMock, app: Flask) -> None:
         with app.test_request_context("/workflows/tasks/task-1/stop", method="POST"):
             result = WorkflowTaskStopApi().post(passport_app(AppMode.WORKFLOW), passport_user(), "task-1")

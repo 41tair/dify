@@ -177,6 +177,11 @@ class FeatureService:
         return workspace_plan is not None and workspace_plan.is_paid
 
     @classmethod
+    def can_execute_workflow_version(cls, tenant_id: str) -> bool:
+        """Explicit Service API versions exclude Cloud Sandbox. Propagate subscription failures."""
+        return cls.get_workspace_plan(tenant_id) != CloudPlan.SANDBOX
+
+    @classmethod
     def can_use_workflow_collaboration(cls, tenant_id: str, *, plan: CloudPlan | None = None) -> bool:
         """Return the workspace entitlement using its loaded plan, or propagate billing failures."""
         if not dify_config.ENABLE_COLLABORATION_MODE:

@@ -1,14 +1,15 @@
 import json
 import uuid
-from typing import Literal
+from typing import Literal, cast
 from unittest.mock import ANY, MagicMock, create_autospec, patch
 
 import pytest
-import sqlalchemy as sa
 from faker import Faker
+from sqlalchemy.exc import StatementError
 from sqlalchemy.orm import Session
 
 from enums import DeploymentEdition
+from enums.app import AppMode
 from models import App
 from models.enums import EndUserType
 from models.model import EndUser
@@ -189,6 +190,7 @@ class TestAppGenerateService:
         )
         account_fixtures.create_owner_workspace(account, name=fake.company(), session=db_session_with_containers)
         tenant = account.current_tenant
+        assert tenant is not None
 
         from services.app_service import AppService, CreateAppParams
 
@@ -223,6 +225,7 @@ class TestAppGenerateService:
         """
         fake = Faker()
 
+        assert app.created_by is not None
         workflow = Workflow(
             id=str(uuid.uuid4()),
             app_id=app.id,
@@ -535,7 +538,7 @@ class TestAppGenerateService:
 
         # Create end user
         end_user = EndUser(
-            tenant_id=account.current_tenant.id,
+            tenant_id=app.tenant_id,
             app_id=app.id,
             type=EndUserType.BROWSER,
             external_user_id=fake.uuid4(),
@@ -618,14 +621,14 @@ class TestAppGenerateService:
         # Manually set invalid mode after creation
         # With EnumText, invalid values are rejected at the DB level during flush,
         # raising StatementError wrapping ValueError
-        app.mode = "invalid_mode"
+        app.mode = cast(AppMode, "invalid_mode")
 
         # Setup test arguments
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}
 
         # Execute the method under test and expect either ValueError (direct) or
         # StatementError (from EnumText validation during autoflush)
-        with pytest.raises((ValueError, sa.exc.StatementError)):
+        with pytest.raises((ValueError, StatementError)):
             AppGenerateService(knowledge_retrieval=mock_external_service_dependencies["knowledge_retrieval"]).generate(
                 app_model=app,
                 user=account,
@@ -978,67 +981,6 @@ class TestAppGenerateService:
         # Verify error message
         assert "Invalid app mode" in str(exc_info.value)
 
-    def test_get_max_active_requests_with_app_limit(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test getting max active requests with app-specific limit.
-        """
-
-        app, account = self._create_test_app_and_account(
-            db_session_with_containers, mock_external_service_dependencies, mode="completion"
-        )
-
-        # Set app-specific limit
-        app.max_active_requests = 10
-
-        # Execute the method under test
-        result = AppGenerateService._get_max_active_requests(app)
-
-        # Verify the result (should return the smaller value between app limit and config limit)
-        assert result == 10
-
-    def test_get_max_active_requests_with_config_limit(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test getting max active requests with config limit being smaller.
-        """
-
-        app, account = self._create_test_app_and_account(
-            db_session_with_containers, mock_external_service_dependencies, mode="completion"
-        )
-
-        # Set app-specific limit higher than config
-        app.max_active_requests = 100
-
-        # Execute the method under test
-        result = AppGenerateService._get_max_active_requests(app)
-
-        # Verify the result (should return the smaller value)
-        # Assuming config limit is smaller than 100
-        assert result <= 100
-
-    def test_get_max_active_requests_with_zero_limits(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test getting max active requests with zero limits (infinite).
-        """
-
-        app, account = self._create_test_app_and_account(
-            db_session_with_containers, mock_external_service_dependencies, mode="completion"
-        )
-
-        # Set app-specific limit to 0 (infinite)
-        app.max_active_requests = 0
-
-        # Execute the method under test
-        result = AppGenerateService._get_max_active_requests(app)
-
-        # Verify the result (should return config limit when app limit is 0)
-        assert result == 100  # dify_config.APP_MAX_ACTIVE_REQUESTS
-
     def test_generate_with_exception_cleanup(
         self, db_session_with_containers: Session, mock_external_service_dependencies
     ):
@@ -1087,7 +1029,7 @@ class TestAppGenerateService:
         )
 
         # Mock app to have agent mode enabled by setting the mode directly
-        app.mode = "agent-chat"
+        app.mode = AppMode.AGENT_CHAT
 
         # Setup test arguments
         args = {"inputs": {"query": fake.text(max_nb_chars=50)}, "response_mode": "streaming"}

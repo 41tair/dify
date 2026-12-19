@@ -3,7 +3,9 @@
 The channel records where a run started. Only the resolved caller determines its identity.
 """
 
+from collections.abc import Iterator, Mapping
 from enum import StrEnum
+from typing import Protocol
 
 
 class UserFrom(StrEnum):
@@ -46,3 +48,14 @@ class InvokeFrom(StrEnum):
         workflows can use SERVICE_API with an Account. This inference is shared
         by app runners without caller metadata and MCP identity forwarding."""
         return self in (InvokeFrom.DEBUGGER, InvokeFrom.EXPLORE)
+
+
+class GenerationStream(Protocol):
+    def __iter__(self) -> Iterator[str]: ...
+
+    def __next__(self) -> str: ...
+
+    def close(self) -> None: ...
+
+
+type GenerationResponse = Mapping[str, object] | GenerationStream
