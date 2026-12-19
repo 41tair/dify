@@ -553,12 +553,10 @@ def test_import_existing_snippet_accepts_owned_workflow_file_through_real_file_v
     assert persisted_draft.graph_dict == new_graph
 
 
-def test_import_snippet_passes_dependencies_to_create_or_update(
-    service: SnippetDslService, monkeypatch: pytest.MonkeyPatch
+def test_import_snippet_validates_dependencies_before_persisting(
+    service: SnippetDslService, sqlite_session: Session
 ) -> None:
-    snippet = _snippet()
-    create_or_update = Mock(return_value=snippet)
-    monkeypatch.setattr(service, "_create_or_update_snippet", create_or_update)
+    """Invalid dependency metadata blocks the write. A valid marketplace entry permits the same import."""
     yaml_content = """
 version: 0.1.0
 kind: snippet
@@ -574,6 +572,24 @@ workflow:
     edges: []
 """
 
+    invalid = service.import_snippet(
+        account=_account(),
+        import_mode=ImportMode.YAML_CONTENT.value,
+        yaml_content=yaml_content.replace("marketplace_plugin_unique_identifier", "invalid_key"),
+    )
+    assert invalid.status == ImportStatus.FAILED
+    assert sqlite_session.scalar(select(CustomizedSnippet)) is None
+    pending = service.import_snippet(
+        account=_account(),
+        import_mode=ImportMode.YAML_CONTENT.value,
+        yaml_content=yaml_content.replace("0.1.0", "999.0.0").replace(
+            "marketplace_plugin_unique_identifier", "invalid_key"
+        ),
+    )
+    assert pending.status == ImportStatus.PENDING
+    assert service.confirm_import(import_id=pending.id, account=_account()).status == ImportStatus.FAILED
+    assert sqlite_session.scalar(select(CustomizedSnippet)) is None
+
     result = service.import_snippet(
         account=_account(),
         import_mode=ImportMode.YAML_CONTENT.value,
@@ -581,9 +597,10 @@ workflow:
     )
 
     assert result.status == ImportStatus.COMPLETED_WITH_WARNINGS
-    assert result.snippet_id == "snippet-1"
-    dependencies = create_or_update.call_args.kwargs["dependencies"]
-    assert dependencies[0].value.plugin_unique_identifier == "langgenius/openai:0.0.1"
+    snippet = sqlite_session.scalar(select(CustomizedSnippet))
+    assert snippet is not None
+    assert result.snippet_id == snippet.id
+    assert snippet.name == "Dependency Snippet"
 
 
 def test_import_snippet_rolls_back_when_create_or_update_raises(
@@ -622,6 +639,32 @@ def test_confirm_import_returns_failed_for_invalid_pending_payload(
 
     assert result.status == ImportStatus.FAILED
     assert result.error == "Invalid import information"
+
+
+def test_confirm_import_cannot_turn_a_deleted_update_target_into_a_new_snippet(
+    service: SnippetDslService, sqlite_session: Session, pending_cache: PendingCache
+) -> None:
+    """A confirmed update still requires the original target. A missing owner must leave no replacement."""
+    original = _snippet()
+    sqlite_session.add(original)
+    sqlite_session.commit()
+    account = _account()
+    pending = service.import_snippet(
+        account=account,
+        import_mode=ImportMode.YAML_CONTENT.value,
+        yaml_content="version: 999.0.0\nkind: snippet\nsnippet:\n  name: Replacement",
+        snippet_id=original.id,
+    )
+    assert pending.status == ImportStatus.PENDING
+    sqlite_session.delete(original)
+    sqlite_session.commit()
+
+    result = service.confirm_import(import_id=pending.id, account=account)
+
+    assert result.status == ImportStatus.FAILED
+    assert result.error == "Snippet not found"
+    assert sqlite_session.scalar(select(CustomizedSnippet)) is None
+    assert f"snippet_import_info:{pending.id}" in pending_cache[1]
 
 
 def test_confirm_import_is_scoped_to_its_owner(
@@ -709,6 +752,8 @@ def test_confirm_import_returns_failed_for_non_mapping_yaml(
 def test_confirm_import_returns_failed_when_create_or_update_raises(
     service: SnippetDslService, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, pending_cache: PendingCache
 ) -> None:
+    sqlite_session.add(_snippet())
+    sqlite_session.commit()
     rollback_events: list[str] = []
     event.listen(sqlite_session, "after_rollback", lambda _session: rollback_events.append("rollback"))
     pending = SnippetPendingData(

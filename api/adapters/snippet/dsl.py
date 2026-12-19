@@ -8,7 +8,6 @@ from urllib.parse import urlparse
 
 import yaml
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from constants.dsl_version import UNVERSIONED_DSL_VERSION
@@ -36,6 +35,7 @@ from services.entities.dsl_entities import (
     check_declared_version,
 )
 from services.entities.dsl_import_status import ImportMode
+from services.errors.snippet import SnippetNotFoundError
 from services.plugin.dependencies_analysis import DependenciesAnalysisService
 from services.snippet.policy import SNIPPET_FORBIDDEN_NODE_TYPES
 from services.workflow.agent_package_export import export_workflow_agent_packages
@@ -44,7 +44,6 @@ from services.workflow.agent_package_import import graph_without_package_binding
 logger = logging.getLogger(__name__)
 
 IMPORT_INFO_REDIS_KEY_PREFIX = "snippet_import_info:"
-CHECK_DEPENDENCIES_REDIS_KEY_PREFIX = "snippet_check_dependencies:"
 IMPORT_INFO_REDIS_EXPIRY = 10 * 60  # 10 minutes
 CURRENT_DSL_VERSION = "0.2.0"
 
@@ -74,17 +73,24 @@ class SnippetPendingData(PendingImportOwner):
     snippet_id: str | None
 
 
-class CheckDependenciesPendingData(BaseModel):
-    dependencies: list[PluginDependency]
-    snippet_id: str | None
-
-
 class SnippetDslService:
     def __init__(self, session: Session, *, snippets: SnippetRepository, redis: RedisClientWrapper):
         self._redis = redis
         self._session = session
         self._snippets = snippets
         self._warnings: list[DslImportWarning] = []
+
+    def _import_target(self, snippet_id: str | None, account: ImportActor) -> CustomizedSnippet | None:
+        """Only a create request may lack a target. Reject missing or foreign update targets before writing."""
+        if not snippet_id:
+            return None
+        tenant_id = account.current_tenant_id
+        if tenant_id is None:
+            raise ValueError("Current tenant is not set")
+        snippet = self._snippets.get_snippet_by_id(snippet_id=snippet_id, tenant_id=tenant_id)
+        if snippet is None:
+            raise SnippetNotFoundError
+        return snippet
 
     def import_snippet(
         self,
@@ -227,21 +233,7 @@ class SnippetDslService:
                         error=f"Snippet cannot contain the following node types: {forbidden_types_str}",
                     )
 
-            # If snippet_id is provided, check if it exists
-            snippet = None
-            if snippet_id:
-                stmt = select(CustomizedSnippet).where(
-                    CustomizedSnippet.id == snippet_id,
-                    CustomizedSnippet.tenant_id == account.current_tenant_id,
-                )
-                snippet = self._session.scalar(stmt)
-
-                if not snippet:
-                    return SnippetImportInfo(
-                        id=import_id,
-                        status=ImportStatus.FAILED,
-                        error="Snippet not found",
-                    )
+            snippet = self._import_target(snippet_id, account)
 
             # If major version mismatch, store import info in Redis
             if status == ImportStatus.PENDING:
@@ -271,12 +263,6 @@ class SnippetDslService:
                     imported_dsl_version=imported_version,
                 )
 
-            # Extract dependencies
-            dependencies = data.get("dependencies", [])
-            check_dependencies_pending_data = None
-            if dependencies:
-                check_dependencies_pending_data = [PluginDependency.model_validate(d) for d in dependencies]
-
             # Create or update snippet
             snippet = self._create_or_update_snippet(
                 snippet=snippet,
@@ -284,7 +270,6 @@ class SnippetDslService:
                 account=account,
                 name=name,
                 description=description,
-                dependencies=check_dependencies_pending_data,
             )
 
             return SnippetImportInfo(
@@ -302,6 +287,9 @@ class SnippetDslService:
                 error=f"Invalid YAML format: {str(e)}",
             )
 
+        except SnippetNotFoundError as error:
+            self._session.rollback()
+            return SnippetImportInfo(id=import_id, status=ImportStatus.FAILED, error=str(error))
         except Exception as e:
             self._session.rollback()
             logger.exception("Failed to import snippet")
@@ -312,9 +300,7 @@ class SnippetDslService:
             )
 
     def confirm_import(self, *, import_id: str, account: ImportActor) -> SnippetImportInfo:
-        """
-        Confirm an import that requires confirmation
-        """
+        """Confirm only the original actor's pending import. A missing update target fails without creating a row."""
         self._warnings = []
         redis_key = f"{IMPORT_INFO_REDIS_KEY_PREFIX}{import_id}"
         pending_data = self._redis.get(redis_key)
@@ -354,13 +340,7 @@ class SnippetDslService:
                     error="Invalid YAML format: expected a dictionary",
                 )
 
-            snippet = None
-            if pending.snippet_id:
-                stmt = select(CustomizedSnippet).where(
-                    CustomizedSnippet.id == pending.snippet_id,
-                    CustomizedSnippet.tenant_id == account.current_tenant_id,
-                )
-                snippet = self._session.scalar(stmt)
+            snippet = self._import_target(pending.snippet_id, account)
 
             snippet = self._create_or_update_snippet(
                 snippet=snippet,
@@ -380,6 +360,9 @@ class SnippetDslService:
                 warnings=self._warnings,
             )
 
+        except SnippetNotFoundError as error:
+            self._session.rollback()
+            return SnippetImportInfo(id=import_id, status=ImportStatus.FAILED, error=str(error))
         except Exception as e:
             self._session.rollback()
             logger.exception("Failed to confirm import")
@@ -412,11 +395,10 @@ class SnippetDslService:
         account: ImportActor,
         name: str | None = None,
         description: str | None = None,
-        dependencies: list[PluginDependency] | None = None,
     ) -> CustomizedSnippet:
-        """
-        Create or update snippet from DSL data
-        """
+        """Validate dependencies before either import path writes metadata, draft and agent bindings together."""
+        for dependency in data.get("dependencies") or ():
+            PluginDependency.model_validate(dependency)
         snippet_data = data.get("snippet", {})
         workflow_data = data.get("workflow", {})
 
@@ -434,14 +416,11 @@ class SnippetDslService:
 
         # Create or update snippet
         if snippet:
-            locked_snippet = self._session.scalar(
-                select(CustomizedSnippet)
-                .where(CustomizedSnippet.id == snippet.id, CustomizedSnippet.tenant_id == snippet.tenant_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
+            locked_snippet = self._snippets.get_snippet_by_id(
+                snippet_id=snippet.id, tenant_id=snippet.tenant_id, lock=True
             )
             if locked_snippet is None:
-                raise ValueError("Snippet not found")
+                raise SnippetNotFoundError
             snippet = locked_snippet
             previous_image_id = snippet_image_upload_file_id(snippet.icon_info)
             # Update existing snippet

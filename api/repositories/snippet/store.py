@@ -228,6 +228,7 @@ class SnippetRepository:
 
         :param snippet_id: Snippet ID
         :param tenant_id: Tenant ID
+        :param lock: In a write transaction, lock and refresh any earlier snapshot before mutation.
         :return: CustomizedSnippet or None
         """
         with self._session_scope() as session:
@@ -235,7 +236,9 @@ class SnippetRepository:
                 CustomizedSnippet.id == snippet_id,
                 CustomizedSnippet.tenant_id == tenant_id,
             )
-            return session.scalar(stmt.with_for_update() if lock else stmt)
+            if lock:
+                stmt = stmt.with_for_update().execution_options(populate_existing=True)
+            return session.scalar(stmt)
 
     def create_snippet(
         self,
