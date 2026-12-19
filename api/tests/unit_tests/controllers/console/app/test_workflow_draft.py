@@ -63,7 +63,7 @@ def _save(app: Flask, *, content_type: str = "application/json", **fields: objec
         return inspect.unwrap(api.post)(api, _CONTEXT, _SCOPE)
 
 
-@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
+@pytest.mark.parametrize("content_type", ["application/json", "text/plain", "Text/Plain; charset=UTF-8"])
 def test_confirmation_and_hash_are_independent(app: Flask, content_type: str, sqlite_session: Session) -> None:
     initial = _save(app, content_type=content_type)
     assert initial["result"] == "success"
@@ -72,6 +72,11 @@ def test_confirmation_and_hash_are_independent(app: Flask, content_type: str, sq
     for confirmation in confirmations:
         with pytest.raises(InvalidArgumentError, match="Saving an empty workflow requires force=true"):
             _save(app, content_type=content_type, graph=_EMPTY, hash=initial["hash"], **confirmation)
+    for incomplete in ({}, {"nodes": []}, {"edges": []}, {"nodes": None, "edges": []}):
+        with pytest.raises(InvalidArgumentError, match="Saving an empty workflow requires force=true"):
+            _save(app, content_type=content_type, graph=incomplete, hash=initial["hash"])
+    assert sqlite_session.scalars(select(Workflow)).one().graph_dict == _GRAPH
+    sqlite_session.expire_all()
     with pytest.raises(DraftWorkflowNotSync) as exc:
         _save(app, content_type=content_type, graph=_EMPTY, hash="stale", force=True)
     assert exc.value.code == 409
@@ -94,9 +99,10 @@ def test_transport_validation(app: Flask, content_type: str) -> None:
         _save(app, content_type=content_type, conversation_variables=[{}])
 
 
-def test_unsupported_media_type(app: Flask) -> None:
+@pytest.mark.parametrize("content_type", ["text/html", "text/plain-extra", "text/html; note=text/plain"])
+def test_unsupported_media_type(app: Flask, content_type: str) -> None:
     with pytest.raises(UnsupportedMediaType):
-        _save(app, content_type="text/html")
+        _save(app, content_type=content_type)
 
 
 def test_sync_draft_workflow_rejects_overlapping_environment_patch_ids() -> None:

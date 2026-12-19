@@ -54,7 +54,7 @@ class WorkflowDraftService:
 
     def sync(self, app: AppRequestContext, account_id: str, command: DraftSync) -> DraftReceipt:
         """Validate and authorize before locking. Notify only after a successful commit and lease release."""
-        if command.graph.get("nodes") == [] and command.graph.get("edges") == [] and not command.force:
+        if not command.force and not command.graph.get("nodes") and not command.graph.get("edges"):
             raise EmptyDraftError("Saving an empty workflow requires force=true.")
 
         changes = self.prepare(app, account_id, command)
