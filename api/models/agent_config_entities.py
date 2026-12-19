@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from core.tools.entities.tool_entities import ToolProviderType
+from domain.agent.config_names import validate_config_name, validate_config_skill_name
 from graphon.file import FileTransferMethod, FileType
 from runtime_contracts.file_reference import is_canonical_file_reference
 from services.knowledge.entities.metadata import (
@@ -131,7 +132,7 @@ class OutputErrorStrategy(StrEnum):
 
 # JSON-schema-friendly name pattern. Stage 4 §3.1 / §10.1.
 _OUTPUT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_CONFIG_SKILL_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
 
 JsonPrimitive = str | int | float | bool | None
 RuntimeParameterValue = JsonPrimitive | list[str] | list[int] | list[float] | list[bool]
@@ -161,26 +162,6 @@ class AgentFileRefConfig(AgentFlexibleConfig):
     transfer_method: str | None = Field(default=None, max_length=64)
     url: str | None = None
     remote_url: str | None = None
-
-
-def validate_config_name(name: str) -> str:
-    normalized = name.strip()
-    if not normalized:
-        raise ValueError("config asset name must not be blank")
-    if normalized in {".", ".."}:
-        raise ValueError("config asset name must not be '.' or '..'")
-    if "/" in normalized or "\\" in normalized:
-        raise ValueError("config asset name must be a single path segment")
-    if "\x00" in normalized or any(ord(ch) < 0x20 for ch in normalized):
-        raise ValueError("config asset name must not contain control characters")
-    return normalized
-
-
-def validate_config_skill_name(name: str) -> str:
-    normalized = validate_config_name(name)
-    if _CONFIG_SKILL_NAME_PATTERN.fullmatch(normalized) is None:
-        raise ValueError(f"config skill name {normalized!r} must match {_CONFIG_SKILL_NAME_PATTERN.pattern}")
-    return normalized
 
 
 def _normalize_legacy_missing_asset_file_id(value: Any) -> Any:

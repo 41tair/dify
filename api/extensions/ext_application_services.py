@@ -85,6 +85,7 @@ from extensions.application_services.knowledge_agent import (
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
+from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
 from extensions.application_services.system import (
@@ -401,6 +402,7 @@ class ApplicationServices:
     agent_llm: AgentLLMInnerService
     agent_tools: AgentToolInnerService
     agent_sandbox_usage: SandboxUsageService
+    plugin_bridge: PluginBridge
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
@@ -944,6 +946,12 @@ def build_application_services(
             knowledge_retrieval=knowledge.retrieval,
         ),
         agent_sandbox_usage=build_agent_sandbox_usage_service(database_client=database_client),
+        plugin_bridge=build_plugin_bridge(
+            database_client=database_client,
+            admission=inner_api.admission,
+            files=inner_api.files,
+            providers=data_sources.providers,
+        ),
         plugin_apps=PluginAppInvocationService(
             session_factory=database_client,
             execution_driver=WorkflowRunAgg.run,

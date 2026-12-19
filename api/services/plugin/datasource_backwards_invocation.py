@@ -19,17 +19,20 @@ from core.datasource.entities.datasource_entities import (
 from core.datasource.online_document.online_document_plugin import OnlineDocumentDatasourcePlugin
 from core.datasource.online_drive.online_drive_plugin import OnlineDriveDatasourcePlugin
 from core.datasource.website_crawl.website_crawl_plugin import WebsiteCrawlDatasourcePlugin
-from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
-from core.plugin.entities.request import RequestInvokeDatasource
 from models.provider_ids import DatasourceProviderID
+from services.data_source.provider_service import DatasourceProviderService
+from services.plugin.invocation_contracts import RequestInvokeDatasource
 
 
-class PluginDatasourceBackwardsInvocation(BaseBackwardsInvocation):
+class PluginDatasourceBackwardsInvocation:
     """Resolve and invoke a datasource without exposing credential material to the caller."""
 
-    @classmethod
+    def __init__(self, *, providers: DatasourceProviderService) -> None:
+        """Use the shared credential owner after verifying the installed datasource declaration."""
+        self._providers = providers
+
     def invoke(
-        cls,
+        self,
         *,
         user_id: str,
         tenant_id: str,
@@ -49,11 +52,7 @@ class PluginDatasourceBackwardsInvocation(BaseBackwardsInvocation):
         # Resolving the datasource from the installed declaration prevents a caller
         # from dispatching an arbitrary datasource name under a valid plugin ID.
         runtime = controller.get_datasource(payload.datasource)
-        from core.db.session_factory import session_factory
-        from extensions.application_services.data_sources import build_data_source_credentials
-
-        providers = build_data_source_credentials(database_client=session_factory.get_session_maker()).providers
-        credentials = providers.get_datasource_credentials(
+        credentials = self._providers.get_datasource_credentials(
             tenant_id=tenant_id,
             provider=provider_id.provider_name,
             plugin_id=provider_id.plugin_id,

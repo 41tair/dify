@@ -10,7 +10,13 @@ from sqlalchemy.pool import QueuePool
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolEntity, ToolIdentity, ToolInvokeMessage, ToolProviderType
+from core.tools.entities.tool_entities import (
+    ToolEntity,
+    ToolIdentity,
+    ToolInvokeMessage,
+    ToolParameter,
+    ToolProviderType,
+)
 from core.tools.tool_manager import ToolManager
 from extensions.ext_application_services import ApplicationServices
 from models.model import EndUser
@@ -48,20 +54,33 @@ def test_tool_transaction_ends_before_stream(
     pool = sqlite_engine.pool
     assert isinstance(pool, QueuePool)
     identity = ToolIdentity(author="author", name="write", label=I18nObject(en_US="write"), provider="local")
-    tool = _WritingTool(entity=ToolEntity(identity=identity), runtime=ToolRuntime(tenant_id="tenant-1"))
+    parameters = [
+        ToolParameter.get_simple_instance(
+            name=name, llm_description=name, typ=ToolParameter.ToolParameterType.STRING, required=False
+        )
+        for name in ("form", "llm")
+    ]
+    parameters[0].form = ToolParameter.ToolParameterForm.FORM
+    parameters[1].form = ToolParameter.ToolParameterForm.LLM
+    tool = _WritingTool(
+        entity=ToolEntity(identity=identity, parameters=parameters), runtime=ToolRuntime(tenant_id="tenant-1")
+    )
 
-    def runtime(*_args: object, **_kwargs: object) -> Tool:
+    def runtime(*_args: object, **kwargs: object) -> Tool:
         assert pool.checkedout() == 0
+        assert kwargs["user_id"] == "end-user"
+        assert kwargs["tenant_id"] == "tenant-1"
+        assert kwargs["provider_type"] is ToolProviderType.BUILT_IN
         return tool
 
-    monkeypatch.setattr(ToolManager, "get_tool_runtime_from_plugin", runtime)
+    monkeypatch.setattr(ToolManager, "get_tool_runtime", runtime)
     invocation = application_service_graph.plugin_tools.invoke_tool(
         tenant_id="tenant-1",
         user_id="end-user",
-        tool_type=ToolProviderType.BUILT_IN,
+        tool_type="builtin",
         provider="local",
         tool_name="write",
-        tool_parameters={},
+        tool_parameters={"form": "saved", "llm": "ignored"},
     )
     if fail_framing:
         with pytest.raises(RuntimeError, match="framing"), invocation:
@@ -72,5 +91,6 @@ def test_tool_transaction_ends_before_stream(
         with invocation as messages:
             assert pool.checkedout() == 1
         assert pool.checkedout() == 0
+        assert tool.runtime.runtime_parameters == {"form": "saved"}
         assert list(messages) == [tool.create_text_message("ok")]
         assert sqlite_session.scalar(select(EndUser.id)) == "end-user"

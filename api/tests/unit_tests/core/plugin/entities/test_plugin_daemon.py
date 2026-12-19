@@ -1,10 +1,8 @@
-import binascii
 import datetime
 from collections.abc import Callable
 from enum import StrEnum
 
 import pytest
-from pydantic import ValidationError
 
 from core.plugin.entities.endpoint import EndpointEntityWithInstance
 from core.plugin.entities.marketplace import MarketplacePluginDeclaration, MarketplacePluginSnapshot
@@ -18,17 +16,9 @@ from core.plugin.entities.parameters import (
 )
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.entities.request import (
-    RequestInvokeLLM,
-    RequestInvokeSpeech2Text,
     TriggerInvokeEventResponse,
 )
 from core.tools.entities.common_entities import I18nObject
-from graphon.model_runtime.entities.message_entities import (
-    AssistantPromptMessage,
-    SystemPromptMessage,
-    ToolPromptMessage,
-    UserPromptMessage,
-)
 
 
 class TestEndpointEntity:
@@ -333,34 +323,6 @@ class TestPluginDaemonEntities:
 
 
 class TestPluginRequestEntities:
-    def test_request_invoke_llm_converts_prompt_messages(self):
-        payload = RequestInvokeLLM(
-            provider="openai",
-            model="gpt-4",
-            mode="chat",
-            prompt_messages=[
-                {"role": "user", "content": "u"},
-                {"role": "assistant", "content": "a"},
-                {"role": "system", "content": "s"},
-                {"role": "tool", "content": "t", "tool_call_id": "call-1"},
-            ],
-        )
-
-        assert isinstance(payload.prompt_messages[0], UserPromptMessage)
-        assert isinstance(payload.prompt_messages[1], AssistantPromptMessage)
-        assert isinstance(payload.prompt_messages[2], SystemPromptMessage)
-        assert isinstance(payload.prompt_messages[3], ToolPromptMessage)
-
-    def test_request_invoke_llm_prompt_messages_must_be_list(self):
-        with pytest.raises(ValidationError):
-            RequestInvokeLLM(provider="openai", model="gpt-4", mode="chat", prompt_messages="invalid")  # type: ignore[arg-type]
-
-    def test_request_invoke_speech2text_hex_conversion_and_error(self):
-        payload = RequestInvokeSpeech2Text(provider="openai", model="m", file=binascii.hexlify(b"abc").decode())
-        assert payload.file == b"abc"
-        with pytest.raises(ValidationError):
-            RequestInvokeSpeech2Text(provider="openai", model="m", file=b"abc")  # type: ignore[arg-type]
-
     def test_trigger_invoke_event_response_variables_conversion(self):
         converted = TriggerInvokeEventResponse(variables='{"a": 1}', cancelled=False)
         assert converted.variables == {"a": 1}

@@ -31,14 +31,13 @@ from adapters.files.access import DatabaseFileAccessController
 from adapters.files.file_runtime import DifyWorkflowFileRuntime
 from adapters.files.signature import bind_file_uri, sign_tool_file_uri
 from configs import dify_config
+from domain.agent.config_names import validate_config_name, validate_config_skill_name
 from extensions.ext_storage import storage
 from models.agent_config_entities import (
     AgentConfigFileRefConfig,
     AgentConfigSkillRefConfig,
     AgentEnvVariableConfig,
     AgentSoulConfig,
-    validate_config_name,
-    validate_config_skill_name,
 )
 from services.agent.agent_config_contracts import AgentConfigSelection, AgentConfigVersionKind
 from services.agent.config_assets_store import (

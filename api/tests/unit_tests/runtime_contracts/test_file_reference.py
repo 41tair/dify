@@ -4,7 +4,6 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from core.plugin.entities.request import RequestDownloadFileMapping
 from core.workflow.nodes.agent_v2.output_type_checker import (
     OutputTypeCheckStatus,
     PerOutputTypeChecker,
@@ -17,6 +16,7 @@ from runtime_contracts.file_reference import (
     parse_file_reference,
     resolve_file_record_id,
 )
+from services.entities.file_request import RequestDownloadFileMapping
 
 
 def _encoded_reference(payload: object) -> str:

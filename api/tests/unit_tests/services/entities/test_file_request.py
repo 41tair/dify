@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from core.plugin.entities.request import RequestRequestDownloadFile
 from runtime_contracts.file_reference import build_file_reference
+from services.entities.file_request import RequestRequestDownloadFile
 
 
 def test_request_download_file_accepts_tool_file_reference() -> None:

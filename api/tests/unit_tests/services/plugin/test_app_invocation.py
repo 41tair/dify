@@ -1,15 +1,12 @@
 import json
-from collections.abc import Generator
 from unittest.mock import create_autospec
 
 import pytest
-from pydantic import BaseModel
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
-from core.plugin.backwards_invocation.base import BaseBackwardsInvocation
 from models import Account, Tenant, TenantAccountJoin
 from models.enums import EndUserType
 from models.model import App, AppMode, AppModelConfig, EndUser
@@ -18,10 +15,6 @@ from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.plugin.app_invocation import PluginAppInvocationService
 from services.workflow_run_agg import WorkflowRunAgg
 from tests.helpers.unit.model_factories import make_app, make_end_user, make_workflow
-
-
-class _Chunk(BaseModel):
-    value: int
 
 
 class _EndUserProvisioner:
@@ -80,31 +73,6 @@ def _end_user(
         session_id=session_id,
         name="Browser user",
     )
-
-
-class TestBaseBackwardsInvocation:
-    def test_convert_to_event_stream_with_generator_and_error(self) -> None:
-        def _stream() -> Generator[_Chunk | dict[str, int] | str]:
-            yield _Chunk(value=1)
-            yield {"x": 2}
-            yield "ignored"
-            raise RuntimeError("boom")
-
-        chunks = list(BaseBackwardsInvocation.convert_to_event_stream(_stream()))
-
-        assert len(chunks) == 3
-        first = json.loads(chunks[0].decode())
-        second = json.loads(chunks[1].decode())
-        error = json.loads(chunks[2].decode())
-        assert first["data"]["value"] == 1
-        assert second["data"]["x"] == 2
-        assert error["error"] == "boom"
-
-    def test_convert_to_event_stream_with_non_generator(self) -> None:
-        chunks = list(BaseBackwardsInvocation.convert_to_event_stream({"ok": True}))
-        payload = json.loads(chunks[0].decode())
-        assert payload["data"] == {"ok": True}
-        assert payload["error"] == ""
 
 
 class TestPluginAppInvocationService:

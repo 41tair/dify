@@ -487,46 +487,6 @@ class ToolManager:
         return tool_runtime
 
     @classmethod
-    def get_tool_runtime_from_plugin(
-        cls,
-        tool_type: ToolProviderType,
-        tenant_id: str,
-        provider: str,
-        tool_name: str,
-        tool_parameters: dict[str, Any],
-        user_id: str | None = None,
-        credential_id: str | None = None,
-        execution_driver: "WorkflowRunDriver | None" = None,
-        *,
-        knowledge_retrieval: "KnowledgeRetriever",
-    ) -> Tool:
-        """
-        get tool runtime from plugin
-        """
-        tool_entity = cls.get_tool_runtime(
-            provider_type=tool_type,
-            provider_id=provider,
-            tool_name=tool_name,
-            tenant_id=tenant_id,
-            user_id=user_id,
-            invoke_from=InvokeFrom.SERVICE_API,
-            tool_invoke_from=ToolInvokeFrom.PLUGIN,
-            credential_id=credential_id,
-            execution_driver=execution_driver,
-            knowledge_retrieval=knowledge_retrieval,
-        )
-        runtime_parameters: dict[str, Any] = {}
-        parameters = tool_entity.get_merged_runtime_parameters()
-        for parameter in parameters:
-            if parameter.form == ToolParameter.ToolParameterForm.FORM:
-                # save tool parameter to tool entity memory
-                value = parameter.init_frontend_parameter(tool_parameters.get(parameter.name))
-                runtime_parameters[parameter.name] = value
-
-        tool_entity.runtime.runtime_parameters.update(runtime_parameters)
-        return tool_entity
-
-    @classmethod
     def get_hardcoded_provider_icon(cls, provider: str) -> tuple[str, str]:
         """
         get the absolute path of the icon of the hardcoded provider

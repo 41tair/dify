@@ -214,3 +214,9 @@ def _plugin_upload_signature_payload(
     if user_from is not None:
         payload = f"{payload}|{user_from}"
     return payload
+
+
+def bind_plugin_file_uri(uri: str, for_external: bool) -> str:
+    """Bind a signed URI to the public origin or the internal origin with the public fallback."""
+    origin = dify_config.FILES_URL if for_external else (dify_config.INTERNAL_FILES_URL or dify_config.FILES_URL)
+    return bind_file_uri(uri, origin)

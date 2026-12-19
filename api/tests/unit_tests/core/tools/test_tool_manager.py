@@ -895,53 +895,6 @@ def test_get_agent_runtime_raises_when_runtime_missing():
                     )
 
 
-def test_get_tool_runtime_from_plugin_only_uses_form_parameters():
-    form_param = ToolParameter.get_simple_instance(
-        name="q",
-        llm_description="query",
-        typ=ToolParameter.ToolParameterType.STRING,
-        required=False,
-    )
-    form_param.form = ToolParameter.ToolParameterForm.FORM
-    llm_param = ToolParameter.get_simple_instance(
-        name="llm",
-        llm_description="llm",
-        typ=ToolParameter.ToolParameterType.STRING,
-        required=False,
-    )
-    llm_param.form = ToolParameter.ToolParameterForm.LLM
-
-    tool_entity = SimpleNamespace(runtime=ToolRuntime(tenant_id="tenant-1", runtime_parameters={}))
-    tool_entity.get_merged_runtime_parameters = Mock(return_value=[form_param, llm_param])
-    knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
-
-    with patch.object(ToolManager, "get_tool_runtime", return_value=tool_entity) as mock_get_tool_runtime:
-        result = ToolManager.get_tool_runtime_from_plugin(
-            tool_type=ToolProviderType.API,
-            tenant_id="tenant-1",
-            provider="api-1",
-            tool_name="search",
-            tool_parameters={"q": "hello", "llm": "ignore"},
-            user_id="user-1",
-            knowledge_retrieval=knowledge_retrieval,
-        )
-
-    assert result is tool_entity
-    assert tool_entity.runtime.runtime_parameters == {"q": "hello"}
-    mock_get_tool_runtime.assert_called_once_with(
-        provider_type=ToolProviderType.API,
-        provider_id="api-1",
-        tool_name="search",
-        tenant_id="tenant-1",
-        user_id="user-1",
-        invoke_from=InvokeFrom.SERVICE_API,
-        tool_invoke_from=ToolInvokeFrom.PLUGIN,
-        credential_id=None,
-        execution_driver=None,
-        knowledge_retrieval=knowledge_retrieval,
-    )
-
-
 def test_hardcoded_provider_icon_success():
     provider = SimpleNamespace(entity=SimpleNamespace(identity=SimpleNamespace(icon="icon.svg")))
     provider.provider_directory = "/providers/time"
