@@ -6,6 +6,8 @@ from functools import wraps
 from flask import request
 from pydantic import BaseModel
 
+from controllers.console.wraps import setup_required
+from controllers.inner_api.wraps import plugin_inner_api_only
 from extensions.ext_application_services import application_services
 from extensions.ext_login import bind_inner_end_user
 
@@ -15,8 +17,19 @@ class TenantUserPayload(BaseModel):
     user_id: str
 
 
+def plugin_callback[**P, R](payload_type: type[BaseModel]) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Authenticate before reading the body. Only valid commands can create and log in EndUsers."""
+
+    def decorate(view: Callable[P, R]) -> Callable[P, R]:
+        """Apply the same admission order to every callback that needs a persisted user."""
+        command = plugin_data(payload_type=payload_type)(get_user_tenant(view))
+        return plugin_inner_api_only(setup_required(command))
+
+    return decorate
+
+
 def get_user_tenant[**P, R](view_func: Callable[P, R]) -> Callable[P, R]:
-    """Resolve the callback identity before setup, bridge credentials and command validation."""
+    """Bind the identity of a validated, authenticated plugin command before invoking its handler."""
 
     @wraps(view_func)
     def decorated_view(*args: P.args, **kwargs: P.kwargs) -> R:

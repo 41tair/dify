@@ -10,19 +10,14 @@ class _Users:
     def __init__(self) -> None:
         self.resolved: list[tuple[str, str | None]] = []
 
-    def find_signed_user(self, user_id: str) -> InnerEndUser | None:
-        assert user_id == "missing"
-        return None
-
     def resolve(self, tenant_id: str, user_id: str | None) -> InnerEndUser:
         self.resolved.append((tenant_id, user_id))
         raise ValueError("user not found")
 
 
-def test_failed_tenant_and_signed_lookup_never_provision() -> None:
+def test_failed_tenant_lookup_never_provisions() -> None:
     users = _Users()
     admission = InnerApiAdmission(tenant_id_for=lambda _: None, users=users)
-    assert admission.signed_user("missing") is None
     with pytest.raises(ValueError, match="tenant_id is required"):
         admission.plugin_user("", "session")
     with pytest.raises(ValueError, match="tenant not found"):
