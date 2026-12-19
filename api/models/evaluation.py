@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Float, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from core.evaluation.entities.config_entity import EvaluationFrameworkEnum
+from domain.evaluation.config_entity import EvaluationFrameworkEnum
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
 

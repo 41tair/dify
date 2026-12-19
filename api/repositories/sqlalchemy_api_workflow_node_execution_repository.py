@@ -36,14 +36,31 @@ from services.workflow.run_queries import (
 )
 
 
-def _visible_run_nodes(tenant_id: str, app_id: str, run_id: str):
-    """Restrict history and inspector reads to the caller's root app, excluding internal tool executions."""
+def _run_nodes(tenant_id: str, app_id: str, run_id: str):
+    """Share the same ownership constraints across history, inspector and evaluation reads."""
     return (
         WorkflowNodeExecutionModel.tenant_id == tenant_id,
         WorkflowNodeExecutionModel.app_id == app_id,
         WorkflowNodeExecutionModel.workflow_run_id == run_id,
+    )
+
+
+def _visible_run_nodes(tenant_id: str, app_id: str, run_id: str):
+    """Exclude internal tool executions from history and inspector reads."""
+    return (
+        *_run_nodes(tenant_id, app_id, run_id),
         WorkflowNodeExecutionModel.triggered_from != WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL,
     )
+
+
+def load_run_nodes(
+    session: Session, *, tenant_id: str, app_id: str, run_id: str, include_tool_runs: bool
+) -> Sequence[WorkflowNodeExecutionModel]:
+    """Preload owned node offloads in creation order. Evaluation includes internal tool executions."""
+    scope = _run_nodes if include_tool_runs else _visible_run_nodes
+    stmt = WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel))
+    stmt = stmt.where(*scope(tenant_id, app_id, run_id)).order_by(asc(WorkflowNodeExecutionModel.created_at))
+    return session.execute(stmt).scalars().all()
 
 
 class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecutionRepository):
@@ -205,13 +222,10 @@ class DifyAPISQLAlchemyWorkflowNodeExecutionRepository(DifyAPIWorkflowNodeExecut
         Returns:
             A sequence of WorkflowNodeExecutionModel instances ordered by index (desc)
         """
-        stmt = WorkflowNodeExecutionModel.preload_offload_data(select(WorkflowNodeExecutionModel))
-        stmt = stmt.where(*_visible_run_nodes(tenant_id, app_id, workflow_run_id)).order_by(
-            asc(WorkflowNodeExecutionModel.created_at)
-        )
-
         with self._session_maker() as session:
-            return session.execute(stmt).scalars().all()
+            return load_run_nodes(
+                session, tenant_id=tenant_id, app_id=app_id, run_id=workflow_run_id, include_tool_runs=False
+            )
 
     @staticmethod
     def inspector_outputs(

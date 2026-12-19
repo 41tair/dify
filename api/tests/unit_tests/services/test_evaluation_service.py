@@ -15,8 +15,10 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.evaluation.entities.config_entity import EvaluationFrameworkEnum
-from core.evaluation.entities.evaluation_entity import (
+from adapters.evaluation.evaluation_manager import EvaluationManager
+from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
+from domain.evaluation.config_entity import EvaluationFrameworkEnum
+from domain.evaluation.evaluation_entity import (
     AgentToolCall,
     CustomizedMetricOutputField,
     CustomizedMetrics,
@@ -28,10 +30,8 @@ from core.evaluation.entities.evaluation_entity import (
     EvaluationRunSnapshot,
     NodeInfo,
 )
-from core.evaluation.entities.judgment_entity import JudgmentCondition, JudgmentConfig
-from core.evaluation.evaluation_manager import EvaluationManager
-from core.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError, WorkflowTargetError
-from core.evaluation.runners.retrieval_evaluation_runner import RetrievalEvaluationRunner
+from domain.evaluation.exceptions import EvaluationWorkflowVersionNotFoundError, WorkflowTargetError
+from domain.evaluation.judgment_entity import JudgmentCondition, JudgmentConfig
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowNodeExecutionStatus
@@ -69,7 +69,7 @@ from services.knowledge.hit_testing.application import HitTestingApplicationServ
 from services.variable_truncator import VariableTruncator
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_service import WorkflowService
-from tests.helpers.unit.core.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
+from tests.helpers.unit.adapters.evaluation.capturing_evaluation_instance import CapturingEvaluationInstance
 from tests.helpers.unit.model_factories import (
     make_account,
     make_app,
@@ -2470,6 +2470,7 @@ def test_retry_failed_run_redispatches_snapshot_and_keeps_checkpoints(
     dispatched_tasks: list[dict[str, object]] = []
 
     def apply_async(**kwargs: object) -> None:
+        assert not sqlite_session.in_transaction()
         dispatched_tasks.append(kwargs)
 
     monkeypatch.setattr("tasks.evaluation_task.run_evaluation.apply_async", apply_async)
@@ -2624,6 +2625,7 @@ def test_start_run_persists_and_dispatches_target_workflow_snapshot(
     dispatched_tasks: list[dict[str, object]] = []
 
     def apply_async(**kwargs: object) -> None:
+        assert not sqlite_session.in_transaction()
         dispatched_tasks.append(kwargs)
 
     monkeypatch.setattr("tasks.evaluation_task.run_evaluation.apply_async", apply_async)

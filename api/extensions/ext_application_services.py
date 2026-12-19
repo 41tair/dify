@@ -67,6 +67,7 @@ from extensions.application_services.end_user_connections import (
     build_end_user_connection_selections,
     build_end_user_connections,
 )
+from extensions.application_services.evaluation import EvaluationServices, build_evaluations
 from extensions.application_services.external_agents import ExternalAgentServices, build_external_agent_services
 from extensions.application_services.file_scans import FileScanServices, build_file_scans
 from extensions.application_services.files import (
@@ -427,6 +428,7 @@ class ApplicationServices:
     openapi_admission: OpenApiAdmission
     openapi_authentication: OpenApiAuthentication
     openapi_executions: OpenApiExecutionService
+    evaluations: EvaluationServices
     apps: AppServices
     service_api: ServiceApiServices
     app_definitions: AppDefinitionQueryService
@@ -864,6 +866,7 @@ def build_application_services(
         deployment_edition=deployment_edition,
     )
     return ApplicationServices(
+        evaluations=build_evaluations(database_client=database_client, apps=console_apps),
         skill_reads=build_skill_reads(database_client=database_client),
         consumer=build_consumer_service(
             database_client=database_client,
