@@ -44,6 +44,9 @@ def batch_upsert_draft_variables(
     if not draft_vars:
         return
 
+    if policy not in (_UpsertPolicy.OVERWRITE, _UpsertPolicy.IGNORE):
+        raise ValueError("Invalid value for update policy.")
+
     existing_stmt = select(WorkflowDraftVariable).where(
         or_(
             *(
@@ -99,9 +102,9 @@ def batch_upsert_draft_variables(
             upload_file_ids=tuple(sorted(introduced_upload_file_ids)),
         )
 
-    # Use different insert statements based on database type
+    rows = [_model_to_insertion_dict(v) for v in draft_vars]
     if session.get_bind().dialect.name in ("postgresql", "sqlite"):
-        stmt = pg_insert(WorkflowDraftVariable).values([_model_to_insertion_dict(v) for v in draft_vars])
+        stmt = pg_insert(WorkflowDraftVariable).values(rows)
         if policy == _UpsertPolicy.OVERWRITE:
             stmt = stmt.on_conflict_do_update(
                 index_elements=WorkflowDraftVariable.unique_app_id_user_id_node_id_name(),
@@ -124,29 +127,27 @@ def batch_upsert_draft_variables(
             stmt = stmt.on_conflict_do_nothing(
                 index_elements=WorkflowDraftVariable.unique_app_id_user_id_node_id_name()
             )
+        session.execute(stmt)
     else:
-        stmt = mysql_insert(WorkflowDraftVariable).values([_model_to_insertion_dict(v) for v in draft_vars])  # type: ignore[assignment]
+        mysql_stmt = mysql_insert(WorkflowDraftVariable).values(rows)
         if policy == _UpsertPolicy.OVERWRITE:
-            stmt = stmt.on_duplicate_key_update(  # type: ignore[attr-defined]
+            mysql_stmt = mysql_stmt.on_duplicate_key_update(
                 # Refresh creation timestamp to ensure updated variables
                 # appear first in chronologically sorted result sets.
-                created_at=stmt.inserted.created_at,  # type: ignore[attr-defined]
-                updated_at=stmt.inserted.updated_at,  # type: ignore[attr-defined]
-                last_edited_at=stmt.inserted.last_edited_at,  # type: ignore[attr-defined]
-                description=stmt.inserted.description,  # type: ignore[attr-defined]
-                value_type=stmt.inserted.value_type,  # type: ignore[attr-defined]
-                value=stmt.inserted.value,  # type: ignore[attr-defined]
-                visible=stmt.inserted.visible,  # type: ignore[attr-defined]
-                editable=stmt.inserted.editable,  # type: ignore[attr-defined]
-                node_execution_id=stmt.inserted.node_execution_id,  # type: ignore[attr-defined]
-                file_id=stmt.inserted.file_id,  # type: ignore[attr-defined]
+                created_at=mysql_stmt.inserted.created_at,
+                updated_at=mysql_stmt.inserted.updated_at,
+                last_edited_at=mysql_stmt.inserted.last_edited_at,
+                description=mysql_stmt.inserted.description,
+                value_type=mysql_stmt.inserted.value_type,
+                value=mysql_stmt.inserted.value,
+                visible=mysql_stmt.inserted.visible,
+                editable=mysql_stmt.inserted.editable,
+                node_execution_id=mysql_stmt.inserted.node_execution_id,
+                file_id=mysql_stmt.inserted.file_id,
             )
         elif policy == _UpsertPolicy.IGNORE:
-            stmt = stmt.prefix_with("IGNORE")
-
-    if policy not in [_UpsertPolicy.OVERWRITE, _UpsertPolicy.IGNORE]:
-        raise Exception("Invalid value for update policy.")
-    session.execute(stmt)
+            mysql_stmt = mysql_stmt.prefix_with("IGNORE")
+        session.execute(mysql_stmt)
 
 
 class _InsertionDict(TypedDict):

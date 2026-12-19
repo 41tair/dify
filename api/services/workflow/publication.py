@@ -70,7 +70,7 @@ class WorkflowPublicationService:
             entitlement = self.authorize(app.tenant_id, kind == WorkflowKind.EVALUATION)
             published = self.store.publish(app, account_id, command, kind, entitlement)
         warning = None if command.evaluation else self.warning(published.graph)
-        return PublishReceipt(published.created_at, warning)
+        return PublishReceipt(published.created_at, warning, published.version_id)
 
     def convert_kind(self, app: AppRequestContext, account_id: str, target: WorkflowKind) -> ConvertedVersion:
         """Require entitlement for either direction, even when the published kind already matches."""

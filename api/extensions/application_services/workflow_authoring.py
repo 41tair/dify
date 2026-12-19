@@ -39,7 +39,6 @@ def build_workflow_authoring(
     drafts = WorkflowDraftOperations(sessions, workflow, retrieval)
     return WorkflowAuthoring(
         drafts=drafts,
-        publish=drafts.publish,
         versions=_versions,
         schema_for=_schema,
         defaults_for=workflow.get_default_block_config,

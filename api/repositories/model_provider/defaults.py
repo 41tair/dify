@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Select, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from graphon.model_runtime.entities.model_entities import ModelType
@@ -34,10 +35,37 @@ def saved_default_model(session: Session, tenant_id: str, model_type: ModelType)
     return (row.provider_name, row.model_name) if row is not None else None
 
 
+def load_saved_default_model(
+    sessions: sessionmaker[Session], tenant_id: str, model_type: ModelType
+) -> tuple[str, str] | None:
+    """Release the caller's connection before it discovers available provider models."""
+    with sessions() as session:
+        return saved_default_model(session, tenant_id, model_type)
+
+
 class ModelDefaultsRepository:
     def __init__(self, manager: ProviderManager, sessions: sessionmaker[Session]) -> None:
         self._manager = manager
         self._session_maker = sessions
+
+    def initialize_default_llm(self, tenant_id: str, provider: str, model: str) -> bool:
+        """Commit a discovered LLM only if no explicit selection won the race during discovery."""
+        try:
+            with self._session_maker.begin() as session:
+                lock_model_settings(session, tenant_id)
+                if saved_default_model(session, tenant_id, ModelType.LLM) is not None:
+                    return False
+                session.add(
+                    TenantDefaultModel(
+                        tenant_id=tenant_id, model_type=ModelType.LLM, provider_name=provider, model_name=model
+                    )
+                )
+        except IntegrityError:
+            # An independently committed selection can also win the unique constraint.
+            if load_saved_default_model(self._session_maker, tenant_id, ModelType.LLM) is None:
+                raise
+            return False
+        return True
 
     def update_default_model_record(self, tenant_id: str, model_type: ModelType, provider: str, model: str) -> None:
         """

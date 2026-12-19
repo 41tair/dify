@@ -168,7 +168,7 @@ def test_configure_default_models_task_sets_each_explicit_model(
             PluginLifecycleService, "fetch_install_task", return_value=_installation(PluginInstallTaskStatus.Success)
         ) as fetch_install_task,
         patch.object(ProviderCommands, "update_default_model_of_model_type") as update,
-        patch.object(task_module.ModelProviderService, "initialize_default_llm") as initialize,
+        patch.object(ProviderCommands, "initialize_default_llm") as initialize,
     ):
         configure_default_models_task.run("tenant-1", "install-task-1")
 
@@ -198,12 +198,11 @@ def test_configure_default_models_task_initializes_llm_without_an_explicit_llm(
 
     apply_config_overrides(monkeypatch, NEW_USER_DEFAULT_MODELS=configured_models)
     with (
-        patch.object(task_module.ModelProviderService, "initialize_default_llm") as initialize,
-        patch.object(task_module, "application_services") as graph,
+        patch.object(ProviderCommands, "initialize_default_llm") as initialize,
+        patch.object(ProviderCommands, "update_default_model_of_model_type") as update,
     ):
         task_module.configure_default_models_task.run("tenant-1", None)
 
-    update = graph.return_value.model_settings.providers.update_default_model_of_model_type
     initialize.assert_called_once_with("tenant-1")
     if configured_models:
         update.assert_called_once_with(
@@ -217,9 +216,7 @@ def test_configure_default_models_task_reports_initialization_failure(monkeypatc
     import tasks.install_default_plugins_task as task_module
 
     apply_config_overrides(monkeypatch, NEW_USER_DEFAULT_MODELS="")
-    with patch.object(
-        task_module.ModelProviderService, "initialize_default_llm", side_effect=RuntimeError("unavailable")
-    ):
+    with patch.object(ProviderCommands, "initialize_default_llm", side_effect=RuntimeError("unavailable")):
         with pytest.raises(RuntimeError, match="Failed to initialize defaults for tenant tenant-1; model types: llm"):
             task_module.configure_default_models_task.run("tenant-1", None)
 

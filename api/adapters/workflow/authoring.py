@@ -1,4 +1,4 @@
-"""Bind workflow authoring to the same draft, node runner and publisher used by the editor."""
+"""Bind workflow authoring to the same draft and node runner used by the editor."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -18,12 +18,11 @@ from repositories.workflow.run_queries import detach_trace_owners
 from repositories.workflow.version_repository import find_draft_workflow
 from services.errors.app import ConsoleAppNotFoundError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
-from services.workflow.authoring import EnvironmentEdit, MissingDraftNodeError, PreparedNode, PublishedDraft
+from services.workflow.authoring import EnvironmentEdit, MissingDraftNodeError, PreparedNode
 from services.workflow.run_queries import WorkflowNodeExecutionTrace
 from services.workflow.version_contracts import DraftMissingError
 from services.workflow_node_execution_trace_service import terminal_trace
 from services.workflow_service import WorkflowService
-from services.workflow_variable_reference_validator import advisory_variable_reference_warning
 
 
 def _draft(session: Session, app: AppRequestContext) -> Workflow:
@@ -39,6 +38,8 @@ def _actor(session: Session, app: AppRequestContext, actor_id: str) -> Account:
     if account is None:
         raise ConsoleAppNotFoundError("account not found")
     account.set_tenant_id_with_session(app.tenant_id, session=session)
+    if account.current_tenant_id != app.tenant_id:
+        raise ConsoleAppNotFoundError("account not found")
     return account
 
 
@@ -100,19 +101,3 @@ class WorkflowDraftOperations:
                 return trace
 
         return PreparedNode(Workflow.get_node_type_from_node_config(node), execute)
-
-    def publish(self, app: AppRequestContext, actor_id: str, name: str, comment: str) -> PublishedDraft:
-        """Keep version creation and active-version selection in the same transaction."""
-        with self.sessions.begin() as session:
-            owner = require_version_app(session, app)
-            version = self.workflow.publish_workflow(
-                session=session,
-                app_model=owner,
-                account=_actor(session, app, actor_id),
-                marked_name=name,
-                marked_comment=comment,
-            )
-            owner.workflow_id = version.id
-            owner.updated_by = actor_id
-            owner.updated_at = naive_utc_now()
-            return PublishedDraft(version.id, version.created_at, advisory_variable_reference_warning(version.graph))

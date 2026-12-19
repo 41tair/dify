@@ -9,7 +9,6 @@ from core.helper import marketplace
 from extensions.ext_application_services import application_services
 from graphon.model_runtime.entities.model_entities import ModelType
 from runtime_contracts.plugin.installation import PluginInstallTaskStatus
-from services.model_provider.service import ModelProviderService
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +43,6 @@ def configure_default_models_task(self, tenant_id: str, plugin_install_task_id: 
                 ", ".join(failed_plugin_ids),
             )
 
-    model_provider_service = ModelProviderService()
     failed_model_types: list[str] = []
     model_settings = dify_config.NEW_USER_DEFAULT_MODEL_LIST
     for model_type, provider, model in model_settings:
@@ -67,7 +65,7 @@ def configure_default_models_task(self, tenant_id: str, plugin_install_task_id: 
 
     if not any(model_type == ModelType.LLM for model_type, _, _ in model_settings):
         try:
-            model_provider_service.initialize_default_llm(tenant_id)
+            application_services().model_settings.providers.initialize_default_llm(tenant_id)
         except Exception:
             failed_model_types.append(ModelType.LLM.value)
             logger.exception("Failed to initialize default LLM for tenant %s", tenant_id)

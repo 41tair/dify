@@ -80,7 +80,7 @@ UPLOAD_FILE = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 AGENT_CONFIG_TABLES = (Agent, AgentConfigDraft, AgentConfigSnapshot)
 
 
-def _soul(**updates) -> AgentSoulConfig:
+def _soul(**updates: object) -> AgentSoulConfig:
     payload = AgentSoulConfig().model_dump(mode="json")
     payload.update(updates)
     return AgentSoulConfig.model_validate(payload)

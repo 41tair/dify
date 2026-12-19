@@ -16,6 +16,7 @@ from repositories.workflow.draft_repository import (
     require_editor_app,
 )
 from repositories.workflow.version_repository import delete_workflow, find_draft_workflow, update_workflow
+from repositories.workspace.workspace_repository import active_member_query
 from services.app.console_admission import require_app_mode
 from services.errors.app import ConsoleAppNotFoundError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
@@ -74,6 +75,8 @@ class WorkflowPublicationRepository:
                 != kind
             ):
                 return None
+            if session.scalar(active_member_query(app.tenant_id, account_id)) is None:
+                raise ConsoleAppNotFoundError("account not found")
             workflow = self.workflows.stage_publication(
                 session=session,
                 app_model=sender,
@@ -87,7 +90,7 @@ class WorkflowPublicationRepository:
             sender.workflow_id = workflow.id
             sender.updated_by = account_id
             sender.updated_at = naive_utc_now()
-            return PublishedVersion(workflow.created_at, workflow.graph)
+            return PublishedVersion(workflow.created_at, workflow.graph, workflow.id)
 
     def convert_kind(self, app: AppRequestContext, account_id: str, target: WorkflowKind) -> ConvertedVersion:
         """Recheck the active pointer and run the conversion receivers before committing."""
