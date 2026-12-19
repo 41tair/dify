@@ -184,6 +184,33 @@ def test_a_file_above_the_limit_is_refused_with_the_limit(
     assert world.blobs.files == {}
 
 
+@pytest.mark.parametrize("extra", [b"", b"x"])
+def test_streamed_result_stops_at_the_first_oversized_chunk(
+    world: TransferWorld, openapi_app: Flask, caller_id: uuid.UUID, extra: bytes
+) -> None:
+    events: list[str] = []
+
+    def chunks() -> Iterator[bytes]:
+        yield b"a"
+        yield b"b" * (_LIMITS.max_bytes - 1)
+        if extra:
+            yield extra
+            pytest.fail("A refused download must not consume any further chunks")
+
+    response = Response(chunks(), direct_passthrough=True)
+    response.call_on_close(lambda: events.append("closed"))
+    with _as_caller(openapi_app, caller_id, _ASK_FOR_TRANSFER):
+        handler = answers_file_as_transfer(lambda: response)
+        if extra:
+            with pytest.raises(UploadTooLarge):
+                handler()
+            assert world.blobs.files == {}
+        else:
+            result, _status = handler()
+            assert result.file.size == _LIMITS.max_bytes
+    assert events == ["closed"]
+
+
 def test_with_transfers_off_the_header_answers_503_and_the_operation_does_not_run(
     export_skill: Callable[[dict[str, str]], TestResponse],
     config_overrides: Callable[..., None],

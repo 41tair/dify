@@ -157,8 +157,8 @@ def answers_file_as_transfer(view: Callable[..., Any]) -> Callable[..., Any]:
 
     Postcondition: without that header value, the view's result untouched. With it while file transfers are off,
     503 ``FileTransfersDisabled`` and the view does not run. With it otherwise, a result of status 300 or
-    above untouched; any other is read whole, its response closed (so its close callbacks run), and the file
-    parked for the caller: 200 with ``FileResultResponse``. Holds this request's slot while the bytes are held;
+    above untouched. Read successful results up to the byte limit and close their response before parking
+    the file for the caller: 200 with ``FileResultResponse``. Holds this request's slot while the bytes are held;
     a file above the transfer limit is refused with that limit. Close the source even if the slot or read fails.
     """
 
@@ -173,8 +173,13 @@ def answers_file_as_transfer(view: Callable[..., Any]) -> Callable[..., Any]:
             return response
         try:
             held = hold_slot()
-            response.direct_passthrough = False
-            content = response.get_data()
+            limit = held.transfers.limits.max_bytes
+            buffer = BytesIO()
+            for chunk in response.iter_encoded():
+                if len(chunk) > limit - buffer.tell():
+                    raise refusal_of(TransferTooLargeError(limit=limit))
+                buffer.write(chunk)
+            content = buffer.getvalue()
         finally:
             response.close()
         _, options = parse_options_header(response.headers.get(CONTENT_DISPOSITION_HEADER))
