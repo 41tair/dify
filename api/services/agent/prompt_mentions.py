@@ -13,7 +13,7 @@ Workflow Agent tasks also carry frontend workflow variable markers:
     {{#<node-id>.<output>[.<child>...]#}}
 
 Those frontend markers are a separate path from slash-reference expansion. They
-are parsed by ``core.agent.workflow_references``, re-exported here to derive
+are parsed by ``services.agent.workflow_references``, re-exported here to derive
 ``previous_node_output_refs`` from the current task text. The markers remain
 literal in the workflow task prompt, while their resolved values appear under
 the workflow context prompt's ``Previous node outputs:`` section. Legacy
@@ -31,12 +31,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from core.agent.workflow_references import (
-    WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES,
-    extract_workflow_node_output_selectors,
-    extract_workflow_variable_selectors,
-    workflow_previous_node_output_refs_from_selectors,
-)
 from models.agent_config_entities import (
     AgentHumanContactConfig,
     AgentSoulConfig,
@@ -45,6 +39,12 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
     WorkflowPreviousNodeOutputRef,
     effective_declared_outputs,
+)
+from services.agent.workflow_references import (
+    WORKFLOW_NODE_OUTPUT_RESERVED_PREFIXES,
+    extract_workflow_node_output_selectors,
+    extract_workflow_variable_selectors,
+    workflow_previous_node_output_refs_from_selectors,
 )
 
 

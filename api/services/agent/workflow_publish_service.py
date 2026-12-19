@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from models.account import TenantAccountJoin
 from models.agent import (
     Agent,
@@ -38,6 +38,7 @@ from services.agent.session_policy import (
     apply_workflow_agent_session_policy_to_node_data,
     merge_workflow_agent_session_policy,
 )
+from services.agent.workflow_node_validation import WorkflowAgentNodeValidationError, WorkflowAgentNodeValidator
 from services.entities.agent_entities import (
     ComposerSavePayload,
     ComposerSaveStrategy,
@@ -94,7 +95,7 @@ class WorkflowAgentPublishService:
             graph=copy.deepcopy(draft_workflow.graph_dict),
             binding_version=binding_version,
         )
-        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+        agent_nodes = dict(iter_agent_v2_nodes(graph))
         if not agent_nodes:
             return graph
 
@@ -144,9 +145,7 @@ class WorkflowAgentPublishService:
 
     @classmethod
     def _validate_composer_configs_for_publish(cls, *, session: Session, draft_workflow: Workflow) -> None:
-        node_ids = {
-            node_id for node_id, _node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict)
-        }
+        node_ids = {node_id for node_id, _node_data in iter_agent_v2_nodes(draft_workflow.graph_dict)}
         if not node_ids:
             return
 
@@ -279,7 +278,7 @@ class WorkflowAgentPublishService:
         commit or rollback to the caller.
         """
         graph = draft_workflow.graph_dict
-        agent_nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+        agent_nodes = dict(iter_agent_v2_nodes(graph))
         external_node_ids = {identifier for identifier, _data in iter_external_nodes(graph)}
         existing_bindings = list(
             session.scalars(
@@ -730,9 +729,7 @@ class WorkflowAgentPublishService:
         copied into the new version in the caller's transaction; concurrent
         draft writers cannot change the graph/job pair before it commits.
         """
-        node_ids = {
-            node_id for node_id, _node_data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(draft_workflow.graph_dict)
-        }
+        node_ids = {node_id for node_id, _node_data in iter_agent_v2_nodes(draft_workflow.graph_dict)}
         external_node_ids = {node_id for node_id, _data in iter_external_nodes(draft_workflow.graph_dict)}
         node_ids.update(external_node_ids)
         if not node_ids:

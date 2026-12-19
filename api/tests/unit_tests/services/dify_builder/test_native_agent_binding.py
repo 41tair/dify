@@ -7,8 +7,8 @@ import sqlalchemy.orm
 from pydantic import JsonValue, ValidationError
 from typing_extensions import TypedDict
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from domain.dify_builder.models import Actor, Graph
+from services.agent.workflow_node_validation import WorkflowAgentNodeValidationError
 from services.dify_builder.agent_binding import AgentBindingSelection
 from tests.builder_agent_fixtures import AgentCase
 from tests.helpers.unit.config_override import apply_config_overrides

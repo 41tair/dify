@@ -71,6 +71,7 @@ from domain.dify_builder.models import (
     Run,
     RunVerification,
 )
+from domain.workflow.agent_node import iter_agent_v2_nodes
 from events.app_event import app_draft_workflow_was_synced
 from extensions.application_services.agent_retirement import retire_unowned_workflow_agents
 from extensions.ext_database import db
@@ -157,7 +158,6 @@ def _confirmed_agent_selections(
     *,
     retained: Mapping[str, "AgentBindingSelection"] | None = None,
 ) -> dict[str, "AgentBindingSelection"]:
-    from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
     from services.dify_builder.agent_binding import AgentBindingSelection, has_native_roster_binding
 
     confirmed = {}
@@ -169,7 +169,7 @@ def _confirmed_agent_selections(
                 raise BuilderExecutionPolicyError("agent_binding_not_prepared")
             confirmed[identity] = selection
     result = {}
-    for node_id, data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph):
+    for node_id, data in iter_agent_v2_nodes(graph):
         if not has_native_roster_binding(data):
             raise BuilderExecutionPolicyError("agent_binding_not_prepared")
         binding = data["agent_binding"]
@@ -207,7 +207,6 @@ def _retained_native_agent_selections(
     Return the projected graph, verified selections and binding stamps without
     writing to the draft. The writer rechecks the stamps under the draft lock.
     """
-    from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
     from models.agent import WorkflowAgentBindingType, WorkflowAgentNodeBinding
     from models.agent_config_entities import WorkflowNodeJobConfig
     from services.dify_builder.agent_binding import AgentBindingSelection, native_node_data
@@ -219,10 +218,10 @@ def _retained_native_agent_selections(
         # carry no Agent job, published Soul, binding or capability authority.
         return node_config_digest({key: value for key, value in data.items() if key not in {"title", "desc"}})
 
-    baseline = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(workflow.graph_dict))
+    baseline = dict(iter_agent_v2_nodes(workflow.graph_dict))
     unchanged = {
         node_id: data
-        for node_id, data in WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph)
+        for node_id, data in iter_agent_v2_nodes(graph)
         if node_id in baseline and execution_data(data) == execution_data(baseline[node_id])
     }
     if not unchanged:
@@ -308,14 +307,13 @@ def _prepare_native_agent_graph(
     """
     from copy import deepcopy
 
-    from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
     from models.agent import WorkflowAgentNodeBinding
     from models.agent_config_entities import WorkflowNodeJobConfig
     from services.agent.workflow_publish_service import WorkflowAgentPublishService
     from services.dify_builder.agent_binding import AgentBindingService, has_native_roster_binding
 
     graph = deepcopy(graph)
-    nodes = dict(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+    nodes = dict(iter_agent_v2_nodes(graph))
     existing = {
         row.node_id: row
         for row in session.scalars(
@@ -812,14 +810,13 @@ class WorkflowServiceDifyPort:
             session.refresh(workflow, with_for_update=True)
             if execution_revision(workflow) != expected_revision:
                 raise HashMismatchError(f"workflow execution configuration changed: {app_id}")
-            from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
             from models.agent import WorkflowAgentNodeBinding
 
             # Legacy Undo only restores a graph. It cannot restore or authorize
             # Agent binding state; reject before either side can diverge.
             if (
-                any(WorkflowAgentNodeValidator.iter_agent_v2_nodes(workflow.graph_dict))
-                or any(WorkflowAgentNodeValidator.iter_agent_v2_nodes(graph))
+                any(iter_agent_v2_nodes(workflow.graph_dict))
+                or any(iter_agent_v2_nodes(graph))
                 or any(
                     session.scalars(
                         select(WorkflowAgentNodeBinding.id)

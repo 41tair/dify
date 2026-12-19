@@ -25,7 +25,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE, is_trigger_node_type
-from core.workflow.environment_variables import load_environment_variables
 from core.workflow.human_input_adapter import adapt_node_config_for_graph
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, dump_environment_variable
 from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
@@ -60,6 +59,7 @@ from graphon.variables import utils as variable_utils
 from graphon.variables.variables import FloatVariable, IntegerVariable, RAGPipelineVariable, StringVariable
 from libs.datetime_utils import naive_utc_now
 from libs.uuid_utils import uuidv7
+from models.workflow_environment_variables import load_environment_variables
 
 from ._workflow_exc import NodeNotFoundError, WorkflowDataError
 

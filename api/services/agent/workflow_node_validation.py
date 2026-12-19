@@ -6,10 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.workflow_references import (
-    extract_workflow_node_output_selectors,
-    workflow_previous_node_output_refs_from_selectors,
-)
+from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from domain.workflow.agent_node import iter_agent_v2_nodes
 from domain.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from graphon.enums import BuiltinNodeTypes, ErrorStrategy
@@ -34,9 +31,11 @@ from models.model import UploadFile
 from models.workflow import Workflow
 from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from services.agent.knowledge_datasets import list_missing_tenant_knowledge_dataset_ids
+from services.agent.workflow_references import (
+    extract_workflow_node_output_selectors,
+    workflow_previous_node_output_refs_from_selectors,
+)
 from services.external_agents.workflow_runtime import ExternalGraphBinding, ExternalNodeJob, is_external_node
-
-from .entities import DifyAgentNodeData
 
 
 class WorkflowAgentNodeValidationError(ValueError):
@@ -110,7 +109,7 @@ class WorkflowAgentNodeValidator:
         cls._validate_external_nodes(
             session=session, workflow=workflow, require_binding=require_binding, topology=topology
         )
-        for node_id, node_data in cls.iter_agent_v2_nodes(graph):
+        for node_id, node_data in iter_agent_v2_nodes(graph):
             cls._validate_node_schema(node_id=node_id, node_data=node_data)
             binding = cls._find_binding(
                 session=session,
@@ -347,10 +346,6 @@ class WorkflowAgentNodeValidator:
                     file_ref=file_ref,
                     ref_context="metadata file ref",
                 )
-
-    @staticmethod
-    def iter_agent_v2_nodes(graph_dict: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
-        return iter_agent_v2_nodes(graph_dict)
 
     @staticmethod
     def iter_tool_nodes(graph_dict: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:

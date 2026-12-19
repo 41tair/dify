@@ -8,7 +8,7 @@ from redis.exceptions import RedisError
 from redis.lock import Lock
 from sqlalchemy.orm import Session
 
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper, redis_client
 from services.errors.workflow_service import WorkflowDraftInitializationBusyError
 
 logger = logging.getLogger(__name__)
@@ -24,10 +24,21 @@ def lock_draft_creation(*, tenant_id: str, app_id: str, session: Session) -> Gen
     The caller owns commit or rollback within this scope. Contention or Redis
     failure aborts the save.
     """
+    with draft_creation_lease(redis_client, tenant_id=tenant_id, app_id=app_id):
+        try:
+            yield
+        except BaseException:
+            session.rollback()
+            raise
+
+
+@contextmanager
+def draft_creation_lease(redis: RedisClientWrapper, *, tenant_id: str, app_id: str) -> Generator[None]:
+    """Wait outside SQL transactions. The caller must commit or roll back before leaving the lease."""
     key = f"workflow:draft-create:{tenant_id}:{app_id}"
 
     try:
-        lock: Lock = redis_client.lock(
+        lock: Lock = redis.lock(
             key,
             timeout=_DRAFT_CREATION_LEASE_SECONDS,
             blocking_timeout=_DRAFT_CREATION_WAIT_SECONDS,
@@ -39,9 +50,6 @@ def lock_draft_creation(*, tenant_id: str, app_id: str, session: Session) -> Gen
 
     try:
         yield
-    except BaseException:
-        session.rollback()
-        raise
     finally:
         try:
             lock.release()

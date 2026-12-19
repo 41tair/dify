@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.access import FileAccessControllerProtocol
 from core.helper import encrypter
-from core.workflow.environment_variables import load_environment_variables
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable, environment_variable_value_type
 from domain.workflow.draft_variables import DraftVariableGroup
 from enums import WorkflowKind
@@ -35,6 +34,7 @@ from models.workflow import (
     WorkflowDraftVariableFile,
     is_system_variable_editable,
 )
+from models.workflow_environment_variables import load_environment_variables
 from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from services.errors.file import UploadFileReferenceNotFoundError

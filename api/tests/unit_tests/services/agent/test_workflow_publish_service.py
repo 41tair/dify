@@ -8,7 +8,6 @@ from pytest_mock import MockerFixture
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidationError
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models.agent import (
@@ -38,6 +37,7 @@ from models.tools import ToolFile
 from models.workflow import Workflow
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.errors import InvalidComposerConfigError
+from services.agent.workflow_node_validation import WorkflowAgentNodeValidationError
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.entities.agent_entities import ComposerSavePayload
 from tests.helpers.unit.agent_model_factories import make_test_agent_workflow

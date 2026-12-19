@@ -1,8 +1,7 @@
 """Draft-workflow graph topology helper, shared by Agent v2 publish validation
 and the agent-composer candidates endpoint (ENG-615).
 
-Extracted from ``core/workflow/nodes/agent_v2/validators.py`` so both call sites
-parse the same ``Workflow.graph`` JSON shape (``nodes`` with string ids,
+Both call sites parse the same ``Workflow.graph`` JSON shape (``nodes`` with string ids,
 ``edges`` with ``source``/``target``).
 
 ``parse_workflow_graph`` is the single parse step: it reads the stored JSON

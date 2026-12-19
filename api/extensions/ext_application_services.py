@@ -109,6 +109,7 @@ from extensions.application_services.trial_app import TrialAppServices, build_tr
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
 from extensions.application_services.web_admission import build_web_admission, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
+from extensions.application_services.workflow_draft import build_workflow_drafts
 from extensions.application_services.workspace import (
     WorkspaceServices,
     build_workspace_membership_services,
@@ -358,6 +359,7 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.draft import WorkflowDraftService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -500,6 +502,7 @@ class ApplicationServices:
     webhook_requests: WebhookRequestService
     workflow_app_logs: WorkflowAppLogQueryService
     workflow_log_exports: LogExportTaskService[WorkflowLogExportFilters]
+    workflow_drafts: WorkflowDraftService
     workflow_comments: WorkflowCommentService
     file_requests: FileRequestService
     inner_admission: InnerApiAdmission
@@ -1218,6 +1221,9 @@ def build_application_services(
             store_csv=store_console_log_export_csv,
             write_csv=workflow_log_csv.write_csv,
             open_csv=open_log_export_csv,
+        ),
+        workflow_drafts=build_workflow_drafts(
+            database_client=database_client, redis=redis, retirement=workflow_agent_retirement
         ),
         workflow_comments=WorkflowCommentService(
             threads=workflow_comment_repository,

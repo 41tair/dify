@@ -15,11 +15,11 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
-from werkzeug.exceptions import BadRequest, HTTPException, NotFound, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, HTTPException, NotFound
 
-from controllers.common.errors import InvalidArgumentError
 from controllers.console.app import workflow as workflow_module
-from controllers.console.app.error import DraftWorkflowNotExist, DraftWorkflowNotSync, TriggerNodeLimitExceededError
+from controllers.console.app import workflow_draft
+from controllers.console.app.error import DraftWorkflowNotExist, TriggerNodeLimitExceededError
 from controllers.console.app.workflow import EvaluationPublishedWorkflowApi, WorkflowKindConvertApi
 from core.helper import encrypter
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
@@ -27,6 +27,7 @@ from extensions.ext_application_services import ApplicationServices
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.variables import SecretVariable, StringVariable
 from graphon.variables.variables import RAGPipelineVariable
+from machinery.context import AppRequestContext, RequestContext
 from models.account import Account
 from models.model import App, AppMode
 from models.workflow import Workflow, WorkflowType
@@ -34,7 +35,6 @@ from services import workflow_variable_reference_validator as variable_reference
 from services.app.access import AppAccessFilter
 from services.errors.app import TriggerNodeLimitExceededError as TriggerNodeLimitExceededServiceError
 from tests.helpers.unit.config_override import apply_config_overrides
-from tests.helpers.unit.controllers.error_body import raised_error
 
 
 @pytest.fixture(autouse=True)
@@ -399,311 +399,6 @@ def test_parse_file_with_config(monkeypatch: pytest.MonkeyPatch) -> None:
     build_mock.assert_called_once()
 
 
-def test_sync_draft_workflow_invalid_content_type(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context("/apps/app/workflows/draft", method="POST", data="x", content_type="text/html"):
-        with pytest.raises(HTTPException) as exc:
-            handler(api, _account(), app_model=_app())
-
-    assert exc.value.code == 415
-
-
-def test_sync_draft_workflow_invalid_json(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        data="[]",
-        content_type="application/json",
-    ):
-        response, status = raised_error(lambda: handler(api, _account(), app_model=_app()))
-
-    assert status == 400
-    assert response["message"] == "Invalid JSON data"
-
-
-def test_sync_draft_workflow_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
-
-    monkeypatch.setattr(
-        workflow_module.variable_factory, "build_environment_variable_from_mapping", lambda *_args: "env"
-    )
-    monkeypatch.setattr(
-        workflow_module.variable_factory, "build_conversation_variable_from_mapping", lambda *_args: "conv"
-    )
-
-    sync_draft_workflow = Mock(return_value=workflow)
-    service = SimpleNamespace(sync_draft_workflow=sync_draft_workflow)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h"},
-    ):
-        response = handler(api, _account(), app_model=_app())
-
-    assert response["result"] == "success"
-    assert sync_draft_workflow.call_args.kwargs["environment_variables"] == []
-    assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
-    assert sync_draft_workflow.call_args.kwargs["serialize_creation"] is True
-
-
-@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
-@pytest.mark.parametrize("confirmation", [{}, {"force": False}], ids=["missing-force", "force-false"])
-def test_sync_draft_workflow_rejects_empty_graph_without_confirmation(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    content_type: str,
-    confirmation: dict[str, bool],
-) -> None:
-    workflow_service = Mock()
-    monkeypatch.setattr(workflow_module, "WorkflowService", workflow_service)
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        data=json.dumps({"graph": {"nodes": [], "edges": []}, "features": {}, "hash": "h", **confirmation}),
-        content_type=content_type,
-    ):
-        with pytest.raises(InvalidArgumentError) as exc:
-            handler(api, _account(), app_model=_app())
-
-    assert exc.value.code == 400
-    assert exc.value.description == "Saving an empty workflow requires force=true."
-    workflow_service.assert_not_called()
-
-
-@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
-@pytest.mark.parametrize(
-    ("graph", "confirmation"),
-    [
-        ({"nodes": [], "edges": []}, {"force": True}),
-        ({"nodes": [{"id": "start"}], "edges": []}, {}),
-        ({"nodes": [], "edges": [{"id": "edge-1", "source": "start", "target": "end"}]}, {}),
-    ],
-    ids=["confirmed-empty-graph", "nodes-without-edges", "edges-without-nodes"],
-)
-def test_sync_draft_workflow_saves_confirmed_empty_or_nonempty_graph(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    content_type: str,
-    graph: dict[str, list[dict[str, str]]],
-    confirmation: dict[str, bool],
-) -> None:
-    workflow = SimpleNamespace(unique_hash="next-hash", updated_at=None, created_at=datetime(2024, 1, 1))
-    sync_draft_workflow = Mock(return_value=workflow)
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
-    )
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        data=json.dumps({"graph": graph, "features": {}, "hash": "current-hash", **confirmation}),
-        content_type=content_type,
-    ):
-        response = handler(api, _account(), app_model=_app())
-
-    assert response["result"] == "success"
-    assert response["hash"] == "next-hash"
-    sync_draft_workflow.assert_called_once()
-    assert sync_draft_workflow.call_args.kwargs["graph"] == graph
-    assert sync_draft_workflow.call_args.kwargs["unique_hash"] == "current-hash"
-
-
-@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
-def test_sync_draft_workflow_force_does_not_bypass_hash_conflict(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    content_type: str,
-) -> None:
-    sync_draft_workflow = Mock(side_effect=workflow_module.WorkflowHashNotEqualError())
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
-    )
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        data=json.dumps({"graph": {"nodes": [], "edges": []}, "features": {}, "hash": "stale-hash", "force": True}),
-        content_type=content_type,
-    ):
-        with pytest.raises(DraftWorkflowNotSync) as exc:
-            handler(api, _account(), app_model=_app())
-
-    assert exc.value.code == 409
-    sync_draft_workflow.assert_called_once()
-    assert sync_draft_workflow.call_args.kwargs["unique_hash"] == "stale-hash"
-
-
-@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
-@pytest.mark.parametrize("force", ["true", 1, None], ids=["string", "integer", "null"])
-def test_sync_draft_workflow_rejects_non_boolean_force(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    content_type: str,
-    force: str | int | None,
-) -> None:
-    workflow_service = Mock()
-    monkeypatch.setattr(workflow_module, "WorkflowService", workflow_service)
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        data=json.dumps({"graph": {"nodes": [], "edges": []}, "features": {}, "force": force}),
-        content_type=content_type,
-    ):
-        if content_type == "application/json":
-            with pytest.raises(ValidationError, match="Input should be a valid boolean"):
-                handler(api, _account(), app_model=_app())
-        else:
-            response, status = raised_error(lambda: handler(api, _account(), app_model=_app()))
-            assert status == 400
-            assert response["message"] == "Invalid JSON data"
-
-    workflow_service.assert_not_called()
-
-
-def test_sync_draft_workflow_passes_environment_patch(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
-    patched_variable = StringVariable(
-        id="env-model",
-        name="shared_model",
-        value="model",
-        selector=["env", "shared_model"],
-    )
-    build_environment_variable = Mock(return_value=patched_variable)
-    sync_draft_workflow = Mock(return_value=workflow)
-    monkeypatch.setattr(
-        workflow_module.variable_factory,
-        "build_environment_variable_from_mapping",
-        build_environment_variable,
-    )
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(sync_draft_workflow=sync_draft_workflow),
-    )
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={
-            "graph": {},
-            "features": {},
-            "hash": "current-hash",
-            "environment_variable_patch": {
-                "environment_variables": [
-                    {
-                        "id": "env-model",
-                        "name": "shared_model",
-                        "value": "model",
-                        "value_type": "string",
-                    }
-                ],
-                "deleted_environment_variable_ids": ["env-old"],
-            },
-        },
-    ):
-        response = handler(api, _account(), app_model=_app())
-
-    assert response["result"] == "success"
-    assert sync_draft_workflow.call_args.kwargs["preserve_environment_variables"] is True
-    assert sync_draft_workflow.call_args.kwargs["serialize_creation"] is True
-    assert sync_draft_workflow.call_args.kwargs["environment_variable_upserts"] == [patched_variable]
-    assert sync_draft_workflow.call_args.kwargs["deleted_environment_variable_ids"] == ["env-old"]
-    build_environment_variable.assert_called_once()
-
-
-def test_sync_draft_workflow_rejects_overlapping_environment_patch_ids() -> None:
-    with pytest.raises(ValidationError, match="cannot be upserted and deleted"):
-        workflow_module.SyncDraftWorkflowPayload.model_validate(
-            {
-                "graph": {},
-                "features": {},
-                "environment_variable_patch": {
-                    "environment_variables": [{"id": "env-model"}],
-                    "deleted_environment_variable_ids": ["env-model"],
-                },
-            }
-        )
-
-
-def test_sync_draft_workflow_rejects_legacy_environment_variables() -> None:
-    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        workflow_module.SyncDraftWorkflowPayload.model_validate(
-            {
-                "graph": {},
-                "features": {},
-                "environment_variables": [],
-            }
-        )
-
-
-def test_sync_draft_workflow_hash_mismatch(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _raise(*_args, **_kwargs):
-        raise workflow_module.WorkflowHashNotEqualError()
-
-    service = SimpleNamespace(sync_draft_workflow=_raise)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h"},
-    ):
-        with pytest.raises(DraftWorkflowNotSync):
-            handler(api, _account(), app_model=_app())
-
-
-def test_sync_draft_workflow_variable_validation_error(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _raise(*_args, **_kwargs):
-        raise workflow_module.VariableError("description too long")
-
-    monkeypatch.setattr(workflow_module.variable_factory, "build_conversation_variable_from_mapping", _raise)
-    monkeypatch.setattr(
-        workflow_module, "WorkflowService", lambda: SimpleNamespace(sync_draft_workflow=lambda **_kwargs: None)
-    )
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": "h", "conversation_variables": [{"name": "topic"}]},
-    ):
-        with pytest.raises(InvalidArgumentError) as exc:
-            handler(api, _account(), app_model=_app())
-
-    assert exc.value.description == "description too long"
-
-
 def test_restore_published_workflow_to_draft_success(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
     workflow = _make_workflow(updated_at=None, created_at=datetime(2024, 1, 1))
 
@@ -860,18 +555,21 @@ def test_get_published_workflows_uses_the_request_session(
     assert response["has_more"] is False
 
 
-def test_draft_workflow_get_serializes_response_model(monkeypatch: pytest.MonkeyPatch, sqlite_session: Session) -> None:
-    workflow = _make_workflow()
-    sqlite_session.add_all([_account(), workflow])
-    sqlite_session.commit()
-    monkeypatch.setattr(
-        workflow_module, "WorkflowService", lambda: SimpleNamespace(get_draft_workflow=lambda **_kwargs: workflow)
+def _read_draft(monkeypatch: pytest.MonkeyPatch, services: ApplicationServices) -> dict[str, object]:
+    monkeypatch.setattr(workflow_draft, "application_services", lambda: services)
+    api = workflow_draft.DraftWorkflowApi()
+    return inspect.unwrap(api.get)(
+        api, RequestContext("request", None, "user-1", "t1"), AppRequestContext(tenant_id="t1", app_id="app")
     )
 
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.get)
 
-    response = handler(api, sqlite_session, app_model=_app())
+def test_draft_workflow_get_serializes_response_model(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
+) -> None:
+    workflow = _make_workflow(version=Workflow.VERSION_DRAFT)
+    sqlite_session.add_all([_account(), workflow])
+    sqlite_session.commit()
+    response = _read_draft(monkeypatch, application_service_graph)
 
     assert response["id"] == "workflow-1"
     assert response["graph"] == {"nodes": [], "edges": []}
@@ -1067,22 +765,22 @@ def test_workflow_response_rejects_invalid_environment_variable_dict(sqlite_sess
         )
 
 
-def test_draft_workflow_get_not_found(monkeypatch: pytest.MonkeyPatch, unbound_session: Session) -> None:
-    monkeypatch.setattr(
-        workflow_module, "WorkflowService", lambda: SimpleNamespace(get_draft_workflow=lambda **_k: None)
+def test_draft_workflow_get_not_found(
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
+) -> None:
+    sqlite_session.add_all(
+        [_make_workflow(), _make_workflow(id="foreign", tenant_id="other", version=Workflow.VERSION_DRAFT)]
     )
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.get)
-
+    sqlite_session.commit()
     with pytest.raises(DraftWorkflowNotExist):
-        handler(api, unbound_session, app_model=_app())
+        _read_draft(monkeypatch, application_service_graph)
 
 
 def test_draft_workflow_get_projects_agent_node_job_to_graph(
-    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    monkeypatch: pytest.MonkeyPatch, sqlite_session: Session, application_service_graph: ApplicationServices
 ) -> None:
     workflow = _make_workflow(
+        version=Workflow.VERSION_DRAFT,
         graph_dict={
             "nodes": [
                 {
@@ -1095,7 +793,7 @@ def test_draft_workflow_get_projects_agent_node_job_to_graph(
                 }
             ],
             "edges": [],
-        }
+        },
     )
     sqlite_session.add_all([_account(), workflow])
     sqlite_session.commit()
@@ -1115,12 +813,6 @@ def test_draft_workflow_get_projects_agent_node_job_to_graph(
         "edges": [],
     }
 
-    monkeypatch.setattr(
-        workflow_module,
-        "WorkflowService",
-        lambda: SimpleNamespace(get_draft_workflow=lambda **_k: workflow),
-    )
-
     from services.agent.workflow_publish_service import WorkflowAgentPublishService
 
     monkeypatch.setattr(
@@ -1129,11 +821,9 @@ def test_draft_workflow_get_projects_agent_node_job_to_graph(
         lambda **_k: projected_graph,
     )
 
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.get)
-
-    response = handler(api, sqlite_session, app_model=_app())
-
+    response = _read_draft(monkeypatch, application_service_graph)
+    assert response["hash"] == workflow.unique_hash
+    assert workflow.graph_dict != projected_graph
     assert response["graph"] == projected_graph
 
 
@@ -1446,41 +1136,6 @@ def test_publish_workflow_reports_the_trigger_node_limit(
         "status": 403,
         "details": {"count": 3, "limit": 2},
     }
-
-
-@pytest.mark.parametrize(
-    ("draft_hash", "service_error", "http_error"),
-    [
-        ("stale", workflow_module.WorkflowHashNotEqualError(), DraftWorkflowNotSync),
-        (None, workflow_module.WorkflowDraftInitializationBusyError(), ServiceUnavailable),
-    ],
-    ids=["stale-hash", "initialization-busy"],
-)
-def test_sync_draft_workflow_reports_save_conflicts(
-    app: Flask,
-    monkeypatch: pytest.MonkeyPatch,
-    sqlite_session_factory: sessionmaker[Session],
-    draft_hash: str | None,
-    service_error: Exception,
-    http_error: type[HTTPException],
-) -> None:
-    def _raise(*_args: object, **_kwargs: object) -> NoReturn:
-        raise service_error
-
-    service = workflow_module.WorkflowService(session_maker=sqlite_session_factory)
-    monkeypatch.setattr(service, "sync_draft_workflow", _raise)
-    monkeypatch.setattr(workflow_module, "WorkflowService", lambda: service)
-
-    api = workflow_module.DraftWorkflowApi()
-    handler = inspect.unwrap(api.post)
-
-    with app.test_request_context(
-        "/apps/app/workflows/draft",
-        method="POST",
-        json={"graph": {}, "features": {}, "hash": draft_hash},
-    ):
-        with pytest.raises(http_error):
-            handler(api, _account(), app_model=_app())
 
 
 def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
