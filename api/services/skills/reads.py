@@ -4,7 +4,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from domain.skills import SkillFileStorage
+from domain.skills import SkillFileStorage, validate_skill_name
 from services.skills.archives import ZIP_MIME_TYPE, SkillArchiveCodec, decode_text_payload, guess_mime_type
 from services.skills.contracts import (
     BoundSkill,
@@ -144,11 +144,19 @@ class SkillReads:
         return self._published_archive(tenant_id=tenant_id, skill_id=skill_id, version_id=None)
 
     def _published_archive(self, *, tenant_id: str, skill_id: str, version_id: str | None) -> SkillArchive:
-        """Keep the stable runtime filename and include the version number on explicit downloads."""
+        """Name downloads from the selected publication. Unusable historical names fall back to the Skill ID."""
         version = self.catalog.publication(tenant_id=tenant_id, skill_id=skill_id, version_id=version_id)
         suffix = f"-v{version.version_number}" if version_id is not None else ""
         payload = self.read_file(tenant_id=tenant_id, file_id=version.file_id)
-        return SkillArchive(f"{version.name}{suffix}.zip", ZIP_MIME_TYPE, payload)
+        name = version.name
+        if not name:
+            identity = self.codec.read_legacy_identity(payload)
+            name = identity.name if identity else None
+        try:
+            filename = validate_skill_name(name) if name else skill_id
+        except ValueError:
+            filename = skill_id
+        return SkillArchive(f"{filename}{suffix}.zip", ZIP_MIME_TYPE, payload)
 
     def list_agent_bindings(self, *, tenant_id: str, agent_id: str) -> dict[str, Any]:
         """Resolve missing legacy identities after detaching the ordered binding facts."""

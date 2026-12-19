@@ -125,7 +125,9 @@ class Draft:
 
 @dataclass(frozen=True, slots=True)
 class Publication:
-    name: str
+    """The selected immutable version. Older manifests require name recovery from the archive."""
+
+    name: str | None
     file_id: str
     version_number: int
 

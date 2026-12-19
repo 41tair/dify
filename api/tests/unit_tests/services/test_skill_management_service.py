@@ -3905,6 +3905,56 @@ def test_draft_binary_reads_release_sql_before_storage(
             assert archive.read("assets/logo.png") == _LOGO
 
 
+@pytest.mark.parametrize("legacy_manifest", [False, True])
+def test_published_download_name_never_uses_renamed_draft(service: SkillWrites, legacy_manifest: bool) -> None:
+    skill_id = _import_package(service, _package({}))
+    target = {"tenant_id": TENANT, "skill_id": skill_id}
+    published = service.publish_skill(**target, user_id=USER, payload=SkillPublishPayload())
+    with session_factory.create_session() as session, session.begin():
+        session.execute(update(Skill).where(Skill.id == skill_id).values(name="private-renamed-draft"))
+        if legacy_manifest:
+            session.execute(
+                update(SkillVersion)
+                .where(SkillVersion.id == published["id"])
+                .values(manifest=SkillVersionManifest(files=[]))
+            )
+
+    reads = _reads()
+    assert reads.pull_published_archive(**target).filename == "expense-sop.zip"
+    assert reads.export_archive(**target, version_id=published["id"]).filename == "expense-sop-v1.zip"
+    assert reads.export_archive(**target).filename == "private-renamed-draft.zip"
+
+
+@pytest.mark.parametrize("limit", ["entries", "bytes"])
+def test_archive_writer_checks_current_limits_against_stored_bytes(
+    service: SkillWrites, tool_files: _FakeToolFileManager, limit: str
+) -> None:
+    skill_id, logo_id = _skill_with_logo(service)
+    reads = _reads()
+    target = {"tenant_id": TENANT, "skill_id": skill_id}
+    with zipfile.ZipFile(io.BytesIO(reads.export_archive(**target).payload)) as archive:
+        count = len(archive.infolist())
+        size = sum(info.file_size for info in archive.infolist())
+    codec = replace(reads.codec, max_entries=count, max_uncompressed_bytes=size)
+    reads = replace(reads, codec=codec)
+    assert reads.export_archive(**target).payload
+    if limit == "entries":
+        codec = replace(codec, max_entries=count - 1)
+        expected = SkillServiceErrorCode.TOO_MANY_FILES
+    else:
+        tool_files.stored[_tool_file_key(logo_id)] += b"extra"
+        expected = SkillServiceErrorCode.SKILL_TOO_LARGE
+    reads = replace(reads, codec=codec)
+    writes = replace(service, codec=codec)
+    assert _service_error(lambda: reads.export_archive(**target)).code == expected
+    assert (
+        _service_error(lambda: writes.publish_skill(**target, user_id=USER, payload=SkillPublishPayload())).code
+        == expected
+    )
+    assert reads.describe_skill(**target)["latest_version"] is None
+    assert _tool_file_ids() == {logo_id}
+
+
 def test_download_selects_latest_publication_without_exposing_the_draft(
     service: SkillWrites, tool_files: _FakeToolFileManager
 ) -> None:

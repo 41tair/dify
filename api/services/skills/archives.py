@@ -198,7 +198,7 @@ class SkillArchiveCodec:
                 self.validate_archive_limits(archive)
                 content = archive.read(SKILL_MD).decode("utf-8")
             frontmatter = parse_frontmatter(content)
-        except (OSError, UnicodeDecodeError, ValueError, KeyError, zipfile.BadZipFile, SkillManagementServiceError):
+        except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile, SkillManagementServiceError):
             return None
 
         name = frontmatter.get("name")
@@ -310,15 +310,17 @@ class SkillArchiveCodec:
         draft: Draft,
         load_binary: Callable[[str], bytes],
     ) -> tuple[bytes, SkillVersionManifest]:
-        """Write a sorted draft ZIP and its manifest, resolving each binary only when needed."""
+        """Write the draft only within current ZIP limits, including directories and normalized frontmatter."""
         skill, files = draft.identity, draft.files
         file_entries = [file for file in files if file.kind == SkillFileKind.FILE]
         if not any(file.path == SKILL_MD and file.storage == SkillFileStorage.TEXT for file in file_entries):
             raise SkillManagementServiceError("missing_skill_md", "skill must contain SKILL.md")
-        total = sum(file.size or 0 for file in {file.path: file for file in file_entries}.values())
-        if total > self.max_uncompressed_bytes:
+        if len(files) > self.max_entries:
+            raise self.too_many_files_error()
+        if sum(file.size or 0 for file in file_entries) > self.max_uncompressed_bytes:
             raise self.skill_too_large_error()
         output = io.BytesIO()
+        written = 0
         manifest_files: list[SkillVersionManifestFile] = []
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for file in sorted(files, key=lambda item: item.path):
@@ -338,6 +340,10 @@ class SkillArchiveCodec:
                         payload = load_binary(file.tool_file_id)
                     else:
                         raise SkillManagementServiceError("invalid_skill_file", "draft file storage is invalid")
+                    # A draft can understate ToolFile sizes. SKILL.md may also grow when metadata is synced.
+                    written += len(payload)
+                    if written > self.max_uncompressed_bytes:
+                        raise self.skill_too_large_error()
                     archive.writestr(file.path, payload)
                     manifest_files.append(
                         SkillVersionManifestFile(

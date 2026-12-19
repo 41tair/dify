@@ -470,7 +470,7 @@ class SkillCatalogRepository:
                     raise SkillManagementServiceError(
                         "skill_not_published", "skill published version is missing", status_code=404
                     )
-            return Publication(skill.name, version.archive_tool_file_id, version.version_number)
+            return Publication(version.manifest.name, version.archive_tool_file_id, version.version_number)
 
     def version_detail(self, *, tenant_id: str, skill_id: str, version_id: str) -> tuple[dict[str, Any], str]:
         """Read publisher details only for the editor, returning the archive ID from the same row."""
