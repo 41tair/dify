@@ -33,7 +33,6 @@ from controllers.console.wraps import (
     RBACPermission,
     validate_request,
 )
-from core.file.remote_file_metadata import FileInfo
 from core.rag.entities import PreProcessingRule, Rule, Segmentation
 from core.rag.retrieval.retrieval_methods import RetrievalMethod
 from extensions.ext_application_services import application_services
@@ -91,6 +90,7 @@ from services.entities.app_entities import (
 )
 from services.entities.app_list_entities import AppListMode
 from services.entities.dsl_entities import ImportStatus
+from services.entities.remote_file import FileInfo
 from services.errors.base import NoPermissionError
 from services.knowledge.entities.knowledge_entities import (
     DataSource,

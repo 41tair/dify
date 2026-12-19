@@ -9,10 +9,11 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.files.scanning import runtime as scanner_runtime
+from adapters.files.scanning.base import FileScanner, ScannerConfigError
 from configs import dify_config
 from core.db.session_factory import session_factory
-from core.file_scan.base import FileScanner, ScannerConfigError
-from core.file_scan.entities import ScanProblem, ScanStatus, ScanTarget, ScanVerdict
+from domain.files.scanning import ScanProblem, ScanStatus, ScanTarget, ScanVerdict
 from extensions.ext_storage import storage
 from libs.datetime_utils import naive_utc_now
 from models.file_scan import (
@@ -25,7 +26,6 @@ from models.file_scan import (
 from models.model import UploadFile
 from services.file_scan.entities import ScanErrorCode, ScanOutcome, ScanPolicy, ScanScope
 from services.file_scan.policy_service import FileScanPolicyService
-from services.file_scan.provider_service import build_scanner
 
 logger = logging.getLogger(__name__)
 
@@ -202,7 +202,7 @@ class FileScanService:
             scanner: FileScanner | None = None
             config_error = ""
             try:
-                scanner = build_scanner(tenant_id, provider)
+                scanner = scanner_runtime.build_scanner(tenant_id, provider)
             except ScannerConfigError as error:
                 config_error = str(error)
 

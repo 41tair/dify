@@ -1,29 +1,12 @@
-import json
-import logging
+"""Manage workspace scanners using detached settings and validated changes."""
+
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
-
-from configs import dify_config
-from core.db.session_factory import session_factory
-from core.file_scan.base import FileScanner, ScannerConfigError, ScannerError
-from core.file_scan.entities import ScanProviderType
-from core.file_scan.factory import SCANNER_CLASSES, create_scanner, scanner_class
-from core.helper.encrypter import decrypt_token, encrypt_token
-from libs.datetime_utils import naive_utc_now
-from models.file_scan import FileScanPolicy, FileScanProvider, FileScanProviderStatus
-from services.file_scan.errors import (
-    FileScanProviderInUseError,
-    FileScanProviderNotFoundError,
-    FileScanValidationError,
-)
-
-logger = logging.getLogger(__name__)
+from domain.files.scanning import ScanProviderType
+from services.file_scan.errors import FileScanValidationError
 
 MAX_NAME_LENGTH = 100
 
@@ -51,44 +34,75 @@ class FileScanProviderTypeView:
     credential_fields: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ScannerConnection:
+    """A workspace connection. The optional encrypted value never crosses the public response boundary."""
+
+    name: str
+    provider_type: str
+    config: dict[str, Any]
+    encrypted_credentials: str | None = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class StoredProvider:
+    id: str
+    connection: ScannerConnection
+    status: str
+    last_error: str | None
+    last_tested_at: datetime | None
+    created_at: datetime
+    policy_count: int
+
+
+class ScannerProviders(Protocol):
+    """Filter by workspace on every operation, returning detached records after the transaction closes."""
+
+    def list_providers(self, tenant_id: str) -> list[StoredProvider]: ...
+    def get(self, tenant_id: str, provider_id: str) -> ScannerConnection: ...
+    def create(self, tenant_id: str, account_id: str | None, connection: ScannerConnection) -> StoredProvider: ...
+    def save_check(
+        self,
+        tenant_id: str,
+        provider_id: str,
+        expected: ScannerConnection,
+        *,
+        replacement: ScannerConnection | None,
+        error: str | None,
+    ) -> StoredProvider:
+        """Publish only a check for unchanged settings, including any newly verified replacement."""
+        ...
+
+    def delete(self, tenant_id: str, provider_id: str) -> None:
+        """Reject enabled references and clear disabled references in the same transaction as deletion."""
+        ...
+
+
+class ProviderRuntime(Protocol):
+    def provider_types(self) -> list[FileScanProviderTypeView]: ...
+    def credential_fields(self, provider_type: ScanProviderType) -> tuple[str, ...]: ...
+    def destination_fields(self, provider_type: ScanProviderType) -> tuple[str, ...]: ...
+    def encrypt(self, tenant_id: str, credentials: Mapping[str, str]) -> str | None: ...
+    def decrypt(self, tenant_id: str, encrypted: str | None) -> dict[str, str]: ...
+    def verify(self, provider_type: ScanProviderType, config: dict[str, Any], credentials: dict[str, str]) -> None: ...
+    def check(self, tenant_id: str, provider: ScannerConnection) -> str | None: ...
+
+
 class FileScanProviderService:
-    """Manages a workspace's scanner connections. Callers enforce the owner/admin role."""
+    """Verify settings outside transactions and return only credential presence to admitted administrators."""
 
-    def __init__(self, session_maker: sessionmaker[Session] | None = None) -> None:
-        self._session_maker = session_maker or session_factory.get_session_maker()
+    def __init__(self, *, providers: ScannerProviders, runtime: ProviderRuntime) -> None:
+        """Retain injected provider storage and scanner operations without loading a workspace."""
+        self._providers = providers
+        self._runtime = runtime
 
-    @staticmethod
-    def provider_types() -> list[FileScanProviderTypeView]:
-        return [
-            FileScanProviderTypeView(
-                provider_type=provider_type.value,
-                available=True,
-                credential_fields=cls.credential_fields,
-            )
-            for provider_type, cls in SCANNER_CLASSES.items()
-        ]
+    def provider_types(self) -> list[FileScanProviderTypeView]:
+        """Return available integrations in deployment order without reading secrets."""
+        return self._runtime.provider_types()
 
     def list(self, *, tenant_id: str) -> list[FileScanProviderView]:
-        with self._session_maker() as session:
-            rows = session.scalars(
-                select(FileScanProvider)
-                .where(FileScanProvider.tenant_id == tenant_id)
-                .order_by(FileScanProvider.created_at, FileScanProvider.id)
-            ).all()
-            counts = {
-                provider_id: count
-                for provider_id, count in session.execute(
-                    select(FileScanPolicy.provider_id, func.count())
-                    .where(
-                        FileScanPolicy.tenant_id == tenant_id,
-                        FileScanPolicy.provider_id.is_not(None),
-                        FileScanPolicy.enabled.is_(True),
-                    )
-                    .group_by(FileScanPolicy.provider_id)
-                )
-                if provider_id is not None
-            }
-            return [_view(tenant_id, row, policy_count=counts.get(row.id, 0)) for row in rows]
+        """Expose only flags for secrets and counts of enabled policies in the admitted workspace."""
+        return [self._view(tenant_id, row) for row in self._providers.list_providers(tenant_id)]
 
     def create(
         self,
@@ -100,24 +114,14 @@ class FileScanProviderService:
         config: Mapping[str, Any],
         credentials: Mapping[str, str],
     ) -> FileScanProviderView:
-        resolved_type = _provider_type(provider_type)
+        """Reject invalid settings and failed live checks before saving a new encrypted connection."""
+        kind = _provider_type(provider_type)
         cleaned_name = _name(name)
-        cleaned_credentials = _credentials(resolved_type, credentials)
-        cleaned_config = dict(config)
-        with self._session_maker() as session:
-            self._verify(resolved_type, cleaned_config, cleaned_credentials)
-            row = FileScanProvider(
-                tenant_id=tenant_id,
-                name=cleaned_name,
-                provider_type=resolved_type.value,
-                config=cleaned_config,
-                encrypted_credentials=_encrypt(tenant_id, cleaned_credentials),
-                last_tested_at=naive_utc_now(),
-                created_by=account_id,
-            )
-            session.add(row)
-            _commit_unique_name(session)
-            return _view(tenant_id, row, policy_count=0)
+        secrets = self._credentials(kind, credentials)
+        settings = dict(config)
+        self._runtime.verify(kind, settings, secrets)
+        connection = ScannerConnection(cleaned_name, kind.value, settings, self._runtime.encrypt(tenant_id, secrets))
+        return self._view(tenant_id, self._providers.create(tenant_id, account_id, connection))
 
     def update(
         self,
@@ -129,105 +133,62 @@ class FileScanProviderService:
         credentials: Mapping[str, str] | None = None,
     ) -> FileScanProviderView:
         """Change a provider. Credential fields left out or empty keep their stored value."""
-        with self._session_maker() as session:
-            row = _row(session, tenant_id, provider_id)
-            resolved_type = ScanProviderType(row.provider_type)
-            supplied_credentials = _credentials(resolved_type, credentials or {})
-            merged_credentials = _decrypt(tenant_id, row.encrypted_credentials)
-            merged_credentials.update(supplied_credentials)
-            merged_config = dict(config) if config is not None else dict(row.config or {})
-            _require_credentials_for_new_destination(
-                resolved_type, stored_config=dict(row.config or {}), config=merged_config, supplied=supplied_credentials
-            )
-            self._verify(resolved_type, merged_config, merged_credentials)
-            if name is not None:
-                row.name = _name(name)
-            row.config = merged_config
-            row.encrypted_credentials = _encrypt(tenant_id, merged_credentials)
-            row.status = FileScanProviderStatus.ACTIVE
-            row.last_error = None
-            row.last_tested_at = naive_utc_now()
-            _commit_unique_name(session)
-            return _view(tenant_id, row, policy_count=_policy_count(session, tenant_id, row.id))
+        current = self._providers.get(tenant_id, provider_id)
+        kind = ScanProviderType(current.provider_type)
+        supplied = self._credentials(kind, credentials or {})
+        merged = self._runtime.decrypt(tenant_id, current.encrypted_credentials)
+        merged.update(supplied)
+        settings = dict(config) if config is not None else dict(current.config)
+        # Stored secrets must never reach a replacement destination during the live check.
+        changed = any(
+            (current.config.get(key) or "") != (settings.get(key) or "")
+            for key in self._runtime.destination_fields(kind)
+        )
+        if changed and any(key not in supplied for key in self._runtime.credential_fields(kind)):
+            raise FileScanValidationError("Enter the credentials again to change where this scanner sends them.")
+        self._runtime.verify(kind, settings, merged)
+        replacement = ScannerConnection(
+            _name(name) if name is not None else current.name,
+            kind.value,
+            settings,
+            self._runtime.encrypt(tenant_id, merged),
+        )
+        saved = self._providers.save_check(tenant_id, provider_id, current, replacement=replacement, error=None)
+        return self._view(tenant_id, saved)
 
     def test(self, *, tenant_id: str, provider_id: str) -> FileScanProviderView:
-        """Run the connectivity check again and store its result."""
-        with self._session_maker() as session:
-            row = _row(session, tenant_id, provider_id)
-            try:
-                build_scanner(tenant_id, row).check()
-            except (ScannerError, ScannerConfigError) as error:
-                row.status = FileScanProviderStatus.ERROR
-                row.last_error = str(error)[:255]
-            else:
-                row.status = FileScanProviderStatus.ACTIVE
-                row.last_error = None
-            row.last_tested_at = naive_utc_now()
-            session.commit()
-            return _view(tenant_id, row, policy_count=_policy_count(session, tenant_id, row.id))
+        """Check the saved destination without a transaction, recording success or the bounded failure reason."""
+        current = self._providers.get(tenant_id, provider_id)
+        error = self._runtime.check(tenant_id, current)
+        saved = self._providers.save_check(tenant_id, provider_id, current, replacement=None, error=error)
+        return self._view(tenant_id, saved)
 
     def delete(self, *, tenant_id: str, provider_id: str) -> None:
-        with self._session_maker() as session:
-            row = _row(session, tenant_id, provider_id)
-            if _policy_count(session, tenant_id, row.id):
-                raise FileScanProviderInUseError(
-                    "This scanner is in use by at least one knowledge base with file scanning turned on. "
-                    "Turn scanning off or choose another scanner there first."
-                )
-            # A knowledge base with scanning turned off may still remember this scanner; forget it there.
-            session.execute(
-                update(FileScanPolicy)
-                .where(FileScanPolicy.tenant_id == tenant_id, FileScanPolicy.provider_id == row.id)
-                .values(provider_id=None)
-            )
-            session.delete(row)
-            session.commit()
+        """Remove an unused workspace scanner, raising when missing or still selected by an enabled policy."""
+        self._providers.delete(tenant_id, provider_id)
 
-    @staticmethod
-    def _verify(provider_type: ScanProviderType, config: dict[str, Any], credentials: dict[str, str]) -> None:
-        """Validate the settings and prove them with a real connectivity check before saving."""
-        try:
-            scanner_class(provider_type).validate_settings(credentials, _runtime_config(provider_type, config))
-            _scanner(provider_type, config, credentials).check()
-        except ScannerConfigError as error:
-            raise FileScanValidationError(str(error)) from error
-        except ScannerError as error:
-            raise FileScanValidationError(f"The scanner check failed ({error.problem.value}): {error}") from error
+    def _credentials(self, kind: ScanProviderType, credentials: Mapping[str, str]) -> dict[str, str]:
+        """Keep only this scanner's nonempty secret fields."""
+        allowed = self._runtime.credential_fields(kind)
+        return {key: str(value).strip() for key, value in credentials.items() if key in allowed and str(value).strip()}
 
-
-def build_scanner(tenant_id: str, row: FileScanProvider) -> FileScanner:
-    """Instantiate the scanner for a stored provider with decrypted credentials."""
-    provider_type = ScanProviderType(row.provider_type)
-    return _scanner(provider_type, dict(row.config or {}), _decrypt(tenant_id, row.encrypted_credentials))
-
-
-def _scanner(provider_type: ScanProviderType, config: dict[str, Any], credentials: dict[str, str]) -> FileScanner:
-    return create_scanner(provider_type, credentials=credentials, config=_runtime_config(provider_type, config))
-
-
-def _runtime_config(provider_type: ScanProviderType, config: dict[str, Any]) -> dict[str, Any]:
-    """Add what is not stored on the provider: deployment settings."""
-    runtime = dict(config)
-    runtime["timeout"] = dify_config.FILE_SCAN_REQUEST_TIMEOUT_SECONDS
-    return runtime
-
-
-def _require_credentials_for_new_destination(
-    provider_type: ScanProviderType,
-    *,
-    stored_config: Mapping[str, Any],
-    config: Mapping[str, Any],
-    supplied: Mapping[str, str],
-) -> None:
-    """Refuse to send stored credentials to a destination they were not entered for.
-
-    The console never returns a stored key. Without this rule, an administrator could change the
-    scanner's address to a server they control and receive the key through the connectivity check.
-    """
-    cls = scanner_class(provider_type)
-    changed = any((stored_config.get(name) or "") != (config.get(name) or "") for name in cls.destination_fields)
-    if changed and any(name not in supplied for name in cls.credential_fields):
-        raise FileScanValidationError("Enter the credentials again to change where this scanner sends them.")
+    def _view(self, tenant_id: str, row: StoredProvider) -> FileScanProviderView:
+        """After storage closes, replace credentials with a presence flag per supported field."""
+        connection = row.connection
+        stored = self._runtime.decrypt(tenant_id, connection.encrypted_credentials)
+        fields = self._runtime.credential_fields(ScanProviderType(connection.provider_type))
+        return FileScanProviderView(
+            id=row.id,
+            name=connection.name,
+            provider_type=connection.provider_type,
+            config=connection.config,
+            credentials_set={name: name in stored for name in fields},
+            status=row.status,
+            last_error=row.last_error,
+            last_tested_at=row.last_tested_at,
+            created_at=row.created_at,
+            policy_count=row.policy_count,
+        )
 
 
 def _provider_type(value: str) -> ScanProviderType:
@@ -242,72 +203,3 @@ def _name(value: str) -> str:
     if not name or len(name) > MAX_NAME_LENGTH:
         raise FileScanValidationError(f"The name must be 1 to {MAX_NAME_LENGTH} characters.")
     return name
-
-
-def _credentials(provider_type: ScanProviderType, credentials: Mapping[str, str]) -> dict[str, str]:
-    """Keep only this scanner's secret fields, dropping empty values."""
-    allowed = scanner_class(provider_type).credential_fields
-    return {key: str(value).strip() for key, value in credentials.items() if key in allowed and str(value).strip()}
-
-
-def _encrypt(tenant_id: str, credentials: Mapping[str, str]) -> str | None:
-    if not credentials:
-        return None
-    return encrypt_token(tenant_id, json.dumps(dict(credentials)))
-
-
-def _decrypt(tenant_id: str, encrypted: str | None) -> dict[str, str]:
-    if not encrypted:
-        return {}
-    decoded = json.loads(decrypt_token(tenant_id, encrypted))
-    return {str(key): str(value) for key, value in decoded.items()} if isinstance(decoded, dict) else {}
-
-
-def _row(session: Session, tenant_id: str, provider_id: str) -> FileScanProvider:
-    row = session.scalar(
-        select(FileScanProvider).where(FileScanProvider.tenant_id == tenant_id, FileScanProvider.id == provider_id)
-    )
-    if row is None:
-        raise FileScanProviderNotFoundError("The scanner was not found.")
-    return row
-
-
-def _policy_count(session: Session, tenant_id: str, provider_id: str) -> int:
-    """How many knowledge bases scan with this scanner. A policy that is turned off does not count."""
-    return (
-        session.scalar(
-            select(func.count())
-            .select_from(FileScanPolicy)
-            .where(
-                FileScanPolicy.tenant_id == tenant_id,
-                FileScanPolicy.provider_id == provider_id,
-                FileScanPolicy.enabled.is_(True),
-            )
-        )
-        or 0
-    )
-
-
-def _commit_unique_name(session: Session) -> None:
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise FileScanValidationError("A scanner with this name already exists.") from None
-
-
-def _view(tenant_id: str, row: FileScanProvider, *, policy_count: int) -> FileScanProviderView:
-    stored = _decrypt(tenant_id, row.encrypted_credentials)
-    fields = scanner_class(ScanProviderType(row.provider_type)).credential_fields
-    return FileScanProviderView(
-        id=row.id,
-        name=row.name,
-        provider_type=row.provider_type,
-        config=dict(row.config or {}),
-        credentials_set={name: name in stored for name in fields},
-        status=row.status.value if isinstance(row.status, FileScanProviderStatus) else str(row.status),
-        last_error=row.last_error,
-        last_tested_at=row.last_tested_at,
-        created_at=row.created_at,
-        policy_count=policy_count,
-    )

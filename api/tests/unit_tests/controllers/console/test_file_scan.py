@@ -7,9 +7,11 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
+from flask import Flask
 from werkzeug.exceptions import BadRequest, Conflict, Forbidden, NotFound
 
 import controllers.console.file_scan as module
+import extensions.application_services.file_scans as composition
 from controllers.common.rbac import RBAC_CHECKS_ATTR, RBACCheck, RBACPermission, Workspace
 from controllers.console.file_scan import (
     DatasetFileScanPolicyApi,
@@ -22,6 +24,7 @@ from controllers.console.file_scan import (
     FileScanProviderUpdatePayload,
     KnowledgeFSFileScanPolicyApi,
 )
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models.file_scan import FileScanFallbackAction
 from services.file_scan import (
@@ -96,7 +99,8 @@ class _Runtime:
 
 
 @pytest.fixture(autouse=True)
-def _enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+def _enabled(monkeypatch: pytest.MonkeyPatch, app: Flask, application_service_graph: ApplicationServices) -> None:
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
     apply_config_overrides(monkeypatch, FILE_SCAN_ENABLED=True)
 
 
@@ -107,8 +111,8 @@ def request_context() -> RequestContext:
 
 @pytest.fixture
 def providers() -> Iterator[MagicMock]:
-    with patch.object(module, "FileScanProviderService") as service:
-        yield service
+    with patch.object(module, "application_services") as graph:
+        yield graph.return_value.file_scans.providers
 
 
 @pytest.fixture
@@ -133,7 +137,7 @@ def test_every_route_is_hidden_while_the_deployment_switch_is_off(
     for call in calls:
         with pytest.raises(NotFound):
             call()
-    providers.assert_not_called()
+    assert providers.mock_calls == []
 
 
 def _declared_rbac_checks(view: object) -> list[RBACCheck]:
@@ -180,8 +184,8 @@ def test_provider_types_report_availability(request_context: RequestContext, pro
 
 
 def test_provider_list_and_create_never_return_secrets(request_context: RequestContext, providers: MagicMock) -> None:
-    providers.return_value.list.return_value = [_VIEW]
-    providers.return_value.create.return_value = replace(_VIEW, policy_count=0)
+    providers.list.return_value = [_VIEW]
+    providers.create.return_value = replace(_VIEW, policy_count=0)
 
     listed = unwrap(FileScanProvidersApi().get)(FileScanProvidersApi(), request_context)
     payload = FileScanProviderCreatePayload(
@@ -207,8 +211,8 @@ def test_provider_list_and_create_never_return_secrets(request_context: RequestC
     assert listed == {"data": [expected]}
     assert created == (expected | {"policy_count": 0}, 201)
     assert "top-secret" not in repr(created)
-    providers.return_value.list.assert_called_once_with(tenant_id=TENANT_ID)
-    providers.return_value.create.assert_called_once_with(
+    providers.list.assert_called_once_with(tenant_id=TENANT_ID)
+    providers.create.assert_called_once_with(
         tenant_id=TENANT_ID,
         account_id=ACCOUNT_ID,
         name="Company scanner",
@@ -219,7 +223,7 @@ def test_provider_list_and_create_never_return_secrets(request_context: RequestC
 
 
 def test_provider_errors_keep_their_readable_message(request_context: RequestContext, providers: MagicMock) -> None:
-    service = providers.return_value
+    service = providers
     service.create.side_effect = FileScanValidationError("The scanner check failed (auth): HTTP 401")
     payload = FileScanProviderCreatePayload(name="X", provider_type="cloudmersive", credentials={"api_key": "bad"})
     with pytest.raises(BadRequest, match="The scanner check failed"):
@@ -296,14 +300,11 @@ def test_dataset_scope_rejects_a_dataset_the_workspace_does_not_own(
     policies.dataset_scope.assert_called_once_with(tenant_id=TENANT_ID, dataset_id=str(DATASET_ID))
 
 
-def test_knowledge_fs_policy_uses_the_space_permissions(request_context: RequestContext, policies: MagicMock) -> None:
-    policies.get.return_value = ScanPolicy()
-    policies.set.return_value = ScanPolicy()
+def test_knowledge_fs_policy_uses_the_space_permissions(request_context: RequestContext) -> None:
     runtime = _Runtime()
     with (
-        patch.object(module, "get_knowledge_fs_features", return_value=_Features(enabled=True)),
-        patch.object(module, "get_knowledge_fs_runtime", return_value=runtime),
-        patch.object(module.session_factory, "get_session_maker"),
+        patch.object(composition, "get_knowledge_fs_features", return_value=_Features(enabled=True)),
+        patch.object(composition, "get_knowledge_fs_runtime", return_value=runtime),
     ):
         read = unwrap(KnowledgeFSFileScanPolicyApi().get)(KnowledgeFSFileScanPolicyApi(), request_context, SPACE_ID)
         unwrap(KnowledgeFSFileScanPolicyApi().put)(
@@ -321,8 +322,10 @@ def test_knowledge_fs_policy_uses_the_space_permissions(request_context: Request
             "permission": KnowledgeFSProductPermission.EDIT,
         }
         assert read == {"enabled": False, "provider_id": None, "on_unavailable": "block", "on_unscannable": "block"}
-        policies.set.assert_called_once()
-        assert policies.set.call_args.kwargs["scope"] == ScanScope("knowledge_fs_space", SPACE_ID)
+        with pytest.raises(BadRequest, match="Choose a scanner"):
+            unwrap(KnowledgeFSFileScanPolicyApi().put)(
+                KnowledgeFSFileScanPolicyApi(), FileScanPolicyPayload(enabled=True), request_context, SPACE_ID
+            )
 
         runtime.control_plane.error = PermissionError()
         with pytest.raises(Forbidden):
@@ -333,6 +336,6 @@ def test_knowledge_fs_policy_uses_the_space_permissions(request_context: Request
         with pytest.raises(NotFound):
             unwrap(KnowledgeFSFileScanPolicyApi().get)(KnowledgeFSFileScanPolicyApi(), request_context, SPACE_ID)
 
-    with patch.object(module, "get_knowledge_fs_features", return_value=_Features(enabled=False)):
+    with patch.object(composition, "get_knowledge_fs_features", return_value=_Features(enabled=False)):
         with pytest.raises(NotFound):
             unwrap(KnowledgeFSFileScanPolicyApi().get)(KnowledgeFSFileScanPolicyApi(), request_context, SPACE_ID)

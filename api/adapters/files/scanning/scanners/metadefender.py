@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 import httpx
 
-from core.file_scan.base import (
+from adapters.files.scanning.base import (
     FileScanner,
     ScannerConfigError,
     ScannerError,
@@ -13,7 +13,7 @@ from core.file_scan.base import (
     json_object,
     raise_for_provider_status,
 )
-from core.file_scan.entities import ScanProblem, ScanProviderType, ScanTarget, ScanVerdict
+from domain.files.scanning import ScanProblem, ScanProviderType, ScanTarget, ScanVerdict
 
 BASE_URL = "https://api.metadefender.com/v4"
 POLL_INTERVAL_SECONDS = 2.0

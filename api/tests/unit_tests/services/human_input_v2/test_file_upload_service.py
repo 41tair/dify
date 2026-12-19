@@ -22,6 +22,7 @@ from core.human_input_v2.resolved_form import FileInput, ResolvedForm, UserActio
 from core.workflow.nodes.human_input_v2.entities import OnetimeEmail
 from domain.human_input_v2.values import AccountId, NormalizedEmail, RecipientId, TenantId
 from enums.creator import CreatorUserRole
+from extensions.application_services.files import build_remote_file_service
 from extensions.ext_storage import storage
 from graphon.enums import WorkflowExecutionStatus
 from graphon.file.enums import FileTransferMethod, FileType
@@ -51,7 +52,6 @@ from services.human_input_file_upload_service import HumanInputUploadToken, Inva
 from services.human_input_v2.file_upload_service import V2_UPLOAD_TOKEN_PREFIX, HumanInputV2FileUploadService
 from services.human_input_v2.form_errors import HumanInputFormError, HumanInputFormErrorCode
 from services.human_input_v2.submission_service import HumanInputSubmissionService
-from services.remote_file_service import RemoteFileService
 from tests.helpers.unit.model_factories import make_account, make_app, make_end_user, make_tenant
 
 
@@ -151,7 +151,7 @@ def approval(
         )
     files = build_file_service(session_factory=sqlite_session_factory)
     service = HumanInputV2FileUploadService(
-        session_factory=sqlite_session_factory, files=files, remote_files=RemoteFileService(files=files)
+        session_factory=sqlite_session_factory, files=files, remote_files=build_remote_file_service(files=files)
     )
     monkeypatch.setattr(controller, "build_file_upload_service", lambda: service)
     monkeypatch.setattr(token_controller, "build_file_upload_service", lambda: service)

@@ -5,8 +5,9 @@ from uuid import UUID
 import httpx
 import pytest
 
-from core.file import remote_file_metadata
-from core.file.remote_file_metadata import FileInfo, InvalidRemoteFileMetadataError, guess_file_info_from_response
+from adapters.files import remote_file_metadata
+from adapters.files.remote_file_metadata import InvalidRemoteFileMetadataError, guess_file_info_from_response
+from services.entities.remote_file import FileInfo
 
 
 def make_response(

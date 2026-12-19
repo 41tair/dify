@@ -110,3 +110,8 @@ class ScanVerdict:
         cls, problem: ScanProblem, *, message: str | None = None, external_id: str | None = None
     ) -> "ScanVerdict":
         return cls(status=ScanStatus.UNAVAILABLE, problem=problem, message=message, external_id=external_id)
+
+
+class FileScanFallbackAction(StrEnum):
+    BLOCK = "block"
+    ALLOW = "allow"

@@ -14,6 +14,8 @@ import sqlalchemy as sa
 from sqlalchemy import DateTime, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from domain.files.scanning import FileScanFallbackAction
+
 from .base import DefaultFieldsDCMixin, TypeBase
 from .types import EnumText, LongText, StringUUID
 
@@ -22,11 +24,6 @@ class FileScanProviderStatus(StrEnum):
     ACTIVE = "active"
     ERROR = "error"
     """The last scan or test hit a credential or quota failure; an administrator must act."""
-
-
-class FileScanFallbackAction(StrEnum):
-    BLOCK = "block"
-    ALLOW = "allow"
 
 
 class FileScanRecordStatus(StrEnum):

@@ -19,10 +19,11 @@ from controllers.service_api.app.error import (
     FileAccessDeniedError,
     FileNotFoundError,
 )
-from controllers.service_api.wraps import FetchUserArg, WhereisUserArg, validate_app_token
+from controllers.service_api.flask_admission import service_api_end_user_admission
+from controllers.service_api.wraps import FetchUserArg, WhereisUserArg
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
-from models.model import App, EndUser
+from machinery.context import ServiceApiEndUserContext
 from services.message_file_preview_service import (
     MessageFilePreview,
     MessageFilePreviewAccessDeniedError,
@@ -106,9 +107,9 @@ class FilePreviewApi(Resource):
         }
     )
     @service_api_ns.response(200, "File retrieved successfully")
-    @validate_app_token(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY))
+    @service_api_end_user_admission(fetch_user_arg=FetchUserArg(fetch_from=WhereisUserArg.QUERY))
     @model_validate(FilePreviewQuery)
-    def get(self, args: FilePreviewQuery, app_model: App, end_user: EndUser, file_id: UUID) -> Response:
+    def get(self, args: FilePreviewQuery, context: ServiceApiEndUserContext, file_id: UUID) -> Response:
         """
         Preview/Download a file that was uploaded via Service API.
 
@@ -118,8 +119,8 @@ class FilePreviewApi(Resource):
         try:
             preview = application_services().message_file_previews.get_preview(
                 file_id=str(file_id),
-                app_id=app_model.id,
-                tenant_id=app_model.tenant_id,
+                app_id=context.app_id,
+                tenant_id=context.tenant_id,
             )
         except MessageFilePreviewNotFoundError as error:
             raise FileNotFoundError() from error

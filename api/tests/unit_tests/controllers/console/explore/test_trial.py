@@ -60,6 +60,7 @@ from core.tools.tool_manager import ToolManager
 from core.workflow.llm_environment_variable import LLMEnvironmentVariable
 from enums import DeploymentEdition
 from extensions.application_services.app_parameters import app_parameter_limits
+from extensions.application_services.files import build_remote_file_service
 from extensions.ext_application_services import ApplicationServices, build_application_services
 from extensions.ext_login import DifyLoginManager, unauthorized_handler
 from extensions.ext_redis import RedisClientWrapper
@@ -1261,7 +1262,7 @@ class TestTrialFileUploadCases:
             ),
             recommended_app_queries=features,
             files=files,
-            remote_files=RemoteFileService(files=files),
+            remote_files=build_remote_file_service(files=files),
         )
 
         def setup_completed() -> bool:

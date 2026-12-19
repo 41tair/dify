@@ -25,7 +25,7 @@ from controllers.console.files import (
     FileApi,
     FilePreviewApi,
     FileSupportTypeApi,
-    upload_file_from_request,
+    upload_file_from_request_context,
 )
 from enums import DeploymentEdition
 from enums.creator import CreatorUserRole
@@ -70,20 +70,6 @@ class TestFilesCases:
         return app
 
     @staticmethod
-    @pytest.fixture(autouse=True)
-    def mock_decorators() -> Iterator[None]:
-        """
-        Make decorators no-ops so logic is directly testable
-        """
-        with (
-            patch("controllers.console.files.setup_required", new=lambda f: f),
-            patch("controllers.console.files.login_required", new=lambda f: f),
-            patch("controllers.console.files.account_initialization_required", new=lambda f: f),
-            patch("controllers.console.files.cloud_edition_billing_resource_check", return_value=lambda f: f),
-        ):
-            yield
-
-    @staticmethod
     @pytest.fixture
     def mock_current_user() -> Account:
         user = Account(name="Test User", email="user-1@example.com", status=AccountStatus.ACTIVE)
@@ -96,8 +82,9 @@ class TestFilesCases:
 
     @staticmethod
     @pytest.fixture
-    def mock_account_context(mock_current_user: Account) -> Account:
-        return mock_current_user
+    def mock_account_context(mock_current_user: Account, monkeypatch: pytest.MonkeyPatch) -> RequestContext:
+        monkeypatch.setattr(login_module, "current_user", mock_current_user)
+        return _request_context()._replace(account_id=mock_current_user.id)
 
     @staticmethod
     @pytest.fixture
@@ -106,7 +93,8 @@ class TestFilesCases:
             yield services.return_value.files
 
     class TestFileApiGet:
-        def test_get_upload_config(self, app: Flask) -> None:
+        def test_get_upload_config(self, app: Flask, application_service_graph: ApplicationServices) -> None:
+            app.extensions["application_services"] = application_service_graph
             api = FileApi()
             get_method = inspect.unwrap(api.get)
 
@@ -265,7 +253,7 @@ class TestFilesCases:
             assert response.status_code == 403
             assert not saved
 
-        def test_no_file_uploaded(self, app: Flask, mock_account_context: Account) -> None:
+        def test_no_file_uploaded(self, app: Flask, mock_account_context: RequestContext) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
 
@@ -273,7 +261,7 @@ class TestFilesCases:
                 with pytest.raises(NoFileUploadedError):
                     post_method(api, mock_account_context)
 
-        def test_too_many_files(self, app: Flask, mock_account_context: Account) -> None:
+        def test_too_many_files(self, app: Flask, mock_account_context: RequestContext) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
 
@@ -285,7 +273,7 @@ class TestFilesCases:
                 with pytest.raises(TooManyFilesError):
                     post_method(api, mock_account_context)
 
-        def test_filename_missing(self, app: Flask, mock_account_context: Account) -> None:
+        def test_filename_missing(self, app: Flask, mock_account_context: RequestContext) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
 
@@ -298,7 +286,9 @@ class TestFilesCases:
                     post_method(api, mock_account_context)
 
         @pytest.mark.parametrize("source", ["datasets", "knowledge_pipeline"])
-        def test_knowledge_upload_without_permission(self, app: Flask, mock_current_user: Account, source: str) -> None:
+        def test_knowledge_upload_without_permission(
+            self, app: Flask, mock_current_user: Account, mock_account_context: RequestContext, source: str
+        ) -> None:
             mock_current_user.role = TenantAccountRole.NORMAL
 
             api = FileApi()
@@ -311,10 +301,10 @@ class TestFilesCases:
 
             with app.test_request_context(method="POST", data=data):
                 with pytest.raises(Forbidden):
-                    post_method(api, mock_current_user)
+                    post_method(api, mock_account_context)
 
         def test_successful_upload(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
         ) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
@@ -336,14 +326,14 @@ class TestFilesCases:
             assert kwargs["filename"] == "test.txt"
             assert kwargs["content"] == b"hello"
             assert kwargs["mimetype"] == "text/plain"
-            assert kwargs["actor"].id == mock_account_context.id
+            assert kwargs["actor"].id == mock_account_context.account_id
             assert kwargs["actor"].creator_role == CreatorUserRole.ACCOUNT
             assert kwargs["tenant_id"] == "tenant-1"
             assert kwargs["allowed_extensions"] is None
             assert kwargs["default_file_size_limit"] is None
 
         def test_upload_with_resource_tenant(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
         ) -> None:
             upload_file = _upload_file()
             mock_file_service.upload_file.return_value = upload_file
@@ -352,8 +342,8 @@ class TestFilesCases:
                 method="POST",
                 data={"file": (io.BytesIO(b"hello"), "test.txt")},
             ):
-                result = upload_file_from_request(
-                    current_user=mock_account_context,
+                result = upload_file_from_request_context(
+                    request_context=mock_account_context,
                     resource_tenant_id="app-tenant-id",
                 )
 
@@ -363,7 +353,7 @@ class TestFilesCases:
         def test_dataset_source_from_query_uses_knowledge_limit(
             self,
             app: Flask,
-            mock_account_context: Account,
+            mock_account_context: RequestContext,
             mock_file_service: MagicMock,
         ) -> None:
             upload_file = _upload_file()
@@ -380,17 +370,19 @@ class TestFilesCases:
                     return_value=50,
                 ) as get_knowledge_file_size_limit,
             ):
-                result = upload_file_from_request(current_user=mock_account_context)
+                result = upload_file_from_request_context(
+                    request_context=mock_account_context, resource_tenant_id=mock_account_context.active_workspace_id
+                )
 
             assert result is upload_file
             assert mock_file_service.upload_file.call_args.kwargs["allowed_extensions"] == frozenset(
                 DOCUMENT_EXTENSIONS
             )
             assert mock_file_service.upload_file.call_args.kwargs["default_file_size_limit"] == 50
-            get_knowledge_file_size_limit.assert_called_once_with(mock_account_context.current_tenant_id)
+            get_knowledge_file_size_limit.assert_called_once_with(mock_account_context.active_workspace_id)
 
         def test_upload_with_invalid_source(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
         ) -> None:
             """Test that invalid source parameter gets normalized to None"""
             api = FileApi()
@@ -415,7 +407,7 @@ class TestFilesCases:
             assert call_kwargs["default_file_size_limit"] is None
 
         def test_file_too_large_error(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
         ) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
@@ -436,7 +428,7 @@ class TestFilesCases:
             assert error_info.value.__cause__ is error
 
         def test_unsupported_file_type(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
         ) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
@@ -457,7 +449,7 @@ class TestFilesCases:
             assert error_info.value.__cause__ is error
 
         def test_blocked_extension(
-            self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
         ) -> None:
             api = FileApi()
             post_method = inspect.unwrap(api.post)
@@ -479,7 +471,9 @@ class TestFilesCases:
             assert error_info.value.__cause__ is error
 
     class TestFilePreviewApi:
-        def test_get_preview(self, app: Flask, mock_account_context: Account, mock_file_service: MagicMock) -> None:
+        def test_get_preview(
+            self, app: Flask, mock_account_context: RequestContext, mock_file_service: MagicMock
+        ) -> None:
             api = FilePreviewApi()
             get_method = inspect.unwrap(api.get)
             mock_file_service.get_file_preview.return_value = "preview text"

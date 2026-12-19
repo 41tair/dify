@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files import remote_fetcher
 from enums.creator import CreatorUserRole
+from extensions.application_services.files import build_remote_file_service
 from extensions.ext_storage import storage
 from graphon.file import helpers as file_helpers
 from models.model import UploadFile
@@ -22,7 +23,6 @@ from services.errors.file import FileNotExistsError, UnsupportedFileTypeError
 from services.file_adapters import build_file_service
 from services.file_service import FileService, _dedupe_zip_entry_name, _sanitize_zip_entry_name
 from services.file_upload_policy import FileUploadPolicy
-from services.remote_file_service import RemoteFileService
 
 NOW = datetime(2025, 1, 2, 3, 4, tzinfo=UTC)
 TENANT_ID = "tenant-1"
@@ -534,7 +534,7 @@ def test_remote_actor_upload_fetches_before_persistence(
         )
 
     monkeypatch.setattr(remote_fetcher, "make_request", make_request)
-    result = RemoteFileService(files=upload_harness.files).upload_from_url(
+    result = build_remote_file_service(files=upload_harness.files).upload_from_url(
         url=_REMOTE_URL,
         actor=FileUploadActor(id=_ACTOR_ID, creator_role=CreatorUserRole.ACCOUNT),
         tenant_id=_TENANT_ID,

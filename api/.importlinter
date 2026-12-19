@@ -591,6 +591,78 @@ forbidden_modules =
     services.data_source.provider_service
 allow_indirect_imports = True
 
+[importlinter:contract:file-upload-controllers]
+name = File upload and scan handlers only consume admitted identities and composed operations
+type = forbidden
+source_modules =
+    controllers.common.file_upload
+    controllers.console.file_scan
+    controllers.console.files
+    controllers.console.remote_files
+    controllers.web.files
+    controllers.web.remote_files
+    controllers.service_api.app.file
+    controllers.service_api.app.file_preview
+forbidden_modules =
+    adapters
+    controllers.common.session
+    core
+    extensions.ext_database
+    extensions.ext_storage
+    extensions.application_services
+    httpx
+    models
+    repositories
+    services.file_adapters
+    services.knowledge_fs.runtime
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:file-upload-services]
+name = Remote files, preview and scanner management consume application contracts
+type = forbidden
+source_modules =
+    services.remote_file_service
+    services.entities.remote_file
+    services.message_file_preview_service
+    services.file_scan.provider_service
+    services.file_scan.space_policy
+    services.file_scan.entities
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    httpx
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+allow_indirect_imports = True
+
+[importlinter:contract:file-scanner-domain]
+name = File scanner contracts stay independent of providers and persistence
+type = forbidden
+source_modules =
+    domain.files
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    httpx
+    models
+    repositories
+    services
+    sqlalchemy
+    tasks
+
 [importlinter:contract:file-service-boundary]
 name = File operations and lifecycle contracts are framework and persistence neutral
 type = forbidden

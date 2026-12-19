@@ -1,12 +1,12 @@
 from collections.abc import Mapping
 from typing import Any
 
-from core.file_scan.base import FileScanner
-from core.file_scan.entities import ScanProviderType
-from core.file_scan.scanners.api import CustomEndpointScanner
-from core.file_scan.scanners.cloudmersive import CloudmersiveScanner
-from core.file_scan.scanners.metadefender import MetaDefenderScanner
-from core.file_scan.scanners.scanii import ScaniiScanner
+from adapters.files.scanning.base import FileScanner
+from adapters.files.scanning.scanners.api import CustomEndpointScanner
+from adapters.files.scanning.scanners.cloudmersive import CloudmersiveScanner
+from adapters.files.scanning.scanners.metadefender import MetaDefenderScanner
+from adapters.files.scanning.scanners.scanii import ScaniiScanner
+from domain.files.scanning import ScanProviderType
 
 SCANNER_CLASSES: Mapping[ScanProviderType, type[FileScanner]] = {
     ScanProviderType.CLOUDMERSIVE: CloudmersiveScanner,

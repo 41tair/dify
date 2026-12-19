@@ -5,8 +5,8 @@ from typing import Any, ClassVar
 
 import httpx
 
-from core.file_scan.entities import ScanProblem, ScanProviderType, ScanStatus, ScanTarget, ScanVerdict
 from core.helper import ssrf_proxy
+from domain.files.scanning import ScanProblem, ScanProviderType, ScanStatus, ScanTarget, ScanVerdict
 
 logger = logging.getLogger(__name__)
 

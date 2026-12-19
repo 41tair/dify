@@ -194,3 +194,27 @@ def console_account_admission[T, **P, R](
         return admitted
 
     return decorator
+
+
+def console_logged_in_workspace[T, **P, R](
+    view: Callable[Concatenate[T, RequestContext, P], R],
+) -> Callable[Concatenate[T, P], R | Response]:
+    """For login-only routes, require the current workspace before parsing input without adding setup gates."""
+
+    @wraps(view)
+    def inject(self: T, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        """Pass only the authenticated identifiers and request metadata after workspace resolution."""
+        account, tenant_id = current_account_with_tenant()
+        return view(
+            self,
+            RequestContext(
+                account_id=account.id,
+                active_workspace_id=tenant_id,
+                request_id=get_request_id(),
+                trace_id=_request_trace_id(),
+            ),
+            *args,
+            **kwargs,
+        )
+
+    return login_required(inject)
