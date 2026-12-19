@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from inspect import unwrap
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, create_autospec, patch
+from unittest.mock import Mock, create_autospec, patch
 
 import pytest
 from flask import Flask, g
@@ -78,6 +78,7 @@ from runtime_contracts.provider_entities import (
     SystemConfiguration,
 )
 from tests.helpers.unit.config_override import config_overrides_context
+from tests.helpers.unit.model_catalog import build_ai_model, build_provider_configuration
 from tests.helpers.unit.model_factories import make_account
 
 
@@ -313,15 +314,17 @@ class TestDefaultModelApi:
             model_settings.append(cleared_setting)
         payload = ParserPostDefault.model_validate({"model_settings": model_settings})
         manager = ProviderManager(model_runtime=Mock(), session_maker=sqlite_session_factory)
-        configurations = MagicMock()
-        configurations.__contains__.return_value = True
-        configurations.get_models.return_value = [Mock(model="gpt-4")]
+        configurations = ProviderConfigurations(tenant_id="tenant1")
+        configuration = build_provider_configuration(provider_name=str(ModelProviderID("openai")))
+        configuration.tenant_id = "tenant1"
+        configuration.provider.models = [build_ai_model("gpt-4")]
+        configurations[configuration.provider.provider] = configuration
+        manager._configurations_cache["tenant1"] = configurations
         api = DefaultModelApi()
 
         with (
             app.test_request_context("/"),
             patch("adapters.model_catalog.settings.create_plugin_provider_manager", return_value=manager),
-            patch.object(manager, "get_configurations", return_value=configurations),
         ):
             result = unwrap(api.post)(api, payload, "tenant1")
 

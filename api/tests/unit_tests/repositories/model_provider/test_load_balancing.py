@@ -442,7 +442,7 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
             },
             {
                 "name": "created",
-                "enabled": True,
+                "enabled": False,
                 "credentials": {"api_key": "fresh"},
             },
         ],
@@ -462,6 +462,7 @@ def test_update_configs_updates_creates_and_deletes_persisted_rows(
     )
     created = sqlite_session.scalar(select(LoadBalancingModelConfig).where(LoadBalancingModelConfig.name == "created"))
     assert created is not None
+    assert created.enabled is False
     assert created.encrypted_config is not None
     assert LoadBalancingCredentials.model_validate_json(created.encrypted_config) == LoadBalancingCredentials(
         {"api_key": "enc-fresh"}
@@ -491,11 +492,12 @@ def test_update_configs_creates_from_tenant_scoped_provider_credential(
         "openai",
         "gpt-4o-mini",
         ModelType.LLM,
-        [{"credential_id": credential.id, "enabled": True}],
+        [{"credential_id": credential.id, "enabled": False}],
         "predefined-model",
     )
     created = sqlite_session.scalar(select(LoadBalancingModelConfig))
     assert created is not None
+    assert created.enabled is False
     assert created.name == "Credential"
     assert created.credential_id == credential.id
     assert created.credential_source_type == CredentialSourceType.PROVIDER
@@ -508,6 +510,29 @@ def test_update_configs_creates_from_tenant_scoped_provider_credential(
             [{"credential_id": foreign.id, "enabled": True}],
             "predefined-model",
         )
+
+
+def test_rebinding_config_uses_the_new_credential_and_its_ciphertext(
+    service: ServiceFixture, sqlite_session: Session
+) -> None:
+    """A retained row must reference and execute the same credential after replacement."""
+    svc, _, _ = service
+    new = ProviderCredential(
+        tenant_id="tenant-1", provider_name="openai", credential_name="new", encrypted_config='{"api_key":"new"}'
+    )
+    sqlite_session.add(new)
+    row = _config(sqlite_session, credential_id="old", source=CredentialSourceType.PROVIDER)
+    svc.update_load_balancing_configs(
+        "tenant-1",
+        "openai",
+        "gpt-4o-mini",
+        ModelType.LLM,
+        [{"id": row.id, "credential_id": new.id, "enabled": True}],
+        "predefined-model",
+    )
+    sqlite_session.refresh(row)
+    assert (row.credential_id, row.credential_source_type) == (new.id, CredentialSourceType.PROVIDER)
+    assert (row.name, row.encrypted_config) == (new.credential_name, new.encrypted_config)
 
 
 def test_validate_credentials_uses_real_config_lookup(

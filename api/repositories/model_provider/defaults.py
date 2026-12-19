@@ -91,9 +91,13 @@ class ModelDefaultsRepository:
     def _validate_default_model(
         provider_configurations: ProviderConfigurations, model_type: ModelType, provider: str, model: str
     ) -> None:
-        if provider not in provider_configurations:
+        """Resolve the selected provider's alias and reject unavailable pairs before any default is written."""
+        selected = provider_configurations.get(provider)
+        if selected is None:
             raise ValueError(f"Provider {provider} does not exist.")
 
-        available_models = provider_configurations.get_models(model_type=model_type, only_active=True)
-        if model not in [available_model.model for available_model in available_models]:
+        available_models = provider_configurations.get_models(
+            provider=selected.provider.provider, model_type=model_type, only_active=True
+        )
+        if not any(entry.model == model for entry in available_models):
             raise ValueError(f"Model {model} does not exist.")

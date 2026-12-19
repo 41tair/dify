@@ -11,22 +11,35 @@ from adapters.model_catalog.settings import ProviderCommands
 from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import model_providers
-from controllers.openapi._errors import CredentialNotFound
+from controllers.openapi._errors import CredentialNotFound, ModelNotFound, ProviderNotFound
 from controllers.openapi._models import (
     CredentialWriteResponse,
+    DefaultModelResponse,
+    LoadBalancingEntryPayload,
+    LoadBalancingPayload,
     ModelCredentialCreatePayload,
     ModelListQuery,
     ModelProviderDetailResponse,
     ModelRef,
+    ModelRefQuery,
+    ModelSettingsPutPayload,
+    ModelSettingsQuery,
+    ModelSettingsResponse,
 )
 from controllers.openapi._search import matches
 from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.data import AuthContext
 from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.model_providers import (
+    DefaultModelApi,
+    ModelCredentialActivateApi,
+    ModelCredentialApi,
     ModelCredentialsApi,
     ModelProviderApi,
+    ModelProviderCredentialActivateApi,
     ModelProviderCredentialApi,
+    ModelSettingsApi,
+    ProviderModelsApi,
     _model_write_response,
     _provider_write_response,
     model_rows,
@@ -43,6 +56,7 @@ from graphon.model_runtime.entities.provider_entities import (
     ProviderCredentialSchema,
 )
 from models.provider import ProviderCredential
+from repositories.model_provider.load_balancing import ModelLoadBalancingRepository
 from runtime_contracts.provider_entities import CredentialConfiguration, CustomModelConfiguration
 from services.credentials.query import ModelCredentialRecord
 from services.entities.model_provider_entities import (
@@ -50,9 +64,11 @@ from services.entities.model_provider_entities import (
     CustomConfigurationStatus,
     ProviderResponse,
     ProviderType,
+    SimpleProviderEntityResponse,
     SystemConfigurationResponse,
 )
-from services.model_provider.settings import ModelSettingsService, replacement_configs
+from services.entities.model_provider_entities import DefaultModelResponse as ServiceDefaultModelResponse
+from services.model_provider.settings import LoadBalancingConfigSummaryDict, ModelSettingsService, replacement_configs
 from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
@@ -389,28 +405,6 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
 
 # --- Phase-two endpoints: model credential delete/activate, model delete,
 # default models, and model settings (enable + load balancing). ---
-
-from controllers.openapi._errors import ModelNotFound, ProviderNotFound  # noqa: E402
-from controllers.openapi._models import (  # noqa: E402
-    DefaultModelResponse,
-    LoadBalancingEntryPayload,
-    LoadBalancingPayload,
-    ModelRefQuery,
-    ModelSettingsPutPayload,
-    ModelSettingsQuery,
-    ModelSettingsResponse,
-)
-from controllers.openapi.model_providers import (  # noqa: E402
-    DefaultModelApi,
-    ModelCredentialActivateApi,
-    ModelCredentialApi,
-    ModelProviderCredentialActivateApi,
-    ModelSettingsApi,
-    ProviderModelsApi,
-)
-from repositories.model_provider.load_balancing import LoadBalancingConfigSummaryDict, ModelLoadBalancingRepository  # noqa: E402
-from services.entities.model_provider_entities import DefaultModelResponse as ServiceDefaultModelResponse  # noqa: E402
-from services.entities.model_provider_entities import SimpleProviderEntityResponse  # noqa: E402
 
 
 def _ref_query() -> ModelRefQuery:
