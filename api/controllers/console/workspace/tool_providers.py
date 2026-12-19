@@ -1038,7 +1038,7 @@ class ToolProviderMCPApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPProviderCreatePayload)
     def post(self, req_data: MCPProviderCreatePayload, ctx: RequestContext):
-        """Save an admitted provider and return the best available discovery projection."""
+        # Save an admitted provider and return the best available discovery projection.
         provider = application_services().mcp_providers.create(
             ctx.active_workspace_id, ctx.account_id, provider_input(req_data), req_data.identity_mode
         )
@@ -1049,7 +1049,7 @@ class ToolProviderMCPApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPProviderUpdatePayload)
     def put(self, req_data: MCPProviderUpdatePayload, ctx: RequestContext):
-        """Update a workspace provider after validation, applying Console identity policy."""
+        # Update a workspace provider after validation, applying Console identity policy.
         application_services().mcp_providers.update(
             ProviderKey(ctx.active_workspace_id, req_data.provider_id),
             provider_input(req_data),
@@ -1063,7 +1063,7 @@ class ToolProviderMCPApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPProviderDeletePayload)
     def delete(self, req_data: MCPProviderDeletePayload, ctx: RequestContext):
-        """Delete the admitted workspace provider or propagate the scoped lookup error."""
+        # Delete the admitted workspace provider or propagate the scoped lookup error.
         application_services().mcp_providers.delete(ProviderKey(ctx.active_workspace_id, req_data.provider_id))
         return SimpleResultResponse(result="success").model_dump(mode="json")
 
@@ -1075,7 +1075,7 @@ class ToolMCPAuthApi(Resource):
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     @model_validate(MCPAuthPayload)
     def post(self, req_data: MCPAuthPayload, ctx: RequestContext):
-        """Return an OAuth challenge or report success for the admitted provider."""
+        # Return an OAuth challenge or report success for the admitted provider.
         result = application_services().mcp_providers.authorize(
             ProviderKey(ctx.active_workspace_id, req_data.provider_id), req_data.authorization_code
         )
@@ -1089,7 +1089,7 @@ class ToolMCPDetailApi(Resource):
     )
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     def get(self, ctx: RequestContext, provider_id: str):
-        """Return the scoped provider with masked secrets."""
+        # Return the scoped provider with masked secrets.
         provider = application_services().mcp_providers.describe(ProviderKey(ctx.active_workspace_id, provider_id))
         return _dump_tool_provider_payload(provider.to_dict())
 
@@ -1099,7 +1099,7 @@ class ToolMCPListAllApi(Resource):
     @console_ns.response(200, "MCP tools retrieved successfully", console_ns.models[ToolProviderListResponse.__name__])
     @console_account_admission()
     def get(self, ctx: RequestContext):
-        """List MCP tools for any admitted workspace member."""
+        # List MCP tools for any admitted workspace member.
         tools = application_services().mcp_providers.list_providers(ctx.active_workspace_id)
         return _dump_tool_provider_payload_list(tool.to_dict() for tool in tools)
 
@@ -1111,7 +1111,7 @@ class ToolMCPUpdateApi(Resource):
     )
     @console_account_admission(rbac_checks=(RBACCheck(RBACPermission.MCP_MANAGE, Workspace()),))
     def get(self, ctx: RequestContext, provider_id: str):
-        """Refresh an authorized server and return the updated tool list."""
+        # Refresh an authorized server and return the updated tool list.
         provider = application_services().mcp_providers.refresh(ProviderKey(ctx.active_workspace_id, provider_id))
         return _dump_tool_provider_payload(provider.to_dict())
 
@@ -1121,7 +1121,7 @@ class ToolMCPCallbackApi(Resource):
     @console_ns.doc(params=query_params_from_model(MCPCallbackQuery))
     @console_ns.response(302, "Redirect to OAuth callback page")
     def get(self):
-        """Exchange the validated state and code before redirecting the browser."""
+        # Exchange the validated state and code before redirecting the browser.
         query = query_params_from_request(MCPCallbackQuery)
         # response-contract:ignore redirect response
         return redirect(application_services().mcp_providers.callback(query.state, query.code))
