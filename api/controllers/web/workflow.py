@@ -44,7 +44,6 @@ from libs import helper
 from libs.external_api import error_responses
 from models.model import AppMode
 from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
-from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import AppTaskService
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
