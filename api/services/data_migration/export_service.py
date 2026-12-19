@@ -5,9 +5,10 @@ from typing import Any, Protocol
 
 import sqlalchemy as sa
 import yaml
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools.api_runtime import read_api_tool_provider
+from extensions.application_services.tools import build_workflow_tools
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from models import Account, Tenant
 from models.account import TenantAccountJoin
@@ -29,7 +30,6 @@ from services.data_migration.entities import (
 from services.data_migration.package_service import MigrationPackageService
 from services.tools.api_contracts import ApiToolProviderDetail
 from services.tools.mcp_tools_manage_service import MCPToolManageService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 SUPPORTED_APP_MODES = {"workflow", "advanced-chat"}
 
@@ -332,10 +332,8 @@ class MigrationExportService:
 
         for provider_id in provider_ids:
             try:
-                tool_data = WorkflowToolManageService.get_workflow_tool_by_tool_id(
-                    user_id=owner.id,
-                    tenant_id=tenant.id,
-                    workflow_tool_id=provider_id,
+                tool_data = build_workflow_tools(sessionmaker(bind=session.get_bind())).describe(
+                    tenant.id, tool_id=provider_id
                 )
                 tool_info = jsonable_encoder(tool_data)
                 tool_info["id"] = provider_id

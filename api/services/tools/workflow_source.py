@@ -6,7 +6,7 @@ from enums import WorkflowKind
 from graphon.variables import VariableBase
 
 if TYPE_CHECKING:
-    from core.tools.workflow_as_tool.tool import WorkflowTool
+    from adapters.tools.workflow_tool import WorkflowTool
 
 
 @dataclass(frozen=True, slots=True)

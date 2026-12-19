@@ -35,8 +35,8 @@ from services.workflow.tool_credential_validation import resolve_tool_credential
 from services.workflow_test_credentials import BuilderScope
 
 if TYPE_CHECKING:
+    from adapters.tools.workflow_tool import WorkflowTool
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
-    from core.tools.workflow_as_tool.tool import WorkflowTool
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 

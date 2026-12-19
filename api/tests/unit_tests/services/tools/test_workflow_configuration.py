@@ -1,8 +1,5 @@
-import pytest
-
-from core.tools.entities.tool_entities import ToolParameter, WorkflowToolParameterConfiguration
-from core.tools.utils.workflow_configuration_sync import WorkflowToolConfigurationUtils
-from graphon.variables.input_entities import VariableEntity, VariableEntityType
+from graphon.variables.input_entities import VariableEntityType
+from services.tools.workflow_configuration import WorkflowToolConfigurationUtils
 
 
 def test_get_workflow_graph_variables_and_outputs() -> None:
@@ -56,38 +53,3 @@ def test_get_workflow_graph_variables_and_outputs() -> None:
 
     no_start = WorkflowToolConfigurationUtils.get_workflow_graph_variables({"nodes": []})
     assert no_start == []
-
-
-def test_check_is_synced_validation() -> None:
-    variables = [
-        VariableEntity(
-            variable="query",
-            label="Query",
-            type=VariableEntityType.TEXT_INPUT,
-            required=True,
-        )
-    ]
-    configs = [
-        WorkflowToolParameterConfiguration(
-            name="query",
-            description="desc",
-            form=ToolParameter.ToolParameterForm.FORM,
-        )
-    ]
-
-    WorkflowToolConfigurationUtils.check_is_synced(variables=variables, tool_configurations=configs)
-
-    with pytest.raises(ValueError, match="parameter configuration mismatch"):
-        WorkflowToolConfigurationUtils.check_is_synced(variables=variables, tool_configurations=[])
-
-    with pytest.raises(ValueError, match="parameter configuration mismatch"):
-        WorkflowToolConfigurationUtils.check_is_synced(
-            variables=variables,
-            tool_configurations=[
-                WorkflowToolParameterConfiguration(
-                    name="other",
-                    description="desc",
-                    form=ToolParameter.ToolParameterForm.FORM,
-                )
-            ],
-        )

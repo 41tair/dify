@@ -6,13 +6,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from adapters.tools.workflow_tool import WorkflowTool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolEntity
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from graphon.nodes.tool.exc import ToolRuntimeResolutionError
 from repositories.workflow_tool_source_repository import SQLAlchemyWorkflowToolSourceRepository
+from services.tools.workflow_source import WorkflowToolSource
 
 
 class WorkflowToolDefinition(BaseModel):

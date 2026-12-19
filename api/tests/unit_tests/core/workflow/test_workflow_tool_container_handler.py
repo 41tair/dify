@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.files.file_runtime import init_app
+from adapters.tools.workflow_tool import WorkflowTool
 from clients.agent_backend import FakeAgentBackendRunClient
 from context import capture_current_context
 from context.file_access import FileAccessScope, bind_file_access_scope
@@ -39,8 +40,6 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLA
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
@@ -141,6 +140,7 @@ from repositories.workflow.human_input.form_repository import HumanInputFormSubm
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
+from services.tools.workflow_source import WorkflowToolSource
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from services.workflow_run_index import WorkflowRunIndex
 from tests.helpers.unit.config_override import apply_config_overrides

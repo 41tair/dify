@@ -16,10 +16,10 @@ from dify_agent.layers.dify_plugin import (
     DifyPluginToolsLayerConfig,
 )
 from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from adapters.tools import agent_runtime
+from adapters.tools.workflow_runtime import load_workflow_tool
 from core.db.session_factory import session_factory
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.__base.tool import Tool
@@ -28,11 +28,9 @@ from core.tools.entities.tool_entities import EmojiIconDict, emoji_icon_adapter
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.tool_manager import ToolManager
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
 from enums.tool import ToolProviderType
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulDifyToolConfig, AgentSoulToolsConfig
 from models.provider_ids import ToolProviderID
-from models.tools import WorkflowToolProvider
 from runtime_contracts.agent_tool import AgentToolEntity
 from runtime_contracts.generation import InvokeFrom
 from services.tools.mcp_tools_manage_service import MCPToolManageService
@@ -147,21 +145,7 @@ def _list_provider_tool_names(
                 api_provider, _ = ToolManager.get_api_provider_controller(tenant_id, provider_id, session=session)
             return [tool.entity.identity.name for tool in api_provider.get_tools(tenant_id) or []]
         case ToolProviderType.WORKFLOW:
-            with session_maker() as session:
-                db_provider = session.scalar(
-                    select(WorkflowToolProvider)
-                    .where(
-                        WorkflowToolProvider.id == provider_id,
-                        WorkflowToolProvider.tenant_id == tenant_id,
-                    )
-                    .limit(1)
-                )
-            # The controller reads only loaded column attributes and opens its own
-            # sessions, so the detached row is safe to hand over.
-            if db_provider is None:
-                raise ToolProviderNotFoundError(f"workflow provider {provider_id} not found")
-            workflow_provider = WorkflowToolProviderController.from_db(db_provider)
-            return [tool.entity.identity.name for tool in workflow_provider.get_tools(tenant_id) or []]
+            return [load_workflow_tool(session_maker, tenant_id, provider_id).entity.identity.name]
         case ToolProviderType.MCP:
             mcp_provider = ToolManager.get_mcp_provider_controller(tenant_id, provider_id)
             return [tool.entity.identity.name for tool in mcp_provider.get_tools() or []]

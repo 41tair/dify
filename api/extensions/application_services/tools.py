@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from services.tools.api_tools_manage_service import ApiToolManageService
     from services.tools.builtin_tools_manage_service import BuiltinToolManageService
     from services.tools.tools_manage_service import ToolCommonService
+    from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 
 def resolve_tool_credentials(
@@ -102,8 +103,17 @@ def build_api_tools(database_client: sessionmaker[Session], request_env: str | N
     )
 
 
+def build_workflow_tools(database_client: sessionmaker[Session]) -> "WorkflowToolManageService":
+    """Share workflow management across Console, OpenAPI, imports and the mixed provider catalog."""
+    from adapters.tools.workflow_runtime import WorkflowToolRuntime
+    from repositories.tools.workflow_providers import WorkflowToolRepository
+    from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+
+    return WorkflowToolManageService(WorkflowToolRepository(database_client), WorkflowToolRuntime())
+
+
 def build_tool_providers(database_client: sessionmaker[Session]) -> "ToolCommonService":
     """Use the common detached API provider reader for the mixed catalog."""
     from services.tools.tools_manage_service import ToolCommonService
 
-    return ToolCommonService(build_api_tools(database_client))
+    return ToolCommonService(build_api_tools(database_client), build_workflow_tools(database_client))

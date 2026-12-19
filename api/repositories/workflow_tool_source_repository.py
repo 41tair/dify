@@ -3,13 +3,14 @@ from collections.abc import Sequence
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
-from core.tools.workflow_as_tool.tool import WorkflowTool
+from adapters.tools.workflow_provider import WorkflowToolProviderController
+from adapters.tools.workflow_tool import WorkflowTool
 from models.account import Account
 from models.model import App
 from models.tools import WorkflowToolProvider
 from models.workflow import Workflow
+from repositories.tools.workflow_providers import provider_record
+from services.tools.workflow_source import WorkflowToolSource
 
 
 class SQLAlchemyWorkflowToolSourceRepository:
@@ -40,7 +41,9 @@ class SQLAlchemyWorkflowToolSourceRepository:
             return tuple(
                 self._materialize(
                     workflow,
-                    tool=WorkflowToolProviderController.build_tool(provider, workflow, author=author or ""),
+                    tool=WorkflowToolProviderController.from_record(
+                        provider_record(provider, workflow, author, app_exists=True, current_version=None, labels=())
+                    ).get_tools(tenant_id)[0],
                 )
                 for workflow, provider, author in rows
             )

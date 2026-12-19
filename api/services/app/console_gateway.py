@@ -17,6 +17,7 @@ from configs import dify_config
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
 from enums import DeploymentEdition
 from events.app_event import app_was_updated
+from extensions.application_services.tools import build_workflow_tools
 from graphon.enums import BuiltinNodeTypes
 from graphon.model_runtime.entities.llm_entities import LLMMode
 from graphon.model_runtime.entities.message_entities import PromptMessageRole
@@ -80,7 +81,7 @@ from services.rbac import contracts as rbac_contracts
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.system_feature_service import SystemFeatureService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.workflow_contracts import NewWorkflowTool, WorkflowToolSettings
 from services.workflow_service import WorkflowService
 from services.workflow_tool_references import WorkflowToolTarget
 from tasks.initialize_created_app_rbac_access_task import initialize_created_app_rbac_access_task
@@ -481,18 +482,18 @@ class AppTransferGateway(AppTransfers, AppDefinitionImports):
             app.workflow_id = workflow.id
             app.updated_by = account.id
             app.updated_at = naive_utc_now()
-        WorkflowToolManageService.create_workflow_tool(
-            user_id=context.account_id,
-            tenant_id=context.active_workspace_id,
-            workflow_app_id=app_id,
-            name=target.name,
-            label=tool.label,
-            icon=dict(tool.icon),
-            description=tool.description,
-            parameters=tool.parameters,
-            privacy_policy=tool.privacy_policy,
-            labels=tool.labels,
-            import_id=target.provider_id,
+        build_workflow_tools(self._session_factory).save(
+            context.active_workspace_id,
+            NewWorkflowTool(app_id, context.account_id, target.provider_id),
+            WorkflowToolSettings(
+                name=target.name,
+                label=tool.label,
+                icon=dict(tool.icon),
+                description=tool.description,
+                parameters=tool.parameters,
+                privacy_policy=tool.privacy_policy,
+                labels=tool.labels,
+            ),
         )
 
     @override

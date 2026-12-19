@@ -16,24 +16,22 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from adapters.tools.workflow_tool import WorkflowTool
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.plugin.impl.exc import PluginDaemonNotFoundError, PluginNotFoundError
 from core.tools.__base.tool_runtime import ToolRuntime
+from core.tools.entities.api_entities import ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
     ToolInvokeFrom,
     ToolParameter,
-    ToolProviderEntity,
     ToolProviderEntityWithPlugin,
-    ToolProviderIdentity,
 )
 from core.tools.errors import ToolProviderCredentialValidationError, ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.tool import ToolProviderType
 from models.base import TypeBase
 from models.tools import ApiToolProvider, BuiltinToolProvider, WorkflowToolProvider
@@ -183,7 +181,6 @@ def _setup_list_providers_from_api_mocks(
     tool_database: _ToolDatabase,
     hardcoded_controller: SimpleNamespace,
     plugin_controller: PluginToolProviderController,
-    workflow_controller: SimpleNamespace,
 ):
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
     monkeypatch.setattr(
@@ -208,22 +205,6 @@ def _setup_list_providers_from_api_mocks(
     monkeypatch.setattr(
         "core.tools.tool_manager.ToolTransformService.builtin_provider_to_user_provider",
         lambda **kwargs: SimpleNamespace(name=kwargs["provider_controller"].entity.identity.name),
-    )
-    monkeypatch.setattr(
-        "core.tools.tool_manager.ToolTransformService.workflow_provider_to_controller",
-        Mock(side_effect=[workflow_controller, RuntimeError("deleted app")]),
-    )
-    monkeypatch.setattr(
-        "core.tools.tool_manager.ToolTransformService.workflow_provider_to_user_provider",
-        Mock(return_value=SimpleNamespace(name="workflow-provider")),
-    )
-    monkeypatch.setattr(
-        "core.tools.tool_manager.ToolLabelManager.get_tools_labels",
-        Mock(
-            side_effect=[
-                {workflow_controller.provider_id: ["utility"]},
-            ]
-        ),
     )
     mock_mcp_service = Mock()
     mock_mcp_service.list_providers.return_value = [SimpleNamespace(name="mcp-provider")]
@@ -678,23 +659,7 @@ def test_get_tool_runtime_workflow_path(monkeypatch: pytest.MonkeyPatch, tool_da
         runtime=ToolRuntime(tenant_id=tenant_id),
         knowledge_retrieval=None,
     )
-    workflow_controller = WorkflowToolProviderController(
-        entity=ToolProviderEntity(
-            identity=ToolProviderIdentity(
-                author="test",
-                name=workflow_provider.name,
-                label=I18nObject(en_US=workflow_provider.label),
-                description=I18nObject(en_US=workflow_provider.description),
-                icon=workflow_provider.icon,
-            ),
-        ),
-        provider_id=provider_id,
-    )
-    workflow_controller.tools = [workflow_tool]
-    with patch(
-        "core.tools.tool_manager.ToolTransformService.workflow_provider_to_controller",
-        return_value=workflow_controller,
-    ):
+    with patch("core.tools.tool_manager.load_workflow_tool", return_value=workflow_tool):
         knowledge_retrieval = create_autospec(KnowledgeRetriever, instance=True, spec_set=True)
         runtime_tool = ToolManager.get_tool_runtime(
             provider_type=ToolProviderType.WORKFLOW,
@@ -990,35 +955,30 @@ def test_list_providers_from_api_covers_builtin_api_workflow_and_mcp(
     plugin_controller = object.__new__(PluginToolProviderController)
     plugin_controller.entity = SimpleNamespace(identity=SimpleNamespace(name="plugin-provider"))
 
-    workflow_db_provider_good = _workflow_provider(
-        provider_id="00000000-0000-0000-0000-000000000004", tenant_id=tenant_id, name="workflow-good"
-    )
-    workflow_db_provider_bad = _workflow_provider(
-        provider_id="00000000-0000-0000-0000-000000000005", tenant_id=tenant_id, name="workflow-bad"
-    )
-    workflow_controller = SimpleNamespace(provider_id=workflow_db_provider_good.id)
-    tool_database.session.add_all(
-        [
-            workflow_db_provider_good,
-            workflow_db_provider_bad,
-            _workflow_provider(
-                provider_id="00000000-0000-0000-0000-000000000007",
-                tenant_id="00000000-0000-0000-0000-000000000099",
-                name="foreign-workflow",
-            ),
-        ]
-    )
-    tool_database.session.commit()
-
     _setup_list_providers_from_api_mocks(
         monkeypatch,
         tool_database=tool_database,
         hardcoded_controller=hardcoded_controller,
         plugin_controller=plugin_controller,
-        workflow_controller=workflow_controller,
     )
+
+    def entry(kind: ToolProviderType) -> ToolProviderApiEntity:
+        name = f"{kind.value}-provider"
+        return ToolProviderApiEntity(
+            id=name,
+            name=name,
+            type=kind,
+            label=I18nObject(en_US=name),
+            description=I18nObject(en_US=name),
+            icon="",
+            author="test",
+        )
+
     providers = ToolManager.list_providers_from_api(
-        tenant_id=tenant_id, typ=None, api_providers=[SimpleNamespace(name="api-provider")]
+        tenant_id=tenant_id,
+        typ=None,
+        api_providers=[entry(ToolProviderType.API)],
+        workflow_providers=[entry(ToolProviderType.WORKFLOW)],
     )
 
     names = {provider.name for provider in providers}
@@ -1115,7 +1075,7 @@ def test_generate_tool_icon_urls_for_workflow_and_api(monkeypatch: pytest.Monkey
     tool_database.session.commit()
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
-    assert ToolManager.generate_workflow_tool_icon_url(tenant_id, workflow_provider.id) == {
+    assert ToolManager.get_tool_icon(tenant_id, ToolProviderType.WORKFLOW, workflow_provider.id) == {
         "background": "#222",
         "content": "W",
     }
@@ -1141,7 +1101,9 @@ def test_generate_tool_icon_urls_missing_workflow_and_api_use_default(
     tool_database.session.commit()
     monkeypatch.setattr("core.tools.tool_manager.db", tool_database)
 
-    assert ToolManager.generate_workflow_tool_icon_url(tenant_id, workflow_provider_id)["background"] == "#252525"
+    icon = ToolManager.get_tool_icon(tenant_id, ToolProviderType.WORKFLOW, workflow_provider_id)
+    assert isinstance(icon, dict)
+    assert icon["background"] == "#252525"
     assert ToolManager.generate_api_tool_icon_url(tenant_id, api_provider_id)["background"] == "#252525"
 
 
@@ -1161,9 +1123,6 @@ def test_get_tool_icon_for_builtin_provider_variants():
 def test_get_tool_icon_for_api_workflow_and_mcp():
     with patch.object(ToolManager, "generate_api_tool_icon_url", return_value={"background": "#000"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.API, "api-1") == {"background": "#000"}
-
-    with patch.object(ToolManager, "generate_workflow_tool_icon_url", return_value={"background": "#111"}):
-        assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.WORKFLOW, "wf-1") == {"background": "#111"}
 
     with patch.object(ToolManager, "generate_mcp_tool_icon_url", return_value={"background": "#222"}):
         assert ToolManager.get_tool_icon("tenant-1", ToolProviderType.MCP, "mcp-1") == {"background": "#222"}

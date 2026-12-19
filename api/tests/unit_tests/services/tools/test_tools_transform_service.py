@@ -638,7 +638,7 @@ class TestToolsTransformServiceCases:
 
         def test_workflow_provider_to_user_provider_with_workflow_app_id(self) -> None:
             """Test that workflow_provider_to_user_provider correctly sets workflow_app_id."""
-            from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+            from adapters.tools.workflow_provider import WorkflowToolProviderController
 
             workflow_app_id = "app_123"
             provider_id = "provider_123"
@@ -679,7 +679,7 @@ class TestToolsTransformServiceCases:
 
         def test_workflow_provider_to_user_provider_without_workflow_app_id(self) -> None:
             """Test that workflow_provider_to_user_provider works when workflow_app_id is not provided."""
-            from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+            from adapters.tools.workflow_provider import WorkflowToolProviderController
 
             provider_id = "provider_123"
             controller = WorkflowToolProviderController(
@@ -711,7 +711,7 @@ class TestToolsTransformServiceCases:
 
         def test_workflow_provider_to_user_provider_workflow_app_id_none(self) -> None:
             """Test that workflow_provider_to_user_provider handles None workflow_app_id explicitly."""
-            from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+            from adapters.tools.workflow_provider import WorkflowToolProviderController
 
             provider_id = "provider_123"
             controller = WorkflowToolProviderController(
@@ -744,7 +744,7 @@ class TestToolsTransformServiceCases:
 
         def test_workflow_provider_to_user_provider_preserves_other_fields(self) -> None:
             """Test that workflow_provider_to_user_provider preserves all other entity fields."""
-            from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+            from adapters.tools.workflow_provider import WorkflowToolProviderController
 
             workflow_app_id = "app_456"
             provider_id = "provider_456"

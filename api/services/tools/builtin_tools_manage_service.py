@@ -18,7 +18,6 @@ from core.tools.entities.api_entities import (
 )
 from core.tools.errors import ToolProviderNotFoundError
 from core.tools.plugin_tool.provider import PluginToolProviderController
-from core.tools.tool_label_manager import ToolLabelManager
 from core.tools.tool_manager import ToolManager
 from core.tools.utils.encryption import create_provider_encrypter
 from core.tools.utils.system_encryption import decrypt_system_params
@@ -90,7 +89,7 @@ class BuiltinToolManageService:
                 ToolTransformService.convert_tool_entity_to_api_entity(
                     tool=tool,
                     tenant_id=tenant_id,
-                    labels=ToolLabelManager.get_tool_labels(provider_controller),
+                    labels=provider_controller.tool_labels,
                 )
             )
 
@@ -329,7 +328,7 @@ class BuiltinToolManageService:
                         ToolTransformService.convert_tool_entity_to_api_entity(
                             tenant_id=tenant_id,
                             tool=tool,
-                            labels=ToolLabelManager.get_tool_labels(provider_controller),
+                            labels=provider_controller.tool_labels,
                         )
                     )
 

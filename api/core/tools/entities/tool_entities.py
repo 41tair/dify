@@ -449,16 +449,6 @@ class ToolProviderEntityWithPlugin(ToolProviderEntity):
     tools: list[ToolEntity] = Field(default_factory=list[ToolEntity])
 
 
-class WorkflowToolParameterConfiguration(BaseModel):
-    """
-    Workflow tool configuration
-    """
-
-    name: str = Field(..., description="The name of the parameter")
-    description: str = Field(..., description="The description of the parameter")
-    form: ToolParameter.ToolParameterForm = Field(..., description="The form of the parameter")
-
-
 class ToolInvokeMetaDict(TypedDict):
     time_cost: float
     error: str | None

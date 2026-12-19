@@ -34,13 +34,13 @@ from controllers.openapi._models import (
     ToolSource,
 )
 from controllers.openapi._search import matches
-from controllers.openapi.auth.context import Context
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
 from core.db.session_factory import session_factory
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.errors import ToolProviderNotFoundError
 from extensions.ext_application_services import application_services
+from machinery.context import RequestContext
 from services.tools.builtin_contracts import (
     ApiKeyUnsupportedError,
     CredentialField,
@@ -49,7 +49,6 @@ from services.tools.builtin_contracts import (
     CredentialWriteError,
 )
 from services.tools.mcp_tools_manage_service import MCPToolManageService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 
 _PROVIDER_EXAMPLE: Final = "langgenius/tavily/tavily"
 _PROVIDER_PATH: Final = "/workspaces/<string:workspace_id>/tool-providers/<path:provider>"
@@ -89,27 +88,24 @@ def _write_response(credential: CredentialSummary) -> CredentialWriteResponse:
     return CredentialWriteResponse(id=credential.id, name=credential.name, active=credential.is_default)
 
 
-def _mcp_providers(ctx: Context) -> list[ToolProviderApiEntity]:
+def _mcp_providers(ctx: RequestContext) -> list[ToolProviderApiEntity]:
     with session_factory.create_session() as session:
-        return MCPToolManageService(session=session).list_providers(tenant_id=ctx.workspace.id, include_sensitive=False)
+        return MCPToolManageService(session=session).list_providers(
+            tenant_id=ctx.active_workspace_id, include_sensitive=False
+        )
 
 
-def _builtin_providers(ctx: Context) -> list[ToolProviderApiEntity]:
+def _builtin_providers(ctx: RequestContext) -> list[ToolProviderApiEntity]:
     """Use the admitted account and workspace when listing built-in tools."""
-    identity = ctx.request_context
-    return application_services().builtin_tools.catalog.list_builtin_tools(
-        identity.account_id, identity.active_workspace_id
-    )
+    return application_services().builtin_tools.catalog.list_builtin_tools(ctx.account_id, ctx.active_workspace_id)
 
 
-_TOOL_SOURCES: Final[dict[ToolSource, Callable[[Context], list[ToolProviderApiEntity]]]] = {
+_TOOL_SOURCES: Final[dict[ToolSource, Callable[[RequestContext], list[ToolProviderApiEntity]]]] = {
     ToolSource.BUILTIN: _builtin_providers,
-    ToolSource.WORKFLOW: lambda ctx: WorkflowToolManageService.list_tenant_workflow_tools(
-        ctx.account.id, ctx.workspace.id
+    ToolSource.WORKFLOW: lambda ctx: application_services().workflow_tools.catalog_entries(
+        ctx.active_workspace_id, include_tool=True
     ),
-    ToolSource.API: lambda ctx: (
-        application_services().api_tools(None).list_api_tools(ctx.request_context.active_workspace_id)
-    ),
+    ToolSource.API: lambda ctx: application_services().api_tools(None).list_api_tools(ctx.active_workspace_id),
     ToolSource.MCP: _mcp_providers,
 }
 
@@ -171,6 +167,7 @@ def tool_rows(
 @openapi_ns.route("/workspaces/<string:workspace_id>/tools")
 class ToolsApi(Resource):
     @endpoint(
+        context="workspace",
         op="get.tool",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.LIST,
@@ -183,17 +180,17 @@ class ToolsApi(Resource):
         query=ToolListQuery,
         returns=(HTTPStatus.OK, ToolListResponse, "Tools"),
     )
-    def get(self, ctx: Context, workspace_id: str, *, query: ToolListQuery):
+    def get(self, ctx: RequestContext, workspace_id: str, *, query: ToolListQuery):
         sources = [query.provider_type] if query.provider_type else list(ToolSource)
         providers = [p for source in sources for p in _TOOL_SOURCES[source](ctx)]
-        rows = tool_rows(providers, words=query.query, provider=query.provider, language=ctx.account.interface_language)
+        rows = tool_rows(providers, words=query.query, provider=query.provider, language=ctx.interface_language)
         page = ToolListResponse.page_of(rows, query=query)
         unready = sorted({r.provider for r in page.data if not r.configured and r.provider_type == ToolSource.BUILTIN})
         page.hints = [
             Hint(
                 summary="Set up this provider to use its tools",
                 op=op_of(ToolProviderApi.get),
-                input={"workspace_id": ctx.request_context.active_workspace_id, "provider": provider},
+                input={"workspace_id": ctx.active_workspace_id, "provider": provider},
             )
             for provider in unready
         ]
@@ -203,6 +200,7 @@ class ToolsApi(Resource):
 @openapi_ns.route(_PROVIDER_PATH)
 class ToolProviderApi(Resource):
     @endpoint(
+        context="workspace",
         op="describe.tool_provider",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -211,11 +209,10 @@ class ToolProviderApi(Resource):
         requirements=WORKSPACE_READ_GUARDS,
         returns=(HTTPStatus.OK, ToolProviderDetailResponse, "Tool provider"),
     )
-    def get(self, ctx: Context, workspace_id: str, provider: str):
-        identity = ctx.request_context
+    def get(self, ctx: RequestContext, workspace_id: str, provider: str):
         with _credential_errors():
-            detail = application_services().builtin_tools.credentials.describe(identity, provider)
-        language = ctx.account.interface_language
+            detail = application_services().builtin_tools.credentials.describe(ctx, provider)
+        language = ctx.interface_language
         form = _form(detail.capabilities.api_key_form, language)
         configured = detail.configured
         default = detail.default
@@ -225,7 +222,7 @@ class ToolProviderApi(Resource):
                     summary="Ask the user for these values, then save them",
                     op=op_of(ToolProviderCredentialsApi.post),
                     input={
-                        "workspace_id": identity.active_workspace_id,
+                        "workspace_id": ctx.active_workspace_id,
                         "provider": provider,
                         "credentials": None,
                     },
@@ -239,7 +236,7 @@ class ToolProviderApi(Resource):
             Hint(
                 summary="List its tools",
                 op=op_of(ToolsApi.get),
-                input={"workspace_id": identity.active_workspace_id, "provider": provider},
+                input={"workspace_id": ctx.active_workspace_id, "provider": provider},
             )
         )
         return ToolProviderDetailResponse(
@@ -257,6 +254,7 @@ class ToolProviderApi(Resource):
 @openapi_ns.route(f"{_PROVIDER_PATH}/credentials")
 class ToolProviderCredentialsApi(Resource):
     @endpoint(
+        context="workspace",
         op="create.tool_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -271,10 +269,10 @@ class ToolProviderCredentialsApi(Resource):
         body=ToolCredentialCreatePayload,
         returns=(HTTPStatus.CREATED, CredentialWriteResponse, "Credential saved"),
     )
-    def post(self, ctx: Context, workspace_id: str, provider: str, *, body: ToolCredentialCreatePayload):
+    def post(self, ctx: RequestContext, workspace_id: str, provider: str, *, body: ToolCredentialCreatePayload):
         with _credential_errors():
             saved = application_services().builtin_tools.credentials.create_api_key(
-                ctx.request_context, provider, body.credentials, body.name
+                ctx, provider, body.credentials, body.name
             )
         return _write_response(saved), HTTPStatus.CREATED
 
@@ -282,6 +280,7 @@ class ToolProviderCredentialsApi(Resource):
 @openapi_ns.route(f"{_PROVIDER_PATH}/credentials/<string:credential_id>")
 class ToolProviderCredentialApi(Resource):
     @endpoint(
+        context="workspace",
         op="set.tool_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -301,15 +300,22 @@ class ToolProviderCredentialApi(Resource):
         returns=(HTTPStatus.OK, CredentialWriteResponse, "Credential replaced"),
     )
     def patch(
-        self, ctx: Context, workspace_id: str, provider: str, credential_id: str, *, body: ToolCredentialUpdatePayload
+        self,
+        ctx: RequestContext,
+        workspace_id: str,
+        provider: str,
+        credential_id: str,
+        *,
+        body: ToolCredentialUpdatePayload,
     ):
         with _credential_errors():
             saved = application_services().builtin_tools.credentials.replace_api_key(
-                ctx.request_context, provider, credential_id, body.credentials, body.name
+                ctx, provider, credential_id, body.credentials, body.name
             )
         return _write_response(saved)
 
     @endpoint(
+        context="workspace",
         op="delete.tool_provider.credential",
         pat_policy=PersonalAccessTokenPolicy.WORKSPACE_OPERATIONS,
         kind=Kind.OBJECT,
@@ -324,14 +330,12 @@ class ToolProviderCredentialApi(Resource):
         requirements=workspace_write_guards(RBACPermission.CREDENTIAL_MANAGE, roles=ADMIN_ROLES),
         returns=(HTTPStatus.OK, SimpleResultResponse, "Credential deleted"),
     )
-    def delete(self, ctx: Context, workspace_id: str, provider: str, credential_id: str):
+    def delete(self, ctx: RequestContext, workspace_id: str, provider: str, credential_id: str):
         """Delete a saved tool provider credential.
 
         Answers 404 when `credential_id` is not among the provider's saved
         credentials in this workspace.
         """
         with _credential_errors():
-            application_services().builtin_tools.credentials.delete_visible(
-                ctx.request_context, provider, credential_id
-            )
+            application_services().builtin_tools.credentials.delete_visible(ctx, provider, credential_id)
         return SimpleResultResponse(result="success")

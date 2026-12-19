@@ -8,7 +8,6 @@ from uuid import uuid4
 
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.tool_entities import ApiProviderSchemaType
-from core.tools.entities.values import default_tool_label_name_list
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import (
     ApiProviderRecord,
@@ -19,6 +18,7 @@ from services.tools.api_contracts import (
     RemoteSchemaResult,
     SimpleSuccessResult,
 )
+from services.tools.tool_labels_service import valid_tool_labels
 
 
 class ApiProviderMissingError(ValueError):
@@ -198,7 +198,7 @@ class ApiToolManageService:
             privacy_policy=privacy_policy,
             custom_disclaimer=custom_disclaimer,
             author=existing.author if existing else None,
-            labels=tuple(dict.fromkeys(label for label in labels if label in default_tool_label_name_list)),
+            labels=tuple(valid_tool_labels(labels)),
         )
         encrypted, invalidate = self._runtime.encrypt(record, credentials, updating=existing is not None)
         self._providers.save(replace(record, credentials_str=encrypted), original=existing.name if existing else None)

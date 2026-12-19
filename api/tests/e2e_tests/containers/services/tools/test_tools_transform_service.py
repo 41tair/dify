@@ -15,7 +15,6 @@ from core.tools.entities.tool_entities import (
     ToolProviderIdentity,
 )
 from enums.tool import ToolProviderType
-from models.tools import WorkflowToolProvider
 from services.tools.tools_transform_service import ToolTransformService
 from tests.tool_fixtures import make_runtime_tool
 
@@ -575,48 +574,6 @@ class TestToolTransformService:
         assert result.allow_delete is False
         assert result.masked_credentials == {"api_key": ""}
 
-    def test_workflow_provider_to_controller_success(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test successful conversion of workflow provider to controller.
-
-        This test verifies:
-        - Proper controller creation from workflow provider
-        - Workflow-specific controller handling
-        """
-        # Arrange: Setup test data
-        fake = Faker()
-
-        # Create workflow tool provider
-        provider = WorkflowToolProvider(
-            name=fake.company(),
-            description=fake.text(max_nb_chars=100),
-            icon='{"background": "#FF6B6B", "content": "🔧"}',
-            tenant_id=fake.uuid4(),
-            user_id=fake.uuid4(),
-            app_id=fake.uuid4(),
-            label="Test Workflow",
-            version="1.0.0",
-            parameter_configuration="[]",
-        )
-
-        db_session_with_containers.add(provider)
-        db_session_with_containers.commit()
-
-        # Mock the WorkflowToolProviderController.from_db method to avoid app dependency
-        with patch("services.tools.tools_transform_service.WorkflowToolProviderController.from_db") as mock_from_db:
-            mock_controller = Mock()
-            mock_from_db.return_value = mock_controller
-
-            # Act: Execute the method under test
-            result = ToolTransformService.workflow_provider_to_controller(provider)
-
-            # Assert: Verify the expected outcomes
-            assert result is not None
-            assert result == mock_controller
-            mock_from_db.assert_called_once_with(provider)
-
 
 def _param(name, *, form=ToolParameter.ToolParameterForm.FORM, label=None):
     return ToolParameter(
@@ -700,7 +657,7 @@ class TestWorkflowProviderToUserProvider:
 
     @staticmethod
     def _make_controller(provider_id="provider_123", **identity_overrides):
-        from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
+        from adapters.tools.workflow_provider import WorkflowToolProviderController
 
         defaults = {
             "author": "test_author",

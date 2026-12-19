@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
-from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.system_variables import SystemVariableKey, build_system_variables
 from domain.workflow.retry_history import RETRY_HISTORY_PROCESS_DATA_KEY
 from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
@@ -72,6 +71,7 @@ from repositories.sqlalchemy_api_workflow_node_execution_repository import (
 )
 from services import workflow_persistence as persistence_mod
 from services.file_adapters import build_file_service
+from services.tools.workflow_source import WorkflowToolSource
 from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 from tests.helpers.unit.services.tracing_ports import NoTracingPolicies, RecordingTracingHooks, kernel_trace_scopes
 from tests.workflow_test_utils import build_test_graph_init_params

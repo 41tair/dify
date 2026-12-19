@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
-from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
-from extensions.application_services.tools import build_api_tools
+from core.tools.entities.tool_entities import ApiProviderSchemaType
+from extensions.application_services.tools import build_api_tools, build_workflow_tools
 from extensions.ext_database import db
 from libs.datetime_utils import naive_utc_now
 from models import Account, ApiToken, Tenant, TenantAccountJoin, TenantAccountRole
@@ -46,7 +46,12 @@ from services.data_migration.entities import (
 )
 from services.entities.dsl_entities import ImportStatus
 from services.tools.mcp_tools_manage_service import MCPToolManageService
-from services.tools.workflow_tools_manage_service import WorkflowToolManageService
+from services.tools.workflow_contracts import (
+    ExistingWorkflowTool,
+    NewWorkflowTool,
+    WorkflowToolParameterConfiguration,
+    WorkflowToolSettings,
+)
 from services.workflow_service import WorkflowService
 
 
@@ -669,43 +674,19 @@ class MigrationImportService:
             label = self._optional_string(workflow_tool_data.get("label")) or tool_name
             description = self._optional_string(workflow_tool_data.get("description")) or ""
             privacy_policy = self._optional_string(workflow_tool_data.get("privacy_policy")) or ""
-            if existing is not None:
-                WorkflowToolManageService.update_workflow_tool(
-                    user_id=account.id,
-                    tenant_id=target.tenant_id,
-                    workflow_tool_id=existing.id,
-                    name=tool_name,
-                    label=label,
-                    icon=icon,
-                    description=description,
-                    parameters=parameters,
-                    privacy_policy=privacy_policy,
-                    labels=labels,
-                )
-                status = "updated"
-                identifier = existing.id
-            else:
-                import_id = workflow_tool_id if options.id_strategy == IdStrategy.PRESERVE_ID else ""
-                WorkflowToolManageService.create_workflow_tool(
-                    user_id=account.id,
-                    tenant_id=target.tenant_id,
-                    workflow_app_id=resolved_app_id,
-                    name=tool_name,
-                    label=label,
-                    icon=icon,
-                    description=description,
-                    parameters=parameters,
-                    privacy_policy=privacy_policy,
-                    labels=labels,
-                    import_id=import_id or "",
-                )
-                status = "created"
-                target_provider = self._find_existing_workflow_tool(
-                    target.tenant_id, import_id or None, tool_name, resolved_app_id, session=session
-                )
-                if target_provider is None:
-                    raise MigrationDataError(f"Workflow tool was not created: {tool_name}")
-                identifier = target_provider.id
+            import_id = workflow_tool_id if options.id_strategy == IdStrategy.PRESERVE_ID else ""
+            target_tool = (
+                ExistingWorkflowTool(existing.id)
+                if existing is not None
+                else NewWorkflowTool(resolved_app_id, account.id, import_id or "")
+            )
+            provider = build_workflow_tools(self._session_factory or sessionmaker(bind=session.get_bind())).save(
+                target.tenant_id,
+                target_tool,
+                WorkflowToolSettings(tool_name, label, icon, description, parameters, privacy_policy, labels),
+            )
+            status = "updated" if existing is not None else "created"
+            identifier = provider.id
             if workflow_tool_id:
                 self._record_id_mappings(
                     id_mapping,

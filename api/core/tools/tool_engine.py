@@ -13,6 +13,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
+from adapters.tools.workflow_tool import WorkflowTool
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.__base.tool import Tool
@@ -32,7 +33,6 @@ from core.tools.errors import (
     ToolProviderNotFoundError,
 )
 from core.tools.utils.message_transformer import ToolFileMessageTransformer, safe_json_value
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from graphon.file import FileTransferMethod, FileType

@@ -4,10 +4,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.tools.entities.tool_entities import ToolProviderType
+from enums.tool import ToolProviderType
 from models.account import Account
-from models.tools import ApiToolProvider, ToolLabelBinding
-from repositories.tools.tool_labels import replace_tool_labels
+from models.tools import ApiToolProvider
+from repositories.tools.tool_labels import read_tool_labels, replace_tool_labels
 from services.tools.api_contracts import ApiProviderRecord, ApiToolProviderNotFoundError
 
 
@@ -21,14 +21,7 @@ def _records(session: Session, tenant_id: str, name: str | None) -> list[ApiProv
     if name is not None:
         statement = statement.where(ApiToolProvider.name == name).limit(1)
     rows = session.execute(statement).all()
-    labels: dict[str, list[str]] = {row.id: [] for row, _ in rows}
-    if labels:
-        for tool_id, label in session.execute(
-            select(ToolLabelBinding.tool_id, ToolLabelBinding.label_name).where(
-                ToolLabelBinding.tool_type == ToolProviderType.API, ToolLabelBinding.tool_id.in_(list(labels))
-            )
-        ):
-            labels[tool_id].append(label)
+    labels = read_tool_labels(session, ToolProviderType.API, (row.id for row, _ in rows))
     return [
         ApiProviderRecord(
             id=row.id,

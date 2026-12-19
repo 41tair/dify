@@ -1,20 +1,14 @@
-import uuid
 from collections.abc import Callable
 
 import pytest
 from flask import Flask
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest
 
-from constants.oauth_bearer import TokenType
 from controllers.common.fields import SimpleResultResponse
 from controllers.openapi import tool_providers
 from controllers.openapi._errors import CredentialNotFound
 from controllers.openapi._models import PageQuery, ToolListQuery, ToolListResponse
-from controllers.openapi.auth.context import Context
-from controllers.openapi.auth.data import AuthContext
-from controllers.openapi.auth.subjects import AccountSubject
 from controllers.openapi.tool_providers import ToolProviderCredentialApi, _credential_errors, tool_rows
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.__base.tool import ToolParameter
@@ -25,8 +19,8 @@ from core.tools.entities.api_entities import (
 from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
 from extensions.ext_application_services import ApplicationServices
+from machinery.context import RequestContext
 from services.tools.builtin_contracts import CredentialWriteError, ToolProviderCredentialApiEntity
-from tests.helpers.unit.model_factories import make_account, make_tenant
 
 
 @pytest.mark.parametrize(
@@ -181,24 +175,6 @@ def test_unknown_provider_type_is_rejected() -> None:
 _PROVIDER = "langgenius/tavily/tavily"
 
 
-def _context(session: Session) -> Context:
-    subject = AccountSubject(
-        AuthContext(
-            subject_email="caller@example.com",
-            subject_issuer="dify:account",
-            account_id=uuid.uuid4(),
-            client_id="difyctl",
-            token_id=uuid.uuid4(),
-            token_type=TokenType.OAUTH_ACCOUNT,
-            expires_at=None,
-        )
-    )
-    ctx = Context(subject, session, {"workspace_id": "ws"}, grant_scopes=frozenset())
-    ctx._workspace = make_tenant(tenant_id="ws")
-    ctx._caller = make_account(interface_language="en-US")
-    return ctx
-
-
 def _credential(credential_id: str) -> ToolProviderCredentialApiEntity:
     return ToolProviderCredentialApiEntity(
         id=credential_id, name="main", provider=_PROVIDER, credential_type=CredentialType.API_KEY
@@ -215,15 +191,14 @@ def _handler(view: Callable[..., object]) -> Callable[..., object]:
 def test_delete_removes_a_visible_credential(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
 ) -> None:
     deleted: list[tuple[str, str, str]] = []
 
-    ctx = _context(sqlite_session)
+    ctx = RequestContext("request", None, "user", "ws")
 
     def credentials(**_kwargs: object) -> list[ToolProviderCredentialApiEntity]:
-        assert _kwargs == {"tenant_id": "ws", "provider_name": _PROVIDER, "user_id": ctx.request_context.account_id}
+        assert _kwargs == {"tenant_id": "ws", "provider_name": _PROVIDER, "user_id": ctx.account_id}
         return [_credential("cred-1")]
 
     def delete(tenant_id: str, provider: str, credential_id: str) -> dict[str, str]:
@@ -249,7 +224,6 @@ def test_delete_removes_a_visible_credential(
 def test_delete_answers_404_for_a_credential_the_list_does_not_show(
     app: Flask,
     monkeypatch: pytest.MonkeyPatch,
-    sqlite_session: Session,
     account_application_services: ApplicationServices,
 ) -> None:
     deleted: list[object] = []
@@ -273,6 +247,26 @@ def test_delete_answers_404_for_a_credential_the_list_does_not_show(
         ),
         pytest.raises(CredentialNotFound),
     ):
-        _handler(api.delete)(api, _context(sqlite_session), "ws", _PROVIDER, "missing")
+        _handler(api.delete)(api, RequestContext("request", None, "user", "ws"), "ws", _PROVIDER, "missing")
 
     assert deleted == []
+
+
+def test_workflow_list_uses_workspace_and_admitted_language(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
+) -> None:
+    def catalog(tenant_id: str, *, include_tool: bool) -> list[ToolProviderApiEntity]:
+        assert tenant_id == "ws"
+        assert include_tool
+        tool = _tool("summary", [])
+        tool.label = I18nObject(en_US="Summary", zh_Hans="摘要")
+        return [_provider("workflow", ToolProviderType.WORKFLOW, [tool])]
+
+    monkeypatch.setattr(application_service_graph.workflow_tools, "catalog_entries", catalog)
+    monkeypatch.setattr(tool_providers, "application_services", lambda: application_service_graph)
+    ctx = RequestContext("request", None, "user", "ws", interface_language="zh-Hans")
+    api = tool_providers.ToolsApi()
+    with app.test_request_context():
+        response = _handler(api.get)(api, ctx, "ws", query=ToolListQuery.model_validate({"provider_type": "workflow"}))
+    assert isinstance(response, ToolListResponse)
+    assert response.data[0].label == "摘要"

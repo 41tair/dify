@@ -6,6 +6,8 @@ from pydantic import TypeAdapter, ValidationError
 from yarl import URL
 
 from adapters.tools.api_provider import ApiToolProviderController
+from adapters.tools.workflow_provider import WorkflowToolProviderController
+from adapters.tools.workflow_tool import WorkflowTool
 from configs import dify_config
 from core.mcp.types import Tool as MCPTool
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
@@ -19,11 +21,9 @@ from core.tools.entities.tool_entities import ToolParameter, emoji_icon_adapter
 from core.tools.mcp_tool.tool import schema_accepts_multiple_types
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
-from core.tools.workflow_as_tool.provider import WorkflowToolProviderController
-from core.tools.workflow_as_tool.tool import WorkflowTool
 from enums.tool import ToolProviderType
 from extensions.ext_database import db
-from models.tools import BuiltinToolProvider, MCPToolProvider, WorkflowToolProvider
+from models.tools import BuiltinToolProvider, MCPToolProvider
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.tools.api_bundle import ApiToolBundle
 from services.tools.api_contracts import ApiProviderRecord
@@ -183,13 +183,6 @@ class ToolTransformService:
                 result.original_credentials = decrypted_credentials
 
         return result
-
-    @staticmethod
-    def workflow_provider_to_controller(db_provider: WorkflowToolProvider) -> WorkflowToolProviderController:
-        """
-        convert provider controller to provider
-        """
-        return WorkflowToolProviderController.from_db(db_provider)
 
     @staticmethod
     def workflow_provider_to_user_provider(

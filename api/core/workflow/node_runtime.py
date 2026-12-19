@@ -120,10 +120,10 @@ class PollingLLMRuntimeProtocol(Protocol):
 
 
 if TYPE_CHECKING:
+    from adapters.tools.workflow_tool import WorkflowTool
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from core.tools.__base.tool import Tool
     from core.tools.entities.tool_entities import ToolInvokeMessage as CoreToolInvokeMessage
-    from core.tools.workflow_as_tool.tool import WorkflowTool
     from graphon.nodes.llm.file_saver import LLMFileSaver
     from graphon.nodes.tool.entities import ToolNodeData
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
@@ -769,7 +769,7 @@ class DifyToolNodeRuntime(ToolNodeRuntimeProtocol):
         workflow_call_depth: int,
     ) -> WorkflowToolContainerPayload:
         """Prepare a serializable request for Engine-owned Workflow Tool execution."""
-        from core.tools.workflow_as_tool.tool import WorkflowTool
+        from adapters.tools.workflow_tool import WorkflowTool
 
         tool = self._binding_from_handle(tool_runtime).tool
         if not isinstance(tool, WorkflowTool):

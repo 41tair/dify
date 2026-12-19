@@ -8,7 +8,7 @@ from sqlalchemy import Engine, Executable, Select, event
 from sqlalchemy.orm import ORMExecuteState, Session, sessionmaker
 
 from core.entities.mcp_provider import IdentityMode, MCPAuthentication, MCPConfiguration
-from core.tools.entities.tool_entities import ApiProviderSchemaType, WorkflowToolParameterConfiguration
+from core.tools.entities.tool_entities import ApiProviderSchemaType
 from events.app_event import app_published_workflow_was_updated
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.model import App, AppMode
@@ -29,6 +29,8 @@ from services.data_migration.entities import (
 )
 from services.data_migration.import_service import ImportRequest, ImportTargetResolver, MigrationImportService
 from services.entities.dsl_entities import ImportStatus
+from services.tools.workflow_contracts import NewWorkflowTool, WorkflowToolSettings
+from services.tools.workflow_tools_manage_service import WorkflowToolManageService
 from tests.helpers.unit.config_override import apply_config_overrides
 
 
@@ -495,29 +497,19 @@ def test_workflow_tool_import_publishes_referenced_app_before_create(
             del target, account, session
             events.append(("published", app_id))
 
-    def create_workflow_tool(
-        *,
-        user_id: str,
-        tenant_id: str,
-        workflow_app_id: str,
-        name: str,
-        label: str,
-        icon: dict[str, str],
-        description: str,
-        parameters: list[WorkflowToolParameterConfiguration],
-        privacy_policy: str,
-        labels: list[str],
-        import_id: str = "",
-    ) -> None:
-        del user_id, tenant_id, name, label, icon, description, parameters, privacy_policy, labels, import_id
-        events.append(("created", workflow_app_id))
-        _persist_workflow_provider(
+    def save(
+        _self: object, tenant_id: str, target: NewWorkflowTool, settings: WorkflowToolSettings
+    ) -> WorkflowToolProvider:
+        assert tenant_id == "tenant-1"
+        assert settings.name == "embedded_workflow_as_tool"
+        events.append(("created", target.app_id))
+        return _persist_workflow_provider(
             database.session,
             provider_id="00000000-0000-0000-0000-000000000010",
-            app_id=workflow_app_id,
+            app_id=target.app_id,
         )
 
-    monkeypatch.setattr(import_service.WorkflowToolManageService, "create_workflow_tool", create_workflow_tool)
+    monkeypatch.setattr(WorkflowToolManageService, "save", save)
     PublishingImportService()._import_workflow_tools(
         MigrationPackage.from_mapping(
             {
@@ -605,29 +597,19 @@ def test_workflow_tool_import_id_follows_id_strategy(
         ) -> None:
             del target, account, app_id, session
 
-    def create_workflow_tool(
-        *,
-        user_id: str,
-        tenant_id: str,
-        workflow_app_id: str,
-        name: str,
-        label: str,
-        icon: dict[str, str],
-        description: str,
-        parameters: list[WorkflowToolParameterConfiguration],
-        privacy_policy: str,
-        labels: list[str],
-        import_id: str = "",
-    ) -> None:
-        del user_id, tenant_id, name, label, icon, description, parameters, privacy_policy, labels
-        created_import_ids.append(import_id)
-        _persist_workflow_provider(
+    def save(
+        _self: object, tenant_id: str, target: NewWorkflowTool, settings: WorkflowToolSettings
+    ) -> WorkflowToolProvider:
+        assert tenant_id == "tenant-1"
+        assert settings.name == "embedded_workflow_as_tool"
+        created_import_ids.append(target.import_id)
+        return _persist_workflow_provider(
             database.session,
-            provider_id=import_id or generated_provider_id,
-            app_id=workflow_app_id,
+            provider_id=target.import_id or generated_provider_id,
+            app_id=target.app_id,
         )
 
-    monkeypatch.setattr(import_service.WorkflowToolManageService, "create_workflow_tool", create_workflow_tool)
+    monkeypatch.setattr(WorkflowToolManageService, "save", save)
     StrategyImportService()._import_workflow_tools(
         MigrationPackage.from_mapping(
             {
