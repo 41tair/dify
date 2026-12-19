@@ -39,11 +39,11 @@ WORKSPACE_ID = UUID("0dd1d570-cf7b-4bab-9c7f-84ebe6c36985")
 
 
 def test_workspace_requires_setup_before_inner_authentication(
-    app: Flask, config_overrides: Callable[..., None]
+    uninitialized_app: Flask, config_overrides: Callable[..., None]
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="", INNER_API=True)
     _is_setup_completed.reset_success()
-    with app.test_request_context(method="POST", json={}), pytest.raises(NotSetupError):
+    with uninitialized_app.test_request_context(method="POST", json={}), pytest.raises(NotSetupError):
         controller.EnterpriseWorkspace(api).dispatch_request()
 
 

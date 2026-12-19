@@ -29,3 +29,12 @@ def credential_client(
     app.extensions["application_services"] = application_service_graph
     app.register_blueprint(bp)
     return app.test_client()
+
+
+@pytest.fixture
+def uninitialized_app(
+    app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch
+) -> Flask:
+    """Provide real setup admission against an empty installation."""
+    monkeypatch.setitem(app.extensions, "application_services", application_service_graph)
+    return app

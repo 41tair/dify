@@ -242,13 +242,12 @@ def _list(app: Flask, query: str = "") -> EnterpriseAppPaginationResponse:
     return EnterpriseAppPaginationResponse.model_validate(body)
 
 
-@pytest.mark.usefixtures("enterprise_apps")
 def test_app_list_requires_setup_before_enterprise_authentication(
-    app: Flask, config_overrides: Callable[..., None]
+    uninitialized_app: Flask, config_overrides: Callable[..., None]
 ) -> None:
     config_overrides(DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, INIT_PASSWORD="")
     _is_setup_completed.reset_success()
-    with app.test_request_context(method="GET"), pytest.raises(NotSetupError):
+    with uninitialized_app.test_request_context(method="GET"), pytest.raises(NotSetupError):
         EnterpriseAppList(api).dispatch_request()
 
 
