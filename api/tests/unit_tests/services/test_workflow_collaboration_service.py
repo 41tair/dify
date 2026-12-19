@@ -183,6 +183,31 @@ class TestWorkflowCollaborationService:
         if not allowed:
             socketio.emit.assert_not_called()
 
+    @pytest.mark.parametrize("fail_refresh", [True, False], ids=["redis", "background-task"])
+    def test_failed_heartbeat_start_can_retry_on_the_next_join(
+        self, real_service: ServiceFixture, sqlite_session: Session, fail_refresh: bool
+    ) -> None:
+        service, repository, server = real_service
+        server.get_session.return_value = {"user_id": "u-1", "tenant_id": "t-1"}
+        sqlite_session.add(_app(app_id="wf-1", tenant_id="t-1"))
+        sqlite_session.commit()
+        failure = (
+            patch.object(repository, "refresh_server_heartbeat", side_effect=RuntimeError("offline"))
+            if fail_refresh
+            else patch.object(server, "start_background_task", side_effect=RuntimeError("offline"))
+        )
+        with config_overrides_context(
+            DEPLOYMENT_EDITION=DeploymentEdition.COMMUNITY, ENABLE_COLLABORATION_MODE=True, RBAC_ENABLED=False
+        ):
+            with failure, pytest.raises(RuntimeError, match="offline"):
+                service.authorize_and_join_workflow_room("wf-1", "sid-1")
+            assert repository.get_sid_mapping("sid-1") is None
+            assert service.authorize_and_join_workflow_room("wf-1", "sid-1") is not None
+            assert service.authorize_and_join_workflow_room("wf-1", "sid-2") is not None
+
+        server.start_background_task.assert_called_once()
+        assert repository.server_heartbeat_exists("server-1")
+
     def test_join_does_not_create_session_when_billing_fails(
         self, real_service: ServiceFixture, sqlite_session: Session
     ) -> None:
@@ -524,14 +549,13 @@ class TestWorkflowCollaborationService:
             skip_sid="sid-1",
         )
 
-    def test_relay_collaboration_event_requires_event_type(self, real_service: ServiceFixture) -> None:
-        collaboration_service, repository, _socketio = real_service
+    @pytest.mark.parametrize("data", [None, [], {"data": {"x": 1}}, {"type": 1}, {"type": "  "}])
+    def test_relay_collaboration_event_requires_event_type(self, real_service: ServiceFixture, data: object) -> None:
+        service, repository, server = real_service
+        assert service.relay_collaboration_event("sid-1", data) == ({"msg": "unauthorized"}, 401)
         seed_session(repository, "sid-1")
-        repository.set_leader("wf-1", "sid-1")
-
-        result = collaboration_service.relay_collaboration_event("sid-1", {"data": {"x": 1}})
-
-        assert result == ({"msg": "invalid event type"}, 400)
+        assert service.relay_collaboration_event("sid-1", data) == ({"msg": "invalid event type"}, 400)
+        server.emit.assert_not_called()
 
     def test_relay_collaboration_event_graph_resync_request_forwards_to_active_leader(
         self, real_service: ServiceFixture
