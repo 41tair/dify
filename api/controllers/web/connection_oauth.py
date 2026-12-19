@@ -26,7 +26,6 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from models.model import App, EndUser
 from services.end_user_connection_identity import connection_context_from_web_passport
 from services.end_user_connections.contracts import (
     ConnectionContractInput,
@@ -34,6 +33,7 @@ from services.end_user_connections.contracts import (
     StartConnectionOAuthInput,
 )
 from services.end_user_connections.errors import ConnectionError
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.plugin.oauth_service import OAuthProxyService
 
 
@@ -80,7 +80,7 @@ class EndUserConnectionOAuthApi(WebApiResource):
         ConnectionOAuthHTTPError,
         ConnectionReauthorizationHTTPError,
     )
-    def post(self, app_model: App, end_user: EndUser):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             payload = EndUserConnectionOAuthPayload.model_validate(web_ns.payload or {})
@@ -111,7 +111,7 @@ class EndUserConnectionReauthorizeApi(WebApiResource):
         ConnectionOAuthHTTPError,
         ConnectionReauthorizationHTTPError,
     )
-    def post(self, app_model: App, end_user: EndUser, connection_id: UUID):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, connection_id: UUID):
         try:
             payload = EndUserConnectionReauthorizePayload.model_validate(web_ns.payload or {})
             result = application_services().end_user_connection_oauth.reauthorize_oauth(

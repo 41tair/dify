@@ -9,7 +9,6 @@ from sqlalchemy import ColumnElement, String, and_, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from core.app.apps.agent_app.app_feature_projection import merge_agent_app_features
 from core.app.apps.agent_app.app_variable_projection import agent_app_variables_to_user_input_form
 from core.app.apps.agent_app.errors import AgentAppGeneratorError, AgentAppNotPublishedError
@@ -26,6 +25,7 @@ from models.resource_access_token import (
 from models.tools import ApiToolProvider
 from models.workflow import Workflow
 from repositories.agent.agent_drafts import find_agent_snapshot
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.app.audio import speech_enabled, speech_settings, speech_source, workflow_speech_settings
 from repositories.installed_app_repository import find_installed_target
 from repositories.web_passport_repository import find_web_audio_app

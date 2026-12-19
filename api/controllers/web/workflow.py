@@ -42,12 +42,13 @@ from extensions.ext_application_services import application_services
 from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
 from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import AppTaskService
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.app import (
     TriggerWorkflowServiceModeUnavailableError as TriggerWorkflowServiceModeUnavailableServiceError,
 )
@@ -110,7 +111,7 @@ class WorkflowRunApi(WebApiResource):
     )
     @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
     @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser):
+    def post(self, session: Session, app_model: WebPassportApp, end_user: WebPassportEndUser):
         """
         Run workflow
         """
@@ -122,12 +123,11 @@ class WorkflowRunApi(WebApiResource):
         args = payload.model_dump(mode="json", exclude_none=True)
 
         try:
-            response = application_services().app_generation.generate(
+            response = application_services().app_generation.generate_web(
                 session=session,
-                app_model=app_model,
-                user=end_user,
+                app=app_model,
+                actor=end_user,
                 args=args,
-                invoke_from=InvokeFrom.WEB_APP,
                 streaming=True,
             )
 
@@ -178,7 +178,7 @@ class WorkflowTaskStopApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[SimpleResultResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, task_id: str):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         """
         Stop workflow task
         """

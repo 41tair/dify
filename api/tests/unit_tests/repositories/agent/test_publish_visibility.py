@@ -4,11 +4,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import (
-    PUBLISH_VISIBLE_APP_BACKED_REVISION_OPERATIONS,
-    agent_has_workflow_callable_active_snapshot,
-    workflow_callable_active_snapshot_filter,
-)
 from models.agent import (
     Agent,
     AgentConfigRevision,
@@ -22,6 +17,11 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig, AgentSoulModelConfig
 from repositories.agent.agent_roster_repository import list_invite_options_in_session
+from repositories.agent.publish_visibility import (
+    PUBLISH_VISIBLE_APP_BACKED_REVISION_OPERATIONS,
+    agent_has_workflow_callable_active_snapshot,
+    workflow_callable_active_snapshot_filter,
+)
 
 
 def _agent_soul() -> AgentSoulConfig:

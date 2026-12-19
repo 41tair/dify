@@ -4,10 +4,13 @@ from models.enums import EndUserType
 from models.model import App, AppMode, EndUser
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionConfigurationError, ConnectionIdentityError
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 
 
-def connection_context_from_web_passport(*, app: App, end_user: EndUser) -> WebConnectionContext:
-    """Call only with the persisted objects returned by the Web authentication guard.
+def connection_context_from_web_passport(
+    *, app: App | WebPassportApp, end_user: EndUser | WebPassportEndUser
+) -> WebConnectionContext:
+    """Call only with a verified Web actor or the corresponding generation runtime models.
 
     This does not verify JWTs or replace Web App entry admission. Personal
     Connection services enforce the deployment's anonymous Connection policy. Do not pass request DTOs here

@@ -16,10 +16,12 @@ from extensions.ext_application_services import ApplicationServices
 from models.model import App, AppMode, EndUser, Site
 from models.workflow import Workflow
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from repositories.web_passport_repository import web_passport_identity
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.end_user_connection_preflight_adapters import PublishedPreflightRequirements
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.preflight import ConnectionPreflightService
+from services.entities.passport_entities import WebPassportIdentity
 from tests.helpers.end_user_oauth import OAuthHarness, make_oauth_harness
 
 
@@ -32,13 +34,13 @@ def harness(sqlite_session_factory: sessionmaker[Session], monkeypatch: pytest.M
 def client(
     harness: OAuthHarness, monkeypatch: pytest.MonkeyPatch, application_service_graph: ApplicationServices
 ) -> Iterator[FlaskClient]:
-    def identity() -> tuple[App, EndUser]:
+    def identity() -> WebPassportIdentity:
         with harness.base.sessions() as session:
             app = session.get(App, harness.base.context.app_id)
             user = session.get(EndUser, harness.base.context.end_user_id)
             assert app is not None
             assert user is not None
-            return app, user
+            return web_passport_identity(app, user, app_code="code")
 
     service = ConnectionPreflightService(
         connections=harness.base.repository,
@@ -50,7 +52,7 @@ def client(
             oauth=harness.gateway,
         ),
     )
-    monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+    monkeypatch.setattr(wraps, "decode_web_passport", identity)
     monkeypatch.setattr(
         connection_preflight,
         "application_services",

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.apps.pipeline.pipeline_generator import PipelineGenerator
 from extensions.application_services.app import AppServices
-from extensions.ext_application_services import build_webapp_access
+from extensions.application_services.web_admission import build_webapp_access
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.app.console_service import ConsoleAppService
 from services.app.export_service import AppExportService

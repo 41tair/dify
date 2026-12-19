@@ -22,9 +22,10 @@ from core.workflow.human_input_policy import HumanInputSurface
 from enums.creator import CreatorUserRole
 from extensions.ext_database import db
 from libs.external_api import error_responses
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from repositories.conversation_access import may_read_conversation_run, original_run_creator
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.workflow_event_snapshot_service import build_workflow_event_stream
 
 register_response_schema_model(web_ns, EventStreamResponse)
@@ -35,7 +36,7 @@ class WorkflowEventsApi(WebApiResource):
 
     @error_responses(InvalidArgumentError)
     @web_ns.response(200, "SSE event stream", web_ns.models[EventStreamResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser, task_id: str):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         """
         Get workflow execution events stream after resume.
 

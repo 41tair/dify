@@ -1,6 +1,8 @@
 """Infrastructure adapters for Web app access policy queries."""
 
 import json
+import logging
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Protocol, override
 
@@ -11,6 +13,9 @@ from enums import WebAppAccessMode
 from services.enterprise.enterprise_service import EnterpriseService, WebAppSettings
 from services.errors.enterprise import EnterpriseServiceError
 from services.webapp_access_query_service import WebAppAccessPolicyGateway, WebAppAccessUnavailableError
+
+# Preserve the log channel used by existing access-mode alerts.
+logger = logging.getLogger("extensions.ext_application_services")
 
 _POLICY_ERRORS = (EnterpriseServiceError, httpx.RequestError, json.JSONDecodeError, UnicodeDecodeError, ValidationError)
 _permission = TypeAdapter(StrictBool)
@@ -69,3 +74,40 @@ class EnterpriseWebAppAccessPolicyGateway(WebAppAccessPolicyGateway):
             return _permission.validate_python(decision)
         except _POLICY_ERRORS as error:
             raise WebAppAccessUnavailableError from error
+
+
+# TODO: Normalize EnterpriseService.WebAppAuth result/error contracts in the SDK,
+# migrate its callers, then inject its batch methods directly and remove these wrappers.
+# Define SDK errors for timeouts, transport failures, upstream status and invalid
+# responses before adding finer HTTP mappings; these wrappers report unavailability.
+# Validate required fields and real booleans there, replacing legacy permission
+# truthiness conversion. Missing fields currently become False, {} or a default mode.
+# Replace response-shape ValueError/KeyError/AttributeError with typed SDK errors;
+# ordinary ValueError can still reach the global 400 invalid_param handler. The
+# lost field information cannot be recovered by translating exceptions here.
+def batch_get_enterprise_webapp_access_modes(*, app_ids: Sequence[str]) -> Mapping[str, WebAppAccessMode]:
+    """Map known Enterprise modes for a batch and propagate dependency failures."""
+    try:
+        settings = EnterpriseService.WebAppAuth.batch_get_app_access_mode_by_id(list(app_ids))
+    except _POLICY_ERRORS as e:
+        raise WebAppAccessUnavailableError from e
+    access_modes: dict[str, WebAppAccessMode] = {}
+    for app_id, setting in settings.items():
+        try:
+            access_mode = WebAppAccessMode(setting.access_mode)
+        except ValueError:
+            logger.warning("Skipping invalid web app access mode %r for app %s", setting.access_mode, app_id)
+        else:
+            access_modes[app_id] = access_mode
+    return access_modes
+
+
+def batch_get_enterprise_webapp_user_permissions(*, user_id: str, app_ids: Sequence[str]) -> Mapping[str, bool]:
+    """Return the SDK permission projection for the requested user and apps or report unavailability."""
+    try:
+        permissions = EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps(
+            user_id=user_id, app_ids=list(app_ids)
+        )
+    except (EnterpriseServiceError, httpx.RequestError, json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise WebAppAccessUnavailableError from e
+    return {app_id: bool(allowed) for app_id, allowed in permissions.items()}

@@ -20,26 +20,10 @@ from controllers.common.errors import (
 from controllers.web.files import FileApi
 from enums.creator import CreatorUserRole
 from libs.exception import BaseHTTPException
-from models.model import App, AppMode, EndUser, UploadFile
+from models.model import AppMode, UploadFile
 from services.errors import file as file_errors
-from tests.helpers.unit.model_factories import make_end_user, make_upload_file
-
-
-def _app_model() -> App:
-    return App(
-        id="app-1",
-        tenant_id="tenant-1",
-        name="Web App",
-        description="",
-        mode=AppMode.CHAT,
-        enable_site=True,
-        enable_api=True,
-        max_active_requests=0,
-    )
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1", app_id="app-1")
+from tests.helpers.unit.model_factories import make_upload_file
+from tests.helpers.unit.web_passport import passport_app, passport_user
 
 
 def _upload_file() -> UploadFile:
@@ -56,7 +40,7 @@ class TestFileApi:
     def test_no_file_uploaded(self, app: Flask) -> None:
         with app.test_request_context("/files/upload", method="POST", content_type="multipart/form-data"):
             with pytest.raises(NoFileUploadedError):
-                FileApi().post(_app_model(), _end_user())
+                FileApi().post(passport_app(AppMode.CHAT), passport_user())
 
     def test_too_many_files(self, app: Flask) -> None:
         data = {
@@ -66,13 +50,13 @@ class TestFileApi:
         with app.test_request_context("/files/upload", method="POST", data=data, content_type="multipart/form-data"):
             # Now has "file" key but len(request.files) > 1
             with pytest.raises(TooManyFilesError):
-                FileApi().post(_app_model(), _end_user())
+                FileApi().post(passport_app(AppMode.CHAT), passport_user())
 
     def test_filename_missing(self, app: Flask) -> None:
         data = {"file": (BytesIO(b"content"), "")}
         with app.test_request_context("/files/upload", method="POST", data=data, content_type="multipart/form-data"):
             with pytest.raises(FilenameNotExistsError):
-                FileApi().post(_app_model(), _end_user())
+                FileApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @pytest.mark.parametrize(
         ("path", "form_source", "expected_source"),
@@ -94,8 +78,8 @@ class TestFileApi:
     ) -> None:
         file_service = mock_application_services.return_value.files
         file_service.upload_file.return_value = _upload_file()
-        app_model = _app_model()
-        end_user = _end_user()
+        app_model = passport_app(AppMode.CHAT)
+        end_user = passport_user()
 
         data: dict[str, object] = {"file": (BytesIO(b"content"), "test.txt", "text/plain")}
         if form_source is not None:
@@ -154,7 +138,7 @@ class TestFileApi:
         data = {"file": (BytesIO(b"big"), "big.txt")}
         with app.test_request_context("/files/upload", method="POST", data=data, content_type="multipart/form-data"):
             with pytest.raises(expected_error) as raised:
-                FileApi().post(_app_model(), _end_user())
+                FileApi().post(passport_app(AppMode.CHAT), passport_user())
 
         assert raised.value.code == expected_status
         assert raised.value.error_code == expected_code

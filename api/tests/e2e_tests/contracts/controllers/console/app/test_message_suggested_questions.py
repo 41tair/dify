@@ -20,7 +20,8 @@ from enums import DeploymentEdition
 from extensions.application_services.agent import build_agent_app_repository, build_workspace_skill_reader
 from extensions.application_services.app import AppServices, build_app_services
 from extensions.application_services.rbac import RBACServices
-from extensions.ext_application_services import _build_oauth_server_service, build_webapp_access
+from extensions.application_services.web_admission import build_webapp_access
+from extensions.ext_application_services import _build_oauth_server_service
 from extensions.ext_database import db
 from extensions.ext_redis import RedisClientWrapper
 from extensions.ext_storage import storage

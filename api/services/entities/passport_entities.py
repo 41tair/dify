@@ -1,4 +1,4 @@
-"""Framework-neutral data contracts for web passport issuance."""
+"""Framework-neutral data contracts for Web Passport admission and issuance."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -19,14 +19,41 @@ class WebAppGrant:
 
 
 @dataclass(frozen=True, slots=True)
-class WebPassportIdentity[T]:
-    """Fields used to verify the passport, paired with the caller's opaque identity."""
+class WebPassportApp:
+    """Published application snapshot. Keep the selected version stable while a generation request is parsed."""
 
+    id: str
+    tenant_id: str
+    mode: str
+    name: str
+    app_model_config_id: str | None
+    workflow_id: str | None
+    max_active_requests: int | None
+    tracing: str | None = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class WebPassportEndUser:
+    """Persisted actor scoped to one app. Guest identities have no Account link."""
+
+    id: str
     app_id: str
+    tenant_id: str
+    type: str
+    session_id: str = field(repr=False)
+    account_id: str | None = field(repr=False)
+    external_user_id: str | None = field(repr=False)
+    name: str | None = field(repr=False)
+    anonymous: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WebPassportIdentity:
+    """One live site, its owner-scoped actor and the verified grant when Enterprise auth is enabled."""
+
     app_code: str
-    session_id: str
-    account_id: str | None
-    value: T = field(repr=False)
+    app: WebPassportApp
+    end_user: WebPassportEndUser
     grant: WebAppGrant | None = field(default=None, repr=False)
 
 

@@ -32,7 +32,7 @@ from core.app.app_config.entities import (
 )
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
 from enums import WebAppAccessMode
-from extensions.ext_application_services import build_webapp_access
+from extensions.application_services.web_admission import build_webapp_access
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.passport import PassportService
 from models.account import Account, AccountStatus
@@ -73,7 +73,7 @@ from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_k
 class MigrationServices:
     connection_selections: ConnectionSelectionService
     web_identity: WebIdentityService
-    web_passport: WebPassportService[tuple[App, EndUser]]
+    web_passport: WebPassportService
     end_user_connections: ConnectionService
     web_migration: WebMigrationService
     web_login_handoff: WebLoginHandoffService

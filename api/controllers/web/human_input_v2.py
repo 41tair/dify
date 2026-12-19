@@ -25,7 +25,7 @@ from fields.base import ResponseModel
 from fields.human_input_v2 import ResolvedForm, build_resolved_form_response
 from libs.external_api import error_responses
 from libs.helper import dump_response, extract_remote_ip, to_timestamp
-from models.model import App, EndUser
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.human_input_v2.submission_service import (
     HumanInputFormError,
     HumanInputSubmissionService,
@@ -53,9 +53,8 @@ register_schema_models(web_ns, WebAppHumanInputV2SubmitPayload)
 register_response_schema_models(web_ns, WebAppHumanInputV2FormDefinitionResponse, WebAppHumanInputV2SubmitResponse)
 
 
-def _web_app_actor(app_model: App, end_user: EndUser) -> WebAppFormActor:
-    # The passport decoder loads App and EndUser independently. Establish their
-    # ownership relationship before treating the session as an approval actor.
+def _web_app_actor(app_model: WebPassportApp, end_user: WebPassportEndUser) -> WebAppFormActor:
+    """Reject foreign app or tenant identities before using a Web session as an approval actor."""
     if end_user.tenant_id != app_model.tenant_id or end_user.app_id != app_model.id:
         raise NotFound("Form not found")
     return WebAppFormActor(tenant_id=TenantId(app_model.tenant_id), app_id=app_model.id, end_user_id=end_user.id)
@@ -70,7 +69,7 @@ class WebAppHumanInputV2FormApi(WebApiResource):
         responses={401: "Invalid passport", 404: "Form not found", 409: "Already submitted", 410: "Expired"},
     )
     @web_ns.response(200, "Form retrieved", web_ns.models[WebAppHumanInputV2FormDefinitionResponse.__name__])
-    def get(self, app_model: App, end_user: EndUser, form_token: str):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, form_token: str):
         actor = _web_app_actor(app_model, end_user)
         service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
         try:
@@ -108,7 +107,13 @@ class WebAppHumanInputV2FormApi(WebApiResource):
     @web_ns.expect(web_ns.models[WebAppHumanInputV2SubmitPayload.__name__])
     @web_ns.response(200, "Approval accepted", web_ns.models[WebAppHumanInputV2SubmitResponse.__name__])
     @model_validate(WebAppHumanInputV2SubmitPayload)
-    def post(self, payload: WebAppHumanInputV2SubmitPayload, app_model: App, end_user: EndUser, form_token: str):
+    def post(
+        self,
+        payload: WebAppHumanInputV2SubmitPayload,
+        app_model: WebPassportApp,
+        end_user: WebPassportEndUser,
+        form_token: str,
+    ):
         actor = _web_app_actor(app_model, end_user)
         service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
         try:

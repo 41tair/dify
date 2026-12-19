@@ -8,6 +8,8 @@ from services.entities.passport_entities import (
     EndUserRecord,
     WebAppGrant,
     WebAppRecord,
+    WebPassportApp,
+    WebPassportEndUser,
     WebPassportEndUserResolution,
     WebPassportIdentity,
     WebPassportRequest,
@@ -30,7 +32,7 @@ APP = WebAppRecord(site_id="site-1", app_id="app-1", tenant_id="tenant-1", app_c
 NOW = datetime(2026, 8, 13, 12, 0, tzinfo=UTC)
 
 
-class PassportRepository(WebPassportRepository[str]):
+class PassportRepository(WebPassportRepository):
     def __init__(self) -> None:
         self.app: WebAppRecord | None = APP
         self.active = True
@@ -40,10 +42,14 @@ class PassportRepository(WebPassportRepository[str]):
         self.authenticated_calls: list[tuple[WebAppRecord, str | None, str | None]] = []
         self.events: list[str] = []
 
-    def get_identity(self, app_id: str, app_code: str, end_user_id: str | None) -> WebPassportIdentity[str] | None:
+    def get_identity(self, app_id: str, app_code: str, end_user_id: str | None) -> WebPassportIdentity | None:
         if (app_id, app_code) != (APP.app_id, APP.app_code) or not end_user_id:
             return None
-        return WebPassportIdentity(app_id, app_code, "session", None, end_user_id)
+        return WebPassportIdentity(
+            app_code,
+            WebPassportApp(app_id, APP.tenant_id, "chat", "App", "config", None, None, None),
+            WebPassportEndUser(end_user_id, app_id, APP.tenant_id, "browser", "session", None, None, None, True),
+        )
 
     def get_active_web_app(self, app_code: str) -> WebAppRecord | None:
         assert app_code == "app-code"
@@ -131,7 +137,7 @@ def _service(
     auth: PassportAuth | None = None,
     tokens: PassportTokens | None = None,
     account_passports_enabled: bool = True,
-) -> tuple[WebPassportService[str], PassportRepository, PassportAuth, PassportTokens]:
+) -> tuple[WebPassportService, PassportRepository, PassportAuth, PassportTokens]:
     if repository is None:
         repository = PassportRepository()
     if auth is None:
@@ -526,7 +532,7 @@ def test_private_passport_requires_complete_grant(missing: str | None) -> None:
     }
     if missing is None:
         identity = service.resolve_identity(app_code=APP.app_code, passport="token", login_token=None, user_id=None)
-        assert identity.value == "actor"
+        assert identity.end_user.id == "actor"
         assert identity.grant == WebAppGrant(WebAppAccessMode.PRIVATE, ACCOUNT_ID, datetime.fromtimestamp(1, UTC))
         return
 

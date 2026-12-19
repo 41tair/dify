@@ -49,14 +49,14 @@ from graphon.model_runtime.errors.invoke import InvokeError
 from libs import helper
 from libs.external_api import error_responses
 from libs.helper import uuid_value
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from repositories.entities.web_execution import EndUserBusyError, WebExecutionResourcesChangedError
 from runtime_contracts.generation import InvokeFrom
 from services.app_task_service import AppTaskService
-from services.conversation_service import ConversationService
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.execution import ConnectionRunInput
 from services.end_user_connections.preflight import ConnectionId, NodeId
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.llm import InvokeRateLimitError
 
 logger = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ class CompletionApi(WebApiResource):
     )
     @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
     @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser):
+    def post(self, session: Session, app_model: WebPassportApp, end_user: WebPassportEndUser):
         if app_model.mode != AppMode.COMPLETION:
             raise NotCompletionAppError()
 
@@ -165,12 +165,11 @@ class CompletionApi(WebApiResource):
         args["auto_generate_name"] = False
 
         try:
-            response = application_services().app_generation.generate(
+            response = application_services().app_generation.generate_web(
                 session=session,
-                app_model=app_model,
-                user=end_user,
+                app=app_model,
+                actor=end_user,
                 args=args,
-                invoke_from=InvokeFrom.WEB_APP,
                 streaming=streaming,
             )
 
@@ -216,7 +215,7 @@ class CompletionStopApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[SimpleResultResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, task_id: str):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         if app_model.mode != AppMode.COMPLETION:
             raise NotCompletionAppError()
 
@@ -270,7 +269,7 @@ class ChatApi(WebApiResource):
     )
     @web_ns.response(200, "Success", web_ns.models[GeneratedAppResponse.__name__])
     @with_session
-    def post(self, session: Session, app_model: App, end_user: EndUser):
+    def post(self, session: Session, app_model: WebPassportApp, end_user: WebPassportEndUser):
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()
@@ -288,22 +287,13 @@ class ChatApi(WebApiResource):
         args["auto_generate_name"] = False
 
         try:
-            # Eagerly validate conversation to avoid hanging on invalid conversation_id
-            if payload.conversation_id:
-                ConversationService.get_conversation(
-                    app_model=app_model,
-                    conversation_id=payload.conversation_id,
-                    user=end_user,
-                    session=session,
-                )
-
-            response = application_services().app_generation.generate(
+            response = application_services().app_generation.generate_web(
                 session=session,
-                app_model=app_model,
-                user=end_user,
+                app=app_model,
+                actor=end_user,
                 args=args,
-                invoke_from=InvokeFrom.WEB_APP,
                 streaming=streaming,
+                conversation_id=payload.conversation_id,
             )
 
             # response-contract:ignore compact_generate_response
@@ -356,7 +346,7 @@ class ChatStopApi(WebApiResource):
         }
     )
     @web_ns.response(200, "Success", web_ns.models[SimpleResultResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser, task_id: str):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser, task_id: str):
         app_mode = AppMode.value_of(app_model.mode)
         if app_mode not in {AppMode.CHAT, AppMode.AGENT_CHAT, AppMode.ADVANCED_CHAT, AppMode.AGENT}:
             raise NotChatAppError()

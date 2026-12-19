@@ -23,7 +23,7 @@ from controllers.web.error import (
     SpeechToTextDisabledError,
     UnsupportedAudioTypeError,
 )
-from controllers.web.wraps import decode_web_passport, set_web_identity, web_app_access_errors
+from controllers.web.wraps import decode_web_passport, web_app_access_errors
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
@@ -48,9 +48,9 @@ _AUDIO_ERRORS = AudioErrors(
 def _admit_audio[R](view: Callable[[WebAudioAppRef, str | None], R]) -> Callable[[], R]:
     @wraps(view)
     def admitted() -> R:
+        """Pass the verified grant and original owner to audio for its second admission after parsing."""
         identity = decode_web_passport()
-        app, user = identity.value
-        set_web_identity(user)
+        app, user = identity.app, identity.end_user
         ref = WebAudioAppRef(app.id, app.tenant_id, app.mode, identity.app_code, user.id, identity.grant)
         return view(ref, user.external_user_id)
 

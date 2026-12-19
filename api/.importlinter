@@ -1248,7 +1248,14 @@ type = forbidden
 source_modules =
     controllers.web.passport
     controllers.web.wraps
+    controllers.web.account_admission
+    controllers.web.flask_admission
+    controllers.web.login
+    controllers.web.forgot_password
 forbidden_modules =
+    configs
+    core
+    models
     extensions.ext_database
     repositories
     services.enterprise
@@ -1263,7 +1270,12 @@ type = forbidden
 source_modules =
     services.web_passport_service
     services.entities.passport_entities
+    services.web_identity_service
+    services.web_login_handoff
+    services.web_login_redirect
 forbidden_modules =
+    core
+    tasks
     configs
     controllers
     extensions
@@ -3211,7 +3223,6 @@ forbidden_modules =
     clients
     configs
     controllers
-    core.agent.publish_visibility
     core.db
     extensions
     flask

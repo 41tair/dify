@@ -5,7 +5,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from models.agent import (
     Agent,
     AgentConfigDraft,
@@ -17,6 +16,7 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from repositories.agent.agent_roster_queries import find_agent_draft
+from repositories.agent.publish_visibility import agent_has_workflow_callable_active_snapshot
 from repositories.file.upload_file_repository import lock_added_upload_file_references
 from services.agent.build_session_store import AgentBuildAgentNotFoundError, AgentBuildBaseUnavailableError
 

@@ -48,7 +48,7 @@ class IdentityFlow:
     signer: PassportService
     accounts: WebAccounts
     services: ApplicationServices
-    reader_only_passport: WebPassportService[tuple[App, EndUser]]
+    reader_only_passport: WebPassportService
     app_sessions: PassportWebAppSessionGateway
 
 
@@ -94,7 +94,7 @@ def identity_flow(
         identities=identity,
     )
 
-    def service(enabled: bool) -> WebPassportService[tuple[App, EndUser]]:
+    def service(enabled: bool) -> WebPassportService:
         return WebPassportService(
             passports=WebPassportRepository(
                 session_factory=sqlite_session_factory, generate_session_id=lambda: str(uuid4())
@@ -136,18 +136,18 @@ def test_internal_account_passports_are_redacted_app_scoped_and_reuse_mapping(
                 "Cookie": f"{COOKIE_NAME_WEBAPP_ACCESS_TOKEN}={login}",
             },
         ):
-            _, end_user = wraps.decode_jwt_token()
+            end_user = wraps.decode_web_passport().end_user
         end_user_ids.append(end_user.id)
         assert end_user.account_id == ACCOUNT_ID
     assert end_user_ids[0] == end_user_ids[2]
     assert end_user_ids[0] != end_user_ids[1]
     with app.test_request_context("/conversations", headers={"X-App-Code": "app-b", HEADER_NAME_PASSPORT: tokens[0]}):
         with pytest.raises(Unauthorized, match="another web app"):
-            wraps.decode_jwt_token()
+            wraps.decode_web_passport()
     accounts.status = "banned"
     with app.test_request_context("/conversations", headers={"X-App-Code": "app-a", HEADER_NAME_PASSPORT: tokens[0]}):
         with pytest.raises(Unauthorized, match="unavailable"):
-            wraps.decode_jwt_token()
+            wraps.decode_web_passport()
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -215,11 +215,11 @@ def test_account_passport_requires_matching_webapp_cookie_after_issuance_rollbac
             token=original, app_code="app-a", user_id=None, account_id=login_account
         ) is (login_account == ACCOUNT_ID)
         if login_account == ACCOUNT_ID:
-            _, user = wraps.decode_jwt_token()
+            user = wraps.decode_web_passport().end_user
             assert user.account_id == ACCOUNT_ID
         else:
             with pytest.raises(Unauthorized):
-                wraps.decode_jwt_token()
+                wraps.decode_web_passport()
     with pytest.raises(WebPassportAccountExchangeDisabledError):
         identity_flow.reader_only_passport.issue_for_account(app_code="app-a", access_token=initial_login)
 
@@ -241,7 +241,7 @@ def test_internal_account_issuance_does_not_bind_existing_guest(
     assert stored is not None
     assert stored.account_id is None
     with app.test_request_context("/conversations", headers={"X-App-Code": "app-a", HEADER_NAME_PASSPORT: guest}):
-        _, user = wraps.decode_jwt_token()
+        user = wraps.decode_web_passport().end_user
         assert user.id == guest_id
 
 
@@ -283,7 +283,7 @@ def test_account_passport_rejects_missing_or_invalid_webapp_cookie(
         }[credential]
         headers["Cookie"] = f"{COOKIE_NAME_WEBAPP_ACCESS_TOKEN}={invalid_cookie}"
     with app.test_request_context("/conversations", headers=headers), pytest.raises(Unauthorized):
-        wraps.decode_jwt_token()
+        wraps.decode_web_passport()
 
 
 def test_console_session_cannot_override_matching_webapp_cookie(app: Flask, identity_flow: IdentityFlow) -> None:
@@ -301,7 +301,7 @@ def test_console_session_cannot_override_matching_webapp_cookie(app: Flask, iden
             "Cookie": f"{COOKIE_NAME_ACCESS_TOKEN}={other_console}; {COOKIE_NAME_WEBAPP_ACCESS_TOKEN}={login}",
         },
     ):
-        _, end_user = wraps.decode_jwt_token()
+        end_user = wraps.decode_web_passport().end_user
         assert end_user.account_id == ACCOUNT_ID
 
 

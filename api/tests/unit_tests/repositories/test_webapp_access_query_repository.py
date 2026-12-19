@@ -6,7 +6,6 @@ from sqlalchemy import Engine, event, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.public_runtime import published_app_filter
 from models.agent import (
     Agent,
     AgentConfigRevision,
@@ -21,6 +20,7 @@ from models.enums import CustomizeTokenStrategy as _webapp_access_query_reposito
 from models.model import App, AppMode, AppModelConfig, EndUser, Site
 from models.model import CustomizeTokenStrategy as _public_app_availability_CustomizeTokenStrategy
 from models.workflow import Workflow, WorkflowType
+from repositories.app.public_runtime import published_app_filter
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.webapp_access_query_service import WebAppAccessUnavailableError

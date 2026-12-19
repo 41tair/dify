@@ -7,6 +7,7 @@ from models.account import Account
 from models.enums import AppStatus, ConversationFromSource, InvokeFrom
 from models.model import App, Conversation, EndUser, Message
 from repositories.end_user_execution_lock import lock_end_user
+from services.entities.passport_entities import WebPassportEndUser
 
 
 class ConversationAccessDeniedError(LookupError):
@@ -185,7 +186,7 @@ def require_web_message_owner(
 
 
 def may_read_conversation_run(
-    session: Session, *, app_id: str, user: EndUser, run_id: str, original_end_user_id: str
+    session: Session, *, app_id: str, user: EndUser | WebPassportEndUser, run_id: str, original_end_user_id: str
 ) -> bool:
     """Authorize an admitted Web actor using a persisted run's creator and current conversation owner.
 

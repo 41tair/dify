@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from extensions.application_services.agent import build_agent_app_repository
-from extensions.ext_application_services import build_webapp_access
+from extensions.application_services.web_admission import build_webapp_access
 from machinery.context import RequestContext
 from models import App, AppMode, AppModelConfig, Message
 from models.agent import (

@@ -8,10 +8,11 @@ gate. Every referenced artifact must still belong to this App and workspace.
 from sqlalchemy import and_, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from models.agent import APP_BACKED_AGENT_SOURCES, Agent, AgentConfigSnapshot, AgentScope, AgentStatus
-from models.model import App, AppMode, AppModelConfig
+from models.enums import AppStatus
+from models.model import App, AppMode, AppModelConfig, Site
 from models.workflow import Workflow
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 
 
 def published_app_filter() -> ColumnElement[bool]:
@@ -63,4 +64,19 @@ def published_app_filter() -> ColumnElement[bool]:
         and_(App.mode.in_((AppMode.WORKFLOW, AppMode.ADVANCED_CHAT)), published_workflow),
         and_(App.mode.in_((AppMode.CHAT, AppMode.COMPLETION, AppMode.AGENT_CHAT)), published_model_config),
         and_(App.mode == AppMode.AGENT, published_agent),
+    )
+
+
+def active_web_app_stmt():
+    """Select published, enabled App and Site identifiers. Callers must constrain the ID or code before reading."""
+    return (
+        select(Site.id, App.id, App.tenant_id, Site.code)
+        .select_from(Site)
+        .join(App, App.id == Site.app_id)
+        .where(
+            Site.status == AppStatus.NORMAL,
+            App.status == AppStatus.NORMAL,
+            App.enable_site.is_(True),
+            published_app_filter(),
+        )
     )

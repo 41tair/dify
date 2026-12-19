@@ -1,19 +1,14 @@
 """Composition root for application services used by transport adapters."""
 
-import json
 import logging
 import secrets
 import time
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from typing import cast
-from uuid import uuid4
 
-import httpx
 from flask import Flask, current_app
-from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
@@ -24,7 +19,7 @@ from core.plugin.plugin_service import PluginService
 from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
-from enums import DeploymentEdition, WebAppAccessMode
+from enums import DeploymentEdition
 from extensions.application_services.account import AccountServices, build_account_services
 from extensions.application_services.agent import (
     AgentAppServices,
@@ -96,6 +91,7 @@ from extensions.application_services.system import (
 from extensions.application_services.tracing import TracingServices, build_tracing_services
 from extensions.application_services.trial_app import TrialAppServices, build_trial_app_services
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
+from extensions.application_services.web_admission import build_web_admission, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
 from extensions.application_services.workspace import (
     WorkspaceServices,
@@ -107,8 +103,7 @@ from extensions.ext_storage import storage
 from extensions.tracing import bind_tracing
 from libs.datetime_utils import naive_utc_now
 from libs.helper import RateLimiter
-from libs.passport import PassportService
-from models.model import App, EndUser
+from models.model import EndUser
 from models.utils.file_input_compat import restore_input_files
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.account_activation_repository import SQLAlchemyAccountActivationRepository
@@ -154,7 +149,6 @@ from repositories.tag_repository import TagRepository
 from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from repositories.web_migration_repository import WebMigrationRepository
-from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
 from repositories.workflow.human_input.file_upload_repository import SQLAlchemyHumanInputFileUploadRepository
@@ -235,7 +229,6 @@ from services.enterprise.enterprise_service import EnterpriseService
 from services.enterprise.rbac_service import RBACService
 from services.entities.conversation_entities import ConsoleConversationLogFilters
 from services.entities.file_grant_entities import FileGrantLimits
-from services.errors.enterprise import EnterpriseServiceError
 from services.explore_banner_query_service import ExploreBannerQueryService
 from services.feature_query_service import FeatureQueryService
 from services.feature_service import FeatureService
@@ -356,12 +349,9 @@ from services.web_authentication_adapters import (
 from services.web_authentication_service import WebAuthenticationService
 from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService
-from services.web_login_handoff_adapters import RedisWebLoginGrantStore
 from services.web_migration_service import WebMigrationService
-from services.web_passport_gateways import PassportTokenGateway
 from services.web_passport_service import WebPassportService
-from services.webapp_access_adapters import EnterpriseWebAppAccessPolicyGateway
-from services.webapp_access_query_service import WebAppAccessQueryService, WebAppAccessUnavailableError
+from services.webapp_access_query_service import WebAppAccessQueryService
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -386,45 +376,8 @@ from tasks.log_export_tasks import dispatch_log_export_head
 from tasks.mail_inner_task import enqueue_inner_mail
 from tasks.mail_log_export_task import dispatch_log_export_email
 
-logger = logging.getLogger(__name__)
-
 _EXTENSION_KEY = "application_services"
 _TRANSFER_TOKEN_BYTES = 32
-
-
-# TODO: Normalize EnterpriseService.WebAppAuth result/error contracts in the SDK,
-# migrate its callers, then inject its batch methods directly and remove these wrappers.
-# Define SDK errors for timeouts, transport failures, upstream status and invalid
-# responses before adding finer HTTP mappings; these wrappers report unavailability.
-# Validate required fields and real booleans there, replacing legacy permission
-# truthiness conversion. Missing fields currently become False, {} or a default mode.
-# Replace response-shape ValueError/KeyError/AttributeError with typed SDK errors;
-# ordinary ValueError can still reach the global 400 invalid_param handler. The
-# lost field information cannot be recovered by translating exceptions here.
-def _batch_get_enterprise_webapp_access_modes(*, app_ids: Sequence[str]) -> Mapping[str, WebAppAccessMode]:
-    try:
-        settings = EnterpriseService.WebAppAuth.batch_get_app_access_mode_by_id(list(app_ids))
-    except (EnterpriseServiceError, httpx.RequestError, json.JSONDecodeError, UnicodeDecodeError, ValidationError) as e:
-        raise WebAppAccessUnavailableError from e
-    access_modes: dict[str, WebAppAccessMode] = {}
-    for app_id, setting in settings.items():
-        try:
-            access_mode = WebAppAccessMode(setting.access_mode)
-        except ValueError:
-            logger.warning("Skipping invalid web app access mode %r for app %s", setting.access_mode, app_id)
-            continue
-        access_modes[app_id] = access_mode
-    return access_modes
-
-
-def _batch_get_enterprise_webapp_user_permissions(*, user_id: str, app_ids: Sequence[str]) -> Mapping[str, bool]:
-    try:
-        permissions = EnterpriseService.WebAppAuth.batch_is_user_allowed_to_access_webapps(
-            user_id=user_id, app_ids=list(app_ids)
-        )
-    except (EnterpriseServiceError, httpx.RequestError, json.JSONDecodeError, UnicodeDecodeError) as e:
-        raise WebAppAccessUnavailableError from e
-    return {app_id: bool(allowed) for app_id, allowed in permissions.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -549,7 +502,7 @@ class ApplicationServices:
     file_requests: FileRequestService
     inner_admission: InnerApiAdmission
     inner_mail: InnerMailService
-    web_passport: WebPassportService[tuple[App, EndUser]]
+    web_passport: WebPassportService
     web_identity: WebIdentityService
     web_login_handoff: WebLoginHandoffService
     connection_selections: ConnectionSelectionService
@@ -563,18 +516,6 @@ class ApplicationServices:
     workflow_statistics: WorkflowStatisticQueryService
     tracing: TracingServices
     external_agents: ExternalAgentServices
-
-
-def build_webapp_access(
-    *, webapp_access_repository: WebAppAccessQueryRepository, webapp_auth_enabled: bool
-) -> WebAppAccessQueryService:
-    return WebAppAccessQueryService(
-        access=webapp_access_repository,
-        policy=EnterpriseWebAppAccessPolicyGateway(webapp_auth=EnterpriseService.WebAppAuth),
-        webapp_auth_enabled=webapp_auth_enabled,
-        get_access_modes=_batch_get_enterprise_webapp_access_modes,
-        get_user_permissions=_batch_get_enterprise_webapp_user_permissions,
-    )
 
 
 def _build_oauth_server_service(
@@ -820,19 +761,16 @@ def build_application_services(
     )
     remote_file_service = RemoteFileService(files=file_service)
     passwords = DefaultAccountPasswordHasher()
-    web_identity = WebIdentityService(
+    admission = build_web_admission(
+        database_client=database_client,
         accounts=accounts,
-        allow_console_login=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-        allow_webapp_login=deployment_edition == DeploymentEdition.ENTERPRISE,
+        access=webapp_access,
+        redis=redis,
     )
-    web_passport_repository = WebPassportRepository(
-        session_factory=database_client, generate_session_id=lambda: str(uuid4())
-    )
-    web_passport_tokens = PassportTokenGateway(passport=PassportService())
     web_app_sessions = PassportWebAppSessionGateway(
         sessions=webapp_access_repository,
         app_access=webapp_access,
-        identities=web_identity,
+        identities=admission.identities,
     )
     web_authentication_tokens = TokenManagerWebAuthenticationGateway(
         reset_password_rate_limiter=RateLimiter(
@@ -842,7 +780,7 @@ def build_application_services(
             redis_client=redis,
         ),
         access_token_expire_minutes=dify_config.ACCESS_TOKEN_EXPIRE_MINUTES,
-        identities=web_identity,
+        identities=admission.identities,
     )
     invitation_gateway = WorkspaceInvitationGateway(tokens=invitation_tokens, redis=redis)
     activation_accounts = SQLAlchemyAccountActivationRepository(session_factory=database_client)
@@ -934,15 +872,6 @@ def build_application_services(
     end_user_connection_preflight = build_end_user_connection_preflight(
         database_client=database_client, connections=end_user_connections
     )
-    web_passport = WebPassportService(
-        passports=web_passport_repository,
-        auth=webapp_access,
-        tokens=web_passport_tokens,
-        identities=web_identity,
-        account_passports_enabled=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-        now=lambda: datetime.now(UTC),
-        access_token_expire_minutes=dify_config.ACCESS_TOKEN_EXPIRE_MINUTES,
-    )
     installed_apps = build_installed_app_services(
         app_generation=app_generation,
         conversation_queries=conversation_queries,
@@ -992,8 +921,8 @@ def build_application_services(
             access=installed_apps.access,
             shared_apps_enabled=webapp_auth_enabled,
             management=end_user_connections,
-            identities=web_identity,
-            tokens=web_passport_tokens,
+            identities=admission.identities,
+            tokens=admission.tokens,
         ),
         moderation=build_moderation_service(database_client=database_client),
         annotation_commands=AnnotationCommandService(
@@ -1348,18 +1277,8 @@ def build_application_services(
         file_requests=inner_api.files,
         inner_admission=inner_api.admission,
         inner_mail=InnerMailService(dispatch=enqueue_inner_mail),
-        web_identity=web_identity,
-        web_login_handoff=WebLoginHandoffService(
-            grants=RedisWebLoginGrantStore(redis=redis),
-            onboarding=accounts,
-            apps=web_passport_repository,
-            identities=web_identity,
-            tokens=web_passport_tokens,
-            enabled=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-            app_web_url=dify_config.APP_WEB_URL,
-            console_web_url=dify_config.CONSOLE_WEB_URL,
-            now=lambda: datetime.now(UTC),
-        ),
+        web_identity=admission.identities,
+        web_login_handoff=admission.handoff,
         connection_selections=build_end_user_connection_selections(database_client=database_client),
         end_user_connection_execution=ConnectionExecutionService(preflight=end_user_connection_preflight),
         end_user_connection_runtime=build_end_user_connection_runtime(
@@ -1367,16 +1286,16 @@ def build_application_services(
         ),
         web_migration=WebMigrationService(
             store=WebMigrationRepository(session_factory=database_client),
-            passports=web_passport,
-            tokens=web_passport_tokens,
-            identities=web_identity,
+            passports=admission.passports,
+            tokens=admission.tokens,
+            identities=admission.identities,
             tasks=AppTaskControlService(redis_client=redis),
         ),
         end_user_connections=end_user_connections,
         end_user_connection_preflight=end_user_connection_preflight,
         end_user_connection_oauth=end_user_connection_oauth,
-        web_passport=web_passport,
         code_based_extensions=build_code_based_extension_service(),
+        web_passport=admission.passports,
         api_based_extensions=APIBasedExtensionApplicationService(
             extensions=APIBasedExtensionRepository(session_factory=database_client),
             secrets=WorkspaceTokenCipher(),

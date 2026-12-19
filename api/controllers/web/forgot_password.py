@@ -15,7 +15,6 @@ from controllers.console.error import EmailSendIpLimitError
 from controllers.console.wraps import model_validate
 from controllers.web import web_ns
 from controllers.web.flask_admission import web_anonymous_admission
-from enums import DeploymentEdition
 from extensions.ext_application_services import application_services
 from libs.external_api import error_responses
 from machinery.context import RequestContext
@@ -35,8 +34,6 @@ from services.web_authentication_service import (
     WebPasswordResetVerificationLimitedError,
 )
 
-_ENTERPRISE_ONLY = frozenset({DeploymentEdition.ENTERPRISE})
-
 register_schema_models(web_ns, ForgotPasswordSendPayload, ForgotPasswordCheckPayload, ForgotPasswordResetPayload)
 register_response_schema_models(
     web_ns,
@@ -50,7 +47,7 @@ register_response_schema_models(
 class ForgotPasswordSendEmailApi(Resource):
     @error_responses(AuthenticationFailedError, EmailSendIpLimitError, PasswordResetRateLimitExceededError)
     @web_ns.expect(web_ns.models[ForgotPasswordSendPayload.__name__])
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_password_login=True)
+    @web_anonymous_admission(require_email_password_login=True)
     @web_ns.doc("send_forgot_password_email")
     @web_ns.doc(description="Send password reset email")
     @web_ns.doc(
@@ -84,7 +81,7 @@ class ForgotPasswordSendEmailApi(Resource):
 class ForgotPasswordCheckApi(Resource):
     @error_responses(EmailCodeError, EmailPasswordResetLimitError, InvalidEmailError, InvalidTokenError)
     @web_ns.expect(web_ns.models[ForgotPasswordCheckPayload.__name__])
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_password_login=True)
+    @web_anonymous_admission(require_email_password_login=True)
     @web_ns.doc("check_forgot_password_token")
     @web_ns.doc(description="Verify password reset token validity")
     @web_ns.doc(
@@ -119,7 +116,7 @@ class ForgotPasswordCheckApi(Resource):
 class ForgotPasswordResetApi(Resource):
     @error_responses(AuthenticationFailedError, InvalidTokenError, PasswordMismatchError)
     @web_ns.expect(web_ns.models[ForgotPasswordResetPayload.__name__])
-    @web_anonymous_admission(editions=_ENTERPRISE_ONLY, require_email_password_login=True)
+    @web_anonymous_admission(require_email_password_login=True)
     @web_ns.doc("reset_password")
     @web_ns.doc(description="Reset user password with verification token")
     @web_ns.doc(

@@ -18,7 +18,7 @@ from extensions.ext_application_services import application_services
 from fields.file_fields import FileResponse
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from models.model import App, EndUser
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.entities.upload_file import FileUploadActor
 
 register_response_schema_models(web_ns, FileResponse)
@@ -54,7 +54,7 @@ class FileApi(WebApiResource):
         }
     )
     @web_ns.response(201, "File uploaded successfully", web_ns.models[FileResponse.__name__])
-    def post(self, app_model: App, end_user: EndUser) -> JsonResponseWithStatus:
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser) -> JsonResponseWithStatus:
         """Upload a file for use in web applications.
 
         Accepts file uploads for use within web applications, supporting

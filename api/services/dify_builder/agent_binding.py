@@ -14,7 +14,6 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from core.dify_builder.models import Actor, Graph
 from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
@@ -29,6 +28,7 @@ from models.agent import (
 )
 from models.agent_config_entities import WorkflowNodeJobConfig
 from models.workflow import Workflow
+from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from runtime_contracts.builder.execution import BuilderExecutionPolicyError, Digest
 from runtime_contracts.builder.native.contracts import ID, FrozenDTO
 from services.agent.composer_validator import ComposerConfigValidator

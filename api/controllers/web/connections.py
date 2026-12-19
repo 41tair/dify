@@ -35,7 +35,6 @@ from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.external_api import error_responses
 from libs.helper import dump_response
-from models.model import App, EndUser
 from services.end_user_connection_identity import connection_context_from_web_passport
 from services.end_user_connections.contracts import (
     ConnectionInput,
@@ -48,6 +47,7 @@ from services.end_user_connections.contracts import (
 from services.end_user_connections.errors import ConnectionError
 from services.end_user_connections.revision import ConnectionRevision
 from services.end_user_connections.selections import SaveConnectionConfigurationInput
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.errors.conversation import ConversationNotExistsError
 
 
@@ -78,7 +78,7 @@ class ConnectionConfigurationApi(WebApiResource):
     )
     @web_ns.response(200, "Saved Connection configuration", web_ns.models[ConnectionConfigurationResponse.__name__])
     @error_responses(ConnectionConfigurationHTTPError, ConnectionCheckUnavailableHTTPError)
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             query = ConnectionConfigurationQuery.model_validate(request.args.to_dict(flat=True))
@@ -105,7 +105,7 @@ class ConnectionConfigurationApi(WebApiResource):
         ConnectionReauthorizationHTTPError,
         ConnectionCheckUnavailableHTTPError,
     )
-    def put(self, app_model: App, end_user: EndUser):
+    def put(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             payload = ConnectionConfigurationPayload.model_validate(web_ns.payload or {})
@@ -188,7 +188,7 @@ class ConnectionCredentialSchemaApi(WebApiResource):
         ConnectionRevisionChangedHTTPError,
         ConnectionCheckUnavailableHTTPError,
     )
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             query = ConnectionCredentialSchemaQuery.model_validate(request.args.to_dict(flat=True))
@@ -205,7 +205,7 @@ class EndUserConnectionListApi(WebApiResource):
     @web_ns.doc(params=query_params_from_model(EndUserConnectionListQuery))
     @web_ns.response(200, "Personal connections", web_ns.models[EndUserConnectionListResponse.__name__])
     @error_responses(ConnectionLoginRequiredError, ConnectionConfigurationHTTPError)
-    def get(self, app_model: App, end_user: EndUser):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             query = EndUserConnectionListQuery.model_validate(request.args.to_dict(flat=True))
@@ -226,7 +226,7 @@ class EndUserConnectionListApi(WebApiResource):
         ConnectionCheckUnavailableHTTPError,
         ConnectionSecretUnavailableHTTPError,
     )
-    def post(self, app_model: App, end_user: EndUser):
+    def post(self, app_model: WebPassportApp, end_user: WebPassportEndUser):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             payload = EndUserConnectionCreatePayload.model_validate(web_ns.payload or {})
@@ -242,7 +242,7 @@ class EndUserConnectionListApi(WebApiResource):
 class EndUserConnectionApi(WebApiResource):
     @web_ns.response(200, "Personal connection", web_ns.models[EndUserConnectionResponse.__name__])
     @error_responses(ConnectionLoginRequiredError, ConnectionConfigurationHTTPError, ConnectionNotFoundHTTPError)
-    def get(self, app_model: App, end_user: EndUser, connection_id: UUID):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, connection_id: UUID):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             result = application_services().end_user_connections.get_connection(context, str(connection_id))
@@ -262,7 +262,7 @@ class EndUserConnectionApi(WebApiResource):
         ConnectionCheckUnavailableHTTPError,
         ConnectionSecretUnavailableHTTPError,
     )
-    def patch(self, app_model: App, end_user: EndUser, connection_id: UUID):
+    def patch(self, app_model: WebPassportApp, end_user: WebPassportEndUser, connection_id: UUID):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             payload = EndUserConnectionUpdatePayload.model_validate(web_ns.payload or {})
@@ -286,7 +286,7 @@ class EndUserConnectionApi(WebApiResource):
         ConnectionNotFoundHTTPError,
         ConnectionConflictHTTPError,
     )
-    def delete(self, app_model: App, end_user: EndUser, connection_id: UUID):
+    def delete(self, app_model: WebPassportApp, end_user: WebPassportEndUser, connection_id: UUID):
         try:
             context = connection_context_from_web_passport(app=app_model, end_user=end_user)
             application_services().end_user_connections.delete_connection(context, str(connection_id))
@@ -305,7 +305,7 @@ class EndUserConnectionRevisionApi(WebApiResource):
         ConnectionConfigurationHTTPError,
         ConnectionCheckUnavailableHTTPError,
     )
-    def get(self, app_model: App, end_user: EndUser, connection_id: UUID):
+    def get(self, app_model: WebPassportApp, end_user: WebPassportEndUser, connection_id: UUID):
         try:
             result = application_services().end_user_connections.get_connection_revision(
                 connection_context_from_web_passport(app=app_model, end_user=end_user), str(connection_id)

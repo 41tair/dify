@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from pydantic import BaseModel, Field
 
 from services.web_identity_service import WebIdentityError, WebIdentityService
-from services.web_login_redirect import resolve_web_login_redirect
+from services.web_login_redirect import is_web_account_origin, resolve_web_login_redirect
 from services.web_passport_service import (
     WebPassportAccountExchangeDisabledError,
     WebPassportNotFoundError,
@@ -106,6 +106,12 @@ class WebLoginHandoffService:
         self._app_web_url = app_web_url
         self._console_web_url = console_web_url
         self._now = now
+
+    def allows_account_origin(self, origin: str, *, host_url: str) -> bool:
+        """Check the Account cookie origin against the handoff deployment without consuming a grant."""
+        return is_web_account_origin(
+            origin, app_web_url=self._app_web_url, console_web_url=self._console_web_url, host_url=host_url
+        )
 
     def validate_target(self, target: WebLoginTarget) -> str:
         if not self._enabled:

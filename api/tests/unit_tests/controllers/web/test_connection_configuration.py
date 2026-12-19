@@ -19,7 +19,9 @@ from models.end_user_connection import EndUserConnection
 from models.enums import EndUserType
 from models.model import App, AppMode, Conversation, EndUser
 from models.workflow import Workflow
+from repositories.web_passport_repository import web_passport_identity
 from services.end_user_connections.errors import ConnectionRequiredError
+from services.entities.passport_entities import WebPassportIdentity
 from tests.helpers.end_user_conversation import ConversationHarness, make_conversation_harness
 from tests.helpers.end_user_oauth import make_oauth_harness
 
@@ -44,16 +46,16 @@ def harness(
 
 @pytest.fixture
 def client(harness: ConversationHarness, monkeypatch: pytest.MonkeyPatch) -> Iterator[FlaskClient]:
-    def identity() -> tuple[App, EndUser]:
+    def identity() -> WebPassportIdentity:
         base = harness.oauth.base
         with harness.sessions() as session:
             app = session.get(App, base.context.app_id)
             user = session.get(EndUser, base.context.end_user_id)
             assert app is not None
             assert user is not None
-            return app, user
+            return web_passport_identity(app, user, app_code="code")
 
-    monkeypatch.setattr(wraps, "decode_jwt_token", identity)
+    monkeypatch.setattr(wraps, "decode_web_passport", identity)
     app = Flask(__name__)
     app.config["TESTING"] = True
     app.register_blueprint(bp)

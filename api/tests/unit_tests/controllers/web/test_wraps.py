@@ -12,29 +12,26 @@ from flask.testing import FlaskClient
 from pytest_mock import MockerFixture
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, object_session, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import NotFound, Unauthorized
 
-from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN
+from constants import COOKIE_NAME_ACCESS_TOKEN, COOKIE_NAME_WEBAPP_ACCESS_TOKEN, HEADER_NAME_PASSPORT
 from controllers.web import app as app_controller
 from controllers.web import bp, login, passport, site, wraps
 from enums import DeploymentEdition
 from extensions.ext_application_services import ApplicationServices
 from libs.passport import PassportService
 from machinery.logging_context import clear_request_context, get_identity_context
-from models import App as _wraps_App
-from models import EndUser as _wraps_EndUser
 from models.account import Tenant
 from models.enums import EndUserType
-from models.model import App as _public_app_admission_App
-from models.model import AppMode, AppModelConfig, CustomizeTokenStrategy, Message, Site
-from models.model import EndUser as _public_app_admission_EndUser
+from models.model import App, AppMode, AppModelConfig, CustomizeTokenStrategy, EndUser, Message, Site
 from models.workflow import Workflow, WorkflowRun, WorkflowType
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.entities.feature_entities import FeatureModel
+from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.file_adapters import build_file_service
 from services.web_app_runtime_query_service import WebAppRuntimeQueryService
 from services.web_authentication_adapters import PassportWebAppSessionGateway
@@ -48,8 +45,8 @@ from tests.unit_tests.web_identity_fakes import web_identities
 
 @dataclass
 class AdmissionHarness:
-    app: _public_app_admission_App
-    old_user: _public_app_admission_EndUser
+    app: App
+    old_user: EndUser
     client: FlaskClient
     services: ApplicationServices
     issue: MagicMock
@@ -70,7 +67,7 @@ def _harness(
     published: bool,
     missing: bool = False,
 ) -> AdmissionHarness:
-    app = _public_app_admission_App(
+    app = App(
         id=str(uuid4()),
         tenant_id=str(uuid4()),
         mode=AppMode.ADVANCED_CHAT,
@@ -78,7 +75,7 @@ def _harness(
         enable_site=True,
         enable_api=True,
     )
-    old_user = _public_app_admission_EndUser(
+    old_user = EndUser(
         id=str(uuid4()),
         tenant_id=app.tenant_id,
         app_id=app.id,
@@ -265,9 +262,7 @@ class TestPublicAppAdmissionCases:
         h.issue.assert_not_called()
         h.login_verify.assert_not_called()
         h.session_verify.assert_not_called()
-        assert sqlite_session.scalar(select(func.count()).select_from(_public_app_admission_EndUser)) == (
-            0 if missing else 1
-        )
+        assert sqlite_session.scalar(select(func.count()).select_from(EndUser)) == (0 if missing else 1)
         assert sqlite_session.scalar(select(func.count()).select_from(WorkflowRun)) == 0
         assert sqlite_session.scalar(select(func.count()).select_from(Message)) == 0
 
@@ -289,10 +284,10 @@ class TestPublicAppAdmissionCases:
         if route.startswith("/passport"):
             assert response.get_json() == {"access_token": "new-passport"}
             h.issue.assert_called_once()
-            assert sqlite_session.scalar(select(func.count()).select_from(_public_app_admission_EndUser)) == 2
+            assert sqlite_session.scalar(select(func.count()).select_from(EndUser)) == 2
         else:
             h.issue.assert_not_called()
-            assert sqlite_session.scalar(select(func.count()).select_from(_public_app_admission_EndUser)) == 1
+            assert sqlite_session.scalar(select(func.count()).select_from(EndUser)) == 1
             if route.startswith("/webapp"):
                 assert response.get_json() == {"accessMode": "public"}
             elif route.startswith("/login"):
@@ -385,38 +380,18 @@ class TestPublicAppAdmissionCases:
 
 
 class TestWrapsCases:
-    @staticmethod
     @pytest.fixture(autouse=True)
-    def _reset_logging_context() -> Generator[None]:
+    def _reset_logging_context(self, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
+        """Use a test signing key and isolate the request identity across success and denial."""
+        apply_config_overrides(monkeypatch, SECRET_KEY="test-web-admission-secret-with-at-least-32-bytes")
         clear_request_context()
         yield
         clear_request_context()
 
     @staticmethod
-    def test_validate_jwt_token_sets_logging_identity_before_view(app: Flask) -> None:
-        from controllers.web import wraps
-        from libs.external_api import ExternalApi
-
-        app_model = _wraps_App(id="app-id", tenant_id="tenant-id")
-        end_user = _wraps_EndUser(id="end-user-id", tenant_id="tenant-id", type=EndUserType.BROWSER)
-        clear_request_context()
-        received: list[tuple[_wraps_App, _wraps_EndUser]] = []
-
-        class ProtectedApi(wraps.WebApiResource):
-            def get(self, received_app: _wraps_App, received_user: _wraps_EndUser) -> None:
-                assert get_identity_context() == ("tenant-id", "end-user-id", "browser")
-                received.append((received_app, received_user))
-
-        api = ExternalApi(app)
-        api.add_resource(ProtectedApi, "/protected")
-        with mock.patch.object(wraps, "decode_jwt_token", return_value=(app_model, end_user)):
-            response = app.test_client().get("/protected")
-
-        assert response.status_code == 200
-        assert received == [(app_model, end_user)]
-
-    @staticmethod
-    def test_validate_jwt_token_does_not_set_identity_when_authentication_fails(app: Flask) -> None:
+    def test_validate_jwt_token_does_not_set_identity_when_authentication_fails(
+        app: Flask, application_service_graph: ApplicationServices
+    ) -> None:
         from controllers.web import wraps
         from libs.external_api import ExternalApi
 
@@ -424,28 +399,27 @@ class TestWrapsCases:
         calls: list[str] = []
 
         class ProtectedApi(wraps.WebApiResource):
-            def get(self, _app: _wraps_App, _user: _wraps_EndUser) -> None:
+            def get(self, _app: WebPassportApp, _user: WebPassportEndUser) -> None:
                 calls.append("view")
 
         api = ExternalApi(app)
         api.add_resource(ProtectedApi, "/protected")
-        with mock.patch.object(wraps, "decode_jwt_token", side_effect=Unauthorized()):
-            response = app.test_client().get("/protected")
+        app.extensions["application_services"] = application_service_graph
+        response = app.test_client().get("/protected")
 
         assert response.status_code == 401
         assert get_identity_context() == ("", "", "")
         assert calls == []
 
     @staticmethod
-    def test_decode_jwt_token_uses_shared_session_factory(
+    def test_passport_returns_scoped_values_and_sets_identity(
         sqlite_session: Session, application_service_graph: ApplicationServices
     ) -> None:
-        from controllers.web import wraps
-        from models.enums import EndUserType
-        from models.model import AppMode, CustomizeTokenStrategy, Site
+        """A signed request receives plain records and logs the browser identity before the view."""
+        from libs.external_api import ExternalApi
 
         tenant_id = str(uuid4())
-        app_model = _wraps_App(
+        app_model = App(
             tenant_id=tenant_id,
             mode=AppMode.CHAT,
             name="test-app",
@@ -467,7 +441,7 @@ class TestWrapsCases:
             customize_token_strategy=CustomizeTokenStrategy.NOT_ALLOW,
             code="app-code",
         )
-        end_user = _wraps_EndUser(
+        end_user = EndUser(
             tenant_id=tenant_id,
             app_id=app_model.id,
             type=EndUserType.BROWSER,
@@ -477,25 +451,27 @@ class TestWrapsCases:
         sqlite_session.commit()
 
         app = Flask(__name__)
-        app.extensions["application_services"] = replace(application_service_graph, web_identity=web_identities())
-        with (
-            mock.patch.object(wraps, "extract_webapp_passport", return_value="jwt-token"),
-            mock.patch.object(PassportService, "verify") as mock_passport_service,
-        ):
-            mock_passport_service.return_value = {
-                "sub": "Web API Passport",
-                "app_code": "app-code",
-                "app_id": app_model.id,
-                "end_user_id": end_user.id,
-            }
+        app.extensions["application_services"] = application_service_graph
+        token = PassportService().issue(
+            {"sub": "Web API Passport", "app_code": "app-code", "app_id": app_model.id, "end_user_id": end_user.id}
+        )
+        received: list[tuple[WebPassportApp, WebPassportEndUser]] = []
 
-            with app.test_request_context("/", headers={"X-App-Code": "app-code"}):
-                result_app, result_end_user = wraps.decode_jwt_token()
+        class ProtectedApi(wraps.WebApiResource):
+            def get(self, admitted_app: WebPassportApp, actor: WebPassportEndUser) -> None:
+                """Capture identity only after the verifier has bound the request log."""
+                assert get_identity_context() == (tenant_id, actor.id, "browser")
+                received.append((admitted_app, actor))
 
-        assert isinstance(result_app, _wraps_App)
-        assert isinstance(result_end_user, _wraps_EndUser)
-        assert object_session(result_app) is None
-        assert object_session(result_end_user) is None
+        api = ExternalApi(app)
+        api.add_resource(ProtectedApi, "/protected")
+        response = app.test_client().get("/protected", headers={"X-App-Code": "app-code", HEADER_NAME_PASSPORT: token})
+        assert response.status_code == 200
+        [(result_app, result_end_user)] = received
+        assert isinstance(result_app, WebPassportApp)
+        assert isinstance(result_end_user, WebPassportEndUser)
+        assert result_app.app_model_config_id == config.id
+        assert result_end_user.app_id == result_app.id
         assert result_app.id == app_model.id
         assert result_end_user.id == end_user.id
 
@@ -517,7 +493,7 @@ class TestWrapsCases:
         config_id = str(uuid4())
         if missing != "app":
             sqlite_session.add(
-                _wraps_App(
+                App(
                     id=app_id,
                     tenant_id=tenant_id,
                     name="fixture",
@@ -543,7 +519,7 @@ class TestWrapsCases:
             )
         if missing == "resource":
             sqlite_session.add(
-                _wraps_EndUser(
+                EndUser(
                     id=end_user_id,
                     tenant_id=tenant_id,
                     app_id=app_id,
@@ -561,7 +537,7 @@ class TestWrapsCases:
         calls: list[str] = []
 
         class ProtectedResource(wraps.WebApiResource):
-            def post(self, _app: _wraps_App, _end_user: _wraps_EndUser) -> Never:
+            def post(self, _app: WebPassportApp, _end_user: WebPassportEndUser) -> Never:
                 calls.append("view")
                 raise NotFound("Conversation not found.")
 
@@ -610,7 +586,7 @@ class TestWrapsCases:
         from libs.external_api import ExternalApi
 
         class ProtectedApi(wraps.WebApiResource):
-            def get(self, _app: _wraps_App, _user: _wraps_EndUser) -> None:
+            def get(self, _app: WebPassportApp, _user: WebPassportEndUser) -> None:
                 pytest.fail("An unknown WebApp must not reach the protected resource")
 
         def reject_token(_self: object, _token: str) -> None:

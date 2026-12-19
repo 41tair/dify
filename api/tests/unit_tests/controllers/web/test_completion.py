@@ -27,9 +27,9 @@ from controllers.web.error import (
 from core.app.apps.agent_app.errors import AgentAppNotPublishedError
 from core.errors.error import ModelCurrentlyNotSupportError, ProviderTokenNotInitError, QuotaExceededError
 from graphon.model_runtime.errors.invoke import InvokeError
-from models.model import App, AppMode, EndUser
+from models.model import AppMode
 from services.app_generate_service import AppGenerateService
-from tests.helpers.unit.model_factories import make_app, make_end_user
+from tests.helpers.unit.web_passport import passport_app, passport_user
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 
 
@@ -44,22 +44,6 @@ def app_generation(monkeypatch: pytest.MonkeyPatch) -> AppGenerateService:
     services = _ApplicationServicesStub(app_generation=service)
     monkeypatch.setattr(completion_module, "application_services", lambda: services)
     return service
-
-
-def _app(mode: AppMode) -> App:
-    return make_app(name="Web App", mode=mode, enable_api=False, max_active_requests=0)
-
-
-def _completion_app() -> App:
-    return _app(AppMode.COMPLETION)
-
-
-def _chat_app() -> App:
-    return _app(AppMode.CHAT)
-
-
-def _end_user() -> EndUser:
-    return make_end_user(end_user_id="eu-1", app_id="app-1", name="Web User")
 
 
 @pytest.mark.parametrize(
@@ -81,7 +65,7 @@ def test_unexpected_generation_error_hides_internal_details(
         app.test_request_context(path, method="POST", json={"inputs": {}, "query": "hello"}),
         pytest.raises(InternalServerError) as exc_info,
     ):
-        resource().post(_app(mode), _end_user())
+        resource().post(passport_app(mode), passport_user())
 
     assert exc_info.value.code == 500
     assert "internal provider failure" not in str(exc_info.value)
@@ -95,7 +79,7 @@ class TestCompletionApi:
     def test_wrong_mode_raises(self, app: Flask) -> None:
         with app.test_request_context("/completion-messages", method="POST"):
             with pytest.raises(NotCompletionAppError):
-                CompletionApi().post(_chat_app(), _end_user())
+                CompletionApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "hi"})
     @patch("services.app_generate_service.AppGenerateService.generate")
@@ -111,7 +95,7 @@ class TestCompletionApi:
         mock_gen.return_value = "response-obj"
 
         with app.test_request_context("/completion-messages", method="POST"):
-            result = CompletionApi().post(_completion_app(), _end_user())
+            result = CompletionApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
         assert result == {"answer": "hi"}
         assert "external_retrieval" not in mock_gen.call_args.kwargs
@@ -126,7 +110,7 @@ class TestCompletionApi:
 
         with app.test_request_context("/completion-messages", method="POST"):
             with pytest.raises(ProviderNotInitializeError):
-                CompletionApi().post(_completion_app(), _end_user())
+                CompletionApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
@@ -138,7 +122,7 @@ class TestCompletionApi:
 
         with app.test_request_context("/completion-messages", method="POST"):
             with pytest.raises(ProviderQuotaExceededError):
-                CompletionApi().post(_completion_app(), _end_user())
+                CompletionApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
@@ -150,7 +134,7 @@ class TestCompletionApi:
 
         with app.test_request_context("/completion-messages", method="POST"):
             with pytest.raises(ProviderModelCurrentlyNotSupportError):
-                CompletionApi().post(_completion_app(), _end_user())
+                CompletionApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
 
 # ---------------------------------------------------------------------------
@@ -160,12 +144,12 @@ class TestCompletionStopApi:
     def test_wrong_mode_raises(self, app: Flask) -> None:
         with app.test_request_context("/completion-messages/task-1/stop", method="POST"):
             with pytest.raises(NotCompletionAppError):
-                CompletionStopApi().post(_chat_app(), _end_user(), "task-1")
+                CompletionStopApi().post(passport_app(AppMode.CHAT), passport_user(), "task-1")
 
     @patch("controllers.web.completion.AppTaskService.stop_task")
     def test_stop_success(self, mock_stop: MagicMock, app: Flask) -> None:
         with app.test_request_context("/completion-messages/task-1/stop", method="POST"):
-            result, status = CompletionStopApi().post(_completion_app(), _end_user(), "task-1")
+            result, status = CompletionStopApi().post(passport_app(AppMode.COMPLETION), passport_user(), "task-1")
 
         assert status == 200
         assert result == {"result": "success"}
@@ -183,7 +167,7 @@ class TestChatApi:
         revision = str(uuid.uuid4())
         with (
             patch("services.app_generate_service.AppGenerateService.generate", return_value={}) as generate,
-            patch("controllers.web.completion.ConversationService.get_conversation") as get_conversation,
+            patch("services.conversation_service.ConversationService.get_conversation") as get_conversation,
             app.test_request_context(
                 "/chat-messages",
                 method="POST",
@@ -196,7 +180,7 @@ class TestChatApi:
                 },
             ),
         ):
-            ChatApi().post(_app(AppMode.ADVANCED_CHAT), _end_user())
+            ChatApi().post(passport_app(AppMode.ADVANCED_CHAT), passport_user())
 
         args = generate.call_args.kwargs["args"]
         assert "conversation_id" not in args
@@ -215,14 +199,14 @@ class TestChatApi:
             ),
             pytest.raises(ValidationError),
         ):
-            ChatApi().post(_app(AppMode.ADVANCED_CHAT), _end_user())
+            ChatApi().post(passport_app(AppMode.ADVANCED_CHAT), passport_user())
 
         generate.assert_not_called()
 
     def test_wrong_mode_raises(self, app: Flask) -> None:
         with app.test_request_context("/chat-messages", method="POST"):
             with pytest.raises(NotChatAppError):
-                ChatApi().post(_completion_app(), _end_user())
+                ChatApi().post(passport_app(AppMode.COMPLETION), passport_user())
 
     @patch("controllers.web.completion.helper.compact_generate_response", return_value={"answer": "reply"})
     @patch("services.app_generate_service.AppGenerateService.generate")
@@ -238,7 +222,7 @@ class TestChatApi:
         mock_gen.return_value = "response"
 
         with app.test_request_context("/chat-messages", method="POST"):
-            result = ChatApi().post(_chat_app(), _end_user())
+            result = ChatApi().post(passport_app(AppMode.CHAT), passport_user())
 
         assert result == {"answer": "reply"}
         assert "external_retrieval" not in mock_gen.call_args.kwargs
@@ -253,7 +237,7 @@ class TestChatApi:
 
         with app.test_request_context("/chat-messages", method="POST"):
             with pytest.raises(CompletionRequestError):
-                ChatApi().post(_chat_app(), _end_user())
+                ChatApi().post(passport_app(AppMode.CHAT), passport_user())
 
     @patch(
         "services.app_generate_service.AppGenerateService.generate",
@@ -262,14 +246,14 @@ class TestChatApi:
     @patch("controllers.web.completion.web_ns")
     def test_agent_not_published_error_mapped(self, mock_ns: MagicMock, mock_gen: MagicMock, app: Flask) -> None:
         mock_ns.payload = {"inputs": dict[str, object](), "query": "x"}
-        app_model = _app(AppMode.AGENT)
+        app_model = passport_app(AppMode.AGENT)
 
         with app.test_request_context("/chat-messages", method="POST"):
             with pytest.raises(AgentNotPublishedError):
-                ChatApi().post(app_model, _end_user())
+                ChatApi().post(app_model, passport_user())
 
     @patch("services.app_generate_service.AppGenerateService.generate", return_value="response")
-    @patch("controllers.web.completion.ConversationService.get_conversation")
+    @patch("services.conversation_service.ConversationService.get_conversation")
     @patch("controllers.web.completion.web_ns")
     def test_conversation_validation_uses_request_session(
         self,
@@ -287,7 +271,7 @@ class TestChatApi:
         session = unbound_session
 
         with app.test_request_context("/chat-messages", method="POST"):
-            unwrap(ChatApi.post)(ChatApi(), session, _chat_app(), _end_user())
+            unwrap(ChatApi.post)(ChatApi(), session, passport_app(AppMode.CHAT), passport_user())
 
         assert mock_get_conversation.call_args.kwargs["session"] is session
         assert "external_retrieval" not in mock_generate.call_args.kwargs
@@ -302,12 +286,12 @@ class TestChatStopApi:
     def test_wrong_mode_raises(self, app: Flask) -> None:
         with app.test_request_context("/chat-messages/task-1/stop", method="POST"):
             with pytest.raises(NotChatAppError):
-                ChatStopApi().post(_completion_app(), _end_user(), "task-1")
+                ChatStopApi().post(passport_app(AppMode.COMPLETION), passport_user(), "task-1")
 
     @patch("controllers.web.completion.AppTaskService.stop_task")
     def test_stop_success(self, mock_stop: MagicMock, app: Flask) -> None:
         with app.test_request_context("/chat-messages/task-1/stop", method="POST"):
-            result, status = ChatStopApi().post(_chat_app(), _end_user(), "task-1")
+            result, status = ChatStopApi().post(passport_app(AppMode.CHAT), passport_user(), "task-1")
 
         assert status == 200
         assert result == {"result": "success"}
