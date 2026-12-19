@@ -50,8 +50,7 @@ class SQLAlchemyQueryImageFileRepository:
                     mime_type=_validate_image_metadata(mime_type=tool.mimetype, size=tool.size),
                     size=tool.size,
                 )
-            lookup_id = file_id.strip() if isinstance(owner, str) else file_id
-            upload = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=[lookup_id]).get(file_id)
+            upload = get_upload_files_in_session(session, tenant_id=tenant_id, upload_file_ids=[file_id]).get(file_id)
             if upload is None or upload.tenant_id != tenant_id:
                 raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
             if isinstance(owner, str):

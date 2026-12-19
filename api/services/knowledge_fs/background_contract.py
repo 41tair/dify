@@ -41,6 +41,14 @@ OPERATION_QUEUES = {
 }
 
 
+class BackgroundScheduleError(ValueError):
+    """The caller requested a delivery outside the transport schedule."""
+
+
+class BackgroundDeliveryDisabledError(RuntimeError):
+    """The deployment has not enabled KnowledgeFS background delivery."""
+
+
 class CompilationLocator(BaseModel):
     model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
     attempt_id: UUID = Field(alias="attemptId")

@@ -3,7 +3,11 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from services.knowledge_fs.background_contract import BackgroundJobPayload
+from services.knowledge_fs.background_contract import (
+    BackgroundDeliveryDisabledError,
+    BackgroundJobPayload,
+    BackgroundScheduleError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,7 +23,7 @@ class BackgroundPublicationService:
     def _require_enabled(self) -> None:
         """Reject disabled workers before scheduling or broker access."""
         if not self.enabled():
-            raise RuntimeError("KnowledgeFS Celery delivery is not enabled")
+            raise BackgroundDeliveryDisabledError("KnowledgeFS Celery delivery is not enabled")
 
     def check_ready(self) -> None:
         """Probe the enabled broker once and propagate any readiness failure."""
@@ -30,6 +34,6 @@ class BackgroundPublicationService:
         """Accept validated locators up to a day ahead. Return only after broker acceptance."""
         self._require_enabled()
         if job.run_after is not None and job.run_after > int(self.now() * 1000) + 86_400_000:
-            raise ValueError("Background job delay exceeds the transport envelope")
+            raise BackgroundScheduleError("Background job delay exceeds the transport envelope")
         priority = job.type == "document.compile" and self.uses_priority() and job.priority == "high"
         self.send(job, priority)

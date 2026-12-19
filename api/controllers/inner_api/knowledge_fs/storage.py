@@ -17,6 +17,7 @@ from controllers.inner_api.wraps import knowledge_fs_inner_api_only
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from libs.exception import BaseHTTPException
+from libs.file_utils import read_up_to
 from libs.helper import dump_response
 from services.knowledge_fs.errors import KnowledgeFSQueryImageError, KnowledgeFSRemoteImageError
 from services.knowledge_fs.object_storage import (
@@ -186,7 +187,7 @@ class KnowledgeFSObjectApi(Resource):
         try:
             query = KnowledgeFSObjectQuery.model_validate(request.args.to_dict(flat=True))
             metadata = _decode_metadata_header(request.headers.get(_METADATA_HEADER))
-            body = request.stream.read(KNOWLEDGE_FS_OBJECT_MAX_BYTES + 1)
+            body = read_up_to(request.stream, KNOWLEDGE_FS_OBJECT_MAX_BYTES + 1)
             if len(body) > KNOWLEDGE_FS_OBJECT_MAX_BYTES:
                 raise KnowledgeFSObjectStorageTooLargeError(f"object exceeds max bytes {KNOWLEDGE_FS_OBJECT_MAX_BYTES}")
             result = application_services().knowledge_fs.inner.objects.put_object(

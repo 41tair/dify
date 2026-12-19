@@ -11,6 +11,7 @@ from services.knowledge_fs.image_contracts import (
     QueryImageRecord,
     WorkflowQueryImageGrant,
 )
+from services.knowledge_fs.image_validation import DATASET_API_KEY_SUBJECT_PREFIX
 
 
 class VerifyGrant(Protocol):
@@ -43,21 +44,26 @@ class QueryImageService:
         """Check the subject or grant before opening a stream. Never fall back from an invalid grant."""
         if access_grant is not None and (not access_grant or len(access_grant) > 2048):
             raise KnowledgeFSQueryImageError("QUERY_IMAGE_GRANT_INVALID", "Workflow query image grant is invalid")
-        account_id = subject_id.removeprefix("dify-account:").strip()
-        if not access_grant and not account_id:
-            raise KnowledgeFSQueryImageError("QUERY_IMAGE_SUBJECT_INVALID", "Query image subject is invalid")
         if not upload_file_id.strip():
             raise KnowledgeFSQueryImageError("QUERY_IMAGE_REFERENCE_INVALID", "Query image reference is invalid")
-        owner = (
-            self.verify_grant(
+        owner: str | WorkflowQueryImageGrant
+        if access_grant:
+            owner = self.verify_grant(
                 access_grant,
                 expected_file_id=upload_file_id,
                 expected_subject_id=subject_id,
                 expected_tenant_id=tenant_id,
             )
-            if access_grant
-            else account_id
-        )
+        else:
+            owner = subject_id.strip()
+            if owner.startswith("dify-account:"):
+                owner = owner.removeprefix("dify-account:").strip()
+                # An account subject cannot switch to a service principal by nesting prefixes.
+                if owner.startswith(DATASET_API_KEY_SUBJECT_PREFIX):
+                    raise KnowledgeFSQueryImageError("QUERY_IMAGE_NOT_FOUND", "Query image was not found")
+            if not owner:
+                raise KnowledgeFSQueryImageError("QUERY_IMAGE_SUBJECT_INVALID", "Query image subject is invalid")
+            upload_file_id = upload_file_id.strip()
         record = self.files.image_record(tenant_id=tenant_id, file_id=upload_file_id, owner=owner)
         body = self._load_bounded_body(object_key=record.key, expected_size=record.size)
         if not body:

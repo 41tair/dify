@@ -81,9 +81,12 @@ def test_oversized_locator_is_rejected_before_json_parsing(app: Flask) -> None:
         inspect.unwrap(handler.post)(handler)
 
 
-def test_broker_outage_never_acknowledges_readiness_or_publication(app: Flask, inner: KnowledgeFSInnerServices) -> None:
+@pytest.mark.parametrize("failure", [OSError, ValueError])
+def test_broker_outage_never_acknowledges_readiness_or_publication(
+    app: Flask, inner: KnowledgeFSInnerServices, failure: type[Exception]
+) -> None:
     def offline(*_args: object) -> None:
-        raise OSError("offline")
+        raise failure("offline")
 
     background = replace(inner.background, enabled=lambda: True, probe=offline, send=offline)
     bind_inner(app, replace(inner, background=background))

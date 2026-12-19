@@ -18,6 +18,7 @@ from services.knowledge_fs.background_contract import (
     PRIORITY_DOCUMENT_QUEUE,
     RESEARCH_QUEUE,
     SOURCE_QUEUE,
+    BackgroundDeliveryDisabledError,
     BackgroundJobPayload,
 )
 from services.knowledge_fs.background_engine import (
@@ -100,7 +101,7 @@ def test_quality_jobs_keep_the_maintenance_queue_even_with_priority(config_overr
 def test_disabled_publisher_does_not_silently_accept_work(config_overrides: Callable[..., None]) -> None:
     config_overrides(KNOWLEDGE_FS_BACKGROUND_WORKER_ENABLED=False)
     with patch("services.knowledge_fs.background_publisher.current_app") as celery:
-        with pytest.raises(RuntimeError, match="not enabled"):
+        with pytest.raises(BackgroundDeliveryDisabledError, match="not enabled"):
             build_background_publication().publish(BackgroundJobPayload.model_validate(JOB))
         celery.send_task.assert_not_called()
 

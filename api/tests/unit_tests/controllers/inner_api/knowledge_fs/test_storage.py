@@ -5,6 +5,8 @@ import json
 from base64 import b64encode, urlsafe_b64encode
 from dataclasses import replace
 from hashlib import sha256
+from io import BytesIO
+from typing import override
 
 import pytest
 from flask import Flask
@@ -154,6 +156,33 @@ def test_invalid_grant_never_falls_back_to_account(app: Flask, grant: str) -> No
         inspect.unwrap(handler.get)(handler)
     assert error.value.code == 400
     assert error.value.error_code == "query_image_grant_invalid"
+
+
+def test_object_upload_reads_short_chunks_up_to_the_limit(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    class FragmentedInput(BytesIO):
+        @override
+        def read(self, size: int | None = -1, /) -> bytes:
+            return super().read(min(2, size) if size is not None and size >= 0 else 2)
+
+    handler = KnowledgeFSObjectApi()
+    monkeypatch.setattr("controllers.inner_api.knowledge_fs.storage.KNOWLEDGE_FS_OBJECT_MAX_BYTES", 4)
+    for data in (b"data", b"data-extra"):
+        stream = FragmentedInput(data)
+        with app.test_request_context(
+            "/?key=tenant/object",
+            method="PUT",
+            environ_overrides={"wsgi.input": stream, "wsgi.input_terminated": True},
+        ):
+            if len(data) == 4:
+                assert inspect.unwrap(handler.put)(handler)["sizeBytes"] == 4
+            else:
+                with pytest.raises(KnowledgeFSObjectStorageHttpError) as error:
+                    inspect.unwrap(handler.put)(handler)
+                assert error.value.code == 413
+                assert stream.tell() == 5
+
+    with app.test_request_context("/?key=tenant/object"):
+        assert inspect.unwrap(handler.get)(handler).get_data() == b"data"
 
 
 def test_storage_round_trip_returns_portable_metadata_stream_cursor_and_idempotent_delete(app: Flask) -> None:

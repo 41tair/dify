@@ -188,8 +188,13 @@ def test_validate_query_images_rejects_missing_and_oversized_aggregate(
             assert persisted.used_at is None
 
 
+@pytest.mark.parametrize(("subject", "padding"), [("account-1", ""), ("dify-account:account-1", "  ")])
 def test_load_query_image_sniffs_bytes_and_hashes_content(
-    image_reader: QueryImageService, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
+    image_reader: QueryImageService,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlite_session: Session,
+    subject: str,
+    padding: str,
 ) -> None:
     body = b"\x89PNG\r\n\x1a\nrest"
     upload = _upload(size=len(body))
@@ -203,10 +208,11 @@ def test_load_query_image_sniffs_bytes_and_hashes_content(
     result = image_reader.load(
         tenant_id="tenant-1",
         access_grant=None,
-        subject_id="account-1",
-        upload_file_id=upload.id,
+        subject_id=subject,
+        upload_file_id=f"{padding}{upload.id}{padding}",
     )
 
+    assert result.upload_file_id == upload.id
     assert result.body == body
     assert result.mime_type == "image/png"
     assert len(result.sha256) == 64
@@ -289,6 +295,14 @@ def test_workflow_grant_is_file_tenant_subject_scoped_and_loads_without_actor_ow
             upload_file_id=upload.id,
         )
     assert wrong_subject.value.code == "QUERY_IMAGE_GRANT_INVALID"
+    with pytest.raises(query_images.KnowledgeFSQueryImageError) as wrong_file:
+        image_reader.load(
+            access_grant=reference.access_grant,
+            subject_id="dify-app:app-1",
+            tenant_id="tenant-1",
+            upload_file_id=f" {upload.id} ",
+        )
+    assert wrong_file.value.code == "QUERY_IMAGE_GRANT_INVALID"
 
 
 def test_workflow_grant_loads_tool_files(

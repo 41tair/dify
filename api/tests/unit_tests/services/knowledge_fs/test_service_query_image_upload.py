@@ -107,6 +107,7 @@ def test_upload_admission_and_inner_load_use_same_active_key_owner(
         (CreatorUserRole.ACCOUNT, TOKEN_ID, SUBJECT, TENANT_ID),
         (CreatorUserRole.END_USER, TOKEN_ID, SUBJECT, TENANT_ID),
         (CreatorUserRole.DATASET_API_KEY, TOKEN_ID, TOKEN_ID, TENANT_ID),
+        (CreatorUserRole.DATASET_API_KEY, TOKEN_ID, f"dify-account:{SUBJECT}", TENANT_ID),
         (CreatorUserRole.DATASET_API_KEY, TOKEN_ID, SUBJECT, "foreign-tenant"),
     ],
 )
