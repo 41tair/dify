@@ -67,7 +67,6 @@ class TestCredentialPreflightApi(Resource):
         rbac_checks=[RBACCheck(RBACPermission.APP_TEST_AND_RUN, PlainApp())],
     )
     def post(self, context: RequestContext, app_id: str):
-        """Check the admitted Builder's saved draft with no body, leaving execution and draft state untouched."""
         result = application_services().workflow_test_credentials.preflight(
             BuilderScope(context.active_workspace_id, str(app_id), context.account_id)
         )

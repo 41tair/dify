@@ -79,7 +79,7 @@ class AgentLogApi(Resource):
     @console_app_admission(modes=(AppMode.AGENT_CHAT,))
     @model_validate(AgentLogQuery)
     def get(self, req_data: AgentLogQuery, context: RequestContext, app: AppRequestContext):
-        """Read the validated message log after route permission, visibility and Classic Agent mode checks."""
+        """Get agent logs."""
         return application_services().apps.classic_logs.get(
             context, app, conversation_id=req_data.conversation_id, message_id=req_data.message_id
         )
