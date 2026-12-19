@@ -6,7 +6,6 @@ import pytest
 from faker import Faker
 from sqlalchemy.orm import Session
 
-from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolProviderEntity, ToolProviderIdentity
 from enums.tool import ToolProviderType
 from runtime_contracts.i18n import I18nObject
@@ -24,72 +23,8 @@ class TestToolTransformService:
     def mock_external_service_dependencies(self):
         """Mock setup for external service dependencies."""
         with patch("services.tools.tools_transform_service.dify_config") as mock_dify_config:
-            with patch("core.plugin.plugin_service.dify_config", new=mock_dify_config):
-                # Setup default mock returns
-                mock_dify_config.CONSOLE_API_URL = "https://console.example.com"
-
-                yield {
-                    "dify_config": mock_dify_config,
-                }
-
-    def test_get_plugin_icon_url_success(self, db_session_with_containers: Session, mock_external_service_dependencies):
-        """
-        Test successful plugin icon URL generation.
-
-        This test verifies:
-        - Proper URL construction for plugin icons
-        - Correct tenant_id and filename handling
-        - URL format compliance
-        """
-        # Arrange: Setup test data
-        fake = Faker()
-        tenant_id = fake.uuid4()
-        filename = "test_icon.png"
-
-        # Act: Execute the method under test
-        result = PluginService.get_plugin_icon_url(str(tenant_id), filename)
-
-        # Assert: Verify the expected outcomes
-        assert result is not None
-        assert isinstance(result, str)
-        assert "console/api/workspaces/current/plugin/icon" in result
-        assert str(tenant_id) in result
-        assert filename in result
-        assert result.startswith("https://console.example.com")
-
-        # Verify URL structure
-        expected_url = f"https://console.example.com/console/api/workspaces/current/plugin/icon?tenant_id={tenant_id}&filename={filename}"
-        assert result == expected_url
-
-    def test_get_plugin_icon_url_with_empty_console_url(
-        self, db_session_with_containers: Session, mock_external_service_dependencies
-    ):
-        """
-        Test plugin icon URL generation when CONSOLE_API_URL is empty.
-
-        This test verifies:
-        - Fallback to relative URL when CONSOLE_API_URL is None
-        - Proper URL construction with relative path
-        """
-        # Arrange: Setup mock with empty console URL
-        mock_external_service_dependencies["dify_config"].CONSOLE_API_URL = None
-        fake = Faker()
-        tenant_id = fake.uuid4()
-        filename = "test_icon.png"
-
-        # Act: Execute the method under test
-        result = PluginService.get_plugin_icon_url(str(tenant_id), filename)
-
-        # Assert: Verify the expected outcomes
-        assert result is not None
-        assert isinstance(result, str)
-        assert result.startswith("/console/api/workspaces/current/plugin/icon")
-        assert str(tenant_id) in result
-        assert filename in result
-
-        # Verify URL structure
-        expected_url = f"/console/api/workspaces/current/plugin/icon?tenant_id={tenant_id}&filename={filename}"
-        assert result == expected_url
+            mock_dify_config.CONSOLE_API_URL = "https://console.example.com"
+            yield {"dify_config": mock_dify_config}
 
     def test_get_tool_provider_icon_url_builtin_success(
         self, db_session_with_containers: Session, mock_external_service_dependencies

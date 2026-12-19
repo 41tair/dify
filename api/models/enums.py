@@ -1,10 +1,5 @@
 from enum import StrEnum
 
-from constants.trigger import (
-    TRIGGER_PLUGIN_NODE_TYPE,
-    TRIGGER_SCHEDULE_NODE_TYPE,
-    TRIGGER_WEBHOOK_NODE_TYPE,
-)
 from enums import invocation, knowledge
 from enums.creator import CreatorUserRole as _CreatorUserRole
 from enums.credentials import PermissionEnum as _PermissionEnum
@@ -21,6 +16,7 @@ TagType = _TagType
 MessageStatus = invocation.MessageStatus
 FeedbackRating = invocation.FeedbackRating
 WorkflowRunTriggeredFrom = invocation.WorkflowRunTriggeredFrom
+AppTriggerType = invocation.AppTriggerType
 
 
 class DraftVariableType(StrEnum):
@@ -56,17 +52,6 @@ class AppTriggerStatus(StrEnum):
     DISABLED = "disabled"
     UNAUTHORIZED = "unauthorized"
     RATE_LIMITED = "rate_limited"
-
-
-class AppTriggerType(StrEnum):
-    """App Trigger Type Enum"""
-
-    TRIGGER_WEBHOOK = TRIGGER_WEBHOOK_NODE_TYPE
-    TRIGGER_SCHEDULE = TRIGGER_SCHEDULE_NODE_TYPE
-    TRIGGER_PLUGIN = TRIGGER_PLUGIN_NODE_TYPE
-
-    # for backward compatibility
-    UNKNOWN = "unknown"
 
 
 class AppStatus(StrEnum):

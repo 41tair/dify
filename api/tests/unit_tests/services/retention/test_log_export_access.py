@@ -5,11 +5,14 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.orm import Session
 
 from enums.account import TenantAccountRole
+from enums.app import AppMode
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from services.agent.observability_contracts import AgentObservabilityNotFoundError
+from services.errors.app import ConsoleAppNotFoundError
 from services.retention.log_export_access import (
     LogExportAccess,
     LogExportForbiddenError,
@@ -32,6 +35,7 @@ from services.retention.log_export_task import (
 )
 from services.workflow_app_log_contracts import WorkflowLogExportFilters, WorkflowLogScope
 from services.workspace.contracts import WorkspaceSnapshot
+from tests.helpers.unit.model_factories import make_app
 
 CONTEXT = RequestContext("request", None, "account", "active")
 OWNER = TenantAccountRole.OWNER
@@ -116,6 +120,24 @@ def test_result_recovery_caches_both_hidden_and_visible_targets_by_kind(
     assert page.results == ((workflow, "Workflow"), (second, "Workflow"))
     assert page.has_active
     assert page.next_offset == 16
+
+
+def test_saved_workflow_result_is_hidden_after_a_mode_change(
+    account_application_services: ApplicationServices, sqlite_session: Session
+) -> None:
+    app_id = str(uuid4())
+    app = make_app(app_id=app_id, tenant_id=CONTEXT.active_workspace_id, mode=AppMode.WORKFLOW, name="Approval")
+    sqlite_session.add(app)
+    sqlite_session.commit()
+    task = LogExportResult(LogExportKind.WORKFLOW, app_id, "task", LogExportStatus.READY, NOW, None, None)
+    index = _Results(LogExportResultPage((task,), False, None))
+    service = replace(account_application_services.log_export_results, index=index)
+    assert service.list_page(CONTEXT, OWNER, 0).results == ((task, "Approval"),)
+    app.mode = AppMode.ADVANCED_CHAT
+    sqlite_session.commit()
+    assert service.list_page(CONTEXT, OWNER, 0).results == ()
+    with pytest.raises(ConsoleAppNotFoundError, match=r"^Workflow app not found\.$"):
+        service.dismiss(CONTEXT, OWNER, LogExportKind.WORKFLOW.value, app_id, "task")
 
 
 def test_result_access_short_circuits_before_kind_and_billing(

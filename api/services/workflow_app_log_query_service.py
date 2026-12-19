@@ -1,121 +1,25 @@
 import json
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any
 
-from core.plugin.plugin_service import PluginService
+from enums.app import AppMode
+from enums.invocation import AppTriggerType
 from graphon.enums import WorkflowExecutionStatus
 from machinery.context import RequestContext
-from models.enums import AppTriggerType
 from services.entities.log_identity import ConsoleLogIdentity
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow.entities import TriggerMetadata
-from services.workflow_app_log_contracts import WorkflowLogExportFilters, WorkflowLogScope
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAppLogAccount:
-    id: str
-    name: str
-    email: str
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAppLogEndUser:
-    id: str
-    type: str
-    is_anonymous: bool
-    session_id: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAppLogRunSummary:
-    id: str
-    version: str | None
-    status: str
-    triggered_from: str
-    error: str | None
-    elapsed_time: float | None
-    total_tokens: int | None
-    total_steps: int | None
-    created_at: datetime | None
-    finished_at: datetime | None
-    exceptions_count: int | None
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAppLogItem:
-    id: str
-    workflow_run: WorkflowAppLogRunSummary | None
-    details: dict[str, Any] | None
-    created_from: str
-    created_by_role: str
-    created_by_account: WorkflowAppLogAccount | None
-    created_by_end_user: WorkflowAppLogEndUser | None
-    created_at: datetime
-    evaluation: tuple[dict[str, Any], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowAppLogPage:
-    page: int
-    limit: int
-    total: int
-    has_more: bool
-    data: tuple[WorkflowAppLogItem, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class WorkflowLogExportRow:
-    """Detached data for one run, timestamped by its matching log entry."""
-
-    run_id: str
-    created_at: datetime
-    inputs: str | None
-    outputs: str | None
-    status: str
-    trigger_by: str
-    end_user_id: str | None
-    account_id: str | None
-    account_name: str | None
-
-
-class WorkflowAppLogQuery(Protocol):
-    def get_log_scope(self, context: RequestContext, app_id: str) -> WorkflowLogScope:
-        """Resolve a normal Workflow app in the admitted caller's workspace or raise if unavailable."""
-        ...
-
-    def count_log_export_rows(self, *, scope: WorkflowLogScope, filters: WorkflowLogExportFilters) -> int | None:
-        """Count distinct live runs matching the filters, returning None if the count times out."""
-        ...
-
-    def iter_log_export_rows(
-        self, *, scope: WorkflowLogScope, filters: WorkflowLogExportFilters
-    ) -> Iterable[WorkflowLogExportRow]:
-        """Yield the app's matching runs, one per row, releasing the session between batches."""
-        ...
-
-    def search_log_identities(self, *, scope: WorkflowLogScope, keyword: str) -> tuple[ConsoleLogIdentity, ...]:
-        """Find a bounded set of identities with matching labels or IDs and live logs in the app."""
-        ...
-
-    def get_paginated(
-        self,
-        *,
-        tenant_id: str,
-        app_id: str,
-        keyword: str | None = None,
-        status: WorkflowExecutionStatus | None = None,
-        created_at_before: datetime | None = None,
-        created_at_after: datetime | None = None,
-        page: int = 1,
-        limit: int = 20,
-        detail: bool = False,
-        created_by_end_user_session_id: str | None = None,
-        created_by_account: str | None = None,
-        end_user_ids: tuple[str, ...] = (),
-        account_ids: tuple[str, ...] = (),
-    ) -> WorkflowAppLogPage: ...
+from services.workflow_app_log_contracts import (
+    WorkflowAppLogItem,
+    WorkflowAppLogPage,
+    WorkflowAppLogQuery,
+    WorkflowLogApp,
+    WorkflowLogExportFilters,
+    WorkflowLogExportRow,
+    WorkflowLogScope,
+)
 
 
 class WorkflowAppLogQueryService:
@@ -123,12 +27,26 @@ class WorkflowAppLogQueryService:
         self,
         *,
         logs: WorkflowAppLogQuery,
+        get_app: Callable[[RequestContext, str], WorkflowLogApp],
+        icon_url: Callable[[str, str], str],
     ) -> None:
         self._logs = logs
+        self._get_app = get_app
+        self._icon_url = icon_url
 
     def get_log_scope(self, context: RequestContext, app_id: str) -> WorkflowLogScope:
-        """Resolve an admitted caller's Workflow app for log queries."""
-        return self._logs.get_log_scope(context, app_id)
+        """Hide missing, unavailable and non-Workflow targets behind the same Console log error.
+
+        Resolve the mode and name together before parsing filters or checking the export plan.
+        The Service API uses its separate token admission and does not call this method.
+        """
+        try:
+            app = self._get_app(context, app_id)
+        except ConsoleAppNotFoundError as exc:
+            raise ConsoleAppNotFoundError("Workflow app not found.") from exc
+        if app.mode != AppMode.WORKFLOW:
+            raise ConsoleAppNotFoundError("Workflow app not found.")
+        return WorkflowLogScope(tenant_id=context.active_workspace_id, app_id=app.id, app_name=app.name)
 
     def count_log_export_rows(self, *, scope: WorkflowLogScope, filters: WorkflowLogExportFilters) -> int | None:
         """Preview one row per live run in the admitted app, or return None on timeout."""
@@ -204,23 +122,22 @@ class WorkflowAppLogQueryService:
             },
         )
 
-    @staticmethod
     def _resolve_trigger_metadata(
+        self,
         tenant_id: str,
         value: str | Mapping[str, Any] | None,
     ) -> dict[str, Any]:
-        metadata = WorkflowAppLogQueryService._safe_json_loads(value)
+        metadata = self._safe_json_loads(value)
         if not metadata:
             return {}
 
         trigger_metadata = TriggerMetadata.model_validate(metadata)
+        metadata = dict(metadata)
         if trigger_metadata.type == AppTriggerType.TRIGGER_PLUGIN:
             icon = metadata.get("icon_filename")
             icon_dark = metadata.get("icon_dark_filename")
-            metadata["icon"] = PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=icon) if icon else None
-            metadata["icon_dark"] = (
-                PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=icon_dark) if icon_dark else None
-            )
+            metadata["icon"] = self._icon_url(tenant_id, icon) if icon else None
+            metadata["icon_dark"] = self._icon_url(tenant_id, icon_dark) if icon_dark else None
         return metadata
 
     @staticmethod
@@ -230,6 +147,6 @@ class WorkflowAppLogQueryService:
         if isinstance(value, str):
             try:
                 return json.loads(value)
-            except Exception:
+            except (ValueError, RecursionError):
                 return None
         return value

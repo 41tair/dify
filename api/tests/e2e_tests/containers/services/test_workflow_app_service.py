@@ -10,13 +10,13 @@ from faker import Faker
 from sqlalchemy.orm import Session, sessionmaker
 
 from enums.creator import CreatorUserRole
+from extensions.application_services.retention import build_workflow_app_logs
 from graphon.enums import WorkflowExecutionStatus
 from models import EndUser, Workflow, WorkflowAppLog, WorkflowRun
 from models.enums import EndUserType
 from models.workflow import WorkflowAppLogCreatedFrom
 from models.workflow import WorkflowType as ModelWorkflowType
-from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
-from services.workflow_app_log_query_service import WorkflowAppLogQueryService
+from repositories.app.console_repository import ConsoleAppRepository
 from tests.e2e_tests.containers.helpers import accounts as account_fixtures
 from tests.e2e_tests.containers.helpers import generate_valid_password
 
@@ -24,9 +24,7 @@ from tests.e2e_tests.containers.helpers import generate_valid_password
 class _WorkflowAppLogTestClient:
     def __init__(self, session: Session) -> None:
         session_factory = sessionmaker(bind=session.get_bind(), expire_on_commit=False)
-        self._service = WorkflowAppLogQueryService(
-            logs=WorkflowAppLogQueryRepository(session_factory=session_factory),
-        )
+        self._service = build_workflow_app_logs(session_factory, ConsoleAppRepository(session_factory=session_factory))
 
     def get_paginate_workflow_app_logs(self, *, session: Session, app_model, **kwargs):
         assert session.get_bind() is not None

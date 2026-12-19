@@ -7,10 +7,10 @@ from typing import Any, override
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.plugin_icons import plugin_icon_url
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import CredentialCheckResult, OAuthRevokeResult
 from clients.plugin.oauth import OAuthHandler
-from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import (
     ToolEntity,
     ToolIdentity,
@@ -135,10 +135,8 @@ class TestProviders(PluginApiKeyCredentialGateway):
             provider=provider,
             provider_label=identity.label,
             plugin_unique_identifier=controller.plugin_unique_identifier,
-            icon=PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=identity.icon),
-            icon_dark=PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=identity.icon_dark)
-            if identity.icon_dark
-            else None,
+            icon=plugin_icon_url(tenant_id=tenant_id, filename=identity.icon),
+            icon_dark=plugin_icon_url(tenant_id=tenant_id, filename=identity.icon_dark) if identity.icon_dark else None,
         )
 
     @override

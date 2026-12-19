@@ -47,9 +47,6 @@ from controllers.console.app import (
 from controllers.console.app import (
     statistic as statistic_module,
 )
-from controllers.console.app import (
-    workflow_app_log as workflow_app_log_module,
-)
 from controllers.console.app.app import CreateAppPayload
 from controllers.console.app.completion import ChatMessagePayload, CompletionMessagePayload
 from controllers.console.app.error import (
@@ -61,7 +58,6 @@ from controllers.console.app.mcp_server import MCPServerCreatePayload, MCPServer
 from controllers.console.app.response import app_detail_response
 from controllers.console.app.site import AppSiteUpdatePayload
 from controllers.console.app.tracing import TraceConfigPayload, TraceProviderQuery
-from controllers.console.app.workflow_app_log import WorkflowAppLogQuery
 from controllers.console.app.workflow_debug import (
     AdvancedChatWorkflowRunPayload,
 )
@@ -492,58 +488,6 @@ class TestAppApisCases:
         def test_workflow_mode_query(self):
             payload = AdvancedChatWorkflowRunPayload(inputs={}, query="hi")
             assert payload.query == "hi"
-
-    class TestWorkflowAppLogEndpoints:
-        def test_workflow_app_log_query(self):
-            query = WorkflowAppLogQuery(keyword="test", page=1, limit=20)
-            assert query.keyword == "test"
-
-        def test_workflow_app_log_query_detail_bool(self):
-            query = WorkflowAppLogQuery(detail="true")
-            assert query.detail is True
-
-        def test_workflow_app_log_api_get(self, database_app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
-            api = workflow_app_log_module.WorkflowAppLogApi()
-            method = unwrap(api.get)
-            workflow_app_logs = MagicMock()
-            workflow_app_logs.list_logs.return_value = {
-                "page": 1,
-                "limit": 20,
-                "total": 0,
-                "has_more": False,
-                "data": [],
-            }
-            services = MagicMock(workflow_app_logs=workflow_app_logs)
-            monkeypatch.setattr(workflow_app_log_module, "application_services", lambda: services)
-            context = RequestContext("request-1", None, USER_ID, _APP_APIS_TENANT_ID)
-            app_id = uuid.uuid4()
-            workflow_app_logs.get_log_scope.return_value = workflow_app_log_module.WorkflowLogScope(
-                tenant_id=context.active_workspace_id, app_id=str(app_id)
-            )
-
-            first_id = "b6a88710-e7b2-4e19-8162-cd7432c1102c"
-            second_id = "bc53aff8-b9ab-4492-a754-eca9ba1bd8a9"
-            with database_app.test_request_context(
-                f"/?page=1&limit=20&end_user_ids={first_id}&end_user_ids={second_id}"
-            ):
-                result = method(api, context, app_id=app_id)
-
-            assert result == {"page": 1, "limit": 20, "total": 0, "has_more": False, "data": []}
-            workflow_app_logs.list_logs.assert_called_once_with(
-                tenant_id=context.active_workspace_id,
-                app_id=str(app_id),
-                keyword=None,
-                status=None,
-                created_at_before=None,
-                created_at_after=None,
-                page=1,
-                limit=20,
-                detail=False,
-                created_by_end_user_session_id=None,
-                created_by_account=None,
-                end_user_ids=(first_id, second_id),
-                account_ids=(),
-            )
 
     class TestDraftEnvironmentVariableDefinitionEndpoints:
         def test_environment_variable_update_payload_preserves_full_replace_default(self) -> None:

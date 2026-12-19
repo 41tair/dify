@@ -1,8 +1,10 @@
 from typing import Final
 
-TRIGGER_WEBHOOK_NODE_TYPE: Final[str] = "trigger-webhook"
-TRIGGER_SCHEDULE_NODE_TYPE: Final[str] = "trigger-schedule"
-TRIGGER_PLUGIN_NODE_TYPE: Final[str] = "trigger-plugin"
+from enums.invocation import AppTriggerType
+
+TRIGGER_WEBHOOK_NODE_TYPE: Final[str] = AppTriggerType.TRIGGER_WEBHOOK.value
+TRIGGER_SCHEDULE_NODE_TYPE: Final[str] = AppTriggerType.TRIGGER_SCHEDULE.value
+TRIGGER_PLUGIN_NODE_TYPE: Final[str] = AppTriggerType.TRIGGER_PLUGIN.value
 
 TRIGGER_NODE_TYPES: Final[frozenset[str]] = frozenset(
     (

@@ -126,7 +126,7 @@ from extensions.application_services.plugin_bridge import PluginBridge, build_pl
 from extensions.application_services.public_generation import build_public_generation
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
-from extensions.application_services.retention import build_retention_services
+from extensions.application_services.retention import build_retention_services, build_workflow_app_logs
 from extensions.application_services.skills import build_skill_assistant, build_skill_reads, build_skill_writes
 from extensions.application_services.snippet import build_snippets
 from extensions.application_services.system import (
@@ -200,7 +200,6 @@ from repositories.trial_app_repository import TrialAppRepository
 from repositories.trigger.subscription_repository import TriggerSubscriptionRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
-from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workspace.workspace_repository import WorkspaceRepository
 from runtime_contracts.tools.providers import ToolProviderApiEntity
 from services.account.adapters import RedisInvitationTokenStore
@@ -880,12 +879,7 @@ def build_application_services(
         get_workspace_role=workspace_repository.get_account_role,
         webapp_auth_enabled=webapp_auth_enabled,
     )
-    workflow_app_logs = WorkflowAppLogQueryService(
-        logs=WorkflowAppLogQueryRepository(
-            session_factory=database_client,
-            include_evaluation=dify_config.ENABLE_EVALUATION,
-        ),
-    )
+    workflow_app_logs = build_workflow_app_logs(database_client, console_apps)
     agent_observability, agent_log_commands = build_agent_observability(database_client=database_client)
     personal_access_tokens = build_personal_access_token_service(
         database_client=database_client, apps=apps.console, datasets=knowledge.datasets

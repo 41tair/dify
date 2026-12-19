@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from adapters.plugin_icons import plugin_icon_url
 from core.plugin.plugin_service import PluginService
 from enums import DeploymentEdition
 
@@ -20,13 +21,14 @@ def _plugin_config(config_overrides: Callable[..., None]) -> None:
     )
 
 
-class TestGetPluginIconUrl:
-    def test_constructs_url_with_params(self) -> None:
-        url = PluginService.get_plugin_icon_url("tenant-1", "icon.svg")
-
-        assert "tenant_id=tenant-1" in url
-        assert "filename=icon.svg" in url
-        assert "/plugin/icon" in url
+@pytest.mark.parametrize("base", ["", "https://console.example.com", "https://console.example.com/dify/"])
+def test_plugin_icon_url_preserves_base_and_encodes_parameters(
+    config_overrides: Callable[..., None], base: str
+) -> None:
+    config_overrides(CONSOLE_API_URL=base)
+    url = plugin_icon_url("tenant-1", "light & dark.svg")
+    prefix = f"{base.rstrip('/')}/console/api/workspaces/current/plugin/icon"
+    assert url == f"{prefix}?tenant_id=tenant-1&filename=light+%26+dark.svg"
 
 
 class TestIsPluginVerified:

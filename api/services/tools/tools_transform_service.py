@@ -5,12 +5,12 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 from yarl import URL
 
+from adapters.plugin_icons import plugin_icon_url
 from adapters.tools.api_provider import ApiToolProviderController
 from adapters.tools.workflow_provider import WorkflowToolProviderController
 from adapters.tools.workflow_tool import WorkflowTool
 from configs import dify_config
 from core.plugin.entities.plugin_daemon import CredentialType, PluginDatasourceProviderEntity
-from core.plugin.plugin_service import PluginService
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.builtin_tool.provider import BuiltinToolProviderController
@@ -87,11 +87,9 @@ class ToolTransformService:
             case ToolProviderApiEntity():
                 if provider.plugin_id:
                     if isinstance(provider.icon, str):
-                        provider.icon = PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=provider.icon)
+                        provider.icon = plugin_icon_url(tenant_id=tenant_id, filename=provider.icon)
                     if isinstance(provider.icon_dark, str) and provider.icon_dark:
-                        provider.icon_dark = PluginService.get_plugin_icon_url(
-                            tenant_id=tenant_id, filename=provider.icon_dark
-                        )
+                        provider.icon_dark = plugin_icon_url(tenant_id=tenant_id, filename=provider.icon_dark)
                 else:
                     provider.icon = ToolTransformService.get_tool_provider_icon_url(
                         provider_type=provider.type.value, provider_name=provider.name, icon=provider.icon
@@ -103,7 +101,7 @@ class ToolTransformService:
             case PluginDatasourceProviderEntity():
                 if provider.plugin_id:
                     if isinstance(provider.declaration.identity.icon, str):
-                        provider.declaration.identity.icon = PluginService.get_plugin_icon_url(
+                        provider.declaration.identity.icon = plugin_icon_url(
                             tenant_id=tenant_id, filename=provider.declaration.identity.icon
                         )
 

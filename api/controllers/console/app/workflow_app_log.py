@@ -15,9 +15,7 @@ from controllers.common.schema import (
     register_schema_models,
 )
 from controllers.console import console_ns
-from controllers.console.app.error import (
-    AppNotFoundError,
-)
+from controllers.console.app.error import AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import RBACPermission
 from extensions.ext_application_services import application_services
@@ -30,8 +28,8 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response, to_timestamp
 from machinery.context import RequestContext
-from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.log_identity import ConsoleLogIdentitySource
+from services.errors.app import ConsoleAppNotFoundError
 from services.workflow_app_log_contracts import WorkflowLogScope
 
 

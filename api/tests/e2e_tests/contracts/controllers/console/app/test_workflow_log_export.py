@@ -38,7 +38,6 @@ from models import Account, Tenant, TenantAccountJoin, WorkflowAppLog, WorkflowR
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode, DifySetup
 from models.workflow import WorkflowAppLogCreatedFrom, WorkflowType
-from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from services.feature_service import FeatureService
 from services.retention import log_export_storage as log_export_storage_module
 from services.retention.log_export_access import LogExportAccess
@@ -224,7 +223,7 @@ def export_client(
         files[key] = path.read_text(encoding="utf-8-sig")
 
     storage.save_from_path.side_effect = save_from_path
-    logs = WorkflowAppLogQueryService(logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory))
+    logs = account_application_services.workflow_app_logs
     result_index = _ResultIndex()
     access = LogExportAccess(FeatureService.can_export_logs)
     email = LogExportEmailNotifications(redis=redis.client, dispatch=dispatch_log_export_email)

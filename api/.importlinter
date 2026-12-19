@@ -2397,6 +2397,8 @@ allow_indirect_imports = True
 name = Log export services are framework and persistence neutral
 type = forbidden
 source_modules =
+    services.workflow_app_log_contracts
+    services.workflow_app_log_query_service
     services.retention.log_export_access
     services.retention.log_export_command
     services.retention.log_export_csv
@@ -2474,6 +2476,13 @@ source_modules =
     controllers.console.app.workflow_app_log
     controllers.console.app.workflow_log_export
 forbidden_modules =
+    adapters
+    configs
+    core
+    models
+    services.app.console_service
+    services.workflow_app_log_query_service
+    extensions.application_services.retention
     extensions.ext_database
     extensions.ext_redis
     repositories

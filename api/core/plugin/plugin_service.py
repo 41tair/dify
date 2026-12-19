@@ -20,7 +20,6 @@ import zstandard
 from pydantic import TypeAdapter
 from redis import RedisError
 from redis.exceptions import LockError
-from yarl import URL
 
 from clients.plugin.catalog import resolve_model_provider_installation_sources
 from clients.plugin.installer import PluginLifecycleClient
@@ -473,13 +472,6 @@ class PluginService:
                     client,
                     refresh_generation=generation,
                 )
-
-    @classmethod
-    def get_plugin_icon_url(cls, tenant_id: str, filename: str) -> str:
-        url_prefix = (
-            URL(dify_config.CONSOLE_API_URL or "/") / "console" / "api" / "workspaces" / "current" / "plugin" / "icon"
-        )
-        return str(url_prefix % {"tenant_id": tenant_id, "filename": filename})
 
     @staticmethod
     def check_plugin_unique_identifier(tenant_id: str, plugin_unique_identifier: str) -> bool:

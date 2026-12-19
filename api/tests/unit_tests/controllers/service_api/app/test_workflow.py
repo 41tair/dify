@@ -17,10 +17,9 @@ import json
 import sys
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime
 from inspect import unwrap
-from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import Mock
 
@@ -28,7 +27,7 @@ import httpx
 import pytest
 from flask import Flask
 from pytest_mock import MockerFixture
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 from werkzeug.exceptions import BadRequest, NotFound
 
 from adapters.app.generation import AppGenerateService
@@ -60,7 +59,6 @@ from models import Account
 from models.enums import WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowRun, WorkflowType
-from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from services.app_task_service import AppTaskControlService
 from services.billing_client import transport
 from services.billing_service import BillingService
@@ -74,7 +72,6 @@ from services.errors.app import (
 )
 from services.errors.billing import BillingUpstreamInvalidResponseError
 from services.errors.llm import InvokeRateLimitError
-from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tests.helpers import billing_builders as builders
 from tests.helpers.unit.web_passport import passport_app, passport_user
 
@@ -227,27 +224,6 @@ def _expected_workflow_log_pagination_payload() -> dict[str, object]:
             }
         ],
     }
-
-
-class _WorkflowAppLogsBoundary:
-    def list_logs(self, **_kwargs: object) -> dict[str, object]:
-        return _expected_workflow_log_pagination_payload()
-
-
-@dataclass(frozen=True)
-class _WorkflowLogServices:
-    workflow_app_logs: _WorkflowAppLogsBoundary
-
-
-def _stub_workflow_app_logs(monkeypatch: pytest.MonkeyPatch) -> _WorkflowAppLogsBoundary:
-    workflow_app_logs = _WorkflowAppLogsBoundary()
-    services = _WorkflowLogServices(workflow_app_logs=workflow_app_logs)
-    monkeypatch.setattr(
-        sys.modules["controllers.service_api.app.workflow"],
-        "application_services",
-        lambda: services,
-    )
-    return workflow_app_logs
 
 
 class TestWorkflowRunPayload:
@@ -740,28 +716,22 @@ class TestWorkflowTaskStopApi:
 
 
 class TestWorkflowAppLogApi:
+    @pytest.mark.parametrize("query", ["", "?page=1&limit=20"])
     def test_success(
         self,
         app: Flask,
-        monkeypatch: pytest.MonkeyPatch,
+        application_service_graph: ApplicationServices,
         sqlite_session: Session,
-        sqlite_session_factory: sessionmaker[Session],
+        query: str,
     ) -> None:
         api = WorkflowAppLogApi()
         handler = unwrap(api.get)
         app_model = _make_app_model(app_id="a1")
         _persist_workflow_log(sqlite_session, tenant_id=app_model.tenant_id, app_id=app_model.id)
 
-        workflow_app_logs = WorkflowAppLogQueryService(
-            logs=WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory),
-        )
-        monkeypatch.setattr(
-            sys.modules["controllers.service_api.app.workflow"],
-            "application_services",
-            lambda: SimpleNamespace(workflow_app_logs=workflow_app_logs),
-        )
+        app.extensions["application_services"] = application_service_graph
 
-        with app.test_request_context("/workflows/logs", method="GET"):
+        with app.test_request_context(f"/workflows/logs{query}", method="GET"):
             response = handler(api, app_model=app_model)
 
         assert response == _expected_workflow_log_pagination_payload()
@@ -828,27 +798,3 @@ class TestWorkflowRunDetailApiGet:
             api = WorkflowRunDetailApi()
             with pytest.raises(NotWorkflowAppError):
                 unwrap(api.get)(api, app_model=app_model, workflow_run_id="run-1")
-
-
-class TestWorkflowAppLogApiGet:
-    """Test suite for WorkflowAppLogApi.get() endpoint.
-
-    ``get`` is wrapped by ``@service_api_run_admission``.
-    """
-
-    def test_get_workflow_logs_success(
-        self,
-        app: Flask,
-        workflow_app: WebPassportApp,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Test successful workflow log retrieval."""
-        _stub_workflow_app_logs(monkeypatch)
-
-        from controllers.service_api.app.workflow import WorkflowAppLogApi
-
-        with app.test_request_context("/workflows/logs?page=1&limit=20", method="GET"):
-            api = WorkflowAppLogApi()
-            result = unwrap(api.get)(api, app_model=workflow_app)
-
-        assert result == _expected_workflow_log_pagination_payload()

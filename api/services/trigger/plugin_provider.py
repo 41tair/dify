@@ -6,8 +6,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.plugin_icons import plugin_icon_url
 from adapters.trigger.client import PluginTriggerClient
-from core.plugin.plugin_service import PluginService
 from enums.credentials import CredentialType
 from models.provider_ids import TriggerProviderID
 from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfig
@@ -66,15 +66,9 @@ class PluginTriggerProvider:
         """
         Convert to API entity
         """
-        icon = (
-            PluginService.get_plugin_icon_url(self.tenant_id, self.entity.identity.icon)
-            if self.entity.identity.icon
-            else None
-        )
+        icon = plugin_icon_url(self.tenant_id, self.entity.identity.icon) if self.entity.identity.icon else None
         icon_dark = (
-            PluginService.get_plugin_icon_url(self.tenant_id, self.entity.identity.icon_dark)
-            if self.entity.identity.icon_dark
-            else None
+            plugin_icon_url(self.tenant_id, self.entity.identity.icon_dark) if self.entity.identity.icon_dark else None
         )
         subscription_constructor = self.entity.subscription_constructor
         supported_creation_methods = [TriggerCreationMethod.MANUAL]

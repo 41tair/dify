@@ -16,26 +16,23 @@ from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus
 from libs.datetime_utils import naive_utc_now
 from libs.helper import escape_like_pattern
-from machinery.context import RequestContext
 from models import Account, EndUser, TenantAccountJoin, WorkflowAppLog, WorkflowRun
 from models.enums import WorkflowRunTriggeredFrom
 from models.evaluation import EvaluationRun, EvaluationRunItem, EvaluationRunStatus, EvaluationTargetType
-from models.model import AppMode
 from models.trigger import WorkflowTriggerLog
-from repositories.app.console_repository import find_console_app
 from repositories.log_export_queries import execute_log_export_count, read_log_export_with_retry
 from repositories.log_identity_queries import search_log_identities
-from services.app.console_service import ConsoleAppNotFoundError
 from services.entities.log_identity import ConsoleLogIdentity
-from services.workflow_app_log_contracts import WorkflowLogExportFilters, WorkflowLogScope
-from services.workflow_app_log_query_service import (
+from services.workflow_app_log_contracts import (
     WorkflowAppLogAccount,
     WorkflowAppLogEndUser,
     WorkflowAppLogItem,
     WorkflowAppLogPage,
     WorkflowAppLogQuery,
     WorkflowAppLogRunSummary,
+    WorkflowLogExportFilters,
     WorkflowLogExportRow,
+    WorkflowLogScope,
 )
 
 _LOG_EXPORT_BATCH_SIZE = 100
@@ -46,15 +43,6 @@ class WorkflowAppLogQueryRepository(WorkflowAppLogQuery):
         """Configure the log reader and whether it loads completed Evaluation metrics."""
         self._session_factory = session_factory
         self._include_evaluation = include_evaluation
-
-    @override
-    def get_log_scope(self, context: RequestContext, app_id: str) -> WorkflowLogScope:
-        """Resolve an accessible Workflow app using the authenticated workspace."""
-        with self._session_factory() as session:
-            app = find_console_app(session, workspace_id=context.active_workspace_id, app_id=app_id)
-            if app is None or app.mode != AppMode.WORKFLOW:
-                raise ConsoleAppNotFoundError("Workflow app not found.")
-            return WorkflowLogScope(tenant_id=app.tenant_id, app_id=app.id, app_name=app.name)
 
     @override
     def count_log_export_rows(self, *, scope: WorkflowLogScope, filters: WorkflowLogExportFilters) -> int | None:

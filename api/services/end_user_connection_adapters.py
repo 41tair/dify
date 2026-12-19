@@ -9,6 +9,7 @@ from typing import Any, Protocol
 import httpx
 from pydantic import JsonValue
 
+from adapters.plugin_icons import plugin_icon_url
 from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import AuthReasonCode, CredentialCheckResult
 from clients.plugin.errors import PluginNotImplementedError
@@ -107,10 +108,8 @@ class PluginApiKeyCredentialGateway:
             provider=str(ToolProviderID(provider)),
             provider_label=identity.label,
             plugin_unique_identifier=installed.plugin_unique_identifier,
-            icon=PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=identity.icon),
-            icon_dark=PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=identity.icon_dark)
-            if identity.icon_dark
-            else None,
+            icon=plugin_icon_url(tenant_id=tenant_id, filename=identity.icon),
+            icon_dark=plugin_icon_url(tenant_id=tenant_id, filename=identity.icon_dark) if identity.icon_dark else None,
         )
 
     def is_plugin_trusted(self, tenant_id: str, identifier: str) -> bool:

@@ -9,7 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from models.enums import AppTriggerType, CreatorUserRole, WorkflowRunTriggeredFrom
+from enums.creator import CreatorUserRole
+from enums.invocation import AppTriggerType, WorkflowRunTriggeredFrom
 
 
 class AsyncTriggerStatus(StrEnum):

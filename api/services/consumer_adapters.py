@@ -2,7 +2,7 @@
 
 import httpx
 
-from core.plugin.plugin_service import PluginService
+from adapters.plugin_icons import plugin_icon_url
 from services.consumer_service import ConsumerConnectionProviderMetadata
 from services.end_user_connection_adapters import PluginApiKeyCredentialGateway
 from services.end_user_connections.errors import ConnectionCheckUnavailableError, ConnectionConfigurationError
@@ -28,10 +28,8 @@ class PluginConsumerConnectionProviders:
         return ConsumerConnectionProviderMetadata(
             label=identity.label.model_dump(),
             description=identity.description.model_dump(),
-            icon=PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=identity.icon),
-            icon_dark=PluginService.get_plugin_icon_url(tenant_id=tenant_id, filename=identity.icon_dark)
-            if identity.icon_dark
-            else None,
+            icon=plugin_icon_url(tenant_id=tenant_id, filename=identity.icon),
+            icon_dark=plugin_icon_url(tenant_id=tenant_id, filename=identity.icon_dark) if identity.icon_dark else None,
         )
 
 

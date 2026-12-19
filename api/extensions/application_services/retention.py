@@ -5,11 +5,14 @@ from functools import partial
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from adapters.plugin_icons import plugin_icon_url
 from configs import dify_config
 from extensions.application_services.rbac import rbac_admission
 from extensions.ext_mail import is_enabled as is_mail_enabled
 from extensions.ext_redis import RedisClientWrapper
+from repositories.app.console_repository import ConsoleAppRepository
 from repositories.log_export_email_repository import LogExportEmailRepository
+from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from repositories.workflow_run_archive_repository import WorkflowRunArchiveBundleQueryRepository
 from services.agent.observability_contracts import AgentLogExportFilters, AgentObservability
 from services.conversation_query_service import ConversationQueryService
@@ -46,6 +49,19 @@ from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from tasks.log_export_tasks import dispatch_log_export_head
 from tasks.mail_log_export_task import dispatch_log_export_email
+
+
+def build_workflow_app_logs(
+    database_client: sessionmaker[Session], apps: ConsoleAppRepository
+) -> WorkflowAppLogQueryService:
+    """Use the Console visibility reader for list, identity, export and saved result targets."""
+    return WorkflowAppLogQueryService(
+        logs=WorkflowAppLogQueryRepository(
+            session_factory=database_client, include_evaluation=dify_config.ENABLE_EVALUATION
+        ),
+        get_app=apps.get_reference,
+        icon_url=plugin_icon_url,
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

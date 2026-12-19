@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from enums.creator import CreatorUserRole
+from extensions.ext_application_services import ApplicationServices
 from graphon.enums import WorkflowExecutionStatus
 from models.account import Account, Tenant, TenantAccountJoin, TenantAccountRole
 from models.enums import (
@@ -28,11 +29,11 @@ from models.workflow import WorkflowAppLog, WorkflowAppLogCreatedFrom, WorkflowR
 from repositories import log_export_queries, workflow_app_log_query_repository
 from repositories.workflow_app_log_query_repository import WorkflowAppLogQueryRepository
 from services.retention.workflow_run.log_export_csv import WorkflowLogCsvWriter
-from services.workflow_app_log_contracts import WorkflowLogExportFilters, WorkflowLogScope
-from services.workflow_app_log_query_service import (
+from services.workflow_app_log_contracts import (
     WorkflowAppLogAccount,
     WorkflowAppLogEndUser,
-    WorkflowAppLogQueryService,
+    WorkflowLogExportFilters,
+    WorkflowLogScope,
 )
 
 
@@ -194,7 +195,7 @@ def test_export_counts_and_reads_live_runs_once_across_batches(
 
 
 def test_workflow_csv_omits_only_top_level_system_inputs(
-    sqlite_session_factory: sessionmaker[Session], tmp_path: Path
+    application_service_graph: ApplicationServices, sqlite_session_factory: sessionmaker[Session], tmp_path: Path
 ) -> None:
     """Keep custom inputs and render Unicode in both CSV JSON columns."""
     malformed = r'{"text": "\u4f60"'
@@ -225,8 +226,7 @@ def test_workflow_csv_omits_only_top_level_system_inputs(
             run.inputs, run.outputs = inputs, outputs
             session.add_all([log, run])
 
-    repository = WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory)
-    writer = WorkflowLogCsvWriter(logs=WorkflowAppLogQueryService(logs=repository))
+    writer = WorkflowLogCsvWriter(logs=application_service_graph.workflow_app_logs)
     scope = WorkflowLogScope(tenant_id="tenant-1", app_id="app-1")
     path = tmp_path / "logs.csv"
     with path.open("w", encoding="utf-8", newline="") as output:
@@ -249,6 +249,7 @@ def test_workflow_csv_omits_only_top_level_system_inputs(
 
 @pytest.mark.parametrize("standby_disconnect", [False, True], ids=["recovery-conflict", "standby-disconnect"])
 def test_workflow_csv_retries_the_same_page_without_rewriting_rows(
+    application_service_graph: ApplicationServices,
     standby_disconnect: bool,
     sqlite_session_factory: sessionmaker[Session],
     sqlite_engine: Engine,
@@ -265,8 +266,7 @@ def test_workflow_csv_retries_the_same_page_without_rewriting_rows(
     with sqlite_session_factory.begin() as session:
         session.add_all([*reversed(logs), *(_run(log.workflow_run_id) for log in logs)])
 
-    repository = WorkflowAppLogQueryRepository(session_factory=sqlite_session_factory)
-    writer = WorkflowLogCsvWriter(logs=WorkflowAppLogQueryService(logs=repository))
+    writer = WorkflowLogCsvWriter(logs=application_service_graph.workflow_app_logs)
     scope = WorkflowLogScope(tenant_id="tenant-1", app_id="app-1")
     filters = WorkflowLogExportFilters()
     baseline = StringIO(newline="")
