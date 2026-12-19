@@ -49,8 +49,9 @@ from fields.human_input_v2 import (
     HumanInputStringListSourceResponse,
     HumanInputStringSourceResponse,
 )
+from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
-from libs.helper import extract_remote_ip, to_timestamp
+from libs.helper import extract_remote_ip
 from machinery.context import AppRequestContext
 from models.model import App, EndUser
 from services.human_input_service import (
@@ -226,7 +227,7 @@ class WorkflowHumanInputFormApi(Resource):
             _raise_form_error(error)
         if isinstance(form, FormDefinitionV1):
             return Response(json.dumps(serialize_form_v1(form), ensure_ascii=False), mimetype="application/json")
-        return _jsonify_v2_form_definition(form.resolved_form, to_timestamp(form.expiration_time))
+        return _jsonify_v2_form_definition(form.resolved_form, to_utc_timestamp(form.expiration_time))
 
     @error_responses(FormExpiredError, FormSubmittedError, InvalidFormDataError)
     @service_api_ns.doc(

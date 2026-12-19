@@ -10,7 +10,7 @@ from domain.human_input.recipients import RecipientType
 from domain.human_input_v2.values import AccountId
 from extensions.ext_application_services import ApplicationServices
 from machinery.context import AppRequestContext
-from services.human_input_v2.form_contracts import FormSurfaceMismatchError
+from services.human_input_v2.form_contracts import ForeignConsoleFormError, FormSurfaceMismatchError
 from services.human_input_v2.form_errors import FormStateError, HumanInputFormError, HumanInputFormErrorCode
 from services.human_input_v2.form_queries import FormQueries
 
@@ -51,7 +51,7 @@ class Records:
 
 
 @pytest.mark.parametrize("recipient", [RecipientType.CONSOLE, RecipientType.BACKSTAGE])
-def test_console_allows_expired_previews_but_reports_submission_before_foreign_tenant(
+def test_console_allows_expired_previews_but_hides_submission_from_foreign_tenant(
     application_service_graph: ApplicationServices, recipient: RecipientType
 ) -> None:
     services = application_service_graph.human_input_forms
@@ -59,8 +59,10 @@ def test_console_allows_expired_previews_but_reports_submission_before_foreign_t
     queries = FormQueries(records, services.frozen, services.site, services.bootstrap)
     assert queries.console("tenant", "token").payload == {"rendered_content": "review", "inputs": []}
     records.record = replace(records.record, submitted=True)
-    with pytest.raises(FormStateError) as error:
+    with pytest.raises(ForeignConsoleFormError):
         queries.console("another", "token")
+    with pytest.raises(FormStateError) as error:
+        queries.console("tenant", "token")
     assert error.value.code is HumanInputFormErrorCode.ALREADY_SUBMITTED
     assert error.value.form_id == "form"
 

@@ -48,9 +48,10 @@ from domain.human_input_v2.values import AccountId, TenantId
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
 from factories.human_input_v2_form_presentation import build_form_presentation
+from libs.datetime_utils import to_utc_timestamp
 from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
-from libs.helper import extract_remote_ip, to_timestamp
+from libs.helper import extract_remote_ip
 from machinery.context import AppRequestContext
 from models.model import App
 from services.entities.upload_file import FileUploadActor
@@ -176,7 +177,7 @@ class OpenApiWorkflowHumanInputFormApi(Resource):
             inputs=presentation.inputs,
             resolved_default_values=presentation.resolved_default_values,
             user_actions=presentation.user_actions,
-            expiration_time=to_timestamp(form.expiration_time),
+            expiration_time=to_utc_timestamp(form.expiration_time),
         )
 
 
@@ -231,9 +232,9 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
         if form is None:
             v2_service = HumanInputSubmissionService(session_factory=session_factory.get_session_maker())
             actor = _v2_actor(ctx)
+            context = AppRequestContext(tenant_id=ctx.app.tenant_id, app_id=ctx.app.id)
             try:
-                v2_form = v2_service.authorize_openapi_form(actor=actor, form_token=form_token)
-                _ensure_form_belongs_to_app(v2_form, ctx.app)
+                v2_service.authorize_openapi_form(context=context, actor=actor, form_token=form_token)
                 if body.files:
                     end_read_transaction(ctx.session)
                 inputs = merge_files(
@@ -243,7 +244,7 @@ class OpenApiWorkflowHumanInputFormSubmitApi(Resource):
                     tenant_id=ctx.workspace.id,
                 )
                 submitted_form = v2_service.submit_openapi_form(
-                    actor=actor, form_token=form_token, action=body.action, inputs=inputs
+                    context=context, actor=actor, form_token=form_token, action=body.action, inputs=inputs
                 )
             except HumanInputFormError as error:
                 raise _v2_form_error(error) from error

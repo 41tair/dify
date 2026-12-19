@@ -4,7 +4,7 @@ import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, timedelta
 from pathlib import Path
 from threading import Barrier
 from typing import NoReturn
@@ -330,7 +330,7 @@ def test_get_without_user_returns_the_existing_form_definition(
         ],
         "resolved_default_values": {},
         "user_actions": [{"id": "approve", "title": "Approve", "button_style": "primary"}],
-        "expiration_time": int((_NOW + timedelta(hours=1)).timestamp()),
+        "expiration_time": int((_NOW.replace(tzinfo=UTC) + timedelta(hours=1)).timestamp()),
     }
     assert approval.submission() is None
     assert approval.published == []

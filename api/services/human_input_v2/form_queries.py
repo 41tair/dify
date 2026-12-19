@@ -37,7 +37,7 @@ class FrozenReader[F](Protocol):
     """Each authorized read returns its frozen snapshot and records the view once."""
 
     def get_openapi_form(
-        self, *, actor: AccountId | WebAppFormActor, form_token: str, ip_address: str | None
+        self, *, context: AppRequestContext, actor: AccountId | WebAppFormActor, form_token: str, ip_address: str | None
     ) -> FrozenForm[F]: ...
     def get_service_api_form(
         self, *, actor: ServiceAPIFormActor, form_token: str, ip_address: str | None
@@ -76,14 +76,14 @@ class FormQueries[L: FormV1, F, S, B]:
         return FormDefinitionV1(payload, form.expiration_time)
 
     def console(self, tenant_id: str, token: str) -> FormDefinitionV1:
-        """Retain Console's recipient, submitted and tenant checks in order, including expired previews."""
+        """Check ownership before disclosing submission state. Keep expired previews available."""
         form = self.legacy.get_form_by_token(token)
         if form is None or not is_recipient_type_allowed_for_surface(form.recipient_type, HumanInputSurface.CONSOLE):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
-        if form.submitted:
-            raise FormStateError(HumanInputFormErrorCode.ALREADY_SUBMITTED, form_id=form.id)
         if form.tenant_id != tenant_id:
             raise ForeignConsoleFormError()
+        if form.submitted:
+            raise FormStateError(HumanInputFormErrorCode.ALREADY_SUBMITTED, form_id=form.id)
         return self._resolved(form, console=True)
 
     def public_link(self, token: str) -> tuple[FormDefinitionV1, B]:
@@ -108,9 +108,7 @@ class FormQueries[L: FormV1, F, S, B]:
         """Return stored v1 inputs or an authorized v2 initiator snapshot within the admitted app."""
         legacy = self.legacy.get_form_by_token(token)
         if legacy is None:
-            frozen = self.frozen.get_openapi_form(actor=actor, form_token=token, ip_address=ip)
-            if not belongs_to_app(frozen, context):
-                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            frozen = self.frozen.get_openapi_form(context=context, actor=actor, form_token=token, ip_address=ip)
             return FrozenDefinition.from_form(frozen)
         if not belongs_to_app(legacy, context):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)

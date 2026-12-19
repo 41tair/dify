@@ -24,8 +24,9 @@ from domain.human_input_v2.values import TenantId
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.human_input_v2 import ResolvedForm, build_resolved_form_response
+from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
-from libs.helper import dump_response, extract_remote_ip, to_timestamp
+from libs.helper import dump_response, extract_remote_ip
 from services.entities.passport_entities import WebPassportApp, WebPassportEndUser
 from services.human_input_v2.form_contracts import WebAppFormActor
 from services.human_input_v2.form_errors import HumanInputFormError
@@ -79,7 +80,7 @@ class WebAppHumanInputV2FormApi(WebApiResource):
             WebAppHumanInputV2FormDefinitionResponse,
             {
                 "resolved_form": build_resolved_form_response(form.resolved_form),
-                "expiration_time": to_timestamp(form.expiration_time),
+                "expiration_time": to_utc_timestamp(form.expiration_time),
             },
         )
 

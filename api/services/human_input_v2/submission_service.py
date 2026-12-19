@@ -23,6 +23,7 @@ from graphon.file import FileTransferMethod, FileUploadConfig
 from graphon.variables.factory import build_segment
 from graphon.variables.segments import ArrayFileSegment, FileSegment, Segment, StringSegment
 from libs.datetime_utils import naive_utc_now
+from machinery.context import AppRequestContext
 from repositories.human_input_v2.delivery_repository import (
     Delivery,
     EmailTargetSnapshot,
@@ -109,6 +110,7 @@ class HumanInputSubmissionService:
     def get_openapi_form(
         self,
         *,
+        context: AppRequestContext,
         actor: AccountId | WebAppFormActor,
         form_token: str,
         ip_address: str | None = None,
@@ -118,11 +120,13 @@ class HumanInputSubmissionService:
         Reject unknown tokens, other owners, and terminal forms before recording
         a view. Successful reads retain the frozen presentation and refresh URLs.
         """
-        form = self.authorize_openapi_form(actor=actor, form_token=form_token)
+        form = self.authorize_openapi_form(context=context, actor=actor, form_token=form_token)
         self._record_form_view(form, ip_address=ip_address)
         return replace(form, resolved_form=refresh_form_file_urls(form.resolved_form))
 
-    def authorize_openapi_form(self, *, actor: AccountId | WebAppFormActor, form_token: str) -> Form:
+    def authorize_openapi_form(
+        self, *, context: AppRequestContext, actor: AccountId | WebAppFormActor, form_token: str
+    ) -> Form:
         """Authorize an active initiator form before OpenAPI stores uploaded files.
 
         Return its authorized snapshot without audit writes or resume. Unknown,
@@ -130,7 +134,7 @@ class HumanInputSubmissionService:
         """
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            form = self._authorize_openapi(session, actor=actor, token_hash=token_hash).form
+            form = self._authorize_openapi(session, context=context, actor=actor, token_hash=token_hash).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         return form
@@ -138,6 +142,7 @@ class HumanInputSubmissionService:
     def submit_openapi_form(
         self,
         *,
+        context: AppRequestContext,
         actor: AccountId | WebAppFormActor,
         form_token: str,
         action: str,
@@ -151,7 +156,7 @@ class HumanInputSubmissionService:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_openapi(session, actor=actor, token_hash=token_hash)
+            return self._authorize_openapi(session, context=context, actor=actor, token_hash=token_hash)
 
         form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
         self._enqueue_resume(form)
@@ -258,7 +263,9 @@ class HumanInputSubmissionService:
     def get_console_form(self, *, account_id: AccountId, form_token: str, ip_address: str | None = None) -> Form:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            form = self._authorize_console(session, account_id=account_id, token_hash=token_hash).form
+            form = self._authorize_console(
+                session, account_id=account_id, delivery=_require_delivery(session, token_hash)
+            ).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         self._record_form_view(form, ip_address=ip_address)
@@ -270,7 +277,9 @@ class HumanInputSubmissionService:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_console(session, account_id=account_id, token_hash=token_hash)
+            return self._authorize_console(
+                session, account_id=account_id, delivery=_require_delivery(session, token_hash)
+            )
 
         form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
         self._enqueue_resume(form)
@@ -278,7 +287,7 @@ class HumanInputSubmissionService:
     def get_web_app_form(self, *, actor: WebAppFormActor, form_token: str, ip_address: str | None = None) -> Form:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
         with self._session_factory() as session:
-            form = self._authorize_web_app(session, actor=actor, token_hash=token_hash).form
+            form = self._authorize_web_app(session, actor=actor, delivery=_require_delivery(session, token_hash)).form
         if naive_utc_now() >= min(form.expiration_time, form.global_timeout_deadline):
             raise HumanInputFormError(HumanInputFormErrorCode.EXPIRED)
         self._record_form_view(form, ip_address=ip_address)
@@ -343,7 +352,7 @@ class HumanInputSubmissionService:
         token_hash = hashlib.sha256(form_token.encode()).hexdigest()
 
         def authorize(session: Session) -> _AuthorizedForm:
-            return self._authorize_web_app(session, actor=actor, token_hash=token_hash)
+            return self._authorize_web_app(session, actor=actor, delivery=_require_delivery(session, token_hash))
 
         form = self._submit_form(authorize=authorize, action=action, inputs=inputs)
         self._enqueue_resume(form)
@@ -504,19 +513,25 @@ class HumanInputSubmissionService:
             resume_app_execution.apply_async(kwargs={"payload": {"workflow_run_id": form.workflow_run_id}})
 
     @staticmethod
-    def _authorize_openapi(session: Session, *, actor: AccountId | WebAppFormActor, token_hash: str) -> _AuthorizedForm:
+    def _authorize_openapi(
+        session: Session, *, context: AppRequestContext, actor: AccountId | WebAppFormActor, token_hash: str
+    ) -> _AuthorizedForm:
         """Authorize initiator entries using the existing Console or EndUser rules.
 
         Notification and Email-proof tokens are not OpenAPI approval authority.
         Account identity is global; the Console rule resolves its current Contact
         in the delivery's workspace. EndUsers retain their app-owned context.
         """
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
-        if delivery is None or not isinstance(delivery.target_snapshot, InitiatorSnapshot):
+        delivery = _require_delivery(session, token_hash)
+        if delivery.tenant_id != context.tenant_id or not isinstance(delivery.target_snapshot, InitiatorSnapshot):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         if isinstance(actor, WebAppFormActor):
-            return HumanInputSubmissionService._authorize_web_app(session, actor=actor, token_hash=token_hash)
-        return HumanInputSubmissionService._authorize_console(session, account_id=actor, token_hash=token_hash)
+            if actor.app_id != context.app_id:
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            return HumanInputSubmissionService._authorize_web_app(session, actor=actor, delivery=delivery)
+        return HumanInputSubmissionService._authorize_console(
+            session, account_id=actor, delivery=delivery, app_id=context.app_id
+        )
 
     @staticmethod
     def _authorize_service_api(
@@ -556,15 +571,20 @@ class HumanInputSubmissionService:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_console(session: Session, *, account_id: AccountId, token_hash: str) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
-        if delivery is None or delivery.auth_type != SubmissionAuthType.CONSOLE:
+    def _authorize_console(
+        session: Session, *, account_id: AccountId, delivery: Delivery, app_id: str | None = None
+    ) -> _AuthorizedForm:
+        if delivery.auth_type != SubmissionAuthType.CONSOLE:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
-        app_id = SQLAlchemyFormRepository.find_app_id(session, tenant_id=delivery.tenant_id, form_id=delivery.form_id)
         if app_id is None:
-            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+            app_id = SQLAlchemyFormRepository.find_app_id(
+                session, tenant_id=delivery.tenant_id, form_id=delivery.form_id
+            )
+            if app_id is None:
+                raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, delivery.tenant_id, app_id).get_form_by_id(delivery.form_id)
-        assert form is not None
+        if form is None:
+            raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         recipient = SQLAlchemyRecipientRepository(session, form.tenant_id, form.id).get_recipient(delivery.recipient_id)
         if recipient is None or not isinstance(recipient.subject, ContactRecipientSubject):
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
@@ -577,13 +597,8 @@ class HumanInputSubmissionService:
         return _AuthorizedForm(form, recipient, delivery)
 
     @staticmethod
-    def _authorize_web_app(session: Session, *, actor: WebAppFormActor, token_hash: str) -> _AuthorizedForm:
-        delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
-        if (
-            delivery is None
-            or delivery.auth_type != SubmissionAuthType.WEB_APP
-            or delivery.tenant_id != actor.tenant_id
-        ):
+    def _authorize_web_app(session: Session, *, actor: WebAppFormActor, delivery: Delivery) -> _AuthorizedForm:
+        if delivery.auth_type != SubmissionAuthType.WEB_APP or delivery.tenant_id != actor.tenant_id:
             raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
         form = SQLAlchemyFormRepository(session, actor.tenant_id, actor.app_id).get_form_by_id(delivery.form_id)
         if form is None:
@@ -827,6 +842,13 @@ class HumanInputSubmissionService:
         self._enqueue_card_updates(form)
         if should_resume:
             self._enqueue_resume(form)
+
+
+def _require_delivery(session: Session, token_hash: str) -> Delivery:
+    delivery = SQLAlchemyDeliveryRepository(session).get_delivery_by_token_hash(token_hash)
+    if delivery is None:
+        raise HumanInputFormError(HumanInputFormErrorCode.NOT_FOUND)
+    return delivery
 
 
 def _ensure_form_waiting(form: Form) -> None:

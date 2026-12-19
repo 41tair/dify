@@ -37,6 +37,7 @@ from core.db.session_factory import session_factory
 from domain.human_input.recipients import HumanInputSurface, is_recipient_type_allowed_for_surface
 from enums.creator import CreatorUserRole
 from extensions.ext_application_services import application_services
+from libs.datetime_utils import to_utc_timestamp
 from libs.external_api import error_responses
 from libs.login import login_required
 from machinery.context import RequestContext
@@ -77,7 +78,7 @@ register_response_schema_models(
 
 def _jsonify_form_definition(form: FormDefinitionV1) -> Response:
     """Serialize resolved v1 inputs and the historical integer expiration timestamp."""
-    payload = {**form.payload, "expiration_time": int(form.expiration_time.timestamp())}
+    payload = {**form.payload, "expiration_time": to_utc_timestamp(form.expiration_time)}
     return Response(json.dumps(payload, ensure_ascii=False), mimetype="application/json")
 
 
