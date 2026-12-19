@@ -38,7 +38,7 @@ from clients.agent_backend import (
     redact_run_request_for_log,
 )
 from configs import dify_config
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.llm import model_access
 from core.plugin.provider_identity import normalize_plugin_daemon_provider_identity
 from core.tools.entities.common_entities import I18nObjectDict
@@ -69,6 +69,7 @@ from graphon.model_runtime.entities.message_entities import (
 )
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulConfig, AgentSoulToolsConfig
 from models.provider_ids import ModelProviderID
+from runtime_contracts.generation import InvokeFrom
 from services.agent.knowledge_runtime_config import (
     KnowledgeModelFactoryProvider,
     build_knowledge_fs_layer_config,

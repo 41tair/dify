@@ -3,7 +3,6 @@ from typing import override
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.execution_coordinator import AppExecutionState
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     MessageQueueMessage,
@@ -17,6 +16,7 @@ from core.app.entities.queue_entities import (
     QueueWorkflowSucceededEvent,
 )
 from models.model import AppMode
+from runtime_contracts.generation import InvokeFrom
 
 
 class MessageBasedAppQueueManager(AppQueueManager):

@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.mcp_provider import IdentityMode
 from core.mcp.types import (
     AudioContent,
@@ -30,6 +29,7 @@ from core.tools.errors import ToolInvokeError
 from core.tools.mcp_tool.tool import MCPTool
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.llm_entities import LLMUsage
+from runtime_contracts.generation import InvokeFrom
 from services.tools.tools_transform_service import ToolTransformService
 
 """MCP tool tests using real SQLite sessions for the ORM invocation contract."""

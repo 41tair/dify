@@ -7,7 +7,6 @@ from unittest.mock import create_autospec
 import pytest
 
 from configs import dify_config
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import build_knowledge_index_files
 from core.workflow.system_variables import build_system_variables
@@ -18,6 +17,7 @@ from graphon.nodes.code.code_node import CodeNode
 from graphon.nodes.code.entities import CodeNodeData
 from graphon.nodes.code.limits import CodeNodeLimits
 from graphon.runtime import RuntimeState, VariablePool
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from tests.workflow_test_utils import build_test_graph_init_params
 

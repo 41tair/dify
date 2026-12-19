@@ -14,7 +14,6 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.entities.app_invoke_entities import (
     AppGenerateEntity,
     EasyUIBasedAppGenerateEntity,
-    InvokeFrom,
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import (
@@ -49,6 +48,7 @@ from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Message, MessageAnnotation, MessageFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.entities.web_execution import EndUserBusyError
+from runtime_contracts.generation import InvokeFrom
 
 if TYPE_CHECKING:
     from graphon.file import File

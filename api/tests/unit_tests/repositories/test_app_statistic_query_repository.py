@@ -6,9 +6,9 @@ import pytest
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from repositories import app_statistic_query_repository as repository_module
 from repositories.app_statistic_query_repository import AppStatisticQueryRepository
+from runtime_contracts.generation import InvokeFrom
 from services.app_statistic_query import (
     AverageResponseTimeStatisticRecord,
     AverageSessionInteractionStatisticRecord,

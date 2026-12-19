@@ -7,11 +7,7 @@ from sqlalchemy.orm import Session
 from clients.agent_backend.errors import AgentBackendError
 from configs import dify_config
 from core.app.apps.base_app_queue_manager import AppQueueManager
-from core.app.entities.app_invoke_entities import (
-    AppGenerateEntity,
-    ChatAppGenerateEntity,
-    InvokeFrom,
-)
+from core.app.entities.app_invoke_entities import AppGenerateEntity, ChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueErrorEvent,
 )
@@ -27,6 +23,7 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, Invoke
 from models.enums import MessageStatus
 from models.model import AppMode, Message
 from repositories.conversation_access import require_web_message_owner
+from runtime_contracts.generation import InvokeFrom
 
 logger = logging.getLogger(__name__)
 

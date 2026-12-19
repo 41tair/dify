@@ -43,12 +43,13 @@ from core.app.apps.agent_app.app_runner import _AgentProcessRecorder
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from models import Account
 from models.agent import Agent, AgentScope, AgentSource
 from models.enums import ConversationFromSource, CreatorUserRole, MessageStatus
 from models.enums import InvokeFrom as MessageInvokeFrom
 from models.model import App, AppMode, Conversation, Message, MessageAgentThought
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.enterprise.base import EnterpriseRequest
 from tests.helpers.unit.config_override import config_overrides_context
 from tests.helpers.unit.model_factories import make_conversation, make_message

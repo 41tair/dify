@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY
 from core.workflow.nodes.trigger_webhook.entities import (
     ContentType,
     Method,
@@ -23,6 +23,7 @@ from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.variables import FileVariable, StringVariable
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.workflow_test_utils import build_test_variable_pool
 
 """

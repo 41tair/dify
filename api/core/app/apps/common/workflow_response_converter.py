@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from constants.trigger import TRIGGER_PLUGIN_NODE_TYPE
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     NodeExecutionSnapshot,
     QueueAgentLogEvent,
@@ -84,6 +84,7 @@ from models.human_input import HumanInputForm
 from models.provider_ids import TriggerProviderID
 from models.utils.trigger_endpoint import generate_trigger_plugin_icon_url
 from models.workflow import WorkflowRun
+from runtime_contracts.generation import InvokeFrom
 from services.variable_truncator import BaseTruncator, DummyVariableTruncator, VariableTruncator
 
 # Live responses target the initiating entry. None explicitly means there is no

@@ -20,7 +20,6 @@ from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
     ConversationAppGenerateEntity,
-    InvokeFrom,
 )
 from core.app.entities.task_entities import (
     ChatbotAppBlockingResponse,
@@ -46,6 +45,7 @@ from models.model import App, AppMode, AppModelConfig, Conversation, EndUser, Me
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
 from repositories.web_execution_file_access import execution_file_references, require_execution_file_ownership
+from runtime_contracts.generation import InvokeFrom
 from services.errors.app_model_config import AppModelConfigBrokenError
 from services.errors.conversation import ConversationNotExistsError
 from services.errors.message import MessageNotExistsError

@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.__base.tool import Tool
@@ -39,6 +38,7 @@ from core.tools.tool_engine import ToolEngine
 from models.enums import ConversationFromSource
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, Message, MessageFile
+from runtime_contracts.generation import InvokeFrom
 
 
 @dataclass(eq=False, repr=False)

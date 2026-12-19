@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from configs import dify_config
 from constants.end_user_connections import ConnectionCredentialStatus
 from context.connection_execution import ConnectionExecutionContext, ExecutionConnectionSelection
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.plugin.impl import base as plugin_client
 from core.plugin.plugin_service import PluginService
 from core.tools.entities.tool_entities import ToolParameter
@@ -29,6 +29,7 @@ from models.end_user_connection import EndUserConnection
 from models.model import App, EndUser
 from models.tools import ToolOAuthSystemClient, ToolOAuthTenantClient
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services import end_user_connection_runtime_adapters as adapters
 from services.end_user_connection_revision_adapters import PluginConnectionRevisions
 from services.end_user_connections.contracts import UpdateConnectionInput

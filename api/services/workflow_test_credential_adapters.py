@@ -8,12 +8,12 @@ from clients.plugin.auth import PluginCredentialAuthClient
 from clients.plugin.auth_entities import CredentialCheckResponse
 from clients.plugin.errors import PluginNotImplementedError
 from constants.end_user_connections import CredentialCheckStatus
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.entities.plugin_daemon import CredentialType
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolProviderType
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.tool_manager import ToolManager
 from models.provider_ids import ToolProviderID
+from runtime_contracts.generation import InvokeFrom
 from services.credentials.query import ToolCredentialRecord
 from services.workflow.tool_credential_validation import resolve_tool_credential_root
 from services.workflow_test_credentials import (

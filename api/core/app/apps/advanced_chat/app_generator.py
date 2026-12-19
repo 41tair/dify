@@ -33,7 +33,7 @@ from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.workflow.active_workflow_tasks import active_workflow_task
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.task_entities import (
     AdvancedChatPausedBlockingResponse,
     ChatbotAppBlockingResponse,
@@ -53,6 +53,8 @@ from libs.flask_utils import preserve_flask_contexts
 from models import Account, App, Conversation, EndUser, Message, Workflow, WorkflowNodeExecutionTriggeredFrom
 from models.enums import WorkflowRunTriggeredFrom
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.workflow_execution import ContainerNodeRun, ContainerNodeRunArgs
 from services.app.file_input_defaults import grant_file_default_access
 from services.conversation_service import ConversationService
 from services.errors.conversation import ConversationNotExistsError
@@ -64,17 +66,10 @@ from services.workflow_draft_variable_service import (
 )
 
 if TYPE_CHECKING:
-    from controllers.console.app.workflow import LoopNodeRunPayload
     from core.app.apps.workflow_app_runner import WorkflowRunDriver
     from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 
 logger = logging.getLogger(__name__)
-
-
-def _extract_trace_session_id_from_debug_args(args: Mapping[str, Any] | Any) -> dict[str, str]:
-    if isinstance(args, Mapping):
-        return extract_trace_session_id_from_args(args)
-    return extract_trace_session_id_from_args({"trace_session_id": getattr(args, "trace_session_id", None)})
 
 
 class AdvancedChatAppGenerator(MessageBasedAppGenerator):
@@ -355,27 +350,17 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         workflow: Workflow,
         node_id: str,
         user: Account | EndUser,
-        args: Mapping[str, Any],
+        args: ContainerNodeRunArgs,
         streaming: bool = True,
         *,
         session: Session,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
+        """Start an admitted draft container run with the caller's session.
 
-        :param app_model: App
-        :param workflow: Workflow
-        :param node_id: the node id
-        :param user: account or end user
-        :param args: request args
-        :param streaming: is streamed
-        :param session: database session supplied by the caller
+        Reject missing node IDs or inputs before any runtime setup. Otherwise
+        prefill draft variables and return the requested blocking result or stream.
         """
-        if not node_id:
-            raise ValueError("node_id is required")
-
-        if args.get("inputs") is None:
-            raise ValueError("inputs is required")
+        run = ContainerNodeRun.from_args(node_id, args)
 
         # convert to app config
         app_config = AdvancedChatAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
@@ -393,11 +378,9 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
                 "auto_generate_conversation_name": False,
-                **_extract_trace_session_id_from_debug_args(args),
+                **extract_trace_session_id_from_args(args),
             },
-            single_iteration_run=AdvancedChatAppGenerateEntity.SingleIterationRunEntity(
-                node_id=node_id, inputs=args["inputs"]
-            ),
+            single_iteration_run=run,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())
@@ -451,27 +434,17 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
         workflow: Workflow,
         node_id: str,
         user: Account | EndUser,
-        args: LoopNodeRunPayload,
+        args: ContainerNodeRunArgs,
         streaming: bool = True,
         *,
         session: Session,
     ) -> Mapping[str, Any] | Generator[str | Mapping[str, Any]]:
-        """
-        Generate App response.
+        """Start an admitted draft container run with the caller's session.
 
-        :param app_model: App
-        :param workflow: Workflow
-        :param node_id: the node id
-        :param user: account or end user
-        :param args: request args
-        :param streaming: is stream
-        :param session: database session supplied by the caller
+        Reject missing node IDs or inputs before any runtime setup. Otherwise
+        prefill draft variables and return the requested blocking result or stream.
         """
-        if not node_id:
-            raise ValueError("node_id is required")
-
-        if args.inputs is None:
-            raise ValueError("inputs is required")
+        run = ContainerNodeRun.from_args(node_id, args)
 
         # convert to app config
         app_config = AdvancedChatAppConfigManager.get_app_config(app_model=app_model, workflow=workflow)
@@ -489,9 +462,9 @@ class AdvancedChatAppGenerator(MessageBasedAppGenerator):
             invoke_from=InvokeFrom.DEBUGGER,
             extras={
                 "auto_generate_conversation_name": False,
-                **_extract_trace_session_id_from_debug_args(args),
+                **extract_trace_session_id_from_args(args),
             },
-            single_loop_run=AdvancedChatAppGenerateEntity.SingleLoopRunEntity(node_id=node_id, inputs=args.inputs),
+            single_loop_run=run,
         )
         contexts.plugin_tool_providers.set({})
         contexts.plugin_tool_providers_lock.set(threading.Lock())

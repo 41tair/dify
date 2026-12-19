@@ -27,7 +27,6 @@ from controllers.console.explore.installed_app_admission import get_installed_ap
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import model_validate
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
@@ -40,6 +39,7 @@ from libs import helper
 from libs.external_api import error_responses
 from machinery.context import RequestContext
 from models.model import AppMode
+from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.end_user_connections.errors import ConnectionError

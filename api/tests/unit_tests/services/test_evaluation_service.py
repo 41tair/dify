@@ -59,7 +59,7 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
 )
 from repositories.agent.agent_evaluation_target_repository import AgentEvaluationTargetRepository
-from repositories.entities.workflow_execution import WorkflowExecutionIdentity
+from runtime_contracts.workflow_execution import WorkflowExecutionIdentity
 from services.agent.evaluation_target_service import ResolvedAgentEvaluationTarget
 from services.agent.evaluation_target_store import AgentEvaluationTargetStore
 from services.errors.base import NoPermissionError

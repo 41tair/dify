@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.credit_usage import CreditUsageAppType
 from core.helper.code_executor.code_executor import CodeLanguage
 from core.repositories.human_input_repository import (
@@ -74,6 +73,7 @@ from models.agent import WorkflowAgentBindingType
 from models.agent_config_entities import AgentSoulConfig
 from models.human_input import HumanInputForm
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.workflow_draft_variable_service import DraftVarLoader
 from tests.helpers.unit.config_override import apply_config_overrides, config_overrides_context
 from tests.helpers.unit.model_factories import make_workflow

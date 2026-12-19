@@ -15,8 +15,6 @@ from context.connection_execution import ConnectionExecutionContext
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
 from core.app.entities.app_invoke_entities import (
     AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
     WorkflowAppGenerateEntity,
     build_dify_run_context,
 )
@@ -28,6 +26,7 @@ from models.enums import InvokeFrom as ConversationInvokeFrom
 from models.model import App, AppMode, Conversation, EndUser
 from models.tools import ToolOAuthTenantClient
 from models.workflow import Workflow, WorkflowRun
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.end_user_connection_execution_adapters import (
     prepare_web_connection_execution,
     validate_connection_execution,

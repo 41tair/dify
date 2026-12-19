@@ -16,7 +16,6 @@ from sqlalchemy.sql.dml import Insert
 
 from constants.end_user_connections import ConnectionCredentialType
 from context.connection_execution import ConnectionExecutionContext, WorkspaceConnectionScope
-from core.app.entities.app_invoke_entities import InvokeFrom
 from libs.datetime_utils import naive_utc_now
 from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, TenantStatus
 from models.credential_permission import CredentialType
@@ -26,6 +25,7 @@ from models.model import App, AppMode, Conversation, InstalledApp
 from models.tools import BuiltinToolProvider
 from models.workflow import Workflow
 from repositories.credentials.query_repository import apply_credential_visibility_filter_for_actor
+from runtime_contracts.generation import InvokeFrom
 from services.end_user_connections.contracts import ConnectionSummary
 from services.end_user_connections.errors import (
     ConnectionConfigurationError,

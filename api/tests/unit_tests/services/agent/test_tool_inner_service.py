@@ -11,7 +11,6 @@ from sqlalchemy import Connection, Engine, create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import core.db.session_factory as session_factory_module
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage, ToolProviderType
 from core.tools.errors import (
@@ -26,6 +25,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from models import ToolFile
 from models.model import App, AppMode
 from repositories.app_definition_query_repository import AppDefinitionQueryRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.agent.tool_inner_service import AgentToolInnerService
 from services.entities.agent_tool_inner import AgentToolInvokeRequest
 from services.errors.agent_inner import (

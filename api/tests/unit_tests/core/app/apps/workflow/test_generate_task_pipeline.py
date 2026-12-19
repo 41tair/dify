@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from core.app.app_config.entities import AppAdditionalFeatures, WorkflowUIBasedAppConfig
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow.generate_task_pipeline import WorkflowAppGenerateTaskPipeline
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
     QueueAgentLogEvent,
@@ -63,6 +63,7 @@ from models.account import Account
 from models.enums import CreatorUserRole
 from models.model import AppMode, EndUser
 from models.workflow import Workflow, WorkflowAppLog, WorkflowType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.model_factories import make_end_user, make_workflow
 from tests.workflow_test_utils import build_test_variable_pool
 

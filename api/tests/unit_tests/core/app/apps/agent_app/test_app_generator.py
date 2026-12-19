@@ -28,7 +28,7 @@ from core.app.apps.agent_app.app_generator import (
     AgentAppNotPublishedError,
 )
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import AgentAppGenerateEntity, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import AgentAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueAnnotationReplyEvent,
     QueueLLMChunkEvent,
@@ -54,7 +54,9 @@ from models.agent import (
 )
 from models.agent_config_entities import AgentSoulConfig
 from models.enums import AppStatus, ConversationFromSource
+from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, Message, MessageAnnotation
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.helpers.unit.model_factories import make_account, make_app, make_conversation, make_message
 
@@ -153,7 +155,7 @@ def _conversation(*, invoke_from: InvokeFrom = InvokeFrom.WEB_APP) -> Conversati
         app_id="app1",
         mode=AppMode.AGENT,
         name="Conversation",
-        invoke_from=invoke_from,
+        invoke_from=ModelInvokeFrom(invoke_from.value),
         from_source=ConversationFromSource.CONSOLE,
         from_account_id="user",
         is_deleted=False,

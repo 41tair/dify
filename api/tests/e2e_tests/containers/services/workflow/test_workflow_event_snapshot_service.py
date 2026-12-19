@@ -9,7 +9,7 @@ from sqlalchemy import Engine, delete
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.workflow.human_input_policy import HumanInputSurface
 from core.workflow.nodes.human_input.entities import (
@@ -29,6 +29,7 @@ from models.human_input import HumanInputForm
 from models.model import AppMode
 from models.workflow import WorkflowPauseReason, WorkflowRun, WorkflowType
 from repositories.entities.workflow_pause import WorkflowPauseEntity
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.workflow_event_snapshot_service import _build_paused_snapshot_events
 
 

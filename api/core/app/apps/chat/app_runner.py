@@ -10,7 +10,6 @@ from core.app.apps.base_app_runner import AppRunner
 from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.entities.app_invoke_entities import (
     ChatAppGenerateEntity,
-    InvokeFrom,
     get_credit_usage_app_type,
     get_credit_usage_created_by,
 )
@@ -23,6 +22,7 @@ from core.moderation.base import ModerationError
 from graphon.file import File
 from graphon.model_runtime.entities.message_entities import ImagePromptMessageContent
 from models.model import App, Conversation, Message
+from runtime_contracts.generation import InvokeFrom
 from services.knowledge.retrieval.app_retrieval import retrieve_app_context
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 

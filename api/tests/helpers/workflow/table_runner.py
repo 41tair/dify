@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import create_autospec
 
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY
 from core.tools.utils.yaml_utils import _load_yaml_file
 from core.workflow.node_factory import DifyNodeFactory, get_default_root_node_id
 from core.workflow.system_variables import build_bootstrap_variables, build_system_variables
@@ -40,6 +40,7 @@ from graphon.variables import (
     ObjectVariable,
     StringVariable,
 )
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_service import UploadFileCreator
 from tests.helpers.workflow.mock_config import MockConfig
 from tests.helpers.workflow.mock_factory import MockNodeFactory

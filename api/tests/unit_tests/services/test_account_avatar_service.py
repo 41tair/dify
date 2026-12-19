@@ -6,12 +6,12 @@ import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope
 from core.db.session_factory import session_factory
 from graphon.file import helpers as file_helpers
 from machinery.context import RequestContext
 from repositories.account.repository import SQLAlchemyAccountRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.account.avatar_url import build_account_avatar_url
 from services.account_avatar_service import AccountAvatarService
 from services.account_errors import AvatarFileNotFoundError

@@ -7,11 +7,12 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.tool_entities import ToolInvokeFrom, ToolInvokeMessage
 from core.tools.errors import ToolInvokeError
 from models.knowledge_fs import KnowledgeFSAppSpaceJoinType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.knowledge_fs.app_execution_capability import KnowledgeResourceRef
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 from services.knowledge_fs.builtin_tool.knowledge_fs.tools.create_research_task import KnowledgeFSCreateResearchTaskTool

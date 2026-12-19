@@ -13,7 +13,6 @@ import pytest
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import DatabaseFileAccessController, FileAccessScope
 from core.app.workflow import file_runtime
 from core.app.workflow.file_runtime import DifyWorkflowFileRuntime
@@ -25,6 +24,7 @@ from graphon.file import File, FileTransferMethod, FileType
 from graphon.file.runtime import peek_workflow_file_runtime, use_workflow_file_runtime
 from models import ToolFile, UploadFile
 from models.base import TypeBase
+from runtime_contracts.generation import InvokeFrom, UserFrom
 
 
 @pytest.fixture

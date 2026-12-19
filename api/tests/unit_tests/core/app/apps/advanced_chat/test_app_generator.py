@@ -38,12 +38,7 @@ from core.app.apps.base_app_generator import noop_restore_file_access
 from core.app.apps.exc import GenerateTaskStoppedError
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.workflow import app_generator as wf_app_gen_module
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
-    WorkflowAppGenerateEntity,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.file_access import DatabaseFileAccessController
 from core.app.task_pipeline import message_cycle_manager
@@ -90,6 +85,8 @@ from models.workflow import Workflow as _pause_resume_Workflow
 from models.workflow import WorkflowType
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_execution import ContainerNodeRun
 from services.errors.conversation import ConversationNotExistsError
 from services.file_service import UploadFileCreator
 from services.human_input_v2.submission_service import HumanInputSubmissionService
@@ -355,7 +352,7 @@ class TestAdvancedChatAppGeneratorValidation:
                 workflow=_app_generator_make_workflow(),
                 node_id="",
                 user=_app_generator_make_account(),
-                args=SimpleNamespace(inputs={}),
+                args={"inputs": {}},
                 streaming=False,
                 session=unbound_session,
             )
@@ -366,7 +363,7 @@ class TestAdvancedChatAppGeneratorValidation:
                 workflow=_app_generator_make_workflow(),
                 node_id="node",
                 user=_app_generator_make_account(),
-                args=SimpleNamespace(inputs=None),
+                args={"inputs": None},
                 streaming=False,
                 session=unbound_session,
             )
@@ -648,7 +645,7 @@ class TestAdvancedChatAppGeneratorInternals:
             workflow=workflow,
             node_id="node-2",
             user=_app_generator_make_account(),
-            args=SimpleNamespace(inputs={"foo": "bar"}, trace_session_id="session-1"),
+            args={"inputs": {"foo": "bar"}, "trace_session_id": "session-1"},
             streaming=False,
             session=session,
         )
@@ -823,13 +820,9 @@ class TestAdvancedChatAppGeneratorInternals:
             "single_loop_run": None,
         }
         if single_run == "single_iteration_run":
-            entity_fields["single_iteration_run"] = AdvancedChatAppGenerateEntity.SingleIterationRunEntity(
-                node_id="node-1", inputs={}
-            )
+            entity_fields["single_iteration_run"] = ContainerNodeRun(node_id="node-1", inputs={})
         elif single_run == "single_loop_run":
-            entity_fields["single_loop_run"] = AdvancedChatAppGenerateEntity.SingleLoopRunEntity(
-                node_id="node-1", inputs={}
-            )
+            entity_fields["single_loop_run"] = ContainerNodeRun(node_id="node-1", inputs={})
         application_generate_entity = AdvancedChatAppGenerateEntity.model_construct(**entity_fields)
 
         app = _app_generator_make_app()

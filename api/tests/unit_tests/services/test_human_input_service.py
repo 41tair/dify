@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import services.human_input_service as human_input_service_module
 from core.app.app_config.entities import WorkflowUIBasedAppConfig
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
 from core.repositories.human_input_repository import (
     HumanInputFormRecord,
@@ -37,6 +37,7 @@ from libs.datetime_utils import naive_utc_now
 from models.human_input import HumanInputDelivery, HumanInputForm, HumanInputFormRecipient, RecipientType
 from models.model import App, AppMode
 from models.workflow import WorkflowRun
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_service import (
     Form,
     FormExpiredError,

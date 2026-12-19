@@ -10,11 +10,11 @@ from sqlalchemy.pool import QueuePool
 
 from adapters.trial.generation import AppGenerateServiceRuntime
 from core.app.apps.chat.app_generator import ChatAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from models import Account, App, AppMode, Conversation
 from models.enums import ConversationFromSource
 from models.model import AccountTrialAppRecord, TrialApp
 from repositories.trial_app_repository import TrialAppRepository
+from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.app_generate_service import AppGenerateService

@@ -8,8 +8,8 @@ import logging
 from collections.abc import Mapping
 from typing import override
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from repositories.trial_app_repository import TrialAppRepository
+from runtime_contracts.generation import InvokeFrom
 from services.app_generate_service import AppGenerateService
 from services.trial_app_access_service import TrialAppRef
 from services.trial_app_generation_service import GenerationResponse, GenerationStream, TrialAppGenerationRuntime

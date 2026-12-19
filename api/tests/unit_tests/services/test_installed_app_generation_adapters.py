@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 import services.app_generate_service as generation_module
 from core.app.apps import message_based_app_generator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting.rate_limit import RateLimit, RateLimitGenerator
 from enums import DeploymentEdition
 from extensions.ext_database import db
@@ -26,6 +25,7 @@ from libs.broadcast_channel.redis.streams_channel import (
 from models import Account, App, AppMode, AppModelConfig, Conversation, Workflow
 from models.enums import ConversationFromSource
 from models.workflow import WorkflowType
+from runtime_contracts.generation import InvokeFrom
 from services.account_errors import AccountNotFoundError
 from services.app_definition_query_service import AppDefinitionUnavailableError
 from services.errors.app import WorkflowNotPublishedError

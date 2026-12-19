@@ -16,7 +16,7 @@ from adapters.external_agents.workflow_node import (
     workflow_scope,
 )
 from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from graphon.enums import ErrorStrategy, WorkflowNodeExecutionStatus
 from graphon.file import File
@@ -36,6 +36,7 @@ from models.workflow import (
     WorkflowNodeExecutionTriggeredFrom,
 )
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.external_agents.contracts import ExternalOrigin
 from services.external_agents.invocation_service import ExternalInvocationService
 from services.external_agents.io_contracts import OutputField, OutputFieldKind

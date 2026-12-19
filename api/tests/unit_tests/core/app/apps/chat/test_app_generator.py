@@ -19,7 +19,7 @@ from core.app.apps.chat.app_config_manager import ChatAppConfig
 from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.chat.app_runner import ChatAppRunner
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueAnnotationReplyEvent,
@@ -35,6 +35,7 @@ from models import Account
 from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, AppModelConfig, Conversation, IconType, Message, MessageAnnotation
+from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

@@ -23,11 +23,7 @@ from core.app.apps.execution_coordinator import clear_app_task_cancellation_sign
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    WorkflowAppGenerateEntity,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.task_entities import WorkflowFinishStreamResponse, WorkflowStartStreamResponse
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig, WorkflowResumptionContext
 from core.app.layers.trigger_post_layer import TriggerPostLayer
@@ -49,6 +45,7 @@ from repositories.end_user_connection_repository import EndUserConnectionReposit
 from repositories.sqlalchemy_api_workflow_run_repository import WorkflowRunNotPausedError
 from repositories.sqlalchemy_workflow_trigger_log_repository import SQLAlchemyWorkflowTriggerLogRepository
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from runtime_contracts.generation import InvokeFrom
 from services.app_definition_query_service import (
     ServiceApiEndUserAuthError,
     require_service_api_end_user_workflow_access,

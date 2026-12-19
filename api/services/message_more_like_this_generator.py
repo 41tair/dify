@@ -18,7 +18,7 @@ from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
 from core.app.apps.completion.app_config_manager import CompletionAppConfigManager
 from core.app.apps.completion.app_generator import CompletionAppGenerator
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from core.app.file_access import DatabaseFileAccessController, FileAccessScope, bind_file_access_scope
 from extensions.ext_database import db
 from factories import file_factory
@@ -28,6 +28,7 @@ from libs.orjson import orjson_dumps
 from libs.stream import close_stream
 from models.model import AppMode, AppModelConfigDict
 from models.utils.file_input_compat import build_file_from_stored_mapping
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.entities.message_entities import MessageAccount, MessageActor
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.message_more_like_this_service import (

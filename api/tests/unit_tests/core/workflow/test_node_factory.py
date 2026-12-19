@@ -7,12 +7,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import (
-    DIFY_RUN_CONTEXT_KEY,
-    DifyRunContext,
-    InvokeFrom,
-    UserFrom,
-)
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime import PluginModelRuntime
 from core.plugin.plugin_service import PluginService
@@ -45,6 +40,7 @@ from graphon.runtime import RuntimeState, VariablePool
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment, StringSegment
 from models.base import TypeBase
 from models.model import AppMode, Conversation, ConversationFromSource
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_service import UploadFileCreator
 from tests.helpers.unit.core.model_fixtures import make_model_instance
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever

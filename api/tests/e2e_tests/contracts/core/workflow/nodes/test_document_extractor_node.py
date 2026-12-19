@@ -7,7 +7,6 @@ from docx import Document
 from odfdo import Document as OdfDocument
 from odfdo import Paragraph
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from graphon.enums import BuiltinNodeTypes, WorkflowNodeExecutionStatus
 from graphon.file import File, FileTransferMethod, FileType
 from graphon.node_events import NodeRunResult
@@ -25,6 +24,7 @@ from graphon.runtime import InitParams
 from graphon.variables import ArrayFileSegment, FileSegment
 from graphon.variables.segments import ArrayStringSegment
 from graphon.variables.variables import StringVariable
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

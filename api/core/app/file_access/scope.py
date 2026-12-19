@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
+from runtime_contracts.generation import InvokeFrom, UserFrom
 
 _current_file_access_scope: ContextVar[FileAccessScope | None] = ContextVar(
     "current_file_access_scope",

@@ -12,7 +12,6 @@ from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     ChatAppGenerateEntity,
     CompletionAppGenerateEntity,
-    InvokeFrom,
 )
 from core.app.entities.queue_entities import (
     QueueAnnotationReplyEvent,
@@ -38,6 +37,7 @@ from models.enums import MessageFileBelongsTo
 from models.model import App, AppMode, Conversation, MessageAnnotation, MessageFile
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_access
 from repositories.entities.web_execution import EndUserBusyError
+from runtime_contracts.generation import InvokeFrom
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)

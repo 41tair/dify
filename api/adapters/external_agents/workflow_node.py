@@ -18,7 +18,7 @@ from adapters.external_agents.workflow_wake import (
     last_run_inputs,
 )
 from core.agent.workflow_references import WORKFLOW_VARIABLE_PATTERN, extract_workflow_variable_selectors
-from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.file_access import get_current_file_access_scope, grant_upload_file_access
 from core.workflow.system_variables import SystemVariableKey, get_system_text
 from graphon.entities.base_node_data import BaseNodeData
@@ -36,6 +36,7 @@ from graphon.node_events.node import PauseRequestedEvent
 from graphon.nodes.base.node import Node
 from graphon.runtime import InitParams, RuntimeState
 from graphon.variables.segments import ArrayFileSegment, FileSegment
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.agent.prompt_mentions import MentionKind, parse_prompt_mentions
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.execution_usage import ExternalExecutionUsageQuery

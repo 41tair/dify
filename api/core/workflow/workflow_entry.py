@@ -9,11 +9,7 @@ from uuid import uuid4
 
 from configs import dify_config
 from core.app.apps.exc import GenerateTaskStoppedError
-from core.app.entities.app_invoke_entities import (
-    InvokeFrom,
-    UserFrom,
-    build_dify_run_context,
-)
+from core.app.entities.app_invoke_entities import build_dify_run_context
 from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.file_runtime import create_dify_workflow_file_runtime
@@ -66,6 +62,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 
 if TYPE_CHECKING:

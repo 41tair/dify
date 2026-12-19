@@ -703,8 +703,8 @@ def test_store_save_rejects_cross_provider_and_stale_graph(harness: _Harness) ->
 
 
 def test_worker_rejects_installed_end_user_run_without_execution_context(harness: _Harness) -> None:
-    from core.app.entities.app_invoke_entities import InvokeFrom
     from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
+    from runtime_contracts.generation import InvokeFrom
     from tasks.app_generate.workflow_execute_task import AppExecutionParams, _AppRunner
 
     payload = AppExecutionParams.new(

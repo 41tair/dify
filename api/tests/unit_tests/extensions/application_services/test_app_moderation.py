@@ -33,7 +33,7 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.base_app_runner import AppRunner
 from core.app.apps.chat.generate_response_converter import ChatAppGenerateResponseConverter
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, ChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, ChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueAdvancedChatMessageEndEvent,
     QueueLLMChunkEvent,
@@ -74,6 +74,7 @@ from machinery.context import AppRequestContext
 from models.enums import ConversationFromSource, MessageStatus
 from models.model import AppMode, Conversation, Message
 from models.provider import ProviderType
+from runtime_contracts.generation import InvokeFrom
 from services.moderation_adapters import LLMModerationGuard
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,

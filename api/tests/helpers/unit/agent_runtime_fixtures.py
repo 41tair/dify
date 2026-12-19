@@ -14,7 +14,7 @@ from core.agent.entities import AgentEntity, AgentPromptEntity
 from core.app.app_config.entities import EasyUIBasedAppModelConfigFrom, ModelConfigEntity, PromptTemplateEntity
 from core.app.apps.agent_chat.app_config_manager import AgentChatAppConfig
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AgentChatAppGenerateEntity
 from core.entities.provider_entities import CustomProviderConfiguration
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.model_runtime_factory import create_plugin_model_runtime
@@ -26,6 +26,7 @@ from graphon.model_runtime.model_providers.base.large_language_model import Larg
 from models.enums import ConversationFromSource, ConversationStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import App, AppMode, Conversation, Message
+from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
 PROVIDER = "langgenius/openai/openai"

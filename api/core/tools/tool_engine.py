@@ -13,7 +13,6 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 from yarl import URL
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
 from core.callback_handler.workflow_tool_callback_handler import DifyWorkflowCallbackHandler
 from core.tools.__base.tool import Tool
@@ -40,6 +39,7 @@ from graphon.file import FileTransferMethod, FileType
 from libs.datetime_utils import utc_now
 from models.enums import MessageFileBelongsTo
 from models.model import Message, MessageFile
+from runtime_contracts.generation import InvokeFrom
 
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
+from core.app.entities.app_invoke_entities import build_dify_run_context
 from core.db.session_factory import session_factory
 from core.helper import encrypter
 from core.human_input_v2.shared.values import AccountId, TenantId
@@ -29,6 +29,7 @@ from models.account import Account, AccountStatus, Tenant, TenantAccountJoin, Te
 from models.enums import WorkflowRunTriggeredFrom
 from models.human_input_v2 import ContactSubjectType, HumanInputContactIdentity, HumanInputForm
 from models.workflow import WorkflowPause, WorkflowRun, WorkflowType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.human_input_v2.submission_service import HumanInputSubmissionService
 from tasks.app_generate.workflow_execute_task import resume_app_execution
 from tasks.human_input_im_card_tasks import update_human_input_im_card_task

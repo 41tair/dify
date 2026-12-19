@@ -2,7 +2,6 @@ from typing import override
 
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueErrorEvent,
@@ -14,6 +13,7 @@ from core.app.entities.queue_entities import (
     QueueWorkflowSucceededEvent,
     WorkflowQueueMessage,
 )
+from runtime_contracts.generation import InvokeFrom
 
 
 class WorkflowAppQueueManager(AppQueueManager):

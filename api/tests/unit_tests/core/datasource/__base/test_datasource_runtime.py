@@ -1,6 +1,6 @@
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.datasource.__base.datasource_runtime import DatasourceRuntime, FakeDatasourceRuntime
 from core.datasource.entities.datasource_entities import DatasourceInvokeFrom
+from runtime_contracts.generation import InvokeFrom
 
 
 class TestDatasourceRuntime:

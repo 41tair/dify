@@ -2,9 +2,9 @@ from copy import deepcopy
 
 import pytest
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.app.file_access import FileAccessScope, bind_file_access_scope, get_current_file_access_scope
 from graphon.variables.input_entities import VariableEntity, VariableEntityType
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app.file_input_defaults import apply_file_input_defaults
 
 

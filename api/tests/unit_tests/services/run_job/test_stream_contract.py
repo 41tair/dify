@@ -23,7 +23,6 @@ from core.app.apps.base_app_generate_response_converter import AppGenerateRespon
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.streaming_utils import stream_topic_events
 from core.app.apps.workflow.generate_response_converter import WorkflowAppGenerateResponseConverter
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.task_entities import (
     AppBlockingResponse,
     AppStreamResponse,
@@ -44,6 +43,7 @@ from libs.broadcast_channel.channel import Subscription
 from models.enums import CreatorUserRole
 from models.model import AppMode
 from repositories.run_job_store import RedisRunJobStore
+from runtime_contracts.generation import InvokeFrom
 from services.run_job.contracts import JobIds, JobKey, JobOwner, JobRecord, JobStatus
 from services.run_job.frames import pending_form
 from services.run_job.reader import FRAMES_BEFORE_SUBSCRIBE, read_in_request

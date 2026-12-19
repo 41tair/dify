@@ -15,9 +15,7 @@ from core.app.apps.base_app_runner import AppRunner
 from core.app.entities.app_invoke_entities import (
     AgentChatAppGenerateEntity,
     DifyRunContext,
-    InvokeFrom,
     ModelConfigWithCredentialsEntity,
-    UserFrom,
 )
 from core.app.file_access import DatabaseFileAccessController
 from core.callback_handler.agent_tool_callback_handler import DifyAgentCallbackHandler
@@ -54,6 +52,7 @@ from models.model import (
     MessageFile,
     load_annotation_reply_config,
 )
+from runtime_contracts.generation import InvokeFrom, UserFrom
 
 if TYPE_CHECKING:
     from core.app.apps.workflow_app_runner import WorkflowRunDriver

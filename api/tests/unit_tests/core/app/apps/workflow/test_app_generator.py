@@ -25,7 +25,7 @@ from core.app.apps.workflow import app_generator as _app_generator_extra_app_gen
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
 from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent, QueueWorkflowSucceededEvent
 from core.app.file_access import DatabaseFileAccessController
 from core.app.layers.pause_state_persist_layer import (
@@ -54,9 +54,10 @@ from models.enums import EndUserType, WorkflowRunTriggeredFrom
 from models.model import App, AppMode, EndUser
 from models.snippet import CustomizedSnippet
 from models.workflow import Workflow, WorkflowKind, WorkflowNodeExecutionTriggeredFrom, WorkflowRun, WorkflowType
-from repositories.entities.workflow_execution import WorkflowExecutionIdentity
 from repositories.human_input_v2.form_repository import Form, FormCreateParams
 from repositories.human_input_v2.sqlalchemy_form_repository import SQLAlchemyFormRepository
+from runtime_contracts.generation import InvokeFrom, UserFrom
+from runtime_contracts.workflow_execution import WorkflowExecutionIdentity
 from services.file_adapters import build_file_service
 from services.file_request_service import FileRequestService
 from services.human_input_v2.submission_service import HumanInputSubmissionService
@@ -1369,7 +1370,7 @@ class TestAppGeneratorExtraCases:
                     node_id="",
                     user=_end_user(),
                     execution_identity=WorkflowExecutionIdentity(user_id=_end_user().id, user_from=UserFrom.END_USER),
-                    args=SimpleNamespace(inputs={}),
+                    args={"inputs": {}},
                     streaming=False,
                     session=sqlite_session,
                 )
@@ -1493,7 +1494,7 @@ class TestAppGeneratorExtraCases:
                 node_id="node-2",
                 user=user,
                 execution_identity=WorkflowExecutionIdentity(user_id=user.id, user_from=UserFrom.END_USER),
-                args=SimpleNamespace(inputs={"foo": "bar"}, trace_session_id="session-1"),
+                args={"inputs": {"foo": "bar"}, "trace_session_id": "session-1"},
                 streaming=False,
                 session=sqlite_session,
             )
@@ -1511,7 +1512,7 @@ class TestAppGeneratorExtraCases:
                     node_id="node",
                     user=_end_user(),
                     execution_identity=WorkflowExecutionIdentity(user_id=_end_user().id, user_from=UserFrom.END_USER),
-                    args=SimpleNamespace(inputs=None),
+                    args={"inputs": None},
                     streaming=False,
                     session=sqlite_session,
                 )

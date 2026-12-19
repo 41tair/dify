@@ -17,11 +17,7 @@ from core.app.apps.common.graph_runtime_state_support import GraphRuntimeStateSu
 from core.app.apps.common.workflow_response_converter import WorkflowResponseConverter
 from core.app.apps.draft_variable_saver import DraftVariableSaverFactory
 from core.app.apps.exc import AppGenerateError
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    get_credit_usage_app_type,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, get_credit_usage_app_type
 from core.app.entities.queue_entities import (
     MessageQueueMessage,
     QueueAdvancedChatMessageEndEvent,
@@ -91,6 +87,7 @@ from models.execution_extra_content import HumanInputContent
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowRun
 from repositories.file.upload_file_repository import lock_and_validate_owned_upload_files_in_session
+from runtime_contracts.generation import InvokeFrom
 from services.file_reference_parser import trusted_upload_file_ids
 
 logger = logging.getLogger(__name__)

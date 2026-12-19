@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.agent.entities import AgentToolEntity
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
 from core.tools.entities.common_entities import I18nObject
@@ -30,6 +29,7 @@ from core.workflow.nodes.agent_v2.dify_tools_builder import (
 )
 from models.agent_config_entities import AgentKnowledgeSpaceConfig, AgentSoulToolsConfig
 from models.tools import MCPToolProvider
+from runtime_contracts.generation import InvokeFrom
 from services.knowledge_fs.builtin_tool.knowledge_fs.knowledge_fs import KnowledgeFSProvider
 
 

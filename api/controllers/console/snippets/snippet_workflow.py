@@ -44,7 +44,6 @@ from controllers.console.wraps import (
     setup_required,
     with_current_user,
 )
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.db.session_factory import session_factory
 from extensions.ext_application_services import application_services
 from fields.workflow_run_fields import (
@@ -63,6 +62,7 @@ from libs.login import current_account_with_tenant, login_required
 from models import Account
 from models.model import AppMode
 from models.snippet import CustomizedSnippet
+from runtime_contracts.generation import InvokeFrom
 from services.agent.workflow_publish_service import WorkflowAgentPublishService
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
@@ -729,14 +729,12 @@ class SnippetDraftRunIterationNodeApi(Resource):
         Iteration nodes execute their internal sub-graph multiple times over an input list.
         Returns an SSE event stream with iteration progress and results.
         """
-        args = req_data.model_dump(exclude_none=True)
-
         try:
             response = application_services().snippet_generation.generate_single_iteration(
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
-                args=args,
+                args={"inputs": req_data.inputs},
                 streaming=True,
             )
 
@@ -786,7 +784,7 @@ class SnippetDraftRunLoopNodeApi(Resource):
                 snippet=snippet,
                 user=current_user,
                 node_id=node_id,
-                args=req_data,
+                args={"inputs": req_data.inputs},
                 streaming=True,
             )
 

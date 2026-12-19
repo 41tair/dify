@@ -4,13 +4,13 @@ import pytest
 from sqlalchemy import select
 
 from adapters.external_agents.workflow_node import ExternalAgentNode, ExternalAgentNodeDependencies, task_parts
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.workflow.node_factory import DifyNodeFactory
 from extensions.ext_application_services import ApplicationServices
 from graphon.node_events.node import PauseRequestedEvent
 from graphon.runtime import RuntimeState, VariablePool
 from models.agent import WorkflowAgentNodeBinding
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
+from runtime_contracts.generation import InvokeFrom
 from services.external_agents.io_contracts import OutputField, OutputFieldKind
 from services.external_agents.traceability import TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob, ExternalOutputDeclaration

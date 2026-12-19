@@ -9,9 +9,9 @@ from dataclasses import dataclass
 import pytest
 from flask import Flask
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from extensions.ext_database import db
 from models import App
+from runtime_contracts.generation import InvokeFrom
 
 
 @dataclass(frozen=True)

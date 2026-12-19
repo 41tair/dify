@@ -39,7 +39,6 @@ from controllers.console.wraps import (
     with_current_user_id,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.errors.error import (
     ModelCurrentlyNotSupportError,
     ProviderTokenNotInitError,
@@ -58,6 +57,7 @@ from models import Account
 from models.account import TenantAccountRole
 from models.agent import AgentConfigDraftType
 from models.model import App, AppMode
+from runtime_contracts.generation import InvokeFrom
 from services.agent.agent_app_contracts import AgentAppNotFoundError
 from services.agent.console_runtime import (
     AgentConsoleBlockingUnsupportedError,

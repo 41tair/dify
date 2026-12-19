@@ -3,13 +3,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.nodes.base.entities import VariableSelector
 from graphon.nodes.template_transform.entities import TemplateTransformNodeData
 from graphon.nodes.template_transform.template_transform_node import TemplateTransformNode
 from graphon.runtime import InitParams, RuntimeState, VariablePool
 from graphon.template_rendering import Jinja2TemplateRenderer, TemplateRenderError
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

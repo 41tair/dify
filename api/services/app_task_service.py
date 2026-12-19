@@ -16,7 +16,7 @@ from sqlalchemy.orm import sessionmaker
 from core.app.apps.base_app_queue_manager import AppQueueManager
 from core.app.apps.execution_coordinator import send_abort_command, set_app_task_stop_flag
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.task_entities import WorkflowFinishStreamResponse
 from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext
 from core.repositories.sqlalchemy_workflow_node_execution_repository import SQLAlchemyWorkflowNodeExecutionRepository
@@ -36,6 +36,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     WorkflowTaskOwnerMismatchError,
 )
 from repositories.workflow.factory import WorkflowRepositoryFactory
+from runtime_contracts.generation import InvokeFrom
 from services.file_adapters import build_file_service
 
 logger = logging.getLogger(__name__)

@@ -8,13 +8,13 @@ import sqlalchemy as sa
 from faker import Faker
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from enums import DeploymentEdition
 from models import App
 from models.enums import EndUserType
 from models.model import EndUser
 from models.workflow import Workflow
 from models.workflow import WorkflowType as ModelWorkflowType
+from runtime_contracts.generation import InvokeFrom
 from services.app_generate_service import AppGenerateService
 from services.billing_client import billing
 from services.errors.app import WorkflowIdFormatError, WorkflowNotFoundError

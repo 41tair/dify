@@ -20,8 +20,9 @@ from core.app.app_config.entities import (
 )
 from core.app.apps.completion.app_config_manager import CompletionAppConfig
 from core.app.apps.completion.app_generator import CompletionAppGenerator
-from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import CompletionAppGenerateEntity
 from models import AppMode, Conversation, Message
+from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

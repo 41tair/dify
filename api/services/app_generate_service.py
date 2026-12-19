@@ -4,7 +4,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -16,7 +16,6 @@ from core.app.apps.chat.app_generator import ChatAppGenerator
 from core.app.apps.completion.app_generator import CompletionAppGenerator
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.features.rate_limiting import RateLimit
 from core.app.layers.pause_state_persist_layer import PauseStateLayerConfig
 from core.db import session_factory
@@ -25,6 +24,8 @@ from extensions.otel import AppGenerateHandler, trace_span
 from libs.datetime_utils import naive_utc_now
 from models.model import Account, App, AppMode, EndUser
 from models.workflow import Workflow
+from runtime_contracts.generation import InvokeFrom
+from runtime_contracts.workflow_execution import ContainerNodeRunArgs
 from services.app_definition_query_service import require_service_api_end_user_workflow_access
 from services.consumer_service import CONSUMER_APP_MODES
 from services.end_user_connection_execution_adapters import (
@@ -57,9 +58,6 @@ _MANUAL_WORKFLOW_INVOKE_SOURCES = frozenset(
         InvokeFrom.WEB_APP,
     }
 )
-
-if TYPE_CHECKING:
-    from controllers.console.app.workflow import LoopNodeRunPayload
 
 
 def _release_session_connection(session: Session) -> None:
@@ -550,11 +548,16 @@ class AppGenerateService:
         app_model: App,
         user: Account,
         node_id: str,
-        args: Any,
+        args: ContainerNodeRunArgs,
         *,
         session: Session,
         streaming: bool = True,
     ):
+        """Dispatch an admitted debugger request for an account and its app.
+
+        Resolve the draft and check credentials before validating container inputs.
+        Return the generated response or propagate failures without starting another run.
+        """
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")
@@ -613,11 +616,16 @@ class AppGenerateService:
         app_model: App,
         user: Account,
         node_id: str,
-        args: LoopNodeRunPayload,
+        args: ContainerNodeRunArgs,
         *,
         session: Session,
         streaming: bool = True,
     ):
+        """Dispatch an admitted debugger request for an account and its app.
+
+        Resolve the draft and check credentials before validating container inputs.
+        Return the generated response or propagate failures without starting another run.
+        """
         match app_model.mode:
             case AppMode.COMPLETION | AppMode.CHAT | AppMode.AGENT_CHAT:
                 raise ValueError(f"Invalid app mode {app_model.mode}")

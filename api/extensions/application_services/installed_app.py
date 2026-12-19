@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session, sessionmaker
 
 from clients.plugin.auth import PluginCredentialAuthClient
-from core.app.entities.app_invoke_entities import InvokeFrom
 from repositories.credentials.query_repository import CredentialQueryRepository
 from repositories.installed_app_connection_repository import SQLAlchemyInstalledConnectionRepository
 from repositories.installed_app_repository import SQLAlchemyInstalledAppRepository
+from runtime_contracts.generation import InvokeFrom
 from services.app_definition_query_service import AppDefinitionQueryService
 from services.app_generate_service import AppGenerateService
 from services.conversation_command_service import ConversationCommandService

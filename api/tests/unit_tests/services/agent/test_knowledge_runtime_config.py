@@ -1,9 +1,10 @@
 import pytest
 from dify_agent.protocol.knowledge_fs import KnowledgeFsError
 
-from core.app.entities.app_invoke_entities import DifyRunContext, InvokeFrom, UserFrom
+from core.app.entities.app_invoke_entities import DifyRunContext
 from graphon.model_runtime.entities.model_entities import ModelFeature
 from models.agent_config_entities import AgentSoulConfig
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.agent import knowledge_runtime_config as mapping
 from tests.helpers.unit.config_override import apply_config_overrides
 from tests.helpers.unit.knowledge_fs_core_fakes import RecordingModelFactory, llm_schema

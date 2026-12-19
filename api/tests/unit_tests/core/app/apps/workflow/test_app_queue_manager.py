@@ -6,13 +6,13 @@ from unittest.mock import patch
 from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.execution_coordinator import AppExecutionState
 from core.app.apps.workflow.app_queue_manager import WorkflowAppQueueManager
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.entities.queue_entities import (
     QueueMessageEndEvent,
     QueuePingEvent,
     QueueStopEvent,
     QueueWorkflowPausedEvent,
 )
+from runtime_contracts.generation import InvokeFrom
 
 
 class TestWorkflowAppQueueManager:

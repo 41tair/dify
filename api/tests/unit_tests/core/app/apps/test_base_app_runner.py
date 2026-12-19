@@ -23,7 +23,6 @@ from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueMa
 from core.app.entities.app_invoke_entities import (
     AppGenerateEntity,
     EasyUIBasedAppGenerateEntity,
-    InvokeFrom,
     ModelConfigWithCredentialsEntity,
 )
 from core.app.entities.queue_entities import (
@@ -45,6 +44,7 @@ from graphon.model_runtime.errors.invoke import InvokeBadRequestError
 from models.enums import CreatorUserRole
 from models.model import App, AppMode, Message, MessageFile
 from models.tools import ToolFile
+from runtime_contracts.generation import InvokeFrom
 
 """Test multimodal image output handling in BaseAppRunner."""
 

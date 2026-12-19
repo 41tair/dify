@@ -137,9 +137,9 @@ def _evaluate_with_customized_workflow(
     input positions, and cancellation is checked before and after each row.
     """
     from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-    from core.app.entities.app_invoke_entities import InvokeFrom
     from core.evaluation.runners import get_service_account_for_app
     from models.model import App
+    from runtime_contracts.generation import InvokeFrom
     from services.workflow_execution_identity import build_workflow_execution_identity
     from services.workflow_run_agg import WorkflowRunAgg
     from services.workflow_service import WorkflowService

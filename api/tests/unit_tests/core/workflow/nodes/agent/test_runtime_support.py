@@ -6,7 +6,6 @@ import pytest
 
 from core.agent.plugin_entities import AgentStrategyEntity, AgentStrategyIdentity, AgentStrategyParameter
 from core.agent.strategy.plugin import PluginAgentStrategy
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.entities.provider_entities import CustomProviderConfiguration
 from core.model_manager import ModelInstance
 from core.plugin.impl.model_runtime_factory import PluginModelAssembly
@@ -25,6 +24,7 @@ from graphon.model_runtime.entities.model_entities import (
     ParameterType,
 )
 from graphon.runtime import VariablePool
+from runtime_contracts.generation import InvokeFrom
 from tests.helpers.unit.core.model_fixtures import make_model_config
 
 

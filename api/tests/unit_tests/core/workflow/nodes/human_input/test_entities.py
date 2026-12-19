@@ -34,12 +34,7 @@ from core.app.apps.advanced_chat.generate_task_pipeline import (
 from core.app.apps.base_app_generator import BaseAppGenerator
 from core.app.apps.base_app_queue_manager import AppQueueManager, PublishFrom
 from core.app.apps.workflow_app_runner import WorkflowBasedAppRunner
-from core.app.entities.app_invoke_entities import (
-    DIFY_RUN_CONTEXT_KEY,
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
-)
+from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, AdvancedChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     AppQueueEvent,
     QueueHumanInputFormFilledEvent,
@@ -123,6 +118,7 @@ from models.account import Account, TenantAccountJoin, TenantAccountRole
 from models.enums import ConversationFromSource, MessageStatus
 from models.human_input import HumanInputForm
 from models.model import AppMode
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.helpers.unit.model_factories import make_account, make_message, make_tenant
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
 

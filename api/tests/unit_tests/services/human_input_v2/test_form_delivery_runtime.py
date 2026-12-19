@@ -140,12 +140,13 @@ class EmailOutbox:
 
 def _pause_state(form_id: str, *, node_version: str = "2") -> str:
     from core.app.app_config.entities import WorkflowUIBasedAppConfig
-    from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+    from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
     from core.app.layers.pause_state_persist_layer import WorkflowResumptionContext, _WorkflowGenerateEntityWrapper
     from core.workflow.nodes.human_input.session_binding import default_session_binding
     from graphon.entities.pause_reason import HitlRequired  # pyrefly: ignore[deprecated] - Legacy HITL remains supported.
     from graphon.runtime import RuntimeState
     from models.model import AppMode
+    from runtime_contracts.generation import InvokeFrom, UserFrom
 
     runtime = RuntimeState(workflow_id="workflow", variable_pool=VariablePool(), start_at=0)
     runtime.graph_execution.pause(
@@ -263,13 +264,14 @@ def test_migrated_member_creates_contact_recipient_separately_from_same_email_ta
 def test_factory_runs_v2_and_reuses_persisted_approval(
     context: Context, monkeypatch: pytest.MonkeyPatch, selected: bool | None
 ) -> None:
-    from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
+    from core.app.entities.app_invoke_entities import build_dify_run_context
     from core.db.session_factory import session_factory
     from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.nodes.human_input_v2.events import NodeRunHumanInputV2FormRequiredEvent
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
     from graphon.engine_events import NodeRunPauseRequestedEvent
     from graphon.runtime import InitParams, RuntimeState
+    from runtime_contracts.generation import InvokeFrom, UserFrom
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     pool = VariablePool()
@@ -3212,7 +3214,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     include_initiator: bool,
     expect_failure: bool,
 ) -> None:
-    from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, build_dify_run_context
+    from core.app.entities.app_invoke_entities import build_dify_run_context
     from core.db.session_factory import session_factory
     from core.workflow.node_factory import DifyNodeFactory
     from core.workflow.system_variables import SystemVariableKey, system_variable_selector
@@ -3233,6 +3235,7 @@ def test_initial_delivery_results_control_graph_failure_and_approval(
     from graphon.runtime import InitParams, RuntimeState
     from repositories.human_input_v2.delivery_attempt_repository import DeliveryStatus
     from repositories.human_input_v2.email_channel.ports import EmailProviderOperationError
+    from runtime_contracts.generation import InvokeFrom, UserFrom
 
     monkeypatch.setattr(session_factory, "create_session", context.sessions)
     provider_accept = providers[1].on_send

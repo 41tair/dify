@@ -37,12 +37,7 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL
 from core.app.apps.workflow.app_generator import WorkflowAppGenerator
-from core.app.entities.app_invoke_entities import (
-    AdvancedChatAppGenerateEntity,
-    InvokeFrom,
-    UserFrom,
-    WorkflowAppGenerateEntity,
-)
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, WorkflowAppGenerateEntity
 from core.app.entities.queue_entities import QueueTextChunkEvent, QueueWorkflowPausedEvent, QueueWorkflowStartedEvent
 from core.app.layers.pause_state_persist_layer import (
     PauseStateLayerConfig,
@@ -78,6 +73,7 @@ from repositories.sqlalchemy_api_workflow_run_repository import (
     DifyAPISQLAlchemyWorkflowRunRepository,
     _WorkflowRunError,
 )
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.app_definition_query_service import ServiceApiEndUserAuthError
 from services.knowledge.retrieval.retrieval import KnowledgeRetriever
 from services.workflow.queue_dispatcher import QueuePriority

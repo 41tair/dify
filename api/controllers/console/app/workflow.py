@@ -54,7 +54,6 @@ from controllers.console.wraps import (
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
 from core.app.app_config.features.file_upload.manager import FileUploadConfigManager
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.app.file_access import DatabaseFileAccessController
 from core.db.session_factory import session_factory
 from core.helper.trace_id_helper import get_external_trace_id
@@ -91,6 +90,7 @@ from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow, WorkflowKind
 from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
+from runtime_contracts.generation import InvokeFrom
 from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
@@ -666,14 +666,12 @@ class AdvancedChatDraftRunIterationNodeApi(Resource):
         """
         Run draft workflow iteration node
         """
-        args = payload.model_dump(exclude_none=True)
-
         try:
             response = application_services().app_generation.generate_single_iteration(
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
-                args=args,
+                args={"inputs": payload.inputs},
                 session=db.session(),
                 streaming=True,
             )
@@ -716,14 +714,12 @@ class WorkflowDraftRunIterationNodeApi(Resource):
         """
         Run draft workflow iteration node
         """
-        args = payload.model_dump(exclude_none=True)
-
         try:
             response = application_services().app_generation.generate_single_iteration(
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
-                args=args,
+                args={"inputs": payload.inputs},
                 session=db.session(),
                 streaming=True,
             )
@@ -758,7 +754,7 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
     @test_credential_errors
-    def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
+    def post(self, payload: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
         """
@@ -768,7 +764,7 @@ class AdvancedChatDraftRunLoopNodeApi(Resource):
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
-                args=args,
+                args={"inputs": payload.inputs},
                 session=db.session(),
                 streaming=True,
             )
@@ -807,7 +803,7 @@ class WorkflowDraftRunLoopNodeApi(Resource):
     @edit_permission_required
     @model_validate(LoopNodeRunPayload)
     @test_credential_errors
-    def post(self, args: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
+    def post(self, payload: LoopNodeRunPayload, current_user: Account, app_model: App, node_id: str):
         """
         Run draft workflow loop node
         """
@@ -817,7 +813,7 @@ class WorkflowDraftRunLoopNodeApi(Resource):
                 app_model=app_model,
                 user=current_user,
                 node_id=node_id,
-                args=args,
+                args={"inputs": payload.inputs},
                 session=db.session(),
                 streaming=True,
             )

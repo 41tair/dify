@@ -97,7 +97,6 @@ from controllers.console.app.completion import (
 )
 from controllers.console.app.message import AgentChatMessageListApi
 from controllers.console.wraps import _is_setup_completed
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.plugin.impl import base as plugin_http
 from enums import DeploymentEdition
 from events.app_event import app_was_created, app_was_updated
@@ -161,6 +160,7 @@ from models.snippet import CustomizedSnippet, SnippetType
 from models.workflow import Workflow, WorkflowDraftVariable, WorkflowType
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
+from runtime_contracts.generation import InvokeFrom
 from services.agent.app_composer import AgentAppComposer
 from services.agent.composer_tools import list_workspace_dify_tools
 from services.agent.console_runtime import AgentConsoleRuntime

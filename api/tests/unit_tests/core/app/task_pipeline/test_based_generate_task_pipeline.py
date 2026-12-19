@@ -18,7 +18,7 @@ from core.app.apps.base_app_generate_response_converter import AppGenerateRespon
 from core.app.apps.chat.generate_response_converter import ChatAppGenerateResponseConverter
 from core.app.apps.completion.generate_response_converter import CompletionAppGenerateResponseConverter
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
-from core.app.entities.app_invoke_entities import AppGenerateEntity, CompletionAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AppGenerateEntity, CompletionAppGenerateEntity
 from core.app.entities.queue_entities import QueueErrorEvent
 from core.app.entities.task_entities import ChatbotAppStreamResponse, CompletionAppStreamResponse
 from core.app.task_pipeline.based_generate_task_pipeline import BasedGenerateTaskPipeline
@@ -27,6 +27,7 @@ from graphon.model_runtime.errors.invoke import InvokeAuthorizationError, Invoke
 from models.enums import ConversationFromSource, MessageStatus
 from models.enums import InvokeFrom as ModelsInvokeFrom
 from models.model import AppMode, Message
+from runtime_contracts.generation import InvokeFrom
 from services.moderation_invocation_errors import (
     ModerationRejectedInvocationError,
     ModerationUnavailableInvocationError,

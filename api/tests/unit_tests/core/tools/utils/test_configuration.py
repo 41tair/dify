@@ -7,7 +7,6 @@ from unittest.mock import patch
 import pytest
 from sqlalchemy.orm import Session
 
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.helper.tool_parameter_cache import ToolParameterCache
 from core.tools.__base.tool import Tool
 from core.tools.__base.tool_runtime import ToolRuntime
@@ -20,6 +19,7 @@ from core.tools.entities.tool_entities import (
     ToolProviderType,
 )
 from core.tools.utils.configuration import ToolParameterConfigurationManager
+from runtime_contracts.generation import InvokeFrom
 
 
 class _DummyTool(Tool):

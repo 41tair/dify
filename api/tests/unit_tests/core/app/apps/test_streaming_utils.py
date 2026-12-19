@@ -24,7 +24,7 @@ from core.app.apps.base_app_queue_manager import PublishFrom
 from core.app.apps.message_based_app_generator import MessageBasedAppGenerator
 from core.app.apps.message_based_app_queue_manager import MessageBasedAppQueueManager
 from core.app.apps.streaming_utils import STREAM_COMPLETE_SIGNAL, _normalize_terminal_events, stream_topic_events
-from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity, InvokeFrom
+from core.app.entities.app_invoke_entities import AdvancedChatAppGenerateEntity
 from core.app.entities.queue_entities import (
     QueueStopEvent,
     QueueTextChunkEvent,
@@ -55,6 +55,7 @@ from models.enums import ConversationFromSource, EndUserType, MessageStatus
 from models.enums import InvokeFrom as ModelInvokeFrom
 from models.model import AppMode, EndUser, Message
 from models.workflow import WorkflowType
+from runtime_contracts.generation import InvokeFrom
 from services.moderation_invocation_errors import (
     ModerationUnavailableInvocationError,
     PlatformModerationRejectedInvocationError,

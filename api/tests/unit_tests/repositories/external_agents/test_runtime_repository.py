@@ -1591,7 +1591,7 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
     workflow_domain: WorkflowDomain,
 ) -> None:
     from core.app.app_config.entities import WorkflowUIBasedAppConfig
-    from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom, WorkflowAppGenerateEntity
+    from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
     from core.repositories.sqlalchemy_workflow_execution_repository import SQLAlchemyWorkflowExecutionRepository
     from core.repositories.sqlalchemy_workflow_node_execution_repository import (
         SQLAlchemyWorkflowNodeExecutionRepository,
@@ -1605,6 +1605,7 @@ def test_external_result_consumption_mirrors_exact_caller_before_async_history_a
         WorkflowType as GraphonWorkflowType,
     )
     from graphon.node_events import NodeRunResult
+    from runtime_contracts.generation import InvokeFrom, UserFrom
     from services.workflow_persistence import PersistenceWorkflowInfo, WorkflowPersistenceLayer
 
     domain, identity, workflow_id, _ = workflow_domain
@@ -1709,11 +1710,11 @@ def test_graphon_external_checkpoint_restores_same_execution_and_reads_fixed_res
         ExternalAgentNodeDependencies,
     )
     from adapters.external_agents.workflow_wake import DifyExternalWorkflowWake
-    from core.app.entities.app_invoke_entities import InvokeFrom
     from graphon.engine import Engine
     from graphon.engine_events import GraphRunPausedEvent, NodeRunSucceededEvent
     from graphon.entities.pause_reason import ExternalWait
     from graphon.runtime import RuntimeState, VariablePool
+    from runtime_contracts.generation import InvokeFrom
     from tests.workflow_test_utils import build_test_graph_init_params
 
     domain, identity, workflow_id, job = workflow_domain

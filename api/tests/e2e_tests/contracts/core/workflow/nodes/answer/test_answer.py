@@ -2,12 +2,12 @@ import time
 import uuid
 from typing import Any
 
-from core.app.entities.app_invoke_entities import InvokeFrom, UserFrom
 from core.workflow.system_variables import build_system_variables
 from graphon.enums import WorkflowNodeExecutionStatus
 from graphon.nodes.answer.answer_node import AnswerNode
 from graphon.nodes.answer.entities import AnswerNodeData
 from graphon.runtime import RuntimeState, VariablePool
+from runtime_contracts.generation import InvokeFrom, UserFrom
 from tests.workflow_test_utils import build_test_graph_init_params
 
 

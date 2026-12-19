@@ -1543,3 +1543,75 @@ def test_workflow_online_users_keeps_all_users_after_avatar_resolution_failure(
     }
     resolve_current_avatars.assert_called_once_with(account_ids=("user-1", "user-2"))
     pipeline_factory.assert_called_once_with(transaction=False)
+
+
+@pytest.mark.parametrize(
+    ("resource", "model", "mode", "method"),
+    [
+        (
+            workflow_module.AdvancedChatDraftRunLoopNodeApi,
+            workflow_module.LoopNodeRunPayload,
+            AppMode.ADVANCED_CHAT,
+            "generate_single_loop",
+        ),
+        (
+            workflow_module.WorkflowDraftRunLoopNodeApi,
+            workflow_module.LoopNodeRunPayload,
+            AppMode.WORKFLOW,
+            "generate_single_loop",
+        ),
+        (
+            workflow_module.AdvancedChatDraftRunIterationNodeApi,
+            workflow_module.IterationNodeRunPayload,
+            AppMode.ADVANCED_CHAT,
+            "generate_single_iteration",
+        ),
+        (
+            workflow_module.WorkflowDraftRunIterationNodeApi,
+            workflow_module.IterationNodeRunPayload,
+            AppMode.WORKFLOW,
+            "generate_single_iteration",
+        ),
+    ],
+)
+@pytest.mark.parametrize("inputs", [None, {}, {"items": [1]}])
+def test_draft_container_forwards_only_admitted_inputs(
+    app: Flask,
+    application_service_graph: ApplicationServices,
+    unbound_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    resource: type,
+    model: type,
+    mode: AppMode,
+    method: str,
+    inputs: dict[str, object] | None,
+) -> None:
+    """The admitted app and account reach the correct stream even before input validation."""
+    account = _account()
+    target = _app()
+    target.mode = mode
+    calls: list[dict[str, object]] = []
+
+    def generate(**kwargs: object) -> list[str]:
+        """Record the admitted execution and return a single server-sent event."""
+        calls.append(kwargs)
+        return ["data: ok\n\n"]
+
+    monkeypatch.setattr(workflow_module, "application_services", lambda: application_service_graph)
+    monkeypatch.setattr(workflow_module.db, "session", lambda: unbound_session)
+    monkeypatch.setattr(application_service_graph.app_generation, method, generate)
+    payload = model.model_validate({"inputs": inputs, "trace_session_id": "untrusted"})
+    with app.test_request_context("/", method="POST"):
+        response = inspect.unwrap(resource.post)(resource(), payload, account, target, "node")
+        assert response.mimetype == "text/event-stream"
+        assert response.get_data(as_text=True) == "data: ok\n\n"
+    assert calls == [
+        {
+            "app_model": target,
+            "user": account,
+            "node_id": "node",
+            "args": {"inputs": inputs},
+            "session": unbound_session,
+            "streaming": True,
+        }
+    ]

@@ -4,7 +4,6 @@ from typing import cast
 from sqlalchemy.orm import Session
 
 from configs import dify_config
-from core.app.entities.app_invoke_entities import InvokeFrom
 from core.rag.datasource.vdb.vector_factory import Vector
 from core.rag.index_processor.constant.index_type import IndexTechniqueType
 from models.dataset import Dataset
@@ -19,6 +18,7 @@ from models.model import (
 )
 from repositories.conversation_access import ConversationAccessDeniedError, require_web_message_owner
 from repositories.knowledge.dataset_read_repository import get_or_create_dataset_collection_binding
+from runtime_contracts.generation import InvokeFrom
 from services.annotation_service import AppAnnotationService
 
 logger = logging.getLogger(__name__)
