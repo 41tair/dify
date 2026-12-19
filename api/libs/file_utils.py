@@ -1,4 +1,21 @@
+from io import BytesIO
 from pathlib import Path
+from typing import IO
+
+
+def read_up_to(stream: IO[bytes], byte_count: int) -> bytes:
+    """Read a blocking stream until EOF or the byte budget, tolerating short reads without closing the stream."""
+    if byte_count < 0:
+        raise ValueError("byte_count must be non-negative")
+    result = BytesIO()
+    remaining = byte_count
+    while remaining > 0:
+        chunk = stream.read(min(remaining, 1024 * 1024))
+        if not chunk:
+            return result.getvalue()
+        result.write(chunk)
+        remaining -= len(chunk)
+    return result.getvalue()
 
 
 def search_file_upwards(

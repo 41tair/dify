@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import os
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import IO, Protocol
@@ -69,7 +68,7 @@ class FileGrantRepository(Protocol):
 
 
 class FileGrantFiles(Protocol):
-    def read_bounded(self, stream: IO[bytes], *, extension: str) -> bytes:
+    def read_bounded(self, stream: IO[bytes], *, filename: str | None, produced_mimetype: str | None) -> bytes:
         """Read at most the configured limit plus one byte, rejecting excess before any write."""
         ...
 
@@ -88,7 +87,7 @@ class FileGrantFiles(Protocol):
         *,
         context: FileGrantContext,
         filename: str | None,
-        stream: IO[bytes],
+        content: bytes,
         mimetype: str,
     ) -> StoredProducedFile: ...
 
@@ -200,8 +199,7 @@ class FileGrantService:
     ) -> StoredUpload:
         """Check the admitted owner before reading, then store and sign only a bounded upload."""
         self._require_subject(context)
-        extension = os.path.splitext(filename)[1].lstrip(".").lower()
-        content = self._files.read_bounded(stream, extension=extension)
+        content = self._files.read_bounded(stream, filename=filename, produced_mimetype=None)
         return self._store_and_sign(context, filename=filename, content=content, mimetype=mimetype, source_url="")
 
     def store_remote_upload(self, *, context: FileGrantContext, url: str) -> StoredUpload:
@@ -237,11 +235,14 @@ class FileGrantService:
         stream: IO[bytes],
         mimetype: str,
     ) -> tuple[StoredProducedFile, ResolvedFileAccess]:
+        """Check the grant owner before and after reading the worker output, before persisting or signing it."""
+        self._require_subject(context)
+        content = self._files.read_bounded(stream, filename=filename, produced_mimetype=mimetype)
         self._require_subject(context)
         stored = self._files.store_produced(
             context=context,
             filename=filename,
-            stream=stream,
+            content=content,
             mimetype=mimetype,
         )
         file = ResolvedFile(stored.id, FileKind.TOOL, stored.name, stored.size, "", stored.mime_type)

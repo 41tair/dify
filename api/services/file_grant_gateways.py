@@ -17,6 +17,7 @@ from adapters.files.tool_file_manager import ToolFileManager, resolve_extension
 from core.helper import ssrf_proxy
 from enums.creator import CreatorUserRole
 from extensions.ext_storage import Storage
+from libs.file_utils import read_up_to
 from services.entities.file_grant_entities import (
     FileContent,
     FileContentClaims,
@@ -152,10 +153,15 @@ class FileGrantFileGateway:
         self._storage = storage
 
     @staticmethod
-    def read_bounded(stream: IO[bytes], *, extension: str) -> bytes:
-        """Read a normalized extension's limit plus a sentinel byte. Oversized streams fail before storage."""
-        limit = file_size_limit(extension=extension)
-        content = stream.read(limit + 1)
+    def read_bounded(stream: IO[bytes], *, filename: str | None, produced_mimetype: str | None) -> bytes:
+        """Only generated files infer a missing extension from MIME. Reject oversize before storage."""
+        extension = (
+            resolve_extension(filename=filename, mimetype=produced_mimetype)
+            if produced_mimetype is not None
+            else os.path.splitext(filename or "")[1]
+        )
+        limit = file_size_limit(extension=extension.lstrip(".").lower())
+        content = read_up_to(stream, limit + 1)
         if len(content) > limit:
             raise FileTooLargeError(f"File size exceeded. The limit is {limit} bytes.")
         return content
@@ -195,11 +201,10 @@ class FileGrantFileGateway:
         *,
         context: FileGrantContext,
         filename: str | None,
-        stream: IO[bytes],
+        content: bytes,
         mimetype: str,
     ) -> StoredProducedFile:
-        extension = resolve_extension(filename=filename, mimetype=mimetype).lstrip(".").lower()
-        content = self.read_bounded(stream, extension=extension)
+        """Store the bounded bytes only after the granting service has rechecked the owner."""
         stored = self._tool_files.create_file_by_raw(
             user_id=context.end_user_id,
             tenant_id=context.tenant_id,

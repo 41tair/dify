@@ -1,5 +1,6 @@
 import io
 from pathlib import Path
+from typing import override
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -180,12 +181,20 @@ def test_signed_size_reads_only_one_byte_beyond_the_limit(
     mocker: MockerFixture,
 ) -> None:
     store = mocker.spy(files, "store")
-    stream = Mock()
-    stream.read.return_value = b"data"
 
+    class FragmentedStream(io.BytesIO):
+        @override
+        def read(self, size: int | None = -1, /) -> bytes:
+            return super().read(2 if size is None or size < 0 else min(size, 2))
+
+    stream = FragmentedStream(b"data")
     _upload(service, stream=stream, max_size=4)
-
-    stream.read.assert_called_once_with(5)
+    assert stream.tell() == 4
+    excess = FragmentedStream(b"12345678")
+    with pytest.raises(FileTooLargeError):
+        _upload(service, stream=excess, max_size=4)
+    assert excess.tell() == 5
+    store.assert_called_once()
     assert store.call_args.kwargs["content"] == b"data"
 
 
