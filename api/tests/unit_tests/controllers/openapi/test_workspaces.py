@@ -19,15 +19,12 @@ instead, and assert the canonical `ErrorBody` a client actually receives.
 
 from __future__ import annotations
 
-import builtins
 import uuid
 from datetime import UTC, datetime
 from http import HTTPMethod
 from unittest.mock import Mock
 
 import pytest
-from flask import Flask
-from flask.views import MethodView
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -35,7 +32,6 @@ from werkzeug.exceptions import BadRequest, NotFound
 from werkzeug.test import TestResponse
 
 from constants.oauth_bearer import TokenType
-from controllers.openapi import bp as openapi_bp
 from controllers.openapi import workspaces as workspaces_module
 from controllers.openapi._errors import (
     ErrorBody,
@@ -73,21 +69,9 @@ from tests.helpers.unit.account_domain import AccountDomain
 from tests.helpers.unit.model_factories import make_account, make_tenant
 from tests.unit_tests.controllers.openapi.conftest import AdmittedWorld, openapi_handler
 
-if not hasattr(builtins, "MethodView"):
-    builtins.MethodView = MethodView  # type: ignore[attr-defined]
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def openapi_app() -> Flask:
-    app = Flask(__name__)
-    app.config["TESTING"] = True
-    app.register_blueprint(openapi_bp)
-    return app
 
 
 @pytest.fixture
@@ -269,12 +253,12 @@ def test_members_list_returns_normalized_rows(database_session: Session) -> None
 
 
 def test_members_list_paginates_with_query_params(database_session: Session) -> None:
-    """`page=2&limit=2` slices service output and reports total/has_more."""
+    """Equally named members page by ID even when inserted in reverse order."""
     ws_id = str(uuid.uuid4())
     acct_id = uuid.uuid4()
     api = WorkspaceMembersApi()
 
-    member_ids = [str(uuid.uuid4()) for _ in range(5)]
+    member_ids = sorted((str(uuid.uuid4()) for _ in range(5)), reverse=True)
     memberships = [(member_ids[i], f"u{i}@example.com", TenantAccountRole.NORMAL, False) for i in range(5)]
     _persist_workspace(database_session, ws_id, memberships)
     _persist_caller(database_session, acct_id)
@@ -291,7 +275,18 @@ def test_members_list_paginates_with_query_params(database_session: Session) -> 
     assert result.limit == 2
     assert result.total == 5
     assert result.has_more is True
-    assert [d.id for d in result.data] == member_ids[2:4]
+    assert [d.id for d in result.data] == sorted(member_ids)[2:4]
+
+    beyond = openapi_handler(WorkspaceMembersApi.get)(
+        api,
+        _context(database_session, acct_id, ws_id),
+        workspace_id=ws_id,
+        query=MemberListQuery(page=2**63, limit=2),
+    )
+    assert isinstance(beyond, MemberListResponse)
+    assert beyond.total == 5
+    assert not beyond.data
+    assert not beyond.has_more
 
 
 def test_members_list_next_page_hint_reaches_the_wire(

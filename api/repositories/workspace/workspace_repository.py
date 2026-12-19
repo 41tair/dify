@@ -619,6 +619,9 @@ class WorkspaceRepository(
                         matches
                     )
                 ).one()
+                # OpenAPI accepts unbounded page numbers. Avoid binding an out-of-range SQL offset.
+                if offset >= total:
+                    return WorkspaceMemberPage((), total, pending_total)
                 stmt = stmt.order_by(Account.name, Account.id).offset(offset).limit(limit)
             members = tuple(
                 WorkspaceMemberRecord(
