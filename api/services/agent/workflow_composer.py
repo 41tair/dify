@@ -1,6 +1,7 @@
 """Validate, save, and assemble candidates for Workflow and Snippet Composer."""
 
 from collections.abc import Callable
+from dataclasses import asdict
 
 from machinery.context import RequestContext
 from models.agent_config_entities import AgentSoulConfig, DeclaredOutputConfig, effective_declared_outputs
@@ -10,20 +11,22 @@ from services.agent.app_composer import (
     ComposerWorkspaceTools,
     composer_validation_findings,
 )
+from services.agent.app_composer_store import AgentComposerConfigRejectedError
 from services.agent.composer_candidates import previous_node_output_candidates, soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.workflow_composer_store import (
+    WorkflowAgentImpact,
     WorkflowComposerCreatedApp,
     WorkflowComposerState,
     WorkflowComposerStore,
     WorkflowComposerTarget,
-    render_workflow_composer_state,
 )
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
     ComposerSavePayload,
     ComposerSaveStrategy,
     ComposerVariant,
+    WorkflowComposerCopyFromRosterPayload,
 )
 from services.entities.app_entities import AppCreationSettings, CreateAppParams
 
@@ -34,10 +37,6 @@ _PUBLISH_SAVE_STRATEGIES = frozenset(
         ComposerSaveStrategy.SAVE_TO_ROSTER,
     }
 )
-
-
-class WorkflowComposerDatasetsMissingError(Exception):
-    """The configuration references datasets outside the admitted workspace."""
 
 
 class WorkflowComposer:
@@ -64,6 +63,49 @@ class WorkflowComposer:
         self._resolve_default_model = resolve_default_model
         self._notify_app_created = notify_app_created
         self._retire_displaced_agent = retire_displaced_agent
+
+    def get(
+        self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, snapshot_id: str | None
+    ) -> dict[str, object]:
+        """Read the admitted editor's node and render its effective binding after any conversation commit."""
+        state = self._store.get(
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            target=target,
+            node_id=node_id,
+            snapshot_id=snapshot_id,
+        )
+        return render_workflow_composer_state(state)
+
+    def copy_from_roster(
+        self,
+        context: RequestContext,
+        target: WorkflowComposerTarget,
+        *,
+        node_id: str,
+        payload: WorkflowComposerCopyFromRosterPayload,
+    ) -> dict[str, object]:
+        """Copy the admitted source snapshot atomically, preserving retry keys and the existing node job."""
+        state = self._store.copy_from_roster(
+            tenant_id=context.active_workspace_id,
+            account_id=context.account_id,
+            target=target,
+            node_id=node_id,
+            source_agent_id=payload.source_agent_id,
+            source_snapshot_id=payload.source_snapshot_id,
+            idempotency_key=payload.idempotency_key,
+        )
+        return render_workflow_composer_state(state)
+
+    def impact(
+        self, context: RequestContext, target: WorkflowComposerTarget, *, payload: ComposerSavePayload
+    ) -> WorkflowAgentImpact:
+        """Read workspace references for the proposed binding without creating a draft."""
+        return self._store.impact(
+            tenant_id=context.active_workspace_id,
+            target=target,
+            snapshot_id=payload.binding.current_snapshot_id if payload.binding else None,
+        )
 
     def save(
         self, context: RequestContext, target: WorkflowComposerTarget, *, node_id: str, payload: ComposerSavePayload
@@ -130,7 +172,7 @@ class WorkflowComposer:
         if ids := soul.knowledge.dataset_ids():
             missing = self._store.missing_composer_datasets(tenant_id=tenant_id, dataset_ids=ids)
             if missing:
-                raise WorkflowComposerDatasetsMissingError(
+                raise AgentComposerConfigRejectedError(
                     "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
                     + ", ".join(missing)
                 )
@@ -207,3 +249,50 @@ class WorkflowComposer:
         """Authorize every space that the roster App will bind, including inherited selections."""
         if ids := [binding.control_space_id for binding in soul.knowledge.spaces]:
             self._authorize_publication_bindings(context, ids)
+
+
+def render_workflow_composer_state(state: WorkflowComposerState) -> dict[str, object]:
+    """Render the shared GET, save and copy fields from detached state."""
+    save_options = [ComposerSaveStrategy.NODE_JOB_ONLY.value]
+    if state.locked:
+        save_options.extend(
+            [
+                ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION.value,
+                ComposerSaveStrategy.SAVE_AS_NEW_VERSION.value,
+                ComposerSaveStrategy.SAVE_AS_NEW_AGENT.value,
+            ]
+        )
+    else:
+        save_options.append(ComposerSaveStrategy.SAVE_TO_ROSTER.value)
+    if state.binding is None:
+        lock_reason = "workflow_only_empty"
+    else:
+        lock_reason = "roster_agent_shared_version" if state.locked else "workflow_only_agent"
+
+    snapshot = state.active_config_snapshot
+    response: dict[str, object] = {
+        "variant": ComposerVariant.WORKFLOW.value,
+        "agent": asdict(state.agent) if state.agent is not None else None,
+        "active_config_snapshot": asdict(snapshot) if snapshot is not None else None,
+        "binding": asdict(state.binding) if state.binding is not None else None,
+        "soul_lock": {"locked": state.locked, "can_unlock": state.locked, "reason": lock_reason},
+        "agent_soul": state.agent_soul,
+        "node_job": state.node_job,
+        "effective_declared_outputs": state.effective_declared_outputs,
+        "save_options": save_options,
+        "impact_summary": state.impact_summary,
+        "app_id": state.app_id,
+        "workflow_id": state.workflow_id,
+        "node_id": state.node_id,
+    }
+    if state.binding is not None:
+        agent = state.agent
+        response.update(
+            backing_app_id=state.backing_app_id,
+            hidden_app_backed=agent.hidden_app_backed if agent is not None else False,
+            chat_endpoint=f"/console/api/agent/{agent.id}/chat-messages" if agent is not None else None,
+            debug_conversation_id=state.debug_conversation_id,
+            debug_conversation_has_messages=state.debug_conversation_message_count > 0,
+            debug_conversation_message_count=state.debug_conversation_message_count,
+        )
+    return response

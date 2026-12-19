@@ -14,10 +14,10 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from core.workflow.nodes.agent_v2.entities import DifyAgentNodeData
 from core.workflow.nodes.agent_v2.validators import WorkflowAgentNodeValidator
 from domain.dify_builder.models import Actor, Graph
+from domain.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from models.agent import (
     Agent,
     AgentConfigSnapshot,

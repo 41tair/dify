@@ -3765,6 +3765,7 @@ forbidden_modules =
     models.agent
     models.dataset
     repositories
+    services.agent.errors
     sqlalchemy
     tasks
     werkzeug
@@ -3826,14 +3827,17 @@ name = Workflow Composer reads and saves use injected capabilities
 type = forbidden
 source_modules =
     services.agent.workflow_composer
+    services.agent.composer_candidates
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models.agent
     models.workflow
     repositories
+    services.agent.errors
     services.agent.composer_service
     services.agent.composer_tools
     sqlalchemy
@@ -3842,16 +3846,47 @@ forbidden_modules =
 allow_indirect_imports = True
 
 [importlinter:contract:workflow-composer-controller-boundary]
-name = Workflow Composer routes use application services for persistence
+name = Console Agent Composer and access use admitted identities and composed operations
 type = forbidden
 source_modules =
+    controllers.console.agent.admission
     controllers.console.agent.composer
+    controllers.console.agent.api_access
+    controllers.console.agent.roster
+    controllers.console.app.agent_app_access
 forbidden_modules =
-    models.agent
+    controllers.common.session
+    core
+    extensions.ext_database
+    models
     repositories
+    services.agent.app_composer
     services.agent.composer_service
+    services.agent.workflow_composer
+    services.enterprise
+    services.rbac.agent_list_visibility
     sqlalchemy
 allow_indirect_imports = True
+
+[importlinter:contract:agent-roster-permission-boundary]
+name = Agent list scope and invite visibility use injected permission queries
+type = forbidden
+source_modules =
+    services.rbac.agent_list_visibility
+    services.agent.invite_options
+    domain.workflow.graph_topology
+forbidden_modules =
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    services.enterprise
+    sqlalchemy
+    tasks
+    werkzeug
 
 [importlinter:contract:workflow-composer-repository-boundary]
 name = Workflow Composer persistence does not depend on Composer service implementations

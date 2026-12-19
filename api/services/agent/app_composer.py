@@ -8,6 +8,7 @@ from models.agent_config_entities import AgentSoulConfig
 from models.agent_soul_state import agent_soul_has_model, backfill_cli_tool_ids
 from services.agent.app_composer_store import (
     AgentAppComposerStore,
+    AgentComposerConfigRejectedError,
     AgentComposerState,
     AgentPublication,
     AgentPublicationModelMissingError,
@@ -15,7 +16,6 @@ from services.agent.app_composer_store import (
 from services.agent.composer_candidates import soul_candidates
 from services.agent.composer_validator import ComposerConfigValidator
 from services.agent.dsl_entities import make_portable_agent_soul
-from services.agent.errors import InvalidComposerConfigError
 from services.entities.agent_entities import (
     ComposerCandidatesResponse,
     ComposerSavePayload,
@@ -68,7 +68,7 @@ class AgentAppComposer:
         if payload.variant != ComposerVariant.AGENT_APP:
             raise ValueError("Agent composer endpoint only accepts agent_app variant")
         if payload.save_strategy != ComposerSaveStrategy.SAVE_TO_CURRENT_VERSION:
-            raise InvalidComposerConfigError(
+            raise AgentComposerConfigRejectedError(
                 "Agent composer only saves the normal draft. Use the publish endpoint to create a version."
             )
         soul = payload.agent_soul
@@ -97,7 +97,7 @@ class AgentAppComposer:
         if ids:
             missing = self._store.missing_composer_datasets(tenant_id=tenant_id, dataset_ids=ids)
             if missing:
-                raise InvalidComposerConfigError(
+                raise AgentComposerConfigRejectedError(
                     "knowledge_dataset_not_found: knowledge sets reference missing or out-of-scope datasets: "
                     + ", ".join(missing)
                 )
@@ -119,7 +119,7 @@ class AgentAppComposer:
             raise AgentPublicationModelMissingError
         self._validate_datasets(tenant_id, soul)
         if source.knowledge_app_id is None and soul.knowledge.spaces:
-            raise InvalidComposerConfigError(
+            raise AgentComposerConfigRejectedError(
                 "knowledge_fs_app_required: Agent Knowledge Base access requires an app-backed Agent"
             )
         self._authorize_publication_bindings(tenant_id=tenant_id, account_id=context.account_id, soul=soul)

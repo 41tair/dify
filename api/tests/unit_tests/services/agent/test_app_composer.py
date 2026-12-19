@@ -6,8 +6,8 @@ from machinery.context import RequestContext
 from repositories.agent.agent_app_repository import AgentAppRepository
 from repositories.agent.agent_knowledge_repository import AgentKnowledgeRepository
 from services.agent.app_composer import AgentAppComposer
+from services.agent.app_composer_store import AgentComposerConfigRejectedError
 from services.agent.composer_tools import list_workspace_dify_tools
-from services.agent.errors import InvalidComposerConfigError
 from services.entities.agent_entities import ComposerSavePayload, ComposerSaveStrategy, ComposerVariant
 from services.evaluation_service import EvaluationService
 
@@ -36,7 +36,7 @@ def test_save_agent_app_composer_rejects_version_save_strategy(
         }
     )
 
-    with pytest.raises(InvalidComposerConfigError, match="Use the publish endpoint"):
+    with pytest.raises(AgentComposerConfigRejectedError, match="Use the publish endpoint"):
         composer.save(
             RequestContext(request_id="request", trace_id=None, account_id="account-1", active_workspace_id="tenant-1"),
             "agent-1",

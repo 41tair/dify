@@ -155,18 +155,26 @@ class AgentAppDetailService:
         *,
         store: AgentAppDetailStore,
         presentation: AgentAppDetailPresentation,
+        permission_keys: Callable[[RequestContext, str], list[str]],
         notify_updated: Callable[[str, str], None],
     ) -> None:
         self._store = store
         self._presentation = presentation
+        self._permission_keys = permission_keys
         self._notify_updated = notify_updated
 
     def get(self, context: RequestContext, agent_id: str) -> AgentAppDetail:
         """Return a detached detail for an admitted Agent and ensure its Build conversation exists."""
         detail = self._store.get_agent_detail(context, agent_id)
         detail = self._presentation.present(context, detail)
+        keys = self._permission_keys(context, detail.agent_id)
         conversation_id, count = self._store.get_agent_build_conversation(context, agent_id, app_id=detail.app.id)
-        return replace(detail, debug_conversation_id=conversation_id, debug_conversation_message_count=count)
+        return replace(
+            detail,
+            app=replace(detail.app, permission_keys=keys),
+            debug_conversation_id=conversation_id,
+            debug_conversation_message_count=count,
+        )
 
     def update(self, context: RequestContext, agent_id: str, params: UpdateAppParams) -> AgentAppDetail:
         """Commit an Agent App update, send its update event, and return the current detail."""

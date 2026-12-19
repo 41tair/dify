@@ -9,6 +9,7 @@ from controllers.common.rbac import AgentId, PlainApp, RBACCheck, Workspace
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
 from controllers.common.wraps import rbac_permission_required
 from controllers.console import console_ns
+from controllers.console.agent.admission import AGENT_EDIT_ROLES
 from controllers.console.app.error import AppNotFoundError
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
@@ -28,8 +29,11 @@ from libs.exception import BaseHTTPException
 from libs.external_api import error_responses
 from libs.helper import dump_response
 from machinery.context import RequestContext
-from models.account import TenantAccountRole
-from services.agent.app_composer_store import AgentComposerAgentMissingError, AgentComposerSnapshotMissingError
+from services.agent.app_composer_store import (
+    AgentComposerAgentMissingError,
+    AgentComposerConfigRejectedError,
+    AgentComposerSnapshotMissingError,
+)
 from services.agent.errors import (
     AgentNameConflictError,
     AgentNotFoundError,
@@ -39,7 +43,6 @@ from services.agent.errors import (
     InvalidComposerConfigError,
     PlaintextSecretNotAllowedError,
 )
-from services.agent.workflow_composer import WorkflowComposerDatasetsMissingError
 from services.agent.workflow_composer_store import (
     WorkflowComposerAppMissingError,
     WorkflowComposerBindingChangedError,
@@ -49,7 +52,6 @@ from services.agent.workflow_composer_store import (
     WorkflowComposerSourceSnapshotChangedError,
     WorkflowComposerTarget,
     WorkflowComposerTargetKind,
-    render_workflow_composer_state,
 )
 from services.entities.agent_entities import (
     ComposerSavePayload,
@@ -70,9 +72,6 @@ register_response_schema_models(
 )
 
 
-_COMPOSER_EDIT_ROLES = frozenset({TenantAccountRole.OWNER, TenantAccountRole.ADMIN, TenantAccountRole.EDITOR})
-
-
 class SnippetNotFoundError(BaseHTTPException):
     """Keep the historical generic not-found code for a missing Composer snippet."""
 
@@ -82,8 +81,8 @@ class SnippetNotFoundError(BaseHTTPException):
 
 
 @contextmanager
-def _workflow_composer_errors() -> Generator[None]:
-    """Map domain failures to the existing workflow and snippet responses."""
+def _composer_errors() -> Generator[None]:
+    """Translate detached Agent, workflow and snippet failures into their existing Console responses."""
     try:
         yield
     except WorkflowComposerAppMissingError as exc:
@@ -96,46 +95,10 @@ def _workflow_composer_errors() -> Generator[None]:
         raise AgentNotFoundError from exc
     except AgentComposerSnapshotMissingError as exc:
         raise AgentVersionNotFoundError from exc
-    except (WorkflowComposerCopyRejectedError, WorkflowComposerDatasetsMissingError) as exc:
+    except (WorkflowComposerCopyRejectedError, AgentComposerConfigRejectedError) as exc:
         raise InvalidComposerConfigError(*exc.args) from exc
     except (WorkflowComposerBindingChangedError, WorkflowComposerSourceSnapshotChangedError) as exc:
         raise AgentVersionConflictError from exc
-
-
-def _workflow_composer_response(
-    context: RequestContext, *, target: WorkflowComposerTarget, node_id: str, snapshot_id: str | None
-) -> dict[str, object]:
-    """Render detached Composer state after the owned query has committed and closed its session."""
-    with _workflow_composer_errors():
-        state = application_services().workflow_composer_store.get(
-            tenant_id=context.active_workspace_id,
-            target=target,
-            node_id=node_id,
-            account_id=context.account_id,
-            snapshot_id=snapshot_id,
-        )
-    return dump_response(WorkflowAgentComposerResponse, render_workflow_composer_state(state))
-
-
-def _copy_workflow_composer_response(
-    context: RequestContext,
-    *,
-    target: WorkflowComposerTarget,
-    node_id: str,
-    payload: WorkflowComposerCopyFromRosterPayload,
-) -> dict[str, object]:
-    """Copy an admitted draft node's roster source and render its committed inline state."""
-    with _workflow_composer_errors():
-        state = application_services().workflow_composer_store.copy_from_roster(
-            tenant_id=context.active_workspace_id,
-            target=target,
-            node_id=node_id,
-            account_id=context.account_id,
-            source_agent_id=payload.source_agent_id,
-            source_snapshot_id=payload.source_snapshot_id,
-            idempotency_key=payload.idempotency_key,
-        )
-    return dump_response(WorkflowAgentComposerResponse, render_workflow_composer_state(state))
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer")
@@ -152,12 +115,14 @@ class WorkflowAgentComposerApi(Resource):
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the Composer state for the admitted workflow or snippet node."""
-        return _workflow_composer_response(
-            context,
-            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
-            node_id=node_id,
-            snapshot_id=req_data.snapshot_id,
-        )
+        with _composer_errors():
+            result = application_services().workflow_composer.get(
+                context,
+                WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
+                node_id=node_id,
+                snapshot_id=req_data.snapshot_id,
+            )
+        return dump_response(WorkflowAgentComposerResponse, result)
 
     @error_responses(
         AgentNameConflictError,
@@ -174,14 +139,14 @@ class WorkflowAgentComposerApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())]
+        allowed_roles=AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())]
     )
     @model_validate(ComposerSavePayload)
     def put(
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
@@ -204,19 +169,21 @@ class WorkflowAgentComposerCopyFromRosterApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())]
+        allowed_roles=AGENT_EDIT_ROLES, rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())]
     )
     @model_validate(WorkflowComposerCopyFromRosterPayload)
     def post(
         self, req_data: WorkflowComposerCopyFromRosterPayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Copy the admitted node’s roster Agent into an inline Agent."""
-        return _copy_workflow_composer_response(
-            context,
-            target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
-            node_id=node_id,
-            payload=req_data,
-        )
+        with _composer_errors():
+            result = application_services().workflow_composer.copy_from_roster(
+                context,
+                WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
+                node_id=node_id,
+                payload=req_data,
+            )
+        return dump_response(WorkflowAgentComposerResponse, result)
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
@@ -235,7 +202,7 @@ class WorkflowAgentComposerValidateApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), payload=req_data
             )
@@ -251,7 +218,7 @@ class WorkflowAgentComposerCandidatesApi(Resource):
     @console_account_admission()
     def get(self, context: RequestContext, app_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)), node_id=node_id
             )
@@ -271,11 +238,11 @@ class WorkflowAgentComposerImpactApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the number of workflow nodes using the selected snapshot."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer_store.impact(
-                tenant_id=context.active_workspace_id,
+        with _composer_errors():
+            result = application_services().workflow_composer.impact(
+                context,
                 target=WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
-                snapshot_id=req_data.binding.current_snapshot_id if req_data.binding else None,
+                payload=req_data,
             )
         return dump_response(AgentComposerImpactResponse, result)
 
@@ -299,7 +266,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
     )
     @error_responses(AppNotFoundError)
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
+        allowed_roles=AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.APP_EDIT, PlainApp())],
     )
     @rbac_permission_required(RBACCheck(RBACPermission.AGENT_CREATE, Workspace()))
@@ -308,7 +275,7 @@ class WorkflowAgentComposerSaveToRosterApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, app_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.WORKFLOW, str(app_id)),
@@ -331,12 +298,14 @@ class SnippetAgentComposerApi(Resource):
         self, req_data: WorkflowAgentComposerQuery, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the Composer state for the admitted workflow or snippet node."""
-        return _workflow_composer_response(
-            context,
-            target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
-            node_id=node_id,
-            snapshot_id=req_data.snapshot_id,
-        )
+        with _composer_errors():
+            result = application_services().workflow_composer.get(
+                context,
+                WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
+                node_id=node_id,
+                snapshot_id=req_data.snapshot_id,
+            )
+        return dump_response(WorkflowAgentComposerResponse, result)
 
     @error_responses(
         AgentNameConflictError,
@@ -352,7 +321,7 @@ class SnippetAgentComposerApi(Resource):
         HTTPStatus.OK, "Snippet agent composer saved", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
+        allowed_roles=AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
     )
     @model_validate(ComposerSavePayload)
@@ -360,7 +329,7 @@ class SnippetAgentComposerApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
@@ -380,7 +349,7 @@ class SnippetAgentComposerCopyFromRosterApi(Resource):
         HTTPStatus.OK, "Roster agent copied into snippet", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
+        allowed_roles=AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
     )
     @model_validate(WorkflowComposerCopyFromRosterPayload)
@@ -388,12 +357,14 @@ class SnippetAgentComposerCopyFromRosterApi(Resource):
         self, req_data: WorkflowComposerCopyFromRosterPayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Copy the admitted node’s roster Agent into an inline Agent."""
-        return _copy_workflow_composer_response(
-            context,
-            target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
-            node_id=node_id,
-            payload=req_data,
-        )
+        with _composer_errors():
+            result = application_services().workflow_composer.copy_from_roster(
+                context,
+                WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
+                node_id=node_id,
+                payload=req_data,
+            )
+        return dump_response(WorkflowAgentComposerResponse, result)
 
 
 @console_ns.route("/snippets/<uuid:snippet_id>/workflows/draft/nodes/<string:node_id>/agent-composer/validate")
@@ -409,7 +380,7 @@ class SnippetAgentComposerValidateApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Validate the configuration for the admitted workflow or snippet."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.validate(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), payload=req_data
             )
@@ -424,7 +395,7 @@ class SnippetAgentComposerCandidatesApi(Resource):
     @console_account_admission()
     def get(self, context: RequestContext, snippet_id: UUID, node_id: str) -> dict[str, object]:
         """Return candidates for the admitted workflow or snippet node."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.candidates(
                 context, WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)), node_id=node_id
             )
@@ -443,11 +414,11 @@ class SnippetAgentComposerImpactApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Return the number of workflow nodes using the selected snapshot."""
-        with _workflow_composer_errors():
-            result = application_services().workflow_composer_store.impact(
-                tenant_id=context.active_workspace_id,
+        with _composer_errors():
+            result = application_services().workflow_composer.impact(
+                context,
                 target=WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
-                snapshot_id=req_data.binding.current_snapshot_id if req_data.binding else None,
+                payload=req_data,
             )
         return dump_response(AgentComposerImpactResponse, result)
 
@@ -468,7 +439,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         HTTPStatus.OK, "Snippet agent saved to roster", console_ns.models[WorkflowAgentComposerResponse.__name__]
     )
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
+        allowed_roles=AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.SNIPPETS_CREATE_AND_MODIFY, Workspace())],
     )
     @rbac_permission_required(RBACCheck(RBACPermission.AGENT_CREATE, Workspace()))
@@ -477,7 +448,7 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
         self, req_data: ComposerSavePayload, context: RequestContext, snippet_id: UUID, node_id: str
     ) -> dict[str, object]:
         """Save the admitted workflow or snippet node’s configuration."""
-        with _workflow_composer_errors():
+        with _composer_errors():
             result = application_services().workflow_composer.save(
                 context,
                 WorkflowComposerTarget(WorkflowComposerTargetKind.SNIPPET, str(snippet_id)),
@@ -485,17 +456,6 @@ class SnippetAgentComposerSaveToRosterApi(Resource):
                 payload=req_data,
             )
         return dump_response(WorkflowAgentComposerResponse, result)
-
-
-@contextmanager
-def _composer_errors() -> Generator[None]:
-    """Map missing tenant-scoped Agent configuration to the existing Console errors."""
-    try:
-        yield
-    except AgentComposerAgentMissingError as exc:
-        raise AgentNotFoundError from exc
-    except AgentComposerSnapshotMissingError as exc:
-        raise AgentVersionNotFoundError from exc
 
 
 @console_ns.route("/agent/<uuid:agent_id>/composer")
@@ -523,7 +483,7 @@ class AgentComposerApi(Resource):
         HTTPStatus.OK, "Agent app composer saved", console_ns.models[AgentAppComposerResponse.__name__]
     )
     @console_account_admission(
-        allowed_roles=_COMPOSER_EDIT_ROLES,
+        allowed_roles=AGENT_EDIT_ROLES,
         rbac_checks=[RBACCheck(RBACPermission.AGENT_EDIT, AgentId())],
     )
     @model_validate(ComposerSavePayload)

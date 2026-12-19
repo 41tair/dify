@@ -21,6 +21,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from domain.workflow.agent_node import is_dify_agent_node_data
+from domain.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
 from models.agent_config_entities import (
     AgentSoulConfig,
     DeclaredOutputConfig,
@@ -47,8 +48,6 @@ def previous_node_output_candidates(
     system_variables_loader: SystemVariablesLoader,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Enumerate upstream node outputs for ``node_id`` as writable ref candidates."""
-    from core.workflow.graph_topology import WorkflowGraphTopology, parse_workflow_graph
-
     topology = WorkflowGraphTopology.from_graph(parse_workflow_graph(graph))
     upstream = topology.upstream_node_ids(node_id)
 

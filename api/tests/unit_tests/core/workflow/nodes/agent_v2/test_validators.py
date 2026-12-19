@@ -5,11 +5,11 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
-from core.workflow.graph_topology import WorkflowGraph, WorkflowGraphEdge
 from core.workflow.nodes.agent_v2.validators import (
     WorkflowAgentNodeValidationError,
     WorkflowAgentNodeValidator,
 )
+from domain.workflow.graph_topology import WorkflowGraph, WorkflowGraphEdge
 from enums.creator import CreatorUserRole
 from extensions.storage.storage_type import StorageType
 from models.agent import (
