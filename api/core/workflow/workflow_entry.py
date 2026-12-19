@@ -15,6 +15,7 @@ from core.app.entities.app_invoke_entities import build_dify_run_context
 from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
 from core.credit_usage import CreditUsageAppType
+from core.db.session_factory import create_session
 from core.repositories.human_input_repository import HumanInputFormSubmissionRepository
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.workflow.node_factory import (
@@ -24,7 +25,6 @@ from core.workflow.node_factory import (
     resolve_workflow_node_class,
 )
 from core.workflow.node_runtime import build_knowledge_index_files
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.human_input.boundary import HumanInputFormEventFilter
 from core.workflow.system_variables import (
     default_system_variables,
@@ -62,6 +62,7 @@ from graphon.variable_loader import DUMMY_VARIABLE_LOADER, VariableLoader, load_
 from libs.workflow_template_values import template_value_selectors
 from models.agent_config_entities import AgentSoulConfig
 from models.workflow import Workflow
+from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.workflow_node_variables import add_node_input_to_variable_pool, load_additional_node_variables
 
@@ -354,7 +355,7 @@ class WorkflowEntry:
             # Agent Soul lives in its owned snapshot, outside graph node data.
             # Single-step execution must also load references used only by its
             # retrieval filters, which are absent from the task prompt.
-            bundle = WorkflowAgentBindingResolver().resolve(
+            bundle = WorkflowAgentBindingResolver(create_session).resolve(
                 tenant_id=workflow.tenant_id,
                 app_id=workflow.app_id,
                 workflow_id=workflow.id,

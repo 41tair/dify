@@ -3,21 +3,19 @@ from uuid import UUID
 
 from flask_restx import Resource
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.orm import Session
-from werkzeug.exceptions import Forbidden
+from werkzeug.exceptions import Forbidden, NotFound
 
-from configs import dify_config
 from controllers.common.errors import NotFoundError
-from controllers.common.rbac import PlainApp, RBACCheck, enforce_rbac_checks
+from controllers.common.rbac import PlainApp, RBACCheck
 from controllers.common.schema import query_params_from_model, register_response_schema_models, register_schema_models
-from controllers.common.session import with_session
 from controllers.console import console_ns
-from controllers.console.app.wraps import get_app_model
+from controllers.console.app.workflow_run_admission import workflow_run_app
 from controllers.console.flask_admission import console_account_admission
 from controllers.console.wraps import (
     RBACPermission,
     model_validate,
 )
+from enums.invocation import WorkflowRunTriggeredFrom
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.workflow_run_fields import (
@@ -28,23 +26,12 @@ from fields.workflow_run_fields import (
     WorkflowRunNodeExecutionResponse,
     WorkflowRunPaginationResponse,
     WorkflowToolNodeExecutionListResponse,
-    workflow_run_pagination_response_source,
-    workflow_run_response_source,
 )
 from libs.custom_inputs import time_duration
 from libs.helper import dump_response, uuid_value
 from machinery.context import RequestContext
-from models import App, AppMode, WorkflowRunTriggeredFrom
-from services.workflow_run_service import WorkflowRunListArgs
-
-
-def _build_backstage_input_url(form_token: str | None) -> str | None:
-    if not form_token:
-        return None
-    base_url = dify_config.APP_WEB_URL
-    if not base_url:
-        return None
-    return f"{base_url.rstrip('/')}/form/{form_token}"
+from services.workflow.run_queries import WorkflowRunListArgs
+from services.workflow_run_service import ToolSourceDeniedError, ToolSourceMissingError
 
 
 class WorkflowRunListQuery(BaseModel):
@@ -153,23 +140,22 @@ class AdvancedChatAppWorkflowRunListApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
+    @workflow_run_app(chat_only=True)
     @model_validate(WorkflowRunListQuery)
-    @with_session(write=False)
-    def get(self, session: Session, req_data: WorkflowRunListQuery, request_context: RequestContext, app_model: App):
+    def get(self, req_data: WorkflowRunListQuery, request_context: RequestContext, app_id: str):
         """
         Get advanced chat app workflow run list
         """
         result = application_services().workflow_runs.get_paginate_advanced_chat_workflow_runs(
             request_context,
-            app_id=app_model.id,
+            app_id=app_id,
             args=_workflow_run_list_args(req_data),
             triggered_from=_triggered_from(req_data.triggered_from),
         )
 
         return dump_response(
             AdvancedChatWorkflowRunPaginationResponse,
-            workflow_run_pagination_response_source(result, session=session),
+            result,
         )
 
 
@@ -187,15 +173,15 @@ class AdvancedChatAppWorkflowRunCountApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT])
+    @workflow_run_app(chat_only=True)
     @model_validate(WorkflowRunCountQuery)
-    def get(self, req_data: WorkflowRunCountQuery, request_context: RequestContext, app_model: App):
+    def get(self, req_data: WorkflowRunCountQuery, request_context: RequestContext, app_id: str):
         """
         Get advanced chat workflow runs count statistics
         """
         result = application_services().workflow_runs.get_workflow_runs_count(
             request_context,
-            app_id=app_model.id,
+            app_id=app_id,
             status=req_data.status,
             time_range=req_data.time_range,
             triggered_from=_triggered_from(req_data.triggered_from),
@@ -218,23 +204,20 @@ class WorkflowRunListApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    @workflow_run_app()
     @model_validate(WorkflowRunListQuery)
-    @with_session(write=False)
-    def get(self, session: Session, req_data: WorkflowRunListQuery, request_context: RequestContext, app_model: App):
+    def get(self, req_data: WorkflowRunListQuery, request_context: RequestContext, app_id: str):
         """
         Get workflow run list
         """
         result = application_services().workflow_runs.get_paginate_workflow_runs(
             request_context,
-            app_id=app_model.id,
+            app_id=app_id,
             args=_workflow_run_list_args(req_data),
             triggered_from=_triggered_from(req_data.triggered_from),
         )
 
-        return dump_response(
-            WorkflowRunPaginationResponse, workflow_run_pagination_response_source(result, session=session)
-        )
+        return dump_response(WorkflowRunPaginationResponse, result)
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/count")
@@ -251,15 +234,15 @@ class WorkflowRunCountApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
+    @workflow_run_app()
     @model_validate(WorkflowRunCountQuery)
-    def get(self, req_data: WorkflowRunCountQuery, request_context: RequestContext, app_model: App):
+    def get(self, req_data: WorkflowRunCountQuery, request_context: RequestContext, app_id: str):
         """
         Get workflow runs count statistics
         """
         result = application_services().workflow_runs.get_workflow_runs_count(
             request_context,
-            app_id=app_model.id,
+            app_id=app_id,
             status=req_data.status,
             time_range=req_data.time_range,
             triggered_from=_triggered_from(req_data.triggered_from),
@@ -282,21 +265,20 @@ class WorkflowRunDetailApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @with_session(write=False)
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, session: Session, request_context: RequestContext, app_model: App, run_id: UUID):
+    @workflow_run_app()
+    def get(self, request_context: RequestContext, app_id: str, run_id: UUID):
         """
         Get workflow run detail
         """
         workflow_run = application_services().workflow_runs.get_workflow_run(
             request_context,
-            app_id=app_model.id,
+            app_id=app_id,
             run_id=str(run_id),
         )
         if workflow_run is None:
             raise NotFoundError("Workflow run not found")
 
-        return dump_response(WorkflowRunDetailResponse, workflow_run_response_source(workflow_run, session=session))
+        return dump_response(WorkflowRunDetailResponse, workflow_run)
 
 
 @console_ns.route("/apps/<uuid:app_id>/workflow-runs/<uuid:run_id>/node-executions")
@@ -313,14 +295,14 @@ class WorkflowRunNodeExecutionListApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, request_context: RequestContext, app_model: App, run_id: UUID):
+    @workflow_run_app()
+    def get(self, request_context: RequestContext, app_id: str, run_id: UUID):
         """
         Get workflow run node execution list
         """
         node_executions = application_services().workflow_runs.get_workflow_run_node_executions(
             request_context,
-            app_id=app_model.id,
+            app_id=app_id,
             run_id=str(run_id),
         )
 
@@ -343,27 +325,18 @@ class WorkflowToolNodeExecutionListApi(Resource):
     @console_account_admission(
         rbac_checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
     )
-    @get_app_model(mode=[AppMode.ADVANCED_CHAT, AppMode.WORKFLOW])
-    def get(self, request_context: RequestContext, app_model: App, run_id: UUID, node_execution_id: str):
-        executions = application_services().workflow_runs.get_workflow_tool_node_executions(
-            request_context,
-            app_id=app_model.id,
-            run_id=str(run_id),
-            node_execution_id=node_execution_id,
-        )
+    @workflow_run_app()
+    def get(self, request_context: RequestContext, app_id: str, run_id: UUID, node_execution_id: str):
+        try:
+            executions = application_services().workflow_runs.get_workflow_tool_node_executions(
+                request_context, app_id=app_id, run_id=str(run_id), node_execution_id=node_execution_id
+            )
+        except ToolSourceMissingError as error:
+            raise NotFound() from error
+        except ToolSourceDeniedError as error:
+            raise Forbidden("You do not have permission to view this tool's internal execution details.") from error
         if executions is None:
             raise NotFoundError("Workflow run not found")
-        try:
-            # Check every source separately because RBAC check bundles use OR semantics.
-            for source_app_id in {execution.app_id for execution in executions}:
-                enforce_rbac_checks(
-                    tenant_id=request_context.active_workspace_id,
-                    account_id=request_context.account_id,
-                    checks=[RBACCheck(RBACPermission.APP_CREATE_AND_MANAGEMENT, PlainApp())],
-                    path_args={"app_id": source_app_id},
-                )
-        except Forbidden as error:
-            raise Forbidden("You do not have permission to view this tool's internal execution details.") from error
         return dump_response(WorkflowToolNodeExecutionListResponse, {"data": executions})
 
 
@@ -410,7 +383,7 @@ class ConsoleWorkflowPauseDetailsApi(Resource):
                                 "type": "human_input",
                                 "form_id": node.form_id,
                                 "form_version": node.form_version,
-                                "backstage_input_url": _build_backstage_input_url(node.form_token),
+                                "backstage_input_url": node.backstage_input_url,
                             },
                         }
                         for node in details.paused_nodes

@@ -80,7 +80,6 @@ from tests.helpers.unit.model_factories import make_workflow
 from tests.helpers.workflow.mock_config import MockConfig, MockConfigBuilder
 from tests.helpers.workflow.table_runner import WorkflowRunner
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
     _workflow_tool_container_outer_graph as _outer_graph,
 )
@@ -90,6 +89,7 @@ from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import 
 from tests.unit_tests.core.workflow.test_workflow_tool_container_handler import (
     _workflow_tool_container_workflow_tool_source as _workflow_tool_source,
 )
+from tests.unit_tests.repositories.agent.test_workflow_binding import _agent, _binding, _snapshot
 from tests.workflow_test_utils import build_test_graph_init_params
 
 """Unit coverage for Dify's in-memory ResponseStreamFilter boundary behavior."""

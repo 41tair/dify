@@ -46,10 +46,8 @@ from repositories.workflow.upload_file_references import lock_new_workflow_uploa
 from services.errors.app import IsDraftWorkflowError, WorkflowHashNotEqualError, WorkflowNotFoundError
 from services.errors.workflow_service import DraftWorkflowDeletionError, WorkflowInUseError
 from services.tag_application_service import TagTargetQuery
-from services.workflow_node_execution_trace_service import (
-    WorkflowNodeExecutionTrace,
-    assemble_workflow_node_execution_traces,
-)
+from services.workflow.run_queries import WorkflowNodeExecutionTrace
+from services.workflow_node_execution_trace_service import assemble_workflow_node_execution_traces
 from services.workflow_restore import apply_published_workflow_snapshot_to_draft
 
 logger = logging.getLogger(__name__)

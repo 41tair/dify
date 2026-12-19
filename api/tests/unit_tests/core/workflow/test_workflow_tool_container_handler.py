@@ -31,6 +31,7 @@ from core.app.entities.app_invoke_entities import WorkflowAppGenerateEntity
 from core.app.layers import execution_context_layer as module
 from core.app.layers.execution_context_layer import ExecutionContextLayer
 from core.app.workflow.layers.observability import ObservabilityLayer
+from core.db.session_factory import create_session
 from core.helper.code_executor.code_executor import CodeExecutionError
 from core.repositories.human_input_repository import (
     HumanInputFormRepositoryImpl,
@@ -43,12 +44,8 @@ from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolEntity, ToolIdentity
 from core.tools.workflow_as_tool.repository import WorkflowToolSource
 from core.tools.workflow_as_tool.tool import WorkflowTool
-from core.workflow.node_execution_process_data import (
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
-)
 from core.workflow.node_factory import DifyNodeFactory
 from core.workflow.node_runtime import DifyToolFileManager, DifyToolNodeRuntime
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.human_input.boundary import resolve_human_input_node_id
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
 from core.workflow.nodes.human_input.entities import HumanInputNodeData, UserActionConfig
@@ -61,6 +58,7 @@ from core.workflow.workflow_tool_container_handler import (
 from core.workflow.workflow_tool_container_types import WorkflowToolContainerPayload
 from core.workflow.workflow_tool_node import DifyWorkflowToolNode
 from dify_app import DifyApp
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from enums import WorkflowKind
 from extensions.storage.storage_type import StorageType
 from graphon.engine import Engine
@@ -141,6 +139,7 @@ from models import Account, ToolFile, UploadFile, WorkflowRun
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.model import AppMode
 from models.workflow import WorkflowNodeExecutionModel, WorkflowNodeExecutionTriggeredFrom
+from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from runtime_contracts.generation import InvokeFrom, UserFrom
 from services.file_adapters import build_file_service
 from services.file_service import UploadFileCreator
@@ -1701,7 +1700,7 @@ class TestWorkflowToolEventDeliveryCases:
         caller_save_fails: bool,
     ) -> None:
         """Given an Agent node in a workflow tool, preserve its caller and persist explicit error outputs."""
-        binding_resolver = WorkflowAgentBindingResolver()
+        binding_resolver = WorkflowAgentBindingResolver(create_session)
         resolution_calls: list[dict[str, object]] = []
         if caller_save_fails:
 

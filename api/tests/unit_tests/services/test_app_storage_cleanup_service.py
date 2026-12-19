@@ -8,7 +8,7 @@ import pytest
 from botocore.exceptions import ClientError
 from sqlalchemy.orm import Session
 
-from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from domain.workflow.tool_execution import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from extensions.storage.clickzetta_volume.clickzetta_volume_storage import (
     ClickZettaVolumeConfig,
     ClickZettaVolumeStorage,

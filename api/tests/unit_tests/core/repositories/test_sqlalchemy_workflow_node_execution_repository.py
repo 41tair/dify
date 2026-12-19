@@ -26,7 +26,7 @@ from core.repositories.sqlalchemy_workflow_node_execution_repository import (
     _InputsOutputsTruncationResult,
     _replace_or_append_offload,
 )
-from core.workflow.node_execution_process_data import WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from domain.workflow.tool_execution import WORKFLOW_TOOL_ROOT_APP_ID_KEY
 from enums.creator import CreatorUserRole
 from graphon.entities import (
     WorkflowNodeExecution as _sqlalchemy_workflow_node_execution_repository_WorkflowNodeExecution,

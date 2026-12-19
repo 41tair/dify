@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from core.db.session_factory import session_factory
 from core.workflow.nodes.agent_v2.session_store import (
     WorkflowAgentWorkspaceStore,
     resolve_workflow_agent_workspace_owner_scope,
@@ -39,6 +40,10 @@ class WorkflowAgentBindingBundle:
 class WorkflowAgentBindingResolver:
     """Resolve an owned binding without allowing unpublished roster snapshots to run."""
 
+    def __init__(self, sessions: Callable[[], Session]) -> None:
+        """Bind the caller's database for short, independent binding and snapshot reads."""
+        self._sessions = sessions
+
     def resolve(
         self,
         *,
@@ -70,7 +75,7 @@ class WorkflowAgentBindingResolver:
                 "Workflow Agent binding and config snapshot must be pinned together.",
             )
 
-        with session_factory.create_session() as session:
+        with self._sessions() as session:
             binding_stmt = select(WorkflowAgentNodeBinding).where(
                 WorkflowAgentNodeBinding.tenant_id == tenant_id,
                 WorkflowAgentNodeBinding.app_id == app_id,

@@ -44,10 +44,7 @@ from models.workflow import (
 )
 from repositories.external_agents.observability_repository import ExternalObservabilityRepository
 from repositories.external_agents.runtime_repository import ExternalRuntimeRepository
-from repositories.sqlalchemy_api_workflow_run_repository import (
-    DifyAPISQLAlchemyWorkflowRunRepository,
-    SentExternalCancellation,
-)
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from services.external_agents.contracts import EXTERNAL_AGENT_WAIT_TYPE, ExternalOrigin
 from services.external_agents.invocation_agg import ExternalInvocationAgg
 from services.external_agents.invocation_service import ExternalInvocationService
@@ -87,6 +84,7 @@ from services.external_agents.runtime_contracts import (
 from services.external_agents.traceability import TraceLimits
 from services.external_agents.workflow_runtime import ExternalNodeJob
 from services.file_adapters import build_file_service
+from services.workflow.run_queries import SentExternalCancellation
 
 type Domain = tuple[ExternalRuntimeRepository, sessionmaker[Session], RuntimeScope, str, str]
 type WorkflowDomain = tuple[Domain, ExecutionIdentity, str, ExternalNodeJob]

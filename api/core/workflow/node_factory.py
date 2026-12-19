@@ -14,7 +14,7 @@ from constants.trigger import TRIGGER_NODE_TYPES
 from core.app.entities.app_invoke_entities import DIFY_RUN_CONTEXT_KEY, DifyRunContext
 from core.app.llm.model_access import build_dify_model_access, fetch_model_config
 from core.credit_usage import created_by_from_app_type
-from core.db.session_factory import get_session_maker, session_factory
+from core.db.session_factory import create_session, get_session_maker, session_factory
 from core.helper.code_executor.code_executor import (
     CodeExecutionError,
     CodeExecutor,
@@ -49,7 +49,6 @@ from core.workflow.nodes.agent.plugin_strategy_adapter import (
 )
 from core.workflow.nodes.agent.runtime_support import AgentRuntimeSupport
 from core.workflow.nodes.agent_v2 import DifyAgentNode
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingResolver
 from core.workflow.nodes.agent_v2.output_adapter import WorkflowAgentOutputAdapter
 from core.workflow.nodes.agent_v2.runtime_request_builder import WorkflowAgentRuntimeRequestBuilder
 from core.workflow.nodes.human_input.callback import DifyHITLCallback
@@ -80,6 +79,7 @@ from graphon.nodes.question_classifier.entities import QuestionClassifierNodeDat
 from graphon.nodes.tool.entities import ToolProviderType
 from graphon.variables.segments import ArrayObjectSegment, ObjectSegment
 from models.model import Conversation
+from repositories.agent.workflow_binding import WorkflowAgentBindingResolver
 from runtime_contracts.generation import UserFrom
 from services.file_service import UploadFileCreator
 from services.human_input_v2.composition import WorkflowHumanInputRuntime
@@ -824,7 +824,7 @@ class DifyNodeFactory(NodeFactory):
             return {
                 "root_runtime_state": self._root_runtime_state,
                 "root_graph_config": self._root_graph_config,
-                "binding_resolver": WorkflowAgentBindingResolver(),
+                "binding_resolver": WorkflowAgentBindingResolver(create_session),
                 "runtime_request_builder": WorkflowAgentRuntimeRequestBuilder(
                     request_builder=AgentBackendRunRequestBuilder(),
                 ),

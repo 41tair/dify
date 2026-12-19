@@ -5,6 +5,8 @@ import pytest
 from controllers.openapi.app_release import passed_on_draft
 from graphon.enums import WorkflowExecutionStatus
 from models.workflow import Workflow, WorkflowRun, WorkflowType
+from repositories.workflow.run_queries import _snapshot
+from services.workflow.run_queries import WorkflowRunSnapshot
 
 _GRAPH = '{"nodes": [{"id": "start", "data": {"type": "start"}}], "edges": []}'
 _OTHER_GRAPH = '{"nodes": [{"id": "llm", "data": {"type": "llm"}}], "edges": []}'
@@ -25,10 +27,12 @@ def _draft(*, saved_at: datetime, graph: str = _GRAPH) -> Workflow:
     return draft
 
 
-def _run(*, status: WorkflowExecutionStatus = WorkflowExecutionStatus.SUCCEEDED, graph: str = _GRAPH) -> WorkflowRun:
+def _run(
+    *, status: WorkflowExecutionStatus = WorkflowExecutionStatus.SUCCEEDED, graph: str = _GRAPH
+) -> WorkflowRunSnapshot:
     run = WorkflowRun(status=status, graph=graph)
     run.created_at = _RUN_STARTED
-    return run
+    return _snapshot(run)
 
 
 def test_a_passing_run_on_the_unchanged_draft_counts() -> None:
@@ -48,5 +52,5 @@ def test_a_draft_saved_after_the_run_started_needs_a_new_test() -> None:
         pytest.param(_run(graph=_OTHER_GRAPH), id="other-graph"),
     ],
 )
-def test_no_passing_run_on_this_graph_does_not_count(run: WorkflowRun | None) -> None:
+def test_no_passing_run_on_this_graph_does_not_count(run: WorkflowRunSnapshot | None) -> None:
     assert passed_on_draft(run, _draft(saved_at=_RUN_STARTED - timedelta(minutes=1))) is False

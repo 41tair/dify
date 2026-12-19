@@ -41,9 +41,9 @@ from core.workflow.node_execution_process_data import (
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
 )
 from core.workflow.system_variables import SystemVariableKey, get_system_text
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from graphon.engine_events import NodeEvent, NodeRunPauseRequestedEvent
 from graphon.enums import (
     BuiltinNodeTypes,
@@ -64,11 +64,11 @@ from graphon.nodes.base.variable_template_parser import VariableTemplateParser
 from graphon.runtime.container_state import IterationFrameState, IterationRunState
 from graphon.runtime.execution import ROOT_FRAME_ID, GraphExecution
 from models.agent_config_entities import WorkflowNodeJobConfig, WorkflowOutputRoutes
+from repositories.agent.workflow_binding import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from runtime_contracts.generation import InvokeFrom
 from services.agent.knowledge_citations import knowledge_sources_from_stream_event
 from services.agent.prompt_mentions import extract_workflow_node_output_selectors
 
-from .binding_resolver import WorkflowAgentBindingError, WorkflowAgentBindingResolver
 from .entities import DifyAgentNodeData
 from .output_adapter import STREAM_EXHAUSTED_ERROR, WorkflowAgentOutputAdapter
 from .output_failure_orchestrator import (

@@ -4404,3 +4404,45 @@ forbidden_modules =
     services.workspace.resource_cleanup_service
     tasks
 allow_indirect_imports = True
+
+[importlinter:contract:workflow-run-application-boundary]
+name = Workflow run history, snapshots and inspection use plain contracts and injected readers
+type = forbidden
+source_modules =
+    services.workflow_run_service
+    services.workflow.run_queries
+    services.workflow.node_output_inspector_service
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:workflow-run-controller-boundary]
+name = Console run and inspector routes only access admitted application services
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_run
+    controllers.console.app.workflow_run_admission
+    controllers.console.app.workflow_node_output_inspector
+forbidden_modules =
+    adapters
+    configs
+    controllers.common.session
+    controllers.console.app.wraps
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    models
+    repositories
+    services.workflow.inspector_events
+    sqlalchemy
+    tasks
+allow_indirect_imports = True

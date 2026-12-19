@@ -102,6 +102,7 @@ from extensions.application_services.trial_app import TrialAppServices, build_tr
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
 from extensions.application_services.web_admission import build_web_admission, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
+from extensions.application_services.workflow_runs import build_workflow_runs
 from extensions.application_services.workspace import (
     WorkspaceServices,
     build_workspace_membership_services,
@@ -146,7 +147,6 @@ from repositories.recommended_app_catalog_repository import DatabaseRecommendedA
 from repositories.run_job_result_repository import SQLAlchemyRunResultReader
 from repositories.run_job_store import RedisRunJobStore
 from repositories.saved_message_repository import SQLAlchemySavedMessageRepository
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
 from repositories.sqlalchemy_execution_extra_content_repository import SQLAlchemyExecutionExtraContentRepository
 from repositories.step_by_step_tour_repository import SQLAlchemyStepByStepTourStateRepository
 from repositories.tag_repository import TagRepository
@@ -351,6 +351,8 @@ from services.web_login_handoff import WebLoginHandoffService
 from services.web_migration_service import WebMigrationService
 from services.web_passport_service import WebPassportService
 from services.webapp_access_query_service import WebAppAccessQueryService
+from services.workflow.node_output_inspector_service import NodeOutputInspectorService
+from services.workflow.run_queries import RunReader
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
 from services.workflow_run_agg import WorkflowRunAgg
@@ -489,6 +491,8 @@ class ApplicationServices:
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
     workflow_runs: WorkflowRunService
+    workflow_run_reader: RunReader
+    workflow_output_inspector: NodeOutputInspectorService
     workspaces: WorkspaceServices
     triggers: TriggerServices
     webhook_requests: WebhookRequestService
@@ -736,9 +740,11 @@ def build_application_services(
     )
     invitation_gateway = WorkspaceInvitationGateway(tokens=invitation_tokens, redis=redis)
     activation_accounts = SQLAlchemyAccountActivationRepository(session_factory=database_client)
-    workflow_run_repository = DifyAPISQLAlchemyWorkflowRunRepository(session_maker=database_client)
     workflow_node_execution_repository = WorkflowRepositoryFactory.create_api_workflow_node_execution_repository(
         session_maker=database_client
+    )
+    run_services = build_workflow_runs(
+        sessions=database_client, nodes=workflow_node_execution_repository, resources=rbac.queries
     )
     workflow_run_query_repository = WorkflowRepositoryFactory.create_api_workflow_run_repository(
         session_maker=database_client
@@ -1206,11 +1212,9 @@ def build_application_services(
             sign_download_url=sign_workflow_run_archive_download_url,
             deletion_dispatcher=dispatch_workflow_run_archive_deletion_task,
         ),
-        workflow_runs=WorkflowRunService(
-            workflow_runs=workflow_run_repository,
-            node_executions=workflow_node_execution_repository,
-            session_factory=database_client,
-        ),
+        workflow_runs=run_services.history,
+        workflow_run_reader=run_services.reader,
+        workflow_output_inspector=run_services.inspector,
         workspaces=workspace_services,
         triggers=triggers,
         webhook_requests=build_webhook_requests(triggers),

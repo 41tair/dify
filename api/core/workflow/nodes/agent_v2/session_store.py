@@ -18,10 +18,10 @@ from core.workflow.node_execution_process_data import (
     AGENT_SESSION_BRANCH_KEY,
     AGENT_SESSION_GENERATION_KEY,
     CONTINUE_AGENT_SESSION_KEY,
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
     read_workflow_agent_session_branch,
     read_workflow_agent_session_policy,
 )
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY
 from models.agent import (
     AgentConfigVersionKind,
     AgentWorkspaceBinding,

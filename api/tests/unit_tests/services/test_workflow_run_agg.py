@@ -72,9 +72,9 @@ from tests.unit_tests.core.app.apps.pipeline.test_pipeline_runner import (
     _workflow,
 )
 from tests.unit_tests.core.workflow.knowledge_retrieval_test_utils import make_knowledge_retriever
-from tests.unit_tests.core.workflow.nodes.agent_v2.test_binding_resolver import _agent, _binding, _snapshot
 from tests.unit_tests.core.workflow.nodes.agent_v2.test_session_store import _install_backend_client
 from tests.unit_tests.core.workflow.nodes.human_input_v2.test_node import form as _v2_form_fixture
+from tests.unit_tests.repositories.agent.test_workflow_binding import _agent, _binding, _snapshot
 from tests.unit_tests.services.agent.test_resource_collection_service import _serve_collection_backend
 
 """Pipeline tool lifecycle through the real Engine and SQLAlchemy repositories."""

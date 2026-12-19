@@ -16,6 +16,7 @@ from pydantic import (
 
 from core.tools.entities.tool_entities import ToolProviderType
 from domain.agent.config_names import validate_config_name, validate_config_skill_name
+from domain.agent.declared_output import DeclaredOutputType
 from graphon.file import FileTransferMethod, FileType
 from runtime_contracts.file_reference import is_canonical_file_reference
 from services.knowledge.entities.metadata import (
@@ -32,15 +33,6 @@ class AgentKnowledgeQueryMode(StrEnum):
 class WorkflowNodeJobMode(StrEnum):
     LET_AGENT_FIGURE_IT_OUT = "let_agent_figure_it_out"
     TELL_AGENT_WHAT_TO_DO = "tell_agent_what_to_do"
-
-
-class DeclaredOutputType(StrEnum):
-    STRING = "string"
-    NUMBER = "number"
-    OBJECT = "object"
-    ARRAY = "array"
-    BOOLEAN = "boolean"
-    FILE = "file"
 
 
 _DECLARED_OUTPUT_CHILDREN_JSON_SCHEMA = {

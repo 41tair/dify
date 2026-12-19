@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from inspect import unwrap
 from types import SimpleNamespace
@@ -18,12 +19,17 @@ from werkzeug.exceptions import Forbidden
 from controllers.common.errors import NotFoundError
 from controllers.common.rbac import locators as rbac_locators
 from controllers.console.app import workflow_run as workflow_run_module
+from controllers.console.app import workflow_run_admission
+from controllers.console.app.error import AppNotFoundError
+from controllers.console.wraps import model_validate
 from domain.rbac.permissions import RBACPermission, RBACResourceScope
+from extensions.application_services.rbac import build_rbac_resource_queries
+from extensions.application_services.workflow_runs import build_workflow_runs
 from extensions.ext_database import db
 from fields.workflow_run_fields import node_execution_response_source
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
 from machinery.context import RequestContext
-from models import Account, App, AppMode
+from models import Account
 from models.enums import CreatorUserRole, WorkflowRunTriggeredFrom
 from models.workflow import (
     WorkflowNodeExecutionModel,
@@ -34,11 +40,17 @@ from models.workflow import (
 from repositories.sqlalchemy_api_workflow_node_execution_repository import (
     DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
 )
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.workflow.run_queries import _account as creator_record
+from repositories.workflow.run_queries import _snapshot
 from services.enterprise.rbac_service import RBACService
-from services.workflow_node_execution_trace_service import WorkflowNodeExecutionTrace
-from services.workflow_run_service import WorkflowRunPauseDetails, WorkflowRunPausedNode, WorkflowRunService
-from tests.helpers.unit.config_override import apply_config_overrides
+from services.errors.app import ConsoleAppNotFoundError
+from services.workflow.run_queries import (
+    WorkflowNodeExecutionTrace,
+    WorkflowRunPauseDetails,
+    WorkflowRunPausedNode,
+    WorkflowRunSnapshot,
+)
+from services.workflow_run_service import WorkflowRunService
 from tests.helpers.unit.model_factories import make_account, make_app
 from tests.helpers.unit.rbac_fakes import RBACDomain
 
@@ -68,7 +80,6 @@ class TestWorkflowPauseDetailsApiCases:
     def test_pause_details_returns_backstage_input_url(
         app: Flask, monkeypatch: pytest.MonkeyPatch, form_version: Literal["1", "2"]
     ) -> None:
-        apply_config_overrides(monkeypatch, APP_WEB_URL="https://web.example.com/")
         workflow_runs = Mock()
         workflow_runs.get_pause_details.return_value = WorkflowRunPauseDetails(
             paused_at=datetime(2024, 1, 1, 12, 0, 0),
@@ -79,6 +90,7 @@ class TestWorkflowPauseDetailsApiCases:
                     form_id="form-1",
                     form_version=form_version,
                     form_token="backstage-token",
+                    backstage_input_url="https://web.example.com/form/backstage-token",
                 ),
             ),
         )
@@ -170,10 +182,6 @@ def _account(session: Session) -> Account:
     return account
 
 
-def _app() -> App:
-    return make_app(name="Workflow run app", mode=AppMode.WORKFLOW)
-
-
 def _workflow_run_api_request_context(*, workspace_id: str = "tenant-1") -> RequestContext:
     return RequestContext(
         request_id="request-1",
@@ -193,9 +201,39 @@ def _workflow_run_api_mock_application_services(
     )
 
 
+@pytest.mark.parametrize("mode", [None, "workflow", "advanced-chat"])
+def test_chat_history_admission_precedes_filter_validation(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, mode: str | None
+) -> None:
+    services = Mock()
+    lookup = services.apps.console.get_reference
+    if mode is None:
+        lookup.side_effect = ConsoleAppNotFoundError()
+    else:
+        lookup.return_value = SimpleNamespace(mode=mode, id="admitted")
+    monkeypatch.setattr(workflow_run_admission, "application_services", lambda: services)
+    context = _workflow_run_api_request_context()
+
+    @workflow_run_admission.workflow_run_app(chat_only=True)
+    @model_validate(workflow_run_module.WorkflowRunListQuery)
+    def view(
+        _self: object, filters: workflow_run_module.WorkflowRunListQuery, request_context: RequestContext, app_id: str
+    ) -> tuple[str, int]:
+        assert request_context is context
+        return app_id, filters.limit
+
+    if mode == "advanced-chat":
+        with app.test_request_context("/?limit=5"):
+            assert view(object(), context, app_id="requested") == ("admitted", 5)
+    else:
+        with app.test_request_context("/?limit=invalid"), pytest.raises(AppNotFoundError):
+            view(object(), context, app_id="requested")
+    lookup.assert_called_once_with(context, "requested")
+
+
 def _workflow_run_summary(
     session: Session, conversation_id: str | None = None, message_id: str | None = None
-) -> WorkflowRun:
+) -> WorkflowRunSnapshot:
     created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     workflow_run = WorkflowRun(
         id="run-1",
@@ -219,14 +257,13 @@ def _workflow_run_summary(
         exceptions_count=0,
     )
     workflow_run.created_at = created_at
-    if conversation_id is not None:
-        workflow_run.conversation_id = conversation_id  # pyrefly: ignore[missing-attribute]
-    if message_id is not None:
-        workflow_run.message_id = message_id  # pyrefly: ignore[missing-attribute]
-    workflow_run.retry_index = 0  # pyrefly: ignore[missing-attribute]
-    session.add(workflow_run)
-    session.commit()
-    return workflow_run
+    return replace(
+        _snapshot(workflow_run),
+        retry_index=0,
+        created_by_account=creator_record(workflow_run.created_by_account(session)),
+        conversation_id=conversation_id,
+        message_id=message_id,
+    )
 
 
 def _workflow_run_node_execution(session: Session) -> WorkflowNodeExecutionModel:
@@ -285,10 +322,9 @@ class TestWorkflowRunApiCases:
         with app.test_request_context("/apps/app-1/workflow-runs?limit=10", method="GET"):
             payload = handler(
                 api,
-                sqlite_session,
                 workflow_run_module.WorkflowRunListQuery(limit=10),
                 request_context,
-                app_model=_app(),
+                app_id="app-1",
             )
 
         response = _serialize_200_response(api.get, payload)
@@ -340,10 +376,9 @@ class TestWorkflowRunApiCases:
         with app.test_request_context("/apps/app-1/advanced-chat/workflow-runs?limit=1", method="GET"):
             payload = handler(
                 api,
-                sqlite_session,
                 workflow_run_module.WorkflowRunListQuery(limit=1),
                 request_context,
-                app_model=_app(),
+                app_id="app-1",
             )
 
         response = _serialize_200_response(api.get, payload)
@@ -381,7 +416,7 @@ class TestWorkflowRunApiCases:
         api = workflow_run_module.WorkflowRunCountApi()
         handler = unwrap(api.get)
         with app.test_request_context("/apps/app-1/workflow-runs/count", method="GET"):
-            payload = handler(api, query, request_context, app_model=_app())
+            payload = handler(api, query, request_context, app_id="app-1")
 
         assert payload == {
             "total": 2,
@@ -414,7 +449,7 @@ class TestWorkflowRunApiCases:
         handler = unwrap(api.get)
 
         with app.test_request_context("/apps/app-1/workflow-runs/run-1", method="GET"):
-            payload = handler(api, sqlite_session, request_context, app_model=_app(), run_id="run-1")
+            payload = handler(api, request_context, app_id="app-1", run_id="run-1")
 
         response = _serialize_200_response(api.get, payload)
 
@@ -443,9 +478,7 @@ class TestWorkflowRunApiCases:
         )
 
     @staticmethod
-    def test_workflow_run_detail_maps_missing_run_to_not_found(
-        app: Flask, monkeypatch: pytest.MonkeyPatch, sqlite_session: Session
-    ) -> None:
+    def test_workflow_run_detail_maps_missing_run_to_not_found(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
         workflow_runs = Mock()
         workflow_runs.get_workflow_run.return_value = None
         _workflow_run_api_mock_application_services(monkeypatch, workflow_runs)
@@ -455,7 +488,7 @@ class TestWorkflowRunApiCases:
 
         with app.test_request_context("/apps/app-1/workflow-runs/run-1", method="GET"):
             with pytest.raises(NotFoundError, match="Workflow run not found"):
-                handler(api, sqlite_session, request_context, app_model=_app(), run_id="run-1")
+                handler(api, request_context, app_id="app-1", run_id="run-1")
 
         workflow_runs.get_workflow_run.assert_called_once_with(
             request_context,
@@ -481,7 +514,7 @@ class TestWorkflowRunApiCases:
         handler = unwrap(api.get)
 
         with app.test_request_context("/apps/app-1/workflow-runs/run-1/node-executions", method="GET"):
-            payload = handler(api, request_context, app_model=_app(), run_id="run-1")
+            payload = handler(api, request_context, app_id="app-1", run_id="run-1")
 
         response = _serialize_200_response(api.get, payload)
 
@@ -522,11 +555,11 @@ class TestWorkflowRunApiCases:
     @staticmethod
     @pytest.fixture
     def workflow_run_service(sqlite_session_factory: sessionmaker[Session]) -> WorkflowRunService:
-        return WorkflowRunService(
-            session_factory=sqlite_session_factory,
-            workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sqlite_session_factory),
-            node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
-        )
+        return build_workflow_runs(
+            sessions=sqlite_session_factory,
+            nodes=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sqlite_session_factory),
+            resources=build_rbac_resource_queries(database_client=sqlite_session_factory),
+        ).history
 
     @staticmethod
     @pytest.mark.parametrize("source_access", ["granted", "maintainer", "rbac-disabled"])
@@ -561,18 +594,17 @@ class TestWorkflowRunApiCases:
                 outputs={"answer": "world"},
             )
         ]
-        get_children = mocker.patch.object(
-            workflow_runs, "get_workflow_tool_node_executions", return_value=child_traces
-        )
+        root = mocker.patch.object(workflow_runs._queries, "run", return_value=_workflow_run_summary(sqlite_session))
+        get_children = mocker.patch.object(workflow_runs._queries, "traces", return_value=child_traces)
         _workflow_run_api_mock_application_services(monkeypatch, workflow_runs)
         context = _workflow_run_api_request_context()
         api = workflow_run_module.WorkflowToolNodeExecutionListApi()
         handler = unwrap(api.get)
         with app.test_request_context("/apps/app-1/workflow-runs/run-1/node-executions/parent/children"):
-            response = handler(api, context, app_model=_app(), run_id="run-1", node_execution_id="parent")
-            get_children.return_value = None
+            response = handler(api, context, app_id="app-1", run_id="run-1", node_execution_id="parent")
+            root.return_value = None
             with pytest.raises(NotFoundError, match="Workflow run not found"):
-                handler(api, context, app_model=_app(), run_id="run-1", node_execution_id="parent")
+                handler(api, context, app_id="app-1", run_id="run-1", node_execution_id="parent")
         assert response["data"][0]["node_execution_id"] == "source-execution"
         assert response["data"][0]["outputs"] == {"answer": "world"}
         if source_access == "granted":
@@ -585,7 +617,7 @@ class TestWorkflowRunApiCases:
             )
         else:
             check_access.assert_not_called()
-        get_children.assert_called_with(context, app_id="app-1", run_id="run-1", node_execution_id="parent")
+        get_children.assert_called_once()
 
     @staticmethod
     @pytest.mark.parametrize("source_app_ids", [("source-app",), ("allowed-source", "source-app")])
@@ -624,9 +656,8 @@ class TestWorkflowRunApiCases:
             )
             for app_id in source_app_ids
         ]
-        get_children = mocker.patch.object(
-            workflow_runs, "get_workflow_tool_node_executions", return_value=child_traces
-        )
+        mocker.patch.object(workflow_runs._queries, "run", return_value=True)
+        get_children = mocker.patch.object(workflow_runs._queries, "traces", return_value=child_traces)
         _workflow_run_api_mock_application_services(monkeypatch, workflow_runs)
         context = _workflow_run_api_request_context()
         api = workflow_run_module.WorkflowToolNodeExecutionListApi()
@@ -635,8 +666,8 @@ class TestWorkflowRunApiCases:
         with app.test_request_context("/apps/app-1/workflow-runs/run-1/node-executions/parent/children"):
             request.view_args = {"app_id": "app-1"}
             with pytest.raises(Forbidden, match="permission to view this tool's internal execution details") as error:
-                handler(api, context, app_model=_app(), run_id="run-1", node_execution_id="parent")
+                handler(api, context, app_id="app-1", run_id="run-1", node_execution_id="parent")
 
         assert error.value.code == 403
         assert check_access.call_args.kwargs["resource_id"] == "source-app"
-        get_children.assert_called_once_with(context, app_id="app-1", run_id="run-1", node_execution_id="parent")
+        get_children.assert_called_once()

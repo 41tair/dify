@@ -1786,18 +1786,11 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
 
     from flask import Flask
 
-    from controllers.console.app import workflow_run as controller
-    from machinery.context import RequestContext
-    from services.workflow_run_service import WorkflowRunService
-
-    service = WorkflowRunService(
-        workflow_runs=repository,
-        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
-        session_factory=context.sessions,
-    )
     from configs import dify_config
+    from controllers.console.app import workflow_run as controller
     from extensions.ext_application_services import build_application_services
     from extensions.ext_redis import redis_client
+    from machinery.context import RequestContext
 
     application = build_application_services(
         database_client=context.sessions,
@@ -1805,7 +1798,7 @@ def test_pause_persistence_and_reconnect_preserve_v2_form_and_initiator_only_tok
         initialization_password="",
         redis=redis_client,
     )
-    monkeypatch.setattr(controller, "application_services", lambda: replace(application, workflow_runs=service))
+    monkeypatch.setattr(controller, "application_services", lambda: application)
     request = RequestContext(request_id="request", trace_id="trace", account_id=_ACCOUNT, active_workspace_id=_TENANT)
     with Flask(__name__).test_request_context():
         resource = controller.ConsoleWorkflowPauseDetailsApi()
@@ -1916,7 +1909,8 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
     from models.human_input import HumanInputFormRecipient, RecipientType
     from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
     from services.human_input_v2.composition import build_human_input_delivery_service
-    from services.workflow_run_service import WorkflowRunPausedNode, WorkflowRunService
+    from services.workflow.run_queries import WorkflowRunPausedNode
+    from services.workflow_run_service import WorkflowRunService
 
     created = context.prepare(_node(Initiator() if initiator else OnetimeEmail(email="person@example.com")))
     assert isinstance(created, CreatedForm)
@@ -1976,10 +1970,17 @@ def test_console_pause_details_follow_checkpoint_with_mixed_form_versions(
             ),
         ],
     )
+    from repositories.workflow.run_queries import WorkflowRunQueries
+    from services.rbac.contracts import AdmissionDecision
+
     service = WorkflowRunService(
-        workflow_runs=repository,
-        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
-        session_factory=context.sessions,
+        source_access=lambda *_: AdmissionDecision.ALLOWED,
+        app_web_url="",
+        queries=WorkflowRunQueries(
+            workflow_runs=repository,
+            node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
+            session_factory=context.sessions,
+        ),
     )
     request = RequestContext(request_id="request", trace_id="trace", account_id=_ACCOUNT, active_workspace_id=_TENANT)
 
@@ -2016,10 +2017,17 @@ def test_console_pause_details_do_not_fall_back_when_checkpoint_is_invalid(
     monkeypatch.setattr("repositories.sqlalchemy_api_workflow_run_repository.storage.load", lambda _key: state.encode())
     repository = DifyAPISQLAlchemyWorkflowRunRepository(context.sessions)
     repository.create_workflow_pause(workflow_run_id=_RUN, state_owner_user_id=_ACCOUNT, state=state, pause_reasons=[])
+    from repositories.workflow.run_queries import WorkflowRunQueries
+    from services.rbac.contracts import AdmissionDecision
+
     service = WorkflowRunService(
-        workflow_runs=repository,
-        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
-        session_factory=context.sessions,
+        source_access=lambda *_: AdmissionDecision.ALLOWED,
+        app_web_url="",
+        queries=WorkflowRunQueries(
+            workflow_runs=repository,
+            node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(context.sessions),
+            session_factory=context.sessions,
+        ),
     )
     request = RequestContext(request_id="request", trace_id="trace", account_id=_ACCOUNT, active_workspace_id=_TENANT)
 

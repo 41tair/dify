@@ -9,15 +9,18 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Protocol
 from unittest.mock import MagicMock, patch
 
 import pytest
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from core.workflow.nodes.agent_v2.binding_resolver import WorkflowAgentBindingBundle
+from adapters import workflow_inspector
+from adapters.workflow_inspector import resolve_preview_url
 from enums.creator import CreatorUserRole
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
+from machinery.context import AppRequestContext
 from models.agent import (
     Agent,
     AgentConfigSnapshot,
@@ -35,20 +38,24 @@ from models.agent_config_entities import (
     WorkflowNodeJobConfig,
 )
 from models.enums import WorkflowRunTriggeredFrom
-from models.model import App
 from models.workflow import (
     WorkflowNodeExecutionModel,
     WorkflowNodeExecutionTriggeredFrom,
     WorkflowRun,
     WorkflowType,
 )
+from repositories.agent.workflow_binding import WorkflowAgentBindingBundle
+from repositories.sqlalchemy_api_workflow_node_execution_repository import (
+    DifyAPISQLAlchemyWorkflowNodeExecutionRepository,
+)
+from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
+from repositories.workflow.run_queries import WorkflowRunQueries
 from runtime_contracts.file_reference import build_file_reference
 from services.workflow.node_output_inspector_service import (
     NodeOutputInspectorError,
     NodeOutputInspectorService,
     NodeOutputStatus,
     NodeStatus,
-    _resolve_preview_url,
 )
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -56,8 +63,7 @@ from services.workflow.node_output_inspector_service import (
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def _app_model(*, tenant_id: str = "tenant-1", app_id: str = "app-1") -> App:
-    return App(id=app_id, tenant_id=tenant_id)
+SCOPE = AppRequestContext(tenant_id="tenant-1", app_id="app-1")
 
 
 def _workflow_run(
@@ -215,98 +221,178 @@ def _stub_binding_resolver(*, declared_outputs: list[DeclaredOutputConfig]) -> M
     return resolver
 
 
-def _make_service(declared_outputs: list[DeclaredOutputConfig] | None = None) -> NodeOutputInspectorService:
-    return NodeOutputInspectorService(binding_resolver=_stub_binding_resolver(declared_outputs=declared_outputs or []))
+def _reader(sessions: sessionmaker[Session]) -> WorkflowRunQueries:
+    return WorkflowRunQueries(
+        session_factory=sessions,
+        workflow_runs=DifyAPISQLAlchemyWorkflowRunRepository(sessions),
+        node_executions=DifyAPISQLAlchemyWorkflowNodeExecutionRepository(sessions),
+    )
 
 
-# ──────────────────────────────────────────────────────────────────────────────
-# 404 paths
-# ──────────────────────────────────────────────────────────────────────────────
+def test_replay_nodes_use_the_original_workflow_and_exclude_other_scopes(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    saved = _execution(node_id="saved", execution_metadata={"loop_id": "loop1"})
+    saved.node_execution_id = "original-execution"
+    tool = _execution(node_id="tool", index=2)
+    tool.triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+    session_for(
+        workflow_run=_workflow_run(),
+        executions=[
+            saved,
+            tool,
+            _execution(node_id="other", workflow_id="other", index=3),
+            _execution(node_id="foreign", tenant_id="foreign", index=4),
+        ],
+    )
+
+    reader = _reader(sqlite_session_factory)
+    run = reader.run(SCOPE, "run-1")
+    assert run is not None
+    assert [(node.execution_id, node.node_id, node.loop_id) for node in reader.replay_nodes(run)] == [
+        ("original-execution", "saved", "loop1")
+    ]
 
 
-def test_snapshot_404_when_workflow_run_missing(session_for: SessionFor) -> None:
-    service = _make_service()
+def _make_service(
+    sessions: sessionmaker[Session],
+    declared_outputs: list[DeclaredOutputConfig] | None = None,
+    *,
+    resolver: MagicMock | None = None,
+) -> NodeOutputInspectorService:
+    return NodeOutputInspectorService(
+        reader=_reader(sessions),
+        declarations=partial(
+            workflow_inspector.declared_outputs,
+            resolver or _stub_binding_resolver(declared_outputs=declared_outputs or []),
+        ),
+        preview_url=lambda value, tenant: workflow_inspector.resolve_preview_url(value, tenant_id=tenant),
+        subscribe=lambda _: iter(()),
+    )
+
+
+def test_paused_root_node_is_visible_but_tool_and_foreign_outputs_are_not(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    run = _workflow_run(nodes=[_non_agent_node(node_id="same")])
+    paused = _execution(node_id="same", status=WorkflowNodeExecutionStatus.PAUSED)
+    tool = _execution(node_id="same", outputs={"secret": "internal"}, index=2)
+    tool.triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
+    foreign = _execution(node_id="same", app_id="other", index=3)
+    session_for(workflow_run=run, executions=[paused, tool, foreign])
+
+    detail = _make_service(sqlite_session_factory).node_detail(scope=SCOPE, workflow_run_id="run-1", node_id="same")
+    assert detail.node_status == NodeStatus.FAILED
+    assert detail.outputs == []
+
+
+def test_snapshot_404_when_workflow_run_missing(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     other_tenant_run = _workflow_run(run_id="missing", tenant_id="tenant-2")
-    session = session_for(workflow_run=other_tenant_run)
+    session_for(workflow_run=other_tenant_run)
     with pytest.raises(NodeOutputInspectorError) as exc:
-        service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="missing", session=session)
+        service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="missing")
     assert exc.value.code == "workflow_run_not_found"
 
 
-def test_snapshot_accepts_published_run_d1_lifted(session_for: SessionFor) -> None:
+def test_snapshot_accepts_published_run_d1_lifted(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     """D-1 was lifted 2026-05-26: any ``triggered_from`` is now accepted."""
-    service = _make_service()
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(
         nodes=[_agent_v2_node(node_id="agent-1")],
         triggered_from=WorkflowRunTriggeredFrom.APP_RUN,
     )
-    session = session_for(workflow_run=run, executions=[])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     assert snapshot.workflow_run_id == "run-1"
     assert [n.node_id for n in snapshot.node_outputs] == ["agent-1"]
 
 
-def test_historical_agent_version_two_uses_inferred_outputs(session_for: SessionFor) -> None:
+def test_historical_agent_version_two_uses_inferred_outputs(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     resolver = MagicMock()
-    service = NodeOutputInspectorService(binding_resolver=resolver)
+    service = _make_service(sqlite_session_factory, resolver=resolver)
     run = _workflow_run(nodes=[{"id": "legacy-agent", "data": {"type": "agent", "version": "2", "title": "Legacy"}}])
     execution = _execution(node_id="legacy-agent", outputs={"text": "legacy output"})
-    session = session_for(workflow_run=run, executions=[execution])
+    session_for(workflow_run=run, executions=[execution])
 
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
 
     assert [(output.name, output.type) for output in snapshot.node_outputs[0].outputs] == [("text", None)]
     resolver.resolve.assert_not_called()
 
 
-def test_snapshot_accepts_webhook_triggered_run(session_for: SessionFor) -> None:
+def test_snapshot_accepts_webhook_triggered_run(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     """Webhook / schedule / plugin triggers are also published-side."""
-    service = _make_service()
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(
         nodes=[_agent_v2_node(node_id="agent-1")],
         triggered_from=WorkflowRunTriggeredFrom.WEBHOOK,
     )
-    session = session_for(workflow_run=run, executions=[])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     assert snapshot.workflow_run_id == "run-1"
 
 
-def test_node_detail_404_when_node_id_absent_from_graph(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_node_detail_404_when_node_id_absent_from_graph(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
-    session = session_for(workflow_run=run, executions=[])
+    session_for(workflow_run=run, executions=[])
     with pytest.raises(NodeOutputInspectorError) as exc:
-        service.node_detail(app_model=_app_model(), workflow_run_id="run-1", node_id="ghost", session=session)
+        service.node_detail(scope=SCOPE, workflow_run_id="run-1", node_id="ghost")
     assert exc.value.code == "node_not_in_workflow_run"
 
 
-def test_output_preview_404_when_output_name_unknown(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_output_preview_404_when_output_name_unknown(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(node_id="agent-1", outputs={"text": "hello"})
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with pytest.raises(NodeOutputInspectorError) as exc:
         service.output_preview(
-            app_model=_app_model(),
+            scope=SCOPE,
             workflow_run_id="run-1",
             node_id="agent-1",
             output_name="missing",
-            session=session,
         )
     assert exc.value.code == "node_output_not_declared"
 
 
-def test_output_preview_404_when_node_id_absent_from_graph(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_output_preview_404_when_node_id_absent_from_graph(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
-    session = session_for(workflow_run=run, executions=[])
+    session_for(workflow_run=run, executions=[])
     with pytest.raises(NodeOutputInspectorError) as exc:
         service.output_preview(
-            app_model=_app_model(),
+            scope=SCOPE,
             workflow_run_id="run-1",
             node_id="ghost",
             output_name="report",
-            session=session,
         )
     assert exc.value.code == "node_not_in_workflow_run"
 
@@ -316,11 +402,15 @@ def test_output_preview_404_when_node_id_absent_from_graph(session_for: SessionF
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_snapshot_status_pending_when_node_has_no_execution(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_snapshot_status_pending_when_node_has_no_execution(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
-    session = session_for(workflow_run=run, executions=[])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
 
     assert len(snapshot.node_outputs) == 1
     node = snapshot.node_outputs[0]
@@ -328,18 +418,23 @@ def test_snapshot_status_pending_when_node_has_no_execution(session_for: Session
     assert node.outputs[0].status == NodeOutputStatus.PENDING
 
 
-def test_snapshot_status_running(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_snapshot_status_running(session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(node_id="agent-1", status=WorkflowNodeExecutionStatus.RUNNING)
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     assert snapshot.node_outputs[0].node_status == NodeStatus.RUNNING
     assert snapshot.node_outputs[0].outputs[0].status == NodeOutputStatus.RUNNING
 
 
-def test_snapshot_status_failed_node_marks_all_outputs_failed(session_for: SessionFor) -> None:
+def test_snapshot_status_failed_node_marks_all_outputs_failed(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(name="a", type=DeclaredOutputType.STRING),
             DeclaredOutputConfig(name="b", type=DeclaredOutputType.NUMBER),
@@ -347,8 +442,8 @@ def test_snapshot_status_failed_node_marks_all_outputs_failed(session_for: Sessi
     )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(node_id="agent-1", status=WorkflowNodeExecutionStatus.FAILED)
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     statuses = {o.name: o.status for o in snapshot.node_outputs[0].outputs}
     assert statuses == {
         "text": NodeOutputStatus.FAILED,
@@ -357,19 +452,26 @@ def test_snapshot_status_failed_node_marks_all_outputs_failed(session_for: Sessi
     }
 
 
-def test_snapshot_status_ready_when_outputs_present_and_no_failure_metadata(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_snapshot_status_ready_when_outputs_present_and_no_failure_metadata(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(node_id="agent-1", outputs={"text": "hello"})
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     output = snapshot.node_outputs[0].outputs[0]
     assert output.status == NodeOutputStatus.READY
     assert output.value_preview == "hello"
 
 
-def test_snapshot_marks_type_check_failure(session_for: SessionFor) -> None:
+def test_snapshot_marks_type_check_failure(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[DeclaredOutputConfig(name="summary", type=DeclaredOutputType.STRING)],
     )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
@@ -390,8 +492,8 @@ def test_snapshot_marks_type_check_failure(session_for: SessionFor) -> None:
             }
         },
     )
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     output = next(output for output in snapshot.node_outputs[0].outputs if output.name == "summary")
     assert output.status == NodeOutputStatus.TYPE_CHECK_FAILED
     assert output.type_check is not None
@@ -399,8 +501,11 @@ def test_snapshot_marks_type_check_failure(session_for: SessionFor) -> None:
     assert output.type_check.reason == "wrong shape"
 
 
-def test_snapshot_marks_output_check_failure_when_type_check_passed(session_for: SessionFor) -> None:
+def test_snapshot_marks_output_check_failure_when_type_check_passed(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(
                 name="report",
@@ -420,12 +525,12 @@ def test_snapshot_marks_output_check_failure_when_type_check_passed(session_for:
             },
         },
     )
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with patch(
-        "services.workflow.node_output_inspector_service.file_helpers.get_signed_file_url",
+        "adapters.workflow_inspector.file_helpers.get_signed_file_url",
         return_value="https://signed.example/x",
     ):
-        snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+        snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     output = next(output for output in snapshot.node_outputs[0].outputs if output.name == "report")
     assert output.status == NodeOutputStatus.OUTPUT_CHECK_FAILED
     assert output.output_check is not None
@@ -433,16 +538,19 @@ def test_snapshot_marks_output_check_failure_when_type_check_passed(session_for:
     assert output.output_check.reason == "benchmark mismatch"
 
 
-def test_snapshot_marks_not_produced_when_declared_output_missing_from_payload(session_for: SessionFor) -> None:
+def test_snapshot_marks_not_produced_when_declared_output_missing_from_payload(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(name="optional_meta", type=DeclaredOutputType.OBJECT, required=False),
         ],
     )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(node_id="agent-1", outputs={"text": "hi"})  # optional_meta missing
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     statuses = {o.name: o.status for o in snapshot.node_outputs[0].outputs}
     assert statuses == {"text": NodeOutputStatus.READY, "optional_meta": NodeOutputStatus.NOT_PRODUCED}
 
@@ -452,16 +560,20 @@ def test_snapshot_marks_not_produced_when_declared_output_missing_from_payload(s
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_non_agent_node_outputs_inferred_from_payload_keys(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_non_agent_node_outputs_inferred_from_payload_keys(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_non_agent_node(node_id="tool-1", node_type="tool")])
     ex = _execution(
         node_id="tool-1",
         node_type="tool",
         outputs={"message": "sent", "thread_ts": "1234"},
     )
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     output_names = sorted(o.name for o in snapshot.node_outputs[0].outputs)
     assert output_names == ["message", "thread_ts"]
     # All inferred outputs should have ``type=None`` since we don't know the
@@ -474,8 +586,11 @@ def test_non_agent_node_outputs_inferred_from_payload_keys(session_for: SessionF
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_file_output_preview_includes_signed_url(session_for: SessionFor) -> None:
+def test_file_output_preview_includes_signed_url(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE),
         ],
@@ -486,20 +601,23 @@ def test_file_output_preview_includes_signed_url(session_for: SessionFor) -> Non
         "reference": build_file_reference(record_id="550e8400-e29b-41d4-a716-446655440000"),
     }
     ex = _execution(node_id="agent-1", outputs={"report": file_payload})
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with patch(
-        "services.workflow.node_output_inspector_service._resolve_preview_url",
+        "adapters.workflow_inspector.resolve_preview_url",
         return_value="https://signed.example/x.pdf",
     ):
-        snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+        snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     preview_value = next(output.value_preview for output in snapshot.node_outputs[0].outputs if output.name == "report")
     assert isinstance(preview_value, dict)
     assert preview_value["preview_url"] == "https://signed.example/x.pdf"
     assert preview_value["reference"] == file_payload["reference"]
 
 
-def test_file_output_preview_endpoint_returns_full_value_with_signed_url(session_for: SessionFor) -> None:
+def test_file_output_preview_endpoint_returns_full_value_with_signed_url(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE),
         ],
@@ -510,17 +628,16 @@ def test_file_output_preview_endpoint_returns_full_value_with_signed_url(session
         "reference": build_file_reference(record_id="550e8400-e29b-41d4-a716-446655440000"),
     }
     ex = _execution(node_id="agent-1", outputs={"report": file_payload})
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with patch(
-        "services.workflow.node_output_inspector_service._resolve_preview_url",
+        "adapters.workflow_inspector.resolve_preview_url",
         return_value="https://signed.example/x.pdf",
     ):
         preview = service.output_preview(
-            app_model=_app_model(),
+            scope=SCOPE,
             workflow_run_id="run-1",
             node_id="agent-1",
             output_name="report",
-            session=session,
         )
     assert preview.output_name == "report"
     assert preview.status == NodeOutputStatus.READY
@@ -535,14 +652,14 @@ def test_resolve_preview_url_uses_standard_file_factory() -> None:
     }
     file = MagicMock()
     with (
-        patch("services.workflow.node_output_inspector_service.DatabaseFileAccessController") as controller_cls,
-        patch("services.workflow.node_output_inspector_service.build_from_mapping", return_value=file) as build_file,
+        patch("adapters.workflow_inspector.DatabaseFileAccessController") as controller_cls,
+        patch("adapters.workflow_inspector.build_from_mapping", return_value=file) as build_file,
         patch(
-            "services.workflow.node_output_inspector_service.file_helpers.resolve_file_url",
+            "adapters.workflow_inspector.file_helpers.resolve_file_url",
             return_value="https://signed.example/x.pdf",
         ) as resolve_file_url,
     ):
-        assert _resolve_preview_url(file_payload, tenant_id="tenant-1") == "https://signed.example/x.pdf"
+        assert resolve_preview_url(file_payload, tenant_id="tenant-1") == "https://signed.example/x.pdf"
 
     build_file.assert_called_once_with(
         mapping=file_payload,
@@ -552,8 +669,11 @@ def test_resolve_preview_url_uses_standard_file_factory() -> None:
     resolve_file_url.assert_called_once_with(file)
 
 
-def test_array_file_output_preview_includes_signed_urls_for_each_item(session_for: SessionFor) -> None:
+def test_array_file_output_preview_includes_signed_urls_for_each_item(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(
                 name="attachments",
@@ -574,9 +694,9 @@ def test_array_file_output_preview_includes_signed_urls_for_each_item(session_fo
         },
     ]
     ex = _execution(node_id="agent-1", outputs={"attachments": file_payloads})
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with patch(
-        "services.workflow.node_output_inspector_service._resolve_preview_url",
+        "adapters.workflow_inspector.resolve_preview_url",
         side_effect=[
             "https://signed.example/1.pdf",
             "https://signed.example/2.pdf",
@@ -586,13 +706,12 @@ def test_array_file_output_preview_includes_signed_urls_for_each_item(session_fo
             "https://signed.example/2-full.pdf",
         ],
     ):
-        snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+        snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
         preview = service.output_preview(
-            app_model=_app_model(),
+            scope=SCOPE,
             workflow_run_id="run-1",
             node_id="agent-1",
             output_name="attachments",
-            session=session,
         )
 
     snapshot_value = next(
@@ -610,8 +729,11 @@ def test_array_file_output_preview_includes_signed_urls_for_each_item(session_fo
     ]
 
 
-def test_file_output_preview_uses_none_when_signed_url_resolution_fails(session_for: SessionFor) -> None:
+def test_file_output_preview_uses_none_when_signed_url_resolution_fails(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(name="report", type=DeclaredOutputType.FILE),
         ],
@@ -622,20 +744,23 @@ def test_file_output_preview_uses_none_when_signed_url_resolution_fails(session_
         "reference": build_file_reference(record_id="550e8400-e29b-41d4-a716-446655440000"),
     }
     ex = _execution(node_id="agent-1", outputs={"report": file_payload})
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with patch(
-        "services.workflow.node_output_inspector_service._resolve_preview_url",
+        "adapters.workflow_inspector.resolve_preview_url",
         side_effect=RuntimeError("boom"),
     ):
-        snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+        snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
 
     preview_value = next(output.value_preview for output in snapshot.node_outputs[0].outputs if output.name == "report")
     assert isinstance(preview_value, dict)
     assert preview_value["preview_url"] is None
 
 
-def test_object_output_preview_does_not_augment_canonical_file_mapping_shape(session_for: SessionFor) -> None:
+def test_object_output_preview_does_not_augment_canonical_file_mapping_shape(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(name="meta", type=DeclaredOutputType.OBJECT),
         ],
@@ -646,18 +771,17 @@ def test_object_output_preview_does_not_augment_canonical_file_mapping_shape(ses
         "reference": build_file_reference(record_id="550e8400-e29b-41d4-a716-446655440000"),
     }
     ex = _execution(node_id="agent-1", outputs={"meta": raw_value})
-    session = session_for(workflow_run=run, executions=[ex])
+    session_for(workflow_run=run, executions=[ex])
     with patch(
-        "services.workflow.node_output_inspector_service._resolve_preview_url",
+        "adapters.workflow_inspector.resolve_preview_url",
         return_value="https://signed.example/x.pdf",
     ):
-        snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+        snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
         preview = service.output_preview(
-            app_model=_app_model(),
+            scope=SCOPE,
             workflow_run_id="run-1",
             node_id="agent-1",
             output_name="meta",
-            session=session,
         )
 
     meta_output = next(output for output in snapshot.node_outputs[0].outputs if output.name == "meta")
@@ -670,16 +794,20 @@ def test_object_output_preview_does_not_augment_canonical_file_mapping_shape(ses
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_retried_count_pulled_from_attempt_metadata(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_retried_count_pulled_from_attempt_metadata(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(
         node_id="agent-1",
         outputs={"text": "ok"},
         execution_metadata={"attempt": 2},
     )
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     assert snapshot.node_outputs[0].outputs[0].retried == 2
 
 
@@ -688,10 +816,14 @@ def test_retried_count_pulled_from_attempt_metadata(session_for: SessionFor) -> 
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_keeps_latest_execution_per_node_by_index(session_for: SessionFor) -> None:
+def test_keeps_latest_execution_per_node_by_index(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     """When a node has multiple executions (retries / iterations) keep the
     canonical one — the row with the highest ``index``."""
-    service = _make_service()
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     older = _execution(node_id="agent-1", outputs={"text": "old"}, index=1)
     newer = _execution(node_id="agent-1", outputs={"text": "new"}, index=5)
@@ -699,8 +831,8 @@ def test_keeps_latest_execution_per_node_by_index(session_for: SessionFor) -> No
     other_run = _execution(node_id="agent-1", outputs={"text": "other run"}, index=100, workflow_run_id="run-2")
     recursive_tool = _execution(node_id="agent-1", outputs={"text": "recursive child"}, index=101)
     recursive_tool.triggered_from = WorkflowNodeExecutionTriggeredFrom.WORKFLOW_TOOL
-    session = session_for(workflow_run=run, executions=[older, newer, other_tenant, other_run, recursive_tool])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[older, newer, other_tenant, other_run, recursive_tool])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     assert snapshot.node_outputs[0].outputs[0].value_preview == "new"
 
 
@@ -709,8 +841,11 @@ def test_keeps_latest_execution_per_node_by_index(session_for: SessionFor) -> No
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_array_typed_output_with_array_item_renders_correctly(session_for: SessionFor) -> None:
+def test_array_typed_output_with_array_item_renders_correctly(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
     service = _make_service(
+        sqlite_session_factory,
         declared_outputs=[
             DeclaredOutputConfig(
                 name="attachments",
@@ -721,8 +856,8 @@ def test_array_typed_output_with_array_item_renders_correctly(session_for: Sessi
     )
     run = _workflow_run(nodes=[_agent_v2_node(node_id="agent-1")])
     ex = _execution(node_id="agent-1", outputs={"attachments": []})
-    session = session_for(workflow_run=run, executions=[ex])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[ex])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     output = next(output for output in snapshot.node_outputs[0].outputs if output.name == "attachments")
     assert output.type == DeclaredOutputType.ARRAY
 
@@ -732,9 +867,13 @@ def test_array_typed_output_with_array_item_renders_correctly(session_for: Sessi
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_unparseable_graph_blob_yields_empty_snapshot_not_500(session_for: SessionFor) -> None:
-    service = _make_service()
+def test_unparseable_graph_blob_yields_empty_snapshot_not_500(
+    session_for: SessionFor, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    service = _make_service(
+        sqlite_session_factory,
+    )
     run = _workflow_run(graph="{not valid json")
-    session = session_for(workflow_run=run, executions=[])
-    snapshot = service.snapshot_workflow_run(app_model=_app_model(), workflow_run_id="run-1", session=session)
+    session_for(workflow_run=run, executions=[])
+    snapshot = service.snapshot_workflow_run(scope=SCOPE, workflow_run_id="run-1")
     assert snapshot.node_outputs == []

@@ -1,67 +1,68 @@
-import threading
-from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Literal, TypedDict
+"""Read workflow history without retaining persistence models or request-local state."""
 
-from sqlalchemy.orm import Session, sessionmaker
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 
-import contexts
-from core.workflow.node_execution_process_data import (
-    WORKFLOW_TOOL_INVOCATION_ID_KEY,
-    WORKFLOW_TOOL_ROOT_APP_ID_KEY,
-)
-from core.workflow.nodes.human_input.pause_reason import HumanInputRequired
+from domain.rbac.permissions import RBACPermission, RBACResourceScope, app_target
+from domain.workflow.tool_execution import WORKFLOW_TOOL_INVOCATION_ID_KEY, WORKFLOW_TOOL_ROOT_APP_ID_KEY
+from enums.invocation import WorkflowRunTriggeredFrom
 from graphon.enums import WorkflowExecutionStatus, WorkflowNodeExecutionStatus
-from libs.infinite_scroll_pagination import InfiniteScrollPagination
-from machinery.context import RequestContext
-from models import (
-    WorkflowRun,
-    WorkflowRunTriggeredFrom,
-)
-from repositories.api_workflow_node_execution_repository import DifyAPIWorkflowNodeExecutionRepository
-from repositories.sqlalchemy_api_workflow_run_repository import DifyAPISQLAlchemyWorkflowRunRepository
-from services.workflow_node_execution_trace_service import (
+from machinery.context import AppRequestContext, RequestContext
+from services.rbac.admission import RBACAdmission
+from services.rbac.contracts import AdmissionDecision, LocatedCheck
+from services.rbac.resource_queries import ResourceQueryService
+from services.workflow.run_queries import (
+    RunHistory,
+    RunPage,
     WorkflowNodeExecutionTrace,
-    assemble_workflow_node_execution_traces,
+    WorkflowRunListArgs,
+    WorkflowRunPauseDetails,
+    WorkflowRunSnapshot,
 )
-from services.workflow_pause_service import load_workflow_pause_snapshot
 
 
-class WorkflowRunListArgs(TypedDict, total=False):
-    """Expected shape of the args dict passed to workflow run pagination methods."""
-
-    limit: int
-    last_id: str
-    status: str
+class ToolSourceDeniedError(Exception):
+    """An otherwise visible run invokes a tool from a forbidden source."""
 
 
-@dataclass(frozen=True, slots=True)
-class WorkflowRunPausedNode:
-    node_id: str
-    node_title: str
-    form_id: str
-    form_version: Literal["1", "2"]
-    form_token: str | None
+class ToolSourceMissingError(Exception):
+    """A workflow tool source is hidden from the caller."""
 
 
-@dataclass(frozen=True, slots=True)
-class WorkflowRunPauseDetails:
-    paused_at: datetime | None
-    paused_nodes: tuple[WorkflowRunPausedNode, ...]
+def _scope(context: RequestContext, app_id: str) -> AppRequestContext:
+    """Combine the admitted workspace with the requested app for every history lookup."""
+    return AppRequestContext(tenant_id=context.active_workspace_id, app_id=app_id)
+
+
+def source_access(
+    context: RequestContext, app_id: str, *, admission: RBACAdmission, resources: ResourceQueryService
+) -> AdmissionDecision:
+    """Use plain-app ownership for one source. Disabled RBAC must skip resource reads entirely."""
+    tenant_id = context.active_workspace_id
+
+    def checks():
+        binding = resources.get_app_agent_binding(tenant_id, app_id)
+        yield LocatedCheck(
+            RBACPermission.APP_CREATE_AND_MANAGEMENT,
+            app_target(app_id, binding, RBACResourceScope.APP),
+            lambda tenant, identity: resources.get_app_maintainer(tenant, identity.id),
+        )
+
+    return admission.decide(tenant_id, context.account_id, checks())
 
 
 class WorkflowRunService:
     def __init__(
         self,
         *,
-        workflow_runs: DifyAPISQLAlchemyWorkflowRunRepository,
-        node_executions: DifyAPIWorkflowNodeExecutionRepository,
-        session_factory: sessionmaker[Session],
+        queries: RunHistory,
+        source_access: Callable[[RequestContext, str], AdmissionDecision],
+        app_web_url: str,
     ) -> None:
-        self._workflow_runs = workflow_runs
-        self._node_executions = node_executions
-        self._session_factory = session_factory
+        """Bind history, per-source admission and the deployment's optional public form base URL."""
+        self._queries = queries
+        self._source_access = source_access
+        self._app_web_url = app_web_url
 
     def get_paginate_advanced_chat_workflow_runs(
         self,
@@ -70,55 +71,9 @@ class WorkflowRunService:
         app_id: str,
         args: WorkflowRunListArgs,
         triggered_from: WorkflowRunTriggeredFrom = WorkflowRunTriggeredFrom.DEBUGGING,
-    ) -> InfiniteScrollPagination:
-        """
-        Get advanced chat app workflow run list
-
-        :param context: admitted Console request context
-        :param app_id: app id
-        :param args: request args
-        :param triggered_from: workflow run triggered from (default: DEBUGGING for preview runs)
-        """
-
-        class WorkflowWithMessage:
-            message_id: str
-            conversation_id: str
-
-            def __init__(self, workflow_run: WorkflowRun):
-                self._workflow_run = workflow_run
-
-            def __getattr__(self, item):
-                return getattr(self._workflow_run, item)
-
-        pagination = self.get_paginate_workflow_runs(
-            context,
-            app_id=app_id,
-            args=args,
-            triggered_from=triggered_from,
-        )
-
-        # Batch-load the associated Message for every run in a single query to avoid
-        # an N+1 pattern: the deprecated WorkflowRun.message property issues one query
-        # per run. The filter matches that property exactly (app_id + workflow_run_id).
-        workflow_runs = pagination.data
-        run_ids = [workflow_run.id for workflow_run in workflow_runs]
-        messages_by_run_id = self._workflow_runs.get_message_refs(
-            app_id=app_id,
-            workflow_run_ids=run_ids,
-        )
-
-        with_message_workflow_runs = []
-        for workflow_run in workflow_runs:
-            message = messages_by_run_id.get(workflow_run.id)
-            with_message_workflow_run = WorkflowWithMessage(workflow_run=workflow_run)
-            if message:
-                with_message_workflow_run.message_id = message.message_id
-                with_message_workflow_run.conversation_id = message.conversation_id
-
-            with_message_workflow_runs.append(with_message_workflow_run)
-
-        pagination.data = with_message_workflow_runs
-        return pagination
+    ) -> RunPage:
+        """Return the scoped history page with optional message and conversation references."""
+        return self._page(context, app_id, args, triggered_from, with_messages=True)
 
     def get_paginate_workflow_runs(
         self,
@@ -127,41 +82,32 @@ class WorkflowRunService:
         app_id: str,
         args: WorkflowRunListArgs,
         triggered_from: WorkflowRunTriggeredFrom = WorkflowRunTriggeredFrom.DEBUGGING,
-    ) -> InfiniteScrollPagination:
-        """
-        Get workflow run list
+    ) -> RunPage:
+        """Return an admitted history page without chat message queries."""
+        return self._page(context, app_id, args, triggered_from, with_messages=False)
 
-        :param context: admitted Console request context
-        :param app_id: app id
-        :param args: request args
-        :param triggered_from: workflow run triggered from (default: DEBUGGING)
-        """
-        limit = int(args.get("limit", 20))
-        last_id = args.get("last_id")
-        status = args.get("status")
-
-        return self._workflow_runs.get_paginated_workflow_runs(
-            tenant_id=context.active_workspace_id,
-            app_id=app_id,
+    def _page(
+        self,
+        context: RequestContext,
+        app_id: str,
+        args: WorkflowRunListArgs,
+        triggered_from: WorkflowRunTriggeredFrom,
+        *,
+        with_messages: bool,
+    ) -> RunPage:
+        """Apply the original limit and cursor defaults to the scoped run read."""
+        return self._queries.page(
+            _scope(context, app_id),
             triggered_from=triggered_from,
-            limit=limit,
-            last_id=last_id,
-            status=status,
+            limit=int(args.get("limit", 20)),
+            last_id=args.get("last_id"),
+            status=args.get("status"),
+            with_messages=with_messages,
         )
 
-    def get_workflow_run(self, context: RequestContext, *, app_id: str, run_id: str) -> WorkflowRun | None:
-        """
-        Get workflow run detail
-
-        :param context: admitted Console request context
-        :param app_id: app id
-        :param run_id: workflow run id
-        """
-        return self._workflow_runs.get_workflow_run_by_id(
-            tenant_id=context.active_workspace_id,
-            app_id=app_id,
-            run_id=run_id,
-        )
+    def get_workflow_run(self, context: RequestContext, *, app_id: str, run_id: str) -> WorkflowRunSnapshot | None:
+        """Return the persisted run with creator facts or None outside the admitted scope."""
+        return self._queries.detail(_scope(context, app_id), run_id)
 
     def get_workflow_runs_count(
         self,
@@ -172,60 +118,25 @@ class WorkflowRunService:
         time_range: str | None = None,
         triggered_from: WorkflowRunTriggeredFrom = WorkflowRunTriggeredFrom.DEBUGGING,
     ) -> dict[str, int]:
-        """
-        Get workflow runs count statistics
-
-        :param context: admitted Console request context
-        :param app_id: app id
-        :param status: optional status filter
-        :param time_range: optional time range filter (e.g., "7d", "4h", "30m", "30s")
-        :param triggered_from: workflow run triggered from (default: DEBUGGING)
-        :return: dict with total and status counts
-        """
-        return self._workflow_runs.get_workflow_runs_count(
-            tenant_id=context.active_workspace_id,
-            app_id=app_id,
-            triggered_from=triggered_from,
-            status=status,
-            time_range=time_range,
+        """Count visible runs using the same trigger filter as pagination."""
+        return self._queries.counts(
+            _scope(context, app_id), status=status, time_range=time_range, triggered_from=triggered_from
         )
 
     def get_workflow_run_node_executions(
-        self,
-        context: RequestContext,
-        *,
-        app_id: str,
-        run_id: str,
+        self, context: RequestContext, *, app_id: str, run_id: str
     ) -> list[WorkflowNodeExecutionTrace]:
-        """
-        Get workflow run node execution list
-
-        Returns an empty list when the run is not visible to the admitted workspace.
-        Creator accounts and end users are resolved in a short read-only session that
-        closes before returning, so the traces carry detached, already-loaded rows.
-        """
-        workflow_run = self.get_workflow_run(context, app_id=app_id, run_id=run_id)
-
-        contexts.plugin_tool_providers.set({})
-        contexts.plugin_tool_providers_lock.set(threading.Lock())
-
-        if not workflow_run:
+        """Return an empty list for invisible runs. Project cancellation evidence without mutating stored nodes."""
+        scope = _scope(context, app_id)
+        workflow_run = self._queries.run(scope, run_id)
+        if workflow_run is None:
             return []
-
-        node_executions = self._node_executions.get_executions_by_workflow_run(
-            tenant_id=context.active_workspace_id,
-            app_id=app_id,
-            workflow_run_id=run_id,
-        )
-        with self._session_factory() as session:
-            traces = assemble_workflow_node_execution_traces(node_executions, self._node_executions, session=session)
+        traces = self._queries.traces(scope, run_id, parent_id=None)
         if workflow_run.status == WorkflowExecutionStatus.STOPPED:
             # Remote cancellation is asynchronous. Project current evidence into
             # execution_metadata.agent_log on reads instead of rewriting finalized
             # node executions or exposing internal flags in user-facing process_data.
-            sent = self._workflow_runs.get_sent_external_cancellations(
-                tenant_id=context.active_workspace_id, app_id=app_id, run_id=run_id
-            )
+            sent = self._queries.cancellations(scope, run_id)
             for trace in traces:
                 if trace.retry_index is None and (cancellation := sent.get(trace.id)) is not None:
                     if trace.status == WorkflowNodeExecutionStatus.PAUSED:
@@ -246,30 +157,19 @@ class WorkflowRunService:
         return traces
 
     def get_workflow_tool_node_executions(
-        self,
-        context: RequestContext,
-        *,
-        app_id: str,
-        run_id: str,
-        node_execution_id: str,
+        self, context: RequestContext, *, app_id: str, run_id: str, node_execution_id: str
     ) -> list[WorkflowNodeExecutionTrace] | None:
-        """Read nested Tool traces through the admitted root app and workflow run.
-
-        Returns None when the root run is not visible to the admitted workspace.
-        Creator lookups use a short read-only session that closes before the internal
-        correlation keys are stripped from ``process_data``.
-        """
-        if self.get_workflow_run(context, app_id=app_id, run_id=run_id) is None:
+        """Require the root run and every distinct source separately. Never expose internal correlation keys."""
+        scope = _scope(context, app_id)
+        if self._queries.run(scope, run_id) is None:
             return None
-        contexts.plugin_tool_providers.set({})
-        contexts.plugin_tool_providers_lock.set(threading.Lock())
-        executions = self._node_executions.get_workflow_tool_executions(
-            tenant_id=context.active_workspace_id,
-            workflow_run_id=run_id,
-            parent_node_execution_id=node_execution_id,
-        )
-        with self._session_factory() as session:
-            traces = assemble_workflow_node_execution_traces(executions, self._node_executions, session=session)
+        traces = self._queries.traces(scope, run_id, parent_id=node_execution_id)
+        for source in {trace.app_id for trace in traces}:
+            decision = self._source_access(context, source)
+            if decision is AdmissionDecision.NO_TARGET:
+                raise ToolSourceMissingError()
+            if decision is AdmissionDecision.FORBIDDEN:
+                raise ToolSourceDeniedError()
         for trace in traces:
             if trace.process_data is not None:
                 trace.process_data = {
@@ -283,53 +183,20 @@ class WorkflowRunService:
                 }
         return traces
 
-    def get_pause_details(
-        self,
-        context: RequestContext,
-        *,
-        workflow_run_id: str,
-    ) -> WorkflowRunPauseDetails | None:
-        with self._session_factory() as session:
-            pause_record = self._workflow_runs.get_pause_record(
-                session,
-                workspace_id=context.active_workspace_id,
-                workflow_run_id=workflow_run_id,
-            )
-        if pause_record is None:
+    def get_pause_details(self, context: RequestContext, *, workflow_run_id: str) -> WorkflowRunPauseDetails | None:
+        """Build public form links for the admitted workspace only when both URL and token are present."""
+        details = self._queries.pause(context.active_workspace_id, workflow_run_id)
+        if details is None:
             return None
-        if pause_record.status != WorkflowExecutionStatus.PAUSED or pause_record.pause is None:
-            return WorkflowRunPauseDetails(paused_at=None, paused_nodes=())
-
-        snapshot = load_workflow_pause_snapshot(pause_record.pause, session_factory=self._session_factory)
-        human_input_reasons: list[HumanInputRequired] = []
-        for reason in snapshot.reasons:
-            if not isinstance(reason, HumanInputRequired):
-                raise NotImplementedError(f"Pause details do not support {type(reason).__name__}")
-            human_input_reasons.append(reason)
-
-        legacy_form_ids = [reason.form_id for reason in human_input_reasons if reason.form_version == "1"]
-        form_tokens: dict[str, str] = {}
-        if legacy_form_ids:
-            with self._session_factory() as session:
-                form_tokens = self._workflow_runs.get_legacy_form_tokens(session, form_ids=legacy_form_ids)
-        form_tokens.update(
-            {
-                form_id: prepared.form_token.get_secret_value()
-                for form_id, prepared in snapshot.v2_forms.items()
-                if prepared.form_token is not None
-            }
-        )
-
-        return WorkflowRunPauseDetails(
-            paused_at=pause_record.pause.paused_at,
+        return replace(
+            details,
             paused_nodes=tuple(
-                WorkflowRunPausedNode(
-                    node_id=reason.node_id,
-                    node_title=reason.node_title,
-                    form_id=reason.form_id,
-                    form_version=reason.form_version,
-                    form_token=form_tokens.get(reason.form_id),
+                replace(
+                    node,
+                    backstage_input_url=f"{self._app_web_url.rstrip('/')}/form/{node.form_token}"
+                    if node.form_token and self._app_web_url
+                    else None,
                 )
-                for reason in human_input_reasons
+                for node in details.paused_nodes
             ),
         )
