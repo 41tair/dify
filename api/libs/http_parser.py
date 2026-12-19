@@ -1,3 +1,4 @@
+import re
 from io import BytesIO
 
 from flask import Request
@@ -27,23 +28,16 @@ def serialize_request(request: Request) -> bytes:
     return raw
 
 
-def deserialize_request(raw_data: bytes) -> Request:
-    header_end = raw_data.find(b"\r\n\r\n")
-    if header_end == -1:
-        header_end = raw_data.find(b"\n\n")
-        if header_end == -1:
-            header_data = raw_data
-            body = b""
-        else:
-            header_data = raw_data[:header_end]
-            body = raw_data[header_end + 2 :]
-    else:
-        header_data = raw_data[:header_end]
-        body = raw_data[header_end + 4 :]
+def _split_http(raw_data: bytes) -> tuple[list[bytes], bytes]:
+    """Split at the first LF or CRLF blank line without interpreting any bytes in the body."""
+    separator = re.search(rb"\r\n\r\n|\n\n", raw_data)
+    headers, body = (raw_data[: separator.start()], raw_data[separator.end() :]) if separator else (raw_data, b"")
+    return re.split(rb"\r?\n", headers), body
 
-    lines = header_data.split(b"\r\n")
-    if len(lines) == 1 and b"\n" in lines[0]:
-        lines = header_data.split(b"\n")
+
+def deserialize_request(raw_data: bytes) -> Request:
+    """Reconstruct a stored request from the first header block and its unmodified payload."""
+    lines, body = _split_http(raw_data)
 
     if not lines or not lines[0]:
         raise ValueError("Empty HTTP request")
@@ -118,32 +112,15 @@ def deserialize_response(raw_data: bytes) -> tuple[int, tuple[tuple[str, str], .
     Accept CRLF and LF framing, rejecting empty input, invalid status lines and
     invalid header values before a caller can act on the response.
     """
-    header_end = raw_data.find(b"\r\n\r\n")
-    if header_end == -1:
-        header_end = raw_data.find(b"\n\n")
-        if header_end == -1:
-            header_data = raw_data
-            body = b""
-        else:
-            header_data = raw_data[:header_end]
-            body = raw_data[header_end + 2 :]
-    else:
-        header_data = raw_data[:header_end]
-        body = raw_data[header_end + 4 :]
-
-    lines = header_data.split(b"\r\n")
-    if len(lines) == 1 and b"\n" in lines[0]:
-        lines = header_data.split(b"\n")
+    lines, body = _split_http(raw_data)
 
     if not lines or not lines[0]:
         raise ValueError("Empty HTTP response")
 
-    status_line = lines[0].decode("utf-8", errors="ignore")
-    parts = status_line.split(" ", 2)
-    if len(parts) < 2:
-        raise ValueError(f"Invalid status line: {status_line}")
-
-    status_code = int(parts[1])
+    status = re.fullmatch(rb"HTTP/[0-9]+(?:\.[0-9]+)? ([1-5][0-9]{2})(?: .*)?", lines[0])
+    if status is None:
+        raise ValueError("Invalid status line")
+    status_code = int(status[1])
 
     headers = Headers()
     for line in lines[1:]:

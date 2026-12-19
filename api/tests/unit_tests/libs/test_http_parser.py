@@ -724,3 +724,18 @@ class TestSerializeRequestQueryString:
         raw_data = serialize_request(request)
 
         assert raw_data.startswith(b"GET /api/test HTTP/1.1")
+
+
+def test_lf_framing_keeps_embedded_crlf_in_binary_bodies() -> None:
+    """The earliest empty line ends the header section even when the body contains CRLF framing."""
+    body = b"first\r\n\r\nsecond\xff"
+    request = deserialize_request(b"POST /callback HTTP/1.1\nHost: example.com\n\n" + body)
+    assert request.get_data() == body
+    assert deserialize_response(b"HTTP/1.1 200 OK\nX-Trace: one\n\n" + body) == (200, (("X-Trace", "one"),), body)
+
+
+@pytest.mark.parametrize("status", [b"HTTP/1.1 99", b"HTTP/1.1 600", b"BAD 200", b"HTTP/1.1 +200"])
+def test_reject_malformed_plugin_status_before_dispatch(status: bytes) -> None:
+    """Malformed plugin responses must fail during decoding rather than after event publication."""
+    with pytest.raises(ValueError, match="Invalid status line"):
+        deserialize_response(status + b"\r\n\r\n")

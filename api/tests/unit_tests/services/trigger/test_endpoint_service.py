@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from typing import override
 
 import pytest
 
@@ -152,9 +153,10 @@ def test_binary_validation_exchange_only_replaces_invalid_bytes_in_logs() -> Non
     plugin = _Plugin(challenge=request, reply=reply)
 
     assert _service(store, plugin).process("endpoint", lambda: request, _FAILURE) == reply
+    assert store.operations == ["subscription", "draft", "log"]
     (log,) = store.logs
-    assert log.request["data"] == "\ufffd"
-    assert log.response["data"] == "answer\ufffd"
+    assert log.request[r"data"] == "\xff"
+    assert log.response[r"data"] == "answer\xfe"
     assert not store.published
 
 
@@ -186,3 +188,18 @@ def test_empty_event_list_returns_response_without_storage_or_publication() -> N
     store = _Store(subscription=_SUBSCRIPTION)
     assert _service(store, _Plugin()).process("endpoint", lambda: _REQUEST, _FAILURE) == _RESPONSE
     assert store.operations == ["subscription"]
+
+
+def test_failed_draft_log_is_not_retried_with_a_fabricated_response() -> None:
+    """A write that raises after appending must not create a second, conflicting log entry."""
+
+    class FailingStore(_Store):
+        @override
+        def append_log(self, *, log: RequestLog) -> None:
+            super().append_log(log=log)
+            raise RuntimeError("log unavailable")
+
+    store = FailingStore(draft=_draft("endpoint"))
+    with pytest.raises(RuntimeError, match="log unavailable"):
+        _service(store, _Plugin()).process("endpoint", lambda: _REQUEST, _FAILURE)
+    assert store.operations == ["subscription", "draft", "log"]
