@@ -369,7 +369,7 @@ def test_list_models_returns_only_active_tenant_models_with_installed_identity(
             "services.plugin.model_gateway.create_plugin_provider_manager",
             return_value=provider_manager,
         ),
-        patch("services.plugin.model_gateway.PluginService.list", return_value=[installed_plugin]),
+        patch("services.plugin.model_gateway.PluginInstaller.list_plugins", return_value=[installed_plugin]),
         patch.object(
             PluginModelInvocationService,
             "_model_token_limits",

@@ -286,15 +286,6 @@ class PluginListResponse(BaseModel):
     total: int
 
 
-class PluginInstalledIdsDaemonResponse(BaseModel):
-    plugin_ids: list[str]
-
-
-class PluginListWithoutTotalResponse(BaseModel):
-    list: list[PluginEntity]
-    has_more: bool
-
-
 class PluginDynamicSelectOptionsResponse(BaseModel):
     options: Sequence[PluginParameterOption] = Field(description="The options of the dynamic select.")
 
@@ -304,8 +295,3 @@ class PluginTriggerProviderEntity(BaseModel):
     plugin_unique_identifier: str
     plugin_id: str
     declaration: TriggerProviderEntity
-
-
-class PluginReadmeResponse(BaseModel):
-    content: str = Field(description="The readme of the plugin.")
-    language: str = Field(description="The language of the readme.")

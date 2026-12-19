@@ -9,7 +9,6 @@ import httpx
 import pytest
 from packaging.version import Version
 from pydantic import BaseModel
-from requests import HTTPError
 
 from core.plugin.entities.bundle import PluginBundleDependency, PluginBundleDependencyType
 from core.plugin.entities.plugin import (
@@ -25,19 +24,15 @@ from core.plugin.entities.plugin_daemon import (
     CredentialType,
     PluginDaemonInnerError,
     PluginDecodeResponse,
-    PluginInstalledIdsDaemonResponse,
     PluginInstallTask,
     PluginInstallTaskStartResponse,
     PluginInstallTaskStatus,
     PluginListResponse,
-    PluginListWithoutTotalResponse,
-    PluginReadmeResponse,
     PluginVerification,
 )
 from core.plugin.impl.base import BasePluginClient, use_plugin_daemon_request_timeout
 from core.plugin.impl.exc import (
     PluginDaemonBadRequestError,
-    PluginDaemonClientSideError,
     PluginDaemonInternalServerError,
     PluginDaemonNotFoundError,
     PluginDaemonUnauthorizedError,
@@ -131,53 +126,6 @@ class TestPluginManagerCases:
                 assert result[0].plugin_id == "plugin-123"
                 assert result[0].name == "Test Plugin"
 
-        def test_list_plugins_with_pagination(self, plugin_installer, mock_plugin_entity):
-            """Test plugin listing with pagination support."""
-            # Arrange: Mock paginated response
-            mock_response = PluginListResponse(list=[mock_plugin_entity], total=10)
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                # Act: List plugins with pagination
-                result = plugin_installer.list_plugins_with_total("test-tenant", page=1, page_size=5)
-
-                # Assert: Verify pagination parameters
-                mock_request.assert_called_once()
-                call_args = mock_request.call_args
-                assert call_args[1]["params"]["page"] == 1
-                assert call_args[1]["params"]["page_size"] == 5
-                assert result.total == 10
-
-        def test_list_plugins_by_category(self, plugin_installer, mock_plugin_entity):
-            """Test category plugin listing without total."""
-            mock_response = PluginListWithoutTotalResponse(list=[mock_plugin_entity], has_more=True)
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                result = plugin_installer.list_plugins_by_category(
-                    "test-tenant",
-                    category=PluginCategory.Tool,
-                    page=2,
-                    page_size=10,
-                    query="weather",
-                    tags=["search", "rag"],
-                    language="zh_Hans",
-                )
-
-                mock_request.assert_called_once()
-                call_args = mock_request.call_args
-                assert call_args.args[1] == "plugin/test-tenant/management/tool/list"
-                assert call_args.args[2] is PluginListWithoutTotalResponse
-                assert call_args.kwargs["params"]["page"] == 2
-                assert call_args.kwargs["params"]["page_size"] == 10
-                assert call_args.kwargs["params"]["query"] == "weather"
-                assert call_args.kwargs["params"]["tags"] == ["search", "rag"]
-                assert call_args.kwargs["params"]["language"] == "zh_Hans"
-                assert result.list == [mock_plugin_entity]
-                assert result.has_more is True
-
         def test_list_plugins_empty_result(self, plugin_installer):
             """Test plugin listing when no plugins are installed."""
             # Arrange: Mock empty response
@@ -189,23 +137,6 @@ class TestPluginManagerCases:
 
                 # Assert: Verify empty list is returned
                 assert len(result) == 0
-
-        def test_list_installed_plugin_ids(self, plugin_installer):
-            """The lightweight ID endpoint is unpaginated and does not request plugin details."""
-            mock_response = PluginInstalledIdsDaemonResponse(plugin_ids=["langgenius/openai", "langgenius/anthropic"])
-
-            with patch.object(
-                plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response
-            ) as mock_request:
-                result = plugin_installer.list_installed_plugin_ids("test-tenant", PluginCategory.Tool)
-
-            mock_request.assert_called_once_with(
-                "GET",
-                "plugin/test-tenant/management/installation/ids",
-                PluginInstalledIdsDaemonResponse,
-                params={"category": "tool"},
-            )
-            assert result == ["langgenius/openai", "langgenius/anthropic"]
 
         def test_fetch_plugin_by_identifier_found(self, plugin_installer):
             """Test fetching a plugin by its unique identifier when it exists."""
@@ -518,30 +449,6 @@ class TestPluginManagerCases:
                     plugins=PluginDeclaration.Plugins(),
                     meta=PluginDeclaration.Meta(version="1.0.0"),
                 )
-
-        def test_fetch_plugin_readme_success(self, plugin_installer):
-            """Test successful plugin readme fetching."""
-            # Arrange: Mock readme response
-            mock_response = PluginReadmeResponse(content="# Test Plugin\n\nThis is a test plugin.", language="en_US")
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=mock_response):
-                # Act: Fetch plugin readme
-                result = plugin_installer.fetch_plugin_readme("test-tenant", "test-org/test-plugin/1.0.0", "en_US")
-
-                # Assert: Verify readme content
-                assert result == "# Test Plugin\n\nThis is a test plugin."
-
-        def test_fetch_plugin_readme_not_found(self, plugin_installer):
-            """Test fetching readme when it doesn't exist (404 error)."""
-            # Arrange: Mock HTTP 404 error - the actual implementation catches HTTPError from requests library
-            mock_error = HTTPError("404 Not Found")
-
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", side_effect=mock_error):
-                # Act: Fetch non-existent readme
-                result = plugin_installer.fetch_plugin_readme("test-tenant", "test-org/test-plugin/1.0.0", "en_US")
-
-                # Assert: Verify empty string is returned for 404
-                assert result == ""
 
     class TestVersionCompatibility:
         """Test version compatibility checks."""
@@ -1459,39 +1366,6 @@ class TestPluginManagerCases:
             assert declaration.description.zh_Hans == "支持多语言的插件"
             assert declaration.label.en_US == "Multilingual Plugin"
             assert declaration.label.zh_Hans == "多语言插件"
-
-        def test_plugin_readme_language_variants(self):
-            """
-            Test fetching plugin README in different languages.
-
-            Plugins can provide README files in multiple languages to help
-            users understand the plugin in their preferred language.
-            """
-            # Arrange: Create plugin installer instance
-            plugin_installer = PluginInstaller()
-
-            # Mock README responses for different languages
-            english_readme = PluginReadmeResponse(
-                content="# English README\n\nThis is the English version.", language="en_US"
-            )
-
-            chinese_readme = PluginReadmeResponse(content="# 中文说明\n\n这是中文版本。", language="zh_Hans")
-
-            # Test English README
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=english_readme):
-                # Act: Fetch English README
-                result_en = plugin_installer.fetch_plugin_readme("test-tenant", "plugin/1.0.0", "en_US")
-
-                # Assert: Verify English content
-                assert "English README" in result_en
-
-            # Test Chinese README
-            with patch.object(plugin_installer, "_request_with_plugin_daemon_response", return_value=chinese_readme):
-                # Act: Fetch Chinese README
-                result_zh = plugin_installer.fetch_plugin_readme("test-tenant", "plugin/1.0.0", "zh_Hans")
-
-                # Assert: Verify Chinese content
-                assert "中文说明" in result_zh
 
 
 """Comprehensive unit tests for Plugin Runtime functionality.
@@ -3209,59 +3083,6 @@ class TestPluginRuntimeCases:
 
                 # Assert
                 assert result.unique_identifier == "test-org/test-plugin"
-
-        def test_fetch_plugin_readme_success(self, installer, mock_config):
-            """Test successful plugin readme fetch."""
-            # Arrange
-            mock_response = httpx.Response(
-                200,
-                json={
-                    "code": 0,
-                    "message": "",
-                    "data": {"content": "# Plugin README\n\nThis is a test plugin.", "language": "en"},
-                },
-            )
-
-            with patch("httpx.request", return_value=mock_response, autospec=True):
-                # Act
-                result = installer.fetch_plugin_readme("test-tenant", "test-org/test-plugin", "en")
-
-                # Assert
-                assert "Plugin README" in result
-                assert "test plugin" in result
-
-        def test_fetch_plugin_readme_not_found(self, installer, mock_config):
-            """Test plugin readme fetch when readme doesn't exist."""
-            # Arrange
-            mock_response = httpx.Response(404)
-
-            with patch("httpx.request", return_value=mock_response, autospec=True):
-                # Act & Assert - Should raise PluginDaemonClientSideError for 404
-                with pytest.raises(PluginDaemonClientSideError):
-                    installer.fetch_plugin_readme("test-tenant", "test-org/test-plugin", "en")
-
-        def test_list_plugins_with_pagination(self, installer, mock_config):
-            """Test plugin listing with pagination."""
-            # Arrange
-            mock_response = httpx.Response(
-                200,
-                json={
-                    "code": 0,
-                    "message": "",
-                    "data": {
-                        "list": [],
-                        "total": 50,
-                    },
-                },
-            )
-
-            with patch("httpx.request", return_value=mock_response, autospec=True):
-                # Act
-                result = installer.list_plugins_with_total("test-tenant", page=2, page_size=20)
-
-                # Assert
-                assert result.total == 50
-                assert isinstance(result.list, list)
 
         def test_check_tools_existence(self, installer, mock_config):
             """Test checking existence of multiple tools."""

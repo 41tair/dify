@@ -8,6 +8,7 @@ import pytest
 
 from core.plugin.impl import base as plugin_client_module
 from core.plugin.impl.base import BasePluginClient
+from core.plugin.impl.plugin import PluginInstaller
 from core.plugin.plugin_service import PluginService
 from services.plugin.dispatch_identity import PLUGIN_IDENTIFIER_HEADER, prepare_dispatch_identity
 
@@ -23,7 +24,7 @@ def _unexpected_configuration_access(*_args: object, **_kwargs: object) -> Never
 def test_dispatch_keeps_declared_version_without_refetch_or_invalidation(
     monkeypatch: pytest.MonkeyPatch, stream: bool
 ) -> None:
-    monkeypatch.setattr(PluginService, "list_installations_from_ids", _unexpected_configuration_access)
+    monkeypatch.setattr(PluginInstaller, "fetch_plugin_installation_by_ids", _unexpected_configuration_access)
     monkeypatch.setattr(PluginService, "invalidate_plugin_model_providers_cache", _unexpected_configuration_access)
     requests: list[httpx.Request] = []
 
@@ -49,7 +50,7 @@ def test_dispatch_keeps_declared_version_without_refetch_or_invalidation(
 
 
 def test_unbound_dispatch_keeps_legacy_headers_without_refetch(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(PluginService, "list_installations_from_ids", _unexpected_configuration_access)
+    monkeypatch.setattr(PluginInstaller, "fetch_plugin_installation_by_ids", _unexpected_configuration_access)
     headers = {"X-Plugin-ID": PLUGIN_ID}
 
     prepare_dispatch_identity("plugin/tenant-a/dispatch/oauth/get_credentials", headers, None)

@@ -1,9 +1,7 @@
-import io
-from collections.abc import Mapping, Sequence
-from datetime import datetime
+from collections.abc import Mapping
 from typing import Any, Literal, TypedDict
 
-from flask import request, send_file
+from flask import request
 from flask_restx import Resource
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 from sqlalchemy.orm import Session
@@ -11,8 +9,7 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import Forbidden
 
 from configs import dify_config
-from controllers.common.errors import InvalidArgumentError
-from controllers.common.fields import BinaryFileResponse, SuccessResponse
+from controllers.common.fields import SuccessResponse
 from controllers.common.rbac import RBACCheck, Workspace
 from controllers.common.schema import (
     query_params_from_model,
@@ -35,17 +32,9 @@ from controllers.console.wraps import (
     setup_required,
     with_current_tenant_id,
     with_current_user,
-    with_current_user_id,
 )
-from core.helper.position_helper import is_filtered
 from core.plugin.entities.bundle import PluginBundleDependency
 from core.plugin.entities.parameters import PluginParameterOption
-from core.plugin.entities.plugin import (
-    PluginCategory,
-    PluginDeclaration,
-    PluginEntity,
-    PluginInstallationSource,
-)
 from core.plugin.entities.plugin_daemon import (
     PluginDaemonInnerError,
     PluginDecodeResponse,
@@ -54,18 +43,11 @@ from core.plugin.entities.plugin_daemon import (
 )
 from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.plugin.plugin_service import PluginService
-from core.tools.builtin_tool.providers._positions import BuiltinToolProviderSort
-from core.tools.entities.api_entities import ToolProviderApiEntity
-from core.tools.entities.common_entities import I18nObject
-from core.tools.entities.tool_entities import ToolProviderType
-from core.tools.tool_manager import ToolManager
 from domain.plugins.permissions import PluginAction
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from graphon.model_runtime.utils.encoders import jsonable_encoder
 from libs.external_api import error_responses
-from libs.flask_restx_compat import BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY
-from libs.helper import dump_response
 from libs.login import login_required
 from machinery.context import RequestContext
 from models.account import (
@@ -76,10 +58,7 @@ from models.account import (
     TenantPluginAutoUpgradeStrategy,
     TenantPluginAutoUpgradeStrategySetting,
 )
-from models.provider_ids import ToolProviderID
-from services.entities.model_provider_entities import ProviderEntityResponse
 from services.plugin.plugin_auto_upgrade_service import PluginAutoUpgradeService
-from services.tools.tools_transform_service import ToolTransformService
 
 _PLUGIN_PACKAGE_UPLOAD_PARAMS = {
     "pkg": {
@@ -108,42 +87,6 @@ class AutoUpgradeSettingsResponse(TypedDict):
     include_plugins: list[str]
 
 
-class ParserList(BaseModel):
-    page: int = Field(default=1, ge=1, description="Page number")
-    page_size: int = Field(default=256, ge=1, le=256, description="Page size (1-256)")
-
-
-type PluginCategoryListLanguage = Literal["en_US", "zh_Hans", "ja_JP", "pt_BR"]
-
-
-class PluginCategoryListQuery(BaseModel):
-    page: int = Field(default=1, ge=1, description="Page number")
-    page_size: int = Field(default=256, ge=1, le=256, description="Page size (1-256)")
-    query: str = Field(default="", max_length=256, description="Case-insensitive search query")
-    tags: list[str] = Field(default_factory=list, max_length=128, description="Match any plugin tag")
-    language: Literal["en_US", "zh_Hans", "ja_JP", "pt_BR"] = Field(
-        default="en_US", description="Language used for localized label and description search"
-    )
-
-
-class PluginInstalledIdsQuery(BaseModel):
-    category: PluginCategory = Field(description="Plugin category to include")
-
-
-class ParserLatest(BaseModel):
-    plugin_ids: list[str]
-
-
-class ParserIcon(BaseModel):
-    tenant_id: str
-    filename: str
-
-
-class ParserAsset(BaseModel):
-    plugin_unique_identifier: str
-    file_name: str
-
-
 class ParserGithubUpload(BaseModel):
     repo: str
     version: str
@@ -159,10 +102,6 @@ class ParserGithubInstall(BaseModel):
     repo: str
     version: str
     package: str
-
-
-class ParserPluginIdentifierQuery(BaseModel):
-    plugin_unique_identifier: str
 
 
 class ParserTasks(BaseModel):
@@ -232,30 +171,6 @@ class PluginAutoUpgradeFetchResponse(ResponseModel):
     auto_upgrade: PluginAutoUpgradeSettingsResponseModel
 
 
-class PluginDeclarationResponse(ResponseModel):
-    version: str
-    author: str | None
-    name: str
-    description: I18nObject
-    icon: str
-    icon_dark: str | None = None
-    label: I18nObject
-    category: PluginCategory
-    created_at: datetime
-    resource: Mapping[str, Any]
-    plugins: Mapping[str, list[str] | None]
-    tags: list[str] = Field(default_factory=list)
-    repo: str | None = None
-    verified: bool = False
-    tool: Mapping[str, Any] | None = None
-    model: ProviderEntityResponse | None = None
-    endpoint: Mapping[str, Any] | None = None
-    agent_strategy: Mapping[str, Any] | None = None
-    datasource: Mapping[str, Any] | None = None
-    trigger: Mapping[str, Any] | None = None
-    meta: Mapping[str, Any]
-
-
 class ParserAutoUpgradeChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -274,114 +189,14 @@ class ParserExcludePlugin(BaseModel):
     category: TenantPluginAutoUpgradeCategory
 
 
-class ParserReadme(BaseModel):
-    plugin_unique_identifier: str
-    language: str = Field(default="en-US")
-
-
 class PluginDebuggingKeyResponse(ResponseModel):
     key: str
     host: str
     port: int
 
 
-class PluginCategoryInstalledPluginResponse(ResponseModel):
-    id: str
-    name: str
-    tenant_id: str
-    plugin_id: str
-    plugin_unique_identifier: str
-    endpoints_active: int
-    endpoints_setups: int
-    installation_id: str
-    declaration: PluginDeclarationResponse
-    runtime_type: str
-    version: str
-    created_at: datetime
-    updated_at: datetime
-    source: PluginInstallationSource
-    checksum: str
-    meta: Mapping[str, Any]
-
-
-class PluginCategoryBuiltinToolResponse(ResponseModel):
-    model_config = ConfigDict(extra="allow")
-
-    author: str
-    name: str
-    label: I18nObject
-    description: I18nObject
-    parameters: list[Mapping[str, Any]] | None = None
-    labels: list[str]
-    output_schema: Mapping[str, object]
-
-
-class PluginCategoryBuiltinToolProviderResponse(ResponseModel):
-    model_config = ConfigDict(extra="allow")
-
-    id: str
-    author: str
-    name: str
-    plugin_id: str | None
-    plugin_unique_identifier: str | None
-    description: I18nObject
-    icon: str | Mapping[str, str]
-    icon_dark: str | Mapping[str, str] | None
-    label: I18nObject
-    type: ToolProviderType
-    team_credentials: Mapping[str, object]
-    is_team_authorization: bool
-    allow_delete: bool
-    tools: list[PluginCategoryBuiltinToolResponse]
-    labels: list[str]
-
-
-class PluginCategoryListResponse(ResponseModel):
-    plugins: list[PluginCategoryInstalledPluginResponse]
-    builtin_tools: list[PluginCategoryBuiltinToolProviderResponse]
-    has_more: bool
-
-
 class PluginBundleUploadResponse(RootModel[list[PluginBundleDependency]]):
     pass
-
-
-class PluginListResponse(ResponseModel):
-    plugins: list[PluginEntity]
-    total: int
-
-
-class PluginInstalledIdsResponse(ResponseModel):
-    plugin_ids: list[str]
-
-
-class PluginVersionsResponse(ResponseModel):
-    versions: Mapping[str, PluginService.LatestPluginCache | None]
-
-
-class PluginInstallationItemResponse(ResponseModel):
-    id: str
-    created_at: datetime
-    updated_at: datetime
-    tenant_id: str
-    endpoints_setups: int
-    endpoints_active: int
-    runtime_type: str
-    source: PluginInstallationSource
-    meta: Mapping[str, Any]
-    plugin_id: str
-    plugin_unique_identifier: str
-    version: str
-    checksum: str
-    declaration: PluginDeclarationResponse
-
-
-class PluginInstallationsResponse(ResponseModel):
-    plugins: list[PluginInstallationItemResponse]
-
-
-class PluginManifestResponse(ResponseModel):
-    manifest: PluginDeclaration
 
 
 class PluginTasksResponse(ResponseModel):
@@ -401,23 +216,12 @@ class PluginOperationSuccessResponse(ResponseModel):
     message: str | None = None
 
 
-class PluginReadmeResponse(ResponseModel):
-    readme: str
-
-
 register_schema_models(
     console_ns,
-    ParserList,
-    PluginCategoryListQuery,
-    PluginInstalledIdsQuery,
     PluginAutoUpgradeSettingsPayload,
-    ParserLatest,
-    ParserIcon,
-    ParserAsset,
     ParserGithubUpload,
     ParserPluginIdentifiers,
     ParserGithubInstall,
-    ParserPluginIdentifierQuery,
     ParserTasks,
     ParserMarketplaceUpgrade,
     ParserGithubUpgrade,
@@ -427,32 +231,20 @@ register_schema_models(
     ParserAutoUpgradeChange,
     ParserAutoUpgradeFetch,
     ParserExcludePlugin,
-    ParserReadme,
 )
 register_response_schema_models(
     console_ns,
     PluginAutoUpgradeChangeResponse,
     PluginAutoUpgradeFetchResponse,
     PluginAutoUpgradeSettingsResponseModel,
-    BinaryFileResponse,
-    PluginCategoryBuiltinToolProviderResponse,
-    PluginCategoryBuiltinToolResponse,
-    PluginCategoryInstalledPluginResponse,
-    PluginCategoryListResponse,
     PluginBundleUploadResponse,
     PluginDecodeResponse,
     PluginDebuggingKeyResponse,
     PluginDynamicOptionsResponse,
-    PluginInstallationsResponse,
-    PluginInstalledIdsResponse,
     PluginInstallTaskStartResponse,
-    PluginListResponse,
-    PluginManifestResponse,
     PluginOperationSuccessResponse,
-    PluginReadmeResponse,
     PluginTaskResponse,
     PluginTasksResponse,
-    PluginVersionsResponse,
     SuccessResponse,
 )
 
@@ -499,72 +291,6 @@ def _read_upload_content(file: FileStorage, max_size: int) -> bytes:
     return content
 
 
-def _localized_builtin_tool_text(value: I18nObject, language: PluginCategoryListLanguage) -> str:
-    return value.to_dict()[language] or value.en_US
-
-
-def _builtin_tool_provider_matches_filters(
-    provider: ToolProviderApiEntity,
-    *,
-    query: str,
-    tags: Sequence[str],
-    language: PluginCategoryListLanguage,
-) -> bool:
-    if tags and not any(tag in provider.labels for tag in tags):
-        return False
-    if not query:
-        return True
-
-    lower_query = query.lower()
-    candidates = (
-        provider.name,
-        _localized_builtin_tool_text(provider.label, language),
-        _localized_builtin_tool_text(provider.description, language),
-    )
-    return any(lower_query in candidate.lower() for candidate in candidates)
-
-
-def _list_hardcoded_builtin_tool_providers(
-    tenant_id: str,
-    *,
-    query: str = "",
-    tags: Sequence[str] = (),
-    language: PluginCategoryListLanguage = "en_US",
-) -> list[dict[str, Any]]:
-    """List builtin providers using the same search and tag semantics as category plugins."""
-    db_builtin_providers = {
-        str(ToolProviderID(provider.provider)): provider
-        for provider in ToolManager.list_default_builtin_providers(tenant_id)
-    }
-    builtin_providers = []
-
-    for provider in ToolManager.list_hardcoded_providers():
-        if is_filtered(
-            include_set=dify_config.POSITION_TOOL_INCLUDES_SET,
-            exclude_set=dify_config.POSITION_TOOL_EXCLUDES_SET,
-            data=provider,
-            name_func=lambda provider_controller: provider_controller.entity.identity.name,
-        ):
-            continue
-
-        user_provider = ToolTransformService.builtin_provider_to_user_provider(
-            provider_controller=provider,
-            db_provider=db_builtin_providers.get(provider.entity.identity.name),
-            decrypt_credentials=False,
-        )
-        if not _builtin_tool_provider_matches_filters(
-            user_provider,
-            query=query,
-            tags=tags,
-            language=language,
-        ):
-            continue
-        ToolTransformService.repack_provider(tenant_id=tenant_id, provider=user_provider)
-        builtin_providers.append(user_provider)
-
-    return [provider.to_dict() for provider in BuiltinToolProviderSort.sort(builtin_providers)]
-
-
 @console_ns.route("/workspaces/current/plugin/debugging-key")
 class PluginDebuggingKeyApi(Resource):
     @error_responses(PluginOperationError)
@@ -578,176 +304,6 @@ class PluginDebuggingKeyApi(Resource):
                 "host": dify_config.PLUGIN_REMOTE_INSTALL_HOST,
                 "port": dify_config.PLUGIN_REMOTE_INSTALL_PORT,
             }
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-
-@console_ns.route("/workspaces/current/plugin/list")
-class PluginListApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(ParserList))
-    @console_ns.response(200, "Success", console_ns.models[PluginListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user_id
-    @with_current_tenant_id
-    @model_validate(ParserList)
-    def get(self, req_data: ParserList, tenant_id: str, user_id: str):
-        try:
-            plugins_with_total = PluginService.list_with_total(tenant_id, user_id, req_data.page, req_data.page_size)
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-        return jsonable_encoder({"plugins": plugins_with_total.list, "total": plugins_with_total.total})
-
-
-@console_ns.route("/workspaces/current/plugin/<string:category>/list")
-class PluginCategoryListApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(PluginCategoryListQuery))
-    @console_ns.response(200, "Success", console_ns.models[PluginCategoryListResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    def get(self, tenant_id: str, category: str):
-        args = PluginCategoryListQuery.model_validate(
-            {**request.args.to_dict(flat=True), "tags": request.args.getlist("tags")}
-        )
-
-        try:
-            plugin_category = PluginCategory(category)
-        except ValueError as caught_error:
-            raise InvalidArgumentError("invalid plugin category") from caught_error
-
-        try:
-            plugins = PluginService.list_by_category(
-                tenant_id,
-                plugin_category,
-                args.page,
-                args.page_size,
-                query=args.query,
-                tags=args.tags,
-                language=args.language,
-            )
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-        builtin_tools = []
-        if plugin_category == PluginCategory.Tool:
-            builtin_tools = _list_hardcoded_builtin_tool_providers(
-                tenant_id,
-                query=args.query,
-                tags=args.tags,
-                language=args.language,
-            )
-
-        return dump_response(
-            PluginCategoryListResponse,
-            {
-                "plugins": jsonable_encoder(plugins.list),
-                "builtin_tools": builtin_tools,
-                "has_more": plugins.has_more,
-            },
-        )
-
-
-@console_ns.route("/workspaces/current/plugin/installed-ids")
-class PluginInstalledIdsApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(PluginInstalledIdsQuery))
-    @console_ns.response(200, "Success", console_ns.models[PluginInstalledIdsResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @model_validate(PluginInstalledIdsQuery)
-    def get(self, req_data: PluginInstalledIdsQuery, tenant_id: str):
-        try:
-            plugin_ids = PluginService.list_installed_plugin_ids(tenant_id, req_data.category)
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-        return dump_response(PluginInstalledIdsResponse, {"plugin_ids": plugin_ids})
-
-
-@console_ns.route("/workspaces/current/plugin/list/latest-versions")
-class PluginListLatestVersionsApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.expect(console_ns.models[ParserLatest.__name__])
-    @console_ns.response(200, "Success", console_ns.models[PluginVersionsResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @model_validate(ParserLatest)
-    def post(self, req_data: ParserLatest):
-        try:
-            versions = PluginService.list_latest_versions(req_data.plugin_ids)
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-        return jsonable_encoder({"versions": versions})
-
-
-@console_ns.route("/workspaces/current/plugin/list/installations/ids")
-class PluginListInstallationsFromIdsApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.expect(console_ns.models[ParserLatest.__name__])
-    @console_ns.response(200, "Success", console_ns.models[PluginInstallationsResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @model_validate(ParserLatest)
-    def post(self, req_data: ParserLatest, tenant_id: str):
-        try:
-            plugins = PluginService.list_installations_from_ids(tenant_id, req_data.plugin_ids)
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-        return jsonable_encoder({"plugins": plugins})
-
-
-@console_ns.route("/workspaces/current/plugin/icon")
-class PluginIconApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(ParserIcon))
-    @console_ns.doc(
-        produces=["*/*"],
-        vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: ["*/*"]},
-    )
-    @console_ns.response(200, "Success", console_ns.models[BinaryFileResponse.__name__])
-    @setup_required
-    @model_validate(ParserIcon)
-    def get(self, req_data: ParserIcon):
-        try:
-            icon_bytes, mimetype = PluginService.get_asset(req_data.tenant_id, req_data.filename)
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-        icon_cache_max_age = dify_config.TOOL_ICON_CACHE_MAX_AGE
-        return send_file(io.BytesIO(icon_bytes), mimetype=mimetype, max_age=icon_cache_max_age)
-
-
-@console_ns.route("/workspaces/current/plugin/asset")
-class PluginAssetApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(ParserAsset))
-    @console_ns.doc(
-        produces=["application/octet-stream"],
-        vendor={BINARY_RESPONSE_MEDIA_TYPES_VENDOR_KEY: ["application/octet-stream"]},
-    )
-    @console_ns.response(200, "Success", console_ns.models[BinaryFileResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @model_validate(ParserAsset)
-    def get(self, req_data: ParserAsset, tenant_id: str):
-        try:
-            binary = PluginService.extract_asset(tenant_id, req_data.plugin_unique_identifier, req_data.file_name)
-            return send_file(io.BytesIO(binary), mimetype="application/octet-stream")
         except PluginDaemonClientSideError as e:
             raise PluginOperationError(e.description) from e
 
@@ -860,47 +416,6 @@ class PluginInstallFromMarketplaceApi(Resource):
             raise PluginOperationError(e.description) from e
 
         return jsonable_encoder(response)
-
-
-@console_ns.route("/workspaces/current/plugin/marketplace/pkg")
-class PluginFetchMarketplacePkgApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(ParserPluginIdentifierQuery))
-    @console_ns.response(200, "Success", console_ns.models[PluginManifestResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @model_validate(ParserPluginIdentifierQuery)
-    def get(self, req_data: ParserPluginIdentifierQuery, tenant_id: str):
-        try:
-            return jsonable_encoder(
-                {
-                    "manifest": PluginService.fetch_marketplace_pkg(
-                        tenant_id,
-                        req_data.plugin_unique_identifier,
-                    )
-                }
-            )
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
-
-
-@console_ns.route("/workspaces/current/plugin/fetch-manifest")
-class PluginFetchManifestApi(Resource):
-    @error_responses(PluginOperationError)
-    @console_ns.doc(params=query_params_from_model(ParserPluginIdentifierQuery))
-    @console_ns.response(200, "Success", console_ns.models[PluginManifestResponse.__name__])
-    @plugin_admission(PluginAction.INSTALL, rbac=RBACPermission.PLUGIN_INSTALL)
-    @model_validate(ParserPluginIdentifierQuery)
-    def get(self, req_data: ParserPluginIdentifierQuery, tenant_id: str):
-        try:
-            return jsonable_encoder(
-                {
-                    "manifest": PluginService.fetch_plugin_manifest(
-                        tenant_id, req_data.plugin_unique_identifier
-                    ).model_dump()
-                },
-            )
-        except PluginDaemonClientSideError as e:
-            raise PluginOperationError(e.description) from e
 
 
 @console_ns.route("/workspaces/current/plugin/tasks")
@@ -1177,23 +692,4 @@ class PluginAutoUpgradeExcludePluginApi(Resource):
                     tenant_id, req_data.plugin_id, req_data.category, session=session
                 )
             }
-        )
-
-
-@console_ns.route("/workspaces/current/plugin/readme")
-class PluginReadmeApi(Resource):
-    @console_ns.doc(params=query_params_from_model(ParserReadme))
-    @console_ns.response(200, "Success", console_ns.models[PluginReadmeResponse.__name__])
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_tenant_id
-    @model_validate(ParserReadme)
-    def get(self, req_data: ParserReadme, tenant_id: str):
-        return jsonable_encoder(
-            {
-                "readme": PluginService.fetch_plugin_readme(
-                    tenant_id, req_data.plugin_unique_identifier, req_data.language
-                )
-            },
         )

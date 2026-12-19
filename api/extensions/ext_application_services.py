@@ -89,6 +89,7 @@ from extensions.application_services.knowledge_agent import (
 from extensions.application_services.knowledge_fs import KnowledgeFSServices, build_knowledge_fs_services
 from extensions.application_services.moderation import build_moderation_service
 from extensions.application_services.personal_access_token import build_personal_access_token_service
+from extensions.application_services.plugin import build_plugin_catalog
 from extensions.application_services.plugin_bridge import PluginBridge, build_plugin_bridge
 from extensions.application_services.rbac import RBACServices, build_rbac_services
 from extensions.application_services.resource_access_token import build_resource_access_token_service
@@ -289,6 +290,7 @@ from services.openapi.authentication import OpenApiAuthentication
 from services.openapi_execution_service import OpenApiExecutionService
 from services.personal_access_token_service import PersonalAccessTokenService
 from services.plugin.app_invocation import PluginAppInvocationService
+from services.plugin.catalog_service import PluginCatalogService
 from services.plugin.node_invocation import PluginNodeInvocationService
 from services.plugin.tool_invocation import PluginToolInvocationService
 from services.plugin_file_upload_service import PluginFileUploadService
@@ -397,6 +399,7 @@ class ApplicationServices:
     agent_tools: AgentToolInnerService
     agent_sandbox_usage: SandboxUsageService
     plugin_bridge: PluginBridge
+    plugin_catalog: PluginCatalogService
     plugin_apps: PluginAppInvocationService
     plugin_nodes: PluginNodeInvocationService
     plugin_tools: PluginToolInvocationService
@@ -596,7 +599,10 @@ def build_application_services(
     app_tasks = AppTaskControlService(redis_client=redis)
     app_definition_repository = AppDefinitionQueryRepository(session_factory=database_client)
     resource_access_tokens = build_resource_access_token_service(database_client=database_client)
-    app_definitions = build_app_definitions(database_client=database_client, definitions=app_definition_repository)
+    plugin_catalog = build_plugin_catalog(redis)
+    app_definitions = build_app_definitions(
+        database_client=database_client, definitions=app_definition_repository, content=plugin_catalog.content
+    )
     webapp_auth_enabled = SystemFeatureService.is_webapp_auth_enabled(deployment_edition=deployment_edition)
     webapp_access_repository = WebAppAccessQueryRepository(session_factory=database_client)
     webapp_access = build_webapp_access(
@@ -934,6 +940,7 @@ def build_application_services(
             files=inner_api.files,
             providers=data_sources.providers,
         ),
+        plugin_catalog=plugin_catalog,
         plugin_apps=PluginAppInvocationService(
             parameter_limits=app_parameter_limits,
             session_factory=database_client,

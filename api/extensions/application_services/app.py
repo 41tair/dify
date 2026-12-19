@@ -59,6 +59,7 @@ from services.end_user_connection_revision_adapters import PluginConnectionRevis
 from services.evaluation_service import EvaluationService
 from services.feature_service import FeatureService
 from services.oauth_server_service import OAuthServerService
+from services.plugin.catalog_service import PluginContent
 from services.rbac.members import MemberService
 from services.recommended_app_package_service import RecommendedAppPackageService
 from services.resource_access_token_service import ResourceAccessTokenService
@@ -208,15 +209,15 @@ class AppScopedEndUserServices:
 
 
 def build_app_definitions(
-    *, database_client: sessionmaker[Session], definitions: AppDefinitionQuery
+    *, database_client: sessionmaker[Session], definitions: AppDefinitionQuery, content: PluginContent
 ) -> AppDefinitionQueryService:
     """Bind the shared app reader and WebApp plugin callbacks without running any queries."""
     return AppDefinitionQueryService(
         parameter_limits=app_parameter_limits,
         definitions=definitions,
         plugin_verified=PluginService.is_plugin_verified,
-        plugin_readme=PluginService.fetch_plugin_readme,
-        plugin_asset=PluginService.extract_asset,
+        plugin_readme=content.fetch_plugin_readme,
+        plugin_asset=content.extract_asset,
         connection_revisions=PluginConnectionRevisions(
             providers=PluginApiKeyCredentialGateway(auth=PluginCredentialAuthClient()),
             snapshots=EndUserConnectionRepository(session_factory=database_client),

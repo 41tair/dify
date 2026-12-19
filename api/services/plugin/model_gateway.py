@@ -11,7 +11,7 @@ from core.llm_generator.output_parser.structured_output import invoke_llm_with_s
 from core.model_context import get_credit_usage_metadata, with_credit_usage_created_by
 from core.model_manager import ModelInstance, ModelManager
 from core.plugin.impl.model_runtime_factory import create_plugin_provider_manager
-from core.plugin.plugin_service import PluginService
+from core.plugin.impl.plugin import PluginInstaller
 from core.tools.entities.tool_entities import ToolProviderType
 from core.tools.utils.model_invocation_utils import ModelInvocationUtils
 from graphon.model_runtime.entities.llm_entities import (
@@ -39,7 +39,7 @@ class PluginModelGateway:
     @staticmethod
     def installed_plugins(tenant_id: str) -> list[tuple[str, str]]:
         """Read installed package identities in the requested workspace."""
-        return [(item.plugin_id, item.plugin_unique_identifier) for item in PluginService.list(tenant_id)]
+        return [(item.plugin_id, item.plugin_unique_identifier) for item in PluginInstaller().list_plugins(tenant_id)]
 
     @staticmethod
     def provider_id(value: str) -> str:

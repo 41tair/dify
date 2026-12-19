@@ -7,58 +7,43 @@ plugin-owned provider metadata stay tenant-scoped and in one place.
 Provider cache payloads may be stored as prefixed zstd bytes; readers also
 accept legacy plain JSON payloads for rolling upgrades and existing Redis keys.
 
-The console plugin list also normalizes endpoint setup counters against live
-endpoint records. Some plugin daemon builds return stale ``endpoints_*``
-aggregates in ``management/list`` even while plugin-scoped endpoint queries are
-current, so the API reconciles those counts before serving workspace plugin
-metadata.
 """
 
 import logging
 import time
 from collections import OrderedDict
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from hashlib import sha256
-from mimetypes import guess_type
 from threading import Lock
-from typing import Literal, Protocol
+from typing import Protocol
 
 import zstandard
-from pydantic import BaseModel, TypeAdapter
+from pydantic import TypeAdapter
 from redis import RedisError
 from redis.exceptions import LockError
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 from yarl import URL
 
+from clients.plugin.catalog import resolve_model_provider_installation_sources
 from configs import dify_config
 from core.helper import marketplace
 from core.helper.download import download_with_size_limit
-from core.helper.marketplace import download_plugin_pkg
 from core.helper.model_provider_cache import ProviderCredentialsCache, ProviderCredentialsCacheType
 from core.plugin.entities.bundle import PluginBundleDependency
 from core.plugin.entities.plugin import (
-    PluginCategory,
-    PluginDeclaration,
-    PluginEntity,
-    PluginInstallation,
     PluginInstallationSource,
 )
 from core.plugin.entities.plugin_daemon import (
     PluginDecodeResponse,
     PluginInstallTask,
     PluginInstallTaskStatus,
-    PluginListResponse,
-    PluginListWithoutTotalResponse,
     PluginModelProviderBinding,
     PluginModelProviderDeclaration,
     PluginModelProviderEntity,
-    PluginVerification,
 )
-from core.plugin.impl.asset import PluginAssetManager
 from core.plugin.impl.debugging import PluginDebuggingClient
-from core.plugin.impl.endpoint import PluginEndpointClient
 from core.plugin.impl.exc import PluginDaemonClientSideError
 from core.plugin.impl.model import PluginModelClient
 from core.plugin.impl.plugin import PluginInstaller
@@ -71,9 +56,9 @@ from services.enterprise.plugin_manager_service import (
     PluginManagerService,
     PreUninstallPluginRequest,
 )
-from services.entities.feature_entities import PluginInstallationPermissionModel, PluginInstallationScope
 from services.errors.plugin import PluginInstallationForbiddenError
-from services.system_feature_service import SystemFeatureService
+from services.plugin import installation
+from services.plugin.remote_model_cache import RemoteModelCache
 
 logger = logging.getLogger(__name__)
 _provider_entities_adapter: TypeAdapter[list[PluginModelProviderDeclaration]] = TypeAdapter(
@@ -87,27 +72,10 @@ class _RedisLock(Protocol):
     def release(self) -> None: ...
 
 
-class _ModelPluginIdentity(Protocol):
-    plugin_id: str
-    plugin_unique_identifier: str
-    source: PluginInstallationSource
-
-
 class PluginService:
-    class LatestPluginCache(BaseModel):
-        plugin_id: str
-        version: str
-        unique_identifier: str
-        status: Literal["active", "deleted"]
-        deprecated_reason: str
-        alternative_plugin_id: str
-
-    REDIS_KEY_PREFIX = "plugin_service:latest_plugin:"
-    REDIS_TTL = 60 * 5  # 5 minutes
     PLUGIN_MODEL_PROVIDERS_REDIS_KEY_PREFIX = "plugin_model_providers:tenant_id:"
     PLUGIN_MODEL_PROVIDERS_GENERATION_REDIS_KEY_PREFIX = "plugin_model_providers_generation:tenant_id:"
     PLUGIN_MODEL_PROVIDERS_LOCK_REDIS_KEY_PREFIX = "plugin_model_providers_refresh_lock:tenant_id:"
-    PLUGIN_MODEL_PROVIDERS_REMOTE_DEBUG_REDIS_KEY_PREFIX = "plugin_model_providers_remote_debug:tenant_id:"
     PLUGIN_MODEL_PROVIDERS_LOCK_TTL = 30
     PLUGIN_MODEL_PROVIDERS_LOCK_WAIT_TIMEOUT = 2.0
     PLUGIN_MODEL_PROVIDERS_LOCK_WAIT_INTERVAL = 0.05
@@ -123,9 +91,6 @@ class PluginService:
     )
     _parsed_plugin_model_providers_cache_lock = Lock()
     PLUGIN_INSTALL_TASK_TERMINAL_STATUSES = (PluginInstallTaskStatus.Success, PluginInstallTaskStatus.Failed)
-    # Mirror the detail-panel endpoint query size so list reconciliation and
-    # the visible endpoint drawer exercise the same daemon pagination path.
-    ENDPOINT_RECONCILIATION_PAGE_SIZE = 100
 
     @classmethod
     def _get_plugin_model_providers_cache_key(cls, tenant_id: str, generation: int | None = None) -> str:
@@ -141,10 +106,6 @@ class PluginService:
     @classmethod
     def _get_plugin_model_providers_lock_key(cls, tenant_id: str, generation: int) -> str:
         return f"{cls.PLUGIN_MODEL_PROVIDERS_LOCK_REDIS_KEY_PREFIX}{tenant_id}:generation:{generation}"
-
-    @classmethod
-    def _get_plugin_model_providers_remote_debug_cache_key(cls, tenant_id: str) -> str:
-        return f"{cls.PLUGIN_MODEL_PROVIDERS_REMOTE_DEBUG_REDIS_KEY_PREFIX}{tenant_id}"
 
     @staticmethod
     def _get_provider_short_name_alias(provider: PluginModelProviderEntity) -> str:
@@ -184,30 +145,6 @@ class PluginService:
                 "installation_source": installation_source,
             }
         )
-
-    @classmethod
-    def _resolve_model_provider_installation_sources(
-        cls,
-        tenant_id: str,
-        providers: Sequence[PluginModelProviderEntity],
-    ) -> Mapping[str, PluginInstallationSource]:
-        unresolved_plugin_ids = list(
-            dict.fromkeys(provider.plugin_id for provider in providers if provider.installation_source is None)
-        )
-        if not unresolved_plugin_ids:
-            return {}
-
-        try:
-            installations = cls.list_installations_from_ids(tenant_id, unresolved_plugin_ids)
-        except Exception:
-            logger.warning(
-                "Failed to resolve model provider installation sources for tenant %s.",
-                tenant_id,
-                exc_info=True,
-            )
-            return {}
-
-        return {installation.plugin_unique_identifier: installation.source for installation in installations}
 
     @classmethod
     def _encode_plugin_model_providers_cache_payload(cls, payload: bytes) -> bytes:
@@ -370,73 +307,7 @@ class PluginService:
             logger.warning("Failed to cache plugin model providers for tenant %s.", tenant_id, exc_info=True)
 
     @classmethod
-    def _get_remote_model_plugin_cache_marker(cls, plugins: Sequence[_ModelPluginIdentity]) -> str | None:
-        remote_model_plugins = sorted(
-            f"{plugin.plugin_id}:{plugin.plugin_unique_identifier}"
-            for plugin in plugins
-            if plugin.source == PluginInstallationSource.Remote
-        )
-        if not remote_model_plugins:
-            return None
-
-        return "\n".join(remote_model_plugins)
-
-    @classmethod
-    def _load_cached_remote_model_plugin_marker(cls, tenant_id: str) -> str | None:
-        cache_key = cls._get_plugin_model_providers_remote_debug_cache_key(tenant_id)
-        try:
-            cached_marker = redis_client.get(cache_key)
-        except (RedisError, RuntimeError):
-            logger.warning("Failed to read remote debug model plugin marker for tenant %s.", tenant_id, exc_info=True)
-            return None
-
-        if cached_marker is None:
-            return None
-        if isinstance(cached_marker, bytes):
-            try:
-                return cached_marker.decode()
-            except UnicodeDecodeError:
-                logger.warning(
-                    "Invalid remote debug model plugin marker for tenant %s; deleting cache marker.",
-                    tenant_id,
-                    exc_info=True,
-                )
-                try:
-                    redis_client.delete(cache_key)
-                except (RedisError, RuntimeError):
-                    logger.warning(
-                        "Failed to delete invalid remote debug model plugin marker for tenant %s.",
-                        tenant_id,
-                        exc_info=True,
-                    )
-                return None
-        if isinstance(cached_marker, str):
-            return cached_marker
-
-        logger.warning("Invalid remote debug model plugin marker for tenant %s; deleting cache marker.", tenant_id)
-        try:
-            redis_client.delete(cache_key)
-        except (RedisError, RuntimeError):
-            logger.warning(
-                "Failed to delete invalid remote debug model plugin marker for tenant %s.",
-                tenant_id,
-                exc_info=True,
-            )
-        return None
-
-    @classmethod
-    def _store_cached_remote_model_plugin_marker(cls, tenant_id: str, marker: str | None) -> None:
-        cache_key = cls._get_plugin_model_providers_remote_debug_cache_key(tenant_id)
-        try:
-            if marker is None:
-                redis_client.delete(cache_key)
-            else:
-                redis_client.setex(cache_key, dify_config.PLUGIN_MODEL_PROVIDERS_CACHE_TTL, marker)
-        except (RedisError, RuntimeError):
-            logger.warning("Failed to cache remote debug model plugin marker for tenant %s.", tenant_id, exc_info=True)
-
-    @classmethod
-    def _load_cached_plugin_model_provider_plugin_ids(cls, tenant_id: str) -> set[str] | None:
+    def cached_model_provider_plugin_ids(cls, tenant_id: str) -> set[str] | None:
         """Return plugin ids represented by the current provider cache, or None when no usable cache exists."""
         generation = cls._load_plugin_model_providers_generation(tenant_id)
         cached_providers, _ = cls._load_cached_plugin_model_providers_for_generation(tenant_id, generation)
@@ -450,29 +321,6 @@ class PluginService:
                 plugin_ids.add(provider.provider[:last_slash])
 
         return plugin_ids
-
-    @classmethod
-    def _should_invalidate_model_provider_cache_for_remote_model_plugins(
-        cls,
-        tenant_id: str,
-        plugins: Sequence[_ModelPluginIdentity],
-    ) -> bool:
-        remote_model_plugin_marker = cls._get_remote_model_plugin_cache_marker(plugins)
-        cached_remote_model_plugin_marker = cls._load_cached_remote_model_plugin_marker(tenant_id)
-        if remote_model_plugin_marker is None:
-            return cached_remote_model_plugin_marker is not None
-
-        if remote_model_plugin_marker != cached_remote_model_plugin_marker:
-            return True
-
-        remote_model_plugin_ids = {
-            plugin.plugin_id for plugin in plugins if plugin.source == PluginInstallationSource.Remote
-        }
-        cached_plugin_ids = cls._load_cached_plugin_model_provider_plugin_ids(tenant_id)
-        if cached_plugin_ids is None:
-            return False
-
-        return not remote_model_plugin_ids.issubset(cached_plugin_ids)
 
     @classmethod
     @contextmanager
@@ -545,7 +393,7 @@ class PluginService:
     ) -> tuple[PluginModelProviderDeclaration, ...]:
         model_client = client or PluginModelClient()
         providers = model_client.fetch_model_providers(tenant_id)
-        installation_sources = cls._resolve_model_provider_installation_sources(tenant_id, providers)
+        installation_sources = resolve_model_provider_installation_sources(tenant_id, providers)
         return tuple(
             cls._to_provider_entity(
                 provider,
@@ -655,110 +503,13 @@ class PluginService:
                 )
 
     @staticmethod
-    def fetch_latest_plugin_version(plugin_ids: Sequence[str]) -> Mapping[str, LatestPluginCache | None]:
-        """
-        Fetch the latest plugin version
-        """
-        result: dict[str, PluginService.LatestPluginCache | None] = {}
-
-        try:
-            cache_not_exists = []
-
-            # Try to get from Redis first
-            for plugin_id in plugin_ids:
-                cached_data = redis_client.get(f"{PluginService.REDIS_KEY_PREFIX}{plugin_id}")
-                if cached_data:
-                    result[plugin_id] = PluginService.LatestPluginCache.model_validate_json(cached_data)
-                else:
-                    cache_not_exists.append(plugin_id)
-
-            if cache_not_exists:
-                if not dify_config.MARKETPLACE_ENABLED:
-                    logger.info(
-                        "Marketplace disabled; skipping latest-plugins metadata fetch for %d ids",
-                        len(cache_not_exists),
-                    )
-                    for plugin_id in cache_not_exists:
-                        result[plugin_id] = None
-                else:
-                    manifests = {
-                        manifest.plugin_id: manifest
-                        for manifest in marketplace.batch_fetch_plugin_manifests(cache_not_exists)
-                    }
-
-                    for plugin_id, manifest in manifests.items():
-                        latest_plugin = PluginService.LatestPluginCache(
-                            plugin_id=plugin_id,
-                            version=manifest.latest_version,
-                            unique_identifier=manifest.latest_package_identifier,
-                            status=manifest.status,
-                            deprecated_reason=manifest.deprecated_reason,
-                            alternative_plugin_id=manifest.alternative_plugin_id,
-                        )
-
-                        # Store in Redis
-                        redis_client.setex(
-                            f"{PluginService.REDIS_KEY_PREFIX}{plugin_id}",
-                            PluginService.REDIS_TTL,
-                            latest_plugin.model_dump_json(),
-                        )
-
-                        result[plugin_id] = latest_plugin
-
-                        # pop plugin_id from cache_not_exists
-                        cache_not_exists.remove(plugin_id)
-
-                    for plugin_id in cache_not_exists:
-                        result[plugin_id] = None
-
-            return result
-        except Exception:
-            logger.exception("failed to fetch latest plugin version")
-            return result
-
-    @staticmethod
     def _check_marketplace_only_permission() -> None:
         """
         Check if the marketplace only permission is enabled
         """
-        permission = PluginService._get_plugin_installation_permission()
+        permission = installation.require_permission()
         if permission.restrict_to_marketplace_only:
             raise PluginInstallationForbiddenError("Plugin installation is restricted to marketplace only")
-
-    @staticmethod
-    def _get_plugin_installation_permission() -> PluginInstallationPermissionModel:
-        """Resolve the validated policy and reject deny-all before any installation side effect."""
-        permission = SystemFeatureService.get_plugin_installation_permission()
-        if permission.plugin_installation_scope == PluginInstallationScope.NONE:
-            raise PluginInstallationForbiddenError("Installing plugins is not allowed")
-        return permission
-
-    @staticmethod
-    def _check_plugin_installation_scope(plugin_verification: PluginVerification | None) -> None:
-        """
-        Check the plugin installation scope
-        """
-        permission = PluginService._get_plugin_installation_permission()
-
-        match permission.plugin_installation_scope:
-            case PluginInstallationScope.OFFICIAL_ONLY:
-                if (
-                    plugin_verification is None
-                    or plugin_verification.authorized_category != PluginVerification.AuthorizedCategory.Langgenius
-                ):
-                    raise PluginInstallationForbiddenError("Plugin installation is restricted to official only")
-            case PluginInstallationScope.OFFICIAL_AND_SPECIFIC_PARTNERS:
-                if plugin_verification is None or plugin_verification.authorized_category not in [
-                    PluginVerification.AuthorizedCategory.Langgenius,
-                    PluginVerification.AuthorizedCategory.Partner,
-                ]:
-                    raise PluginInstallationForbiddenError(
-                        "Plugin installation is restricted to official and specific partners"
-                    )
-            case PluginInstallationScope.ALL:
-                pass
-            case _:
-                raise PluginInstallationForbiddenError("Plugin installation policy is invalid")
 
     @staticmethod
     def get_debugging_key(tenant_id: str) -> str:
@@ -769,190 +520,18 @@ class PluginService:
         return manager.get_debugging_key(tenant_id)
 
     @staticmethod
-    def list_latest_versions(plugin_ids: Sequence[str]) -> Mapping[str, LatestPluginCache | None]:
-        """
-        List the latest versions of the plugins
-        """
-        return PluginService.fetch_latest_plugin_version(plugin_ids)
-
-    @staticmethod
-    def list(tenant_id: str) -> list[PluginEntity]:
-        """
-        list all plugins of the tenant
-        """
-        manager = PluginInstaller()
-        plugins = manager.list_plugins(tenant_id)
-        return plugins
-
-    @staticmethod
-    def list_installed_plugin_ids(tenant_id: str, category: PluginCategory) -> Sequence[str]:
-        """List all currently installed plugin IDs in one category through the daemon's lightweight query."""
-        manager = PluginInstaller()
-        return manager.list_installed_plugin_ids(tenant_id, category)
-
-    @staticmethod
     def list_model_provider_bindings(
         tenant_id: str, *, client: PluginModelClient | None = None
     ) -> Sequence[PluginModelProviderBinding]:
         """Return fresh model bindings and reconcile remote-debug provider metadata before it is read."""
         model_client = client or PluginModelClient()
         bindings = model_client.fetch_model_provider_bindings(tenant_id)
-        if PluginService._should_invalidate_model_provider_cache_for_remote_model_plugins(tenant_id, bindings):
-            PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-
-        marker = PluginService._get_remote_model_plugin_cache_marker(bindings)
-        PluginService._store_cached_remote_model_plugin_marker(tenant_id, marker)
+        RemoteModelCache(
+            redis_client,
+            PluginService.cached_model_provider_plugin_ids,
+            PluginService.invalidate_plugin_model_providers_cache,
+        ).reconcile(tenant_id, bindings)
         return bindings
-
-    @staticmethod
-    def list_with_total(tenant_id: str, user_id: str, page: int, page_size: int) -> PluginListResponse:
-        """List tenant plugins with endpoint counts reconciled from live records.
-
-        The plugin daemon's ``management/list`` payload is tenant-scoped, but
-        some daemon builds undercount or stale-cache plugin endpoint aggregates.
-        The list response therefore refreshes counters from the daemon's
-        tenant-scoped endpoint records before returning workspace plugin metadata.
-        """
-        manager = PluginInstaller()
-        plugins = manager.list_plugins_with_total(tenant_id, page, page_size)
-        PluginService._reconcile_endpoint_counts(tenant_id, user_id, plugins.list)
-        return plugins
-
-    @staticmethod
-    def list_by_category(
-        tenant_id: str,
-        category: PluginCategory,
-        page: int,
-        page_size: int,
-        *,
-        query: str = "",
-        tags: Sequence[str] = (),
-        language: str = "en_US",
-    ) -> PluginListWithoutTotalResponse:
-        """
-        List plugins in one category with a has-more cursor signal and without calculating total.
-
-        The daemon applies category, search, and tag filters before pagination, then stops once it finds one extra
-        match. Only a complete, unfiltered first page may reconcile the model-provider cache; the unpaginated model
-        binding read is the authoritative marker source for larger result sets.
-        """
-        manager = PluginInstaller()
-        plugins = manager.list_plugins_by_category(
-            tenant_id,
-            category,
-            page,
-            page_size,
-            query=query,
-            tags=tags,
-            language=language,
-        )
-        if category == PluginCategory.Model and page == 1 and not plugins.has_more and not query and not tags:
-            should_invalidate_model_provider_cache = (
-                PluginService._should_invalidate_model_provider_cache_for_remote_model_plugins(
-                    tenant_id,
-                    plugins.list,
-                )
-            )
-            if should_invalidate_model_provider_cache:
-                PluginService.invalidate_plugin_model_providers_cache(tenant_id)
-
-            remote_model_plugin_marker = PluginService._get_remote_model_plugin_cache_marker(plugins.list)
-            PluginService._store_cached_remote_model_plugin_marker(tenant_id, remote_model_plugin_marker)
-
-        return plugins
-
-    @staticmethod
-    def _normalize_endpoint_count(value: object) -> int:
-        """Convert daemon endpoint counters to safe non-negative integers.
-
-        Some daemon builds use ``-1`` as an "unknown / not synced yet" sentinel
-        for endpoint counters. That value is acceptable internally as a daemon
-        transport detail, but it must never leak through the console API because
-        the UI displays these counters directly.
-        """
-        if value is None:
-            return 0
-
-        if isinstance(value, bool):
-            return int(value)
-
-        if isinstance(value, int):
-            return max(0, value)
-
-        if isinstance(value, str):
-            try:
-                return max(0, int(value))
-            except ValueError:
-                return 0
-
-        return 0
-
-    @classmethod
-    def _normalize_plugin_endpoint_counts(cls, plugin: PluginEntity) -> None:
-        """Clamp endpoint counters on plugin entities before returning them."""
-        plugin.endpoints_setups = cls._normalize_endpoint_count(plugin.endpoints_setups)
-        plugin.endpoints_active = cls._normalize_endpoint_count(plugin.endpoints_active)
-
-    @classmethod
-    def _reconcile_endpoint_counts(cls, tenant_id: str, user_id: str, plugins: Sequence[PluginEntity]) -> None:
-        """Refresh endpoint counters from live plugin endpoint records.
-
-        ``management/list`` is the source of truth for plugin installations, but
-        some daemon versions lag when populating ``endpoints_setups`` and
-        ``endpoints_active``. The plugin-scoped endpoint listing is the same
-        tenant-scoped source the console detail panel uses after reinstall flows,
-        so the list view recomputes counts per plugin instead of trusting stale
-        daemon aggregates.
-        """
-        endpoint_client = PluginEndpointClient()
-
-        for plugin in plugins:
-            cls._normalize_plugin_endpoint_counts(plugin)
-
-            if plugin.declaration.endpoint is None:
-                continue
-
-            page = 1
-            endpoints_setups = 0
-            endpoints_active = 0
-
-            try:
-                while True:
-                    endpoints = endpoint_client.list_endpoints_for_single_plugin(
-                        tenant_id=tenant_id,
-                        user_id=user_id,
-                        plugin_id=plugin.plugin_id,
-                        page=page,
-                        page_size=cls.ENDPOINT_RECONCILIATION_PAGE_SIZE,
-                    )
-                    endpoints_setups += len(endpoints)
-                    endpoints_active += sum(int(endpoint.enabled) for endpoint in endpoints)
-
-                    if len(endpoints) < cls.ENDPOINT_RECONCILIATION_PAGE_SIZE:
-                        break
-                    page += 1
-            except Exception:
-                logger.warning(
-                    (
-                        "Failed to reconcile live endpoint counters for tenant %s plugin %s; "
-                        "falling back to daemon plugin stats."
-                    ),
-                    tenant_id,
-                    plugin.plugin_id,
-                    exc_info=True,
-                )
-                continue
-
-            plugin.endpoints_setups = cls._normalize_endpoint_count(endpoints_setups)
-            plugin.endpoints_active = cls._normalize_endpoint_count(endpoints_active)
-
-    @staticmethod
-    def list_installations_from_ids(tenant_id: str, ids: Sequence[str]) -> Sequence[PluginInstallation]:
-        """
-        List plugin installations from ids
-        """
-        manager = PluginInstaller()
-        return manager.fetch_plugin_installation_by_ids(tenant_id, ids)
 
     @classmethod
     def get_plugin_icon_url(cls, tenant_id: str, filename: str) -> str:
@@ -962,35 +541,12 @@ class PluginService:
         return str(url_prefix % {"tenant_id": tenant_id, "filename": filename})
 
     @staticmethod
-    def get_asset(tenant_id: str, asset_file: str) -> tuple[bytes, str]:
-        """
-        get the asset file of the plugin
-        """
-        manager = PluginAssetManager()
-        # guess mime type
-        mime_type, _ = guess_type(asset_file)
-        return manager.fetch_asset(tenant_id, asset_file), mime_type or "application/octet-stream"
-
-    @staticmethod
-    def extract_asset(tenant_id: str, plugin_unique_identifier: str, file_name: str) -> bytes:
-        manager = PluginAssetManager()
-        return manager.extract_asset(tenant_id, plugin_unique_identifier, file_name)
-
-    @staticmethod
     def check_plugin_unique_identifier(tenant_id: str, plugin_unique_identifier: str) -> bool:
         """
         check if the plugin unique identifier is already installed by other tenant
         """
         manager = PluginInstaller()
         return manager.fetch_plugin_by_identifier(tenant_id, plugin_unique_identifier)
-
-    @staticmethod
-    def fetch_plugin_manifest(tenant_id: str, plugin_unique_identifier: str) -> PluginDeclaration:
-        """
-        Fetch plugin manifest
-        """
-        manager = PluginInstaller()
-        return manager.fetch_plugin_manifest(tenant_id, plugin_unique_identifier)
 
     @staticmethod
     def is_plugin_verified(tenant_id: str, plugin_unique_identifier: str) -> bool:
@@ -1084,13 +640,13 @@ class PluginService:
         # check if plugin pkg is already downloaded
         manager = PluginInstaller()
 
-        permission = PluginService._get_plugin_installation_permission()
+        permission = installation.require_permission()
 
         try:
             manager.fetch_plugin_manifest(tenant_id, new_plugin_unique_identifier)
         except Exception:
             # plugin not downloaded yet, download and upload pkg
-            pkg = PluginService._download_plugin_pkg(new_plugin_unique_identifier)
+            pkg = installation.download_package(new_plugin_unique_identifier)
             response = manager.upload_pkg(
                 tenant_id,
                 pkg,
@@ -1098,11 +654,11 @@ class PluginService:
             )
 
             # check if the plugin is available to install
-            PluginService._check_plugin_installation_scope(response.verification)
+            installation.check_scope(response.verification)
         else:
             # already downloaded, the cached pkg still has to satisfy the installation scope
             decode_response = manager.decode_plugin_from_identifier(tenant_id, new_plugin_unique_identifier)
-            PluginService._check_plugin_installation_scope(decode_response.verification)
+            installation.check_scope(decode_response.verification)
             marketplace.record_install_plugin_event(new_plugin_unique_identifier)
 
         PluginService._retain_plugin_version_for_enterprise(tenant_id, original_plugin_unique_identifier)
@@ -1156,25 +712,15 @@ class PluginService:
         """
         PluginService._check_marketplace_only_permission()
         manager = PluginInstaller()
-        permission = PluginService._get_plugin_installation_permission()
+        permission = installation.require_permission()
         response = manager.upload_pkg(
             tenant_id,
             pkg,
             verify_signature=permission.restrict_to_marketplace_only,
         )
-        PluginService._check_plugin_installation_scope(response.verification)
+        installation.check_scope(response.verification)
 
         return response
-
-    @staticmethod
-    def _download_plugin_pkg(plugin_unique_identifier: str) -> bytes:
-        """Download a marketplace package, surfacing HTTP failures as client errors."""
-        try:
-            return download_plugin_pkg(plugin_unique_identifier)
-        except ValueError as e:
-            # download_with_size_limit() rejects 4xx/5xx responses. Let the controller translate
-            # the status to the console instead of reporting a generic plugin operation failure.
-            raise PluginDaemonClientSideError(str(e)) from e
 
     @staticmethod
     def upload_pkg_from_github(
@@ -1192,7 +738,7 @@ class PluginService:
             )
         except ValueError as e:
             raise PluginDaemonClientSideError(str(e)) from e
-        permission = PluginService._get_plugin_installation_permission()
+        permission = installation.require_permission()
 
         manager = PluginInstaller()
         response = manager.upload_pkg(
@@ -1200,7 +746,7 @@ class PluginService:
             pkg,
             verify_signature=permission.restrict_to_marketplace_only,
         )
-        PluginService._check_plugin_installation_scope(response.verification)
+        installation.check_scope(response.verification)
 
         return response
 
@@ -1223,7 +769,7 @@ class PluginService:
 
         for plugin_unique_identifier in plugin_unique_identifiers:
             resp = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-            PluginService._check_plugin_installation_scope(resp.verification)
+            installation.check_scope(resp.verification)
 
         result = manager.install_from_identifiers(
             tenant_id,
@@ -1247,7 +793,7 @@ class PluginService:
 
         manager = PluginInstaller()
         plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-        PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
+        installation.check_scope(plugin_decode_response.verification)
 
         result = manager.install_from_identifiers(
             tenant_id,
@@ -1265,32 +811,6 @@ class PluginService:
         return result
 
     @staticmethod
-    def fetch_marketplace_pkg(tenant_id: str, plugin_unique_identifier: str) -> PluginDeclaration:
-        """
-        Fetch marketplace package
-        """
-        if not dify_config.MARKETPLACE_ENABLED:
-            raise ValueError("marketplace is not enabled")
-
-        permission = PluginService._get_plugin_installation_permission()
-
-        manager = PluginInstaller()
-        try:
-            declaration = manager.fetch_plugin_manifest(tenant_id, plugin_unique_identifier)
-        except Exception:
-            pkg = PluginService._download_plugin_pkg(plugin_unique_identifier)
-            response = manager.upload_pkg(
-                tenant_id,
-                pkg,
-                verify_signature=permission.restrict_to_marketplace_only,
-            )
-            # check if the plugin is available to install
-            PluginService._check_plugin_installation_scope(response.verification)
-            declaration = response.manifest
-
-        return declaration
-
-    @staticmethod
     def install_from_marketplace_pkg(tenant_id: str, plugin_unique_identifiers: Sequence[str]):
         """
         Install plugin from marketplace package files,
@@ -1304,7 +824,7 @@ class PluginService:
         # collect actual plugin_unique_identifiers
         actual_plugin_unique_identifiers = []
         metas = []
-        permission = PluginService._get_plugin_installation_permission()
+        permission = installation.require_permission()
 
         # check if already downloaded
         for plugin_unique_identifier in plugin_unique_identifiers:
@@ -1312,21 +832,21 @@ class PluginService:
                 manager.fetch_plugin_manifest(tenant_id, plugin_unique_identifier)
             except Exception:
                 # plugin not downloaded yet, download and upload pkg
-                pkg = PluginService._download_plugin_pkg(plugin_unique_identifier)
+                pkg = installation.download_package(plugin_unique_identifier)
                 response = manager.upload_pkg(
                     tenant_id,
                     pkg,
                     verify_signature=permission.restrict_to_marketplace_only,
                 )
                 # check if the plugin is available to install
-                PluginService._check_plugin_installation_scope(response.verification)
+                installation.check_scope(response.verification)
                 # use response plugin_unique_identifier
                 actual_plugin_unique_identifiers.append(response.unique_identifier)
                 metas.append({"plugin_unique_identifier": response.unique_identifier})
             else:
                 # already downloaded, the cached pkg still has to satisfy the installation scope
                 plugin_decode_response = manager.decode_plugin_from_identifier(tenant_id, plugin_unique_identifier)
-                PluginService._check_plugin_installation_scope(plugin_decode_response.verification)
+                installation.check_scope(plugin_decode_response.verification)
                 actual_plugin_unique_identifiers.append(plugin_unique_identifier)
                 metas.append({"plugin_unique_identifier": plugin_unique_identifier})
 
@@ -1432,11 +952,3 @@ class PluginService:
         """
         manager = PluginInstaller()
         return manager.check_tools_existence(tenant_id, provider_ids)
-
-    @staticmethod
-    def fetch_plugin_readme(tenant_id: str, plugin_unique_identifier: str, language: str) -> str:
-        """
-        Fetch plugin readme
-        """
-        manager = PluginInstaller()
-        return manager.fetch_plugin_readme(tenant_id, plugin_unique_identifier, language)

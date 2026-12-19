@@ -11,13 +11,14 @@ from redis import RedisError
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.helper.model_provider_cache import ProviderCredentialsCacheType
-from core.plugin.entities.plugin import PluginCategory, PluginInstallationSource
+from core.plugin.entities.plugin import PluginInstallationSource
 from core.plugin.entities.plugin_daemon import (
     PluginInstallTask,
     PluginInstallTaskStatus,
     PluginModelProviderDeclaration,
     PluginModelProviderEntity,
 )
+from core.plugin.impl.plugin import PluginInstaller
 from core.provider_manager import ProviderConfigurationCacheSource, ProviderManager
 from enums import DeploymentEdition
 from graphon.model_runtime.entities.common_entities import I18nObject
@@ -126,50 +127,6 @@ def _provider_cache_key(tenant_id: str, generation: int | None = None) -> str:
 
 def _provider_generation_key(tenant_id: str) -> str:
     return f"plugin_model_providers_generation:tenant_id:{tenant_id}"
-
-
-class TestFetchLatestPluginVersion:
-    def test_skips_marketplace_fetch_when_disabled(self, config_overrides: Callable[..., None]) -> None:
-        """Cache misses stay None; marketplace is never called when disabled."""
-        config_overrides(MARKETPLACE_ENABLED=False)
-        with (
-            patch(f"{MODULE}.redis_client") as mock_redis,
-            patch(f"{MODULE}.marketplace") as mock_marketplace,
-        ):
-            mock_redis.get.return_value = None  # all cache misses
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.fetch_latest_plugin_version(["langgenius/openai", "langgenius/anthropic"])
-
-        mock_marketplace.batch_fetch_plugin_manifests.assert_not_called()
-        assert result == {"langgenius/openai": None, "langgenius/anthropic": None}
-
-    def test_calls_marketplace_fetch_when_enabled(self) -> None:
-        """Cache misses trigger marketplace fetch when enabled."""
-        manifest = MagicMock()
-        manifest.plugin_id = "langgenius/openai"
-        manifest.latest_version = "1.0.0"
-        manifest.latest_package_identifier = "langgenius/openai:1.0.0@abc"
-        manifest.status = "active"
-        manifest.deprecated_reason = ""
-        manifest.alternative_plugin_id = ""
-
-        with (
-            patch(f"{MODULE}.redis_client") as mock_redis,
-            patch(f"{MODULE}.marketplace") as mock_marketplace,
-        ):
-            mock_redis.get.return_value = None
-            mock_marketplace.batch_fetch_plugin_manifests.return_value = [manifest]
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.fetch_latest_plugin_version(["langgenius/openai"])
-
-        # The list arg is mutated by remove() after the call, so check call count + result.
-        mock_marketplace.batch_fetch_plugin_manifests.assert_called_once()
-        assert result["langgenius/openai"] is not None
-        assert result["langgenius/openai"].version == "1.0.0"
 
 
 class TestPluginModelProviderCache:
@@ -385,7 +342,7 @@ class TestPluginModelProviderCache:
 
         with (
             patch.object(
-                PluginService, "list_installations_from_ids", return_value=[installation]
+                PluginInstaller, "fetch_plugin_installation_by_ids", return_value=[installation]
             ) as list_installations,
         ):
             client = Mock()
@@ -861,174 +818,6 @@ class TestPluginModelProviderCache:
         assert [provider.provider for provider in result] == ["langgenius/anthropic/anthropic"]
 
 
-class TestPluginListEndpointCounts:
-    def test_list_with_total_reconciles_live_endpoint_counts_for_endpoint_plugins(self) -> None:
-        """Endpoint-enabled plugins use plugin-scoped live endpoint records instead of stale daemon aggregates."""
-        wecom_plugin = SimpleNamespace(
-            plugin_id="langgenius/wecom-bot",
-            endpoints_setups=0,
-            endpoints_active=0,
-            declaration=SimpleNamespace(endpoint=object()),
-        )
-        tool_plugin = SimpleNamespace(
-            plugin_id="langgenius/openai",
-            endpoints_setups=0,
-            endpoints_active=0,
-            declaration=SimpleNamespace(endpoint=None),
-        )
-        paged_plugins = SimpleNamespace(list=[wecom_plugin, tool_plugin], total=2)
-        endpoints = [
-            SimpleNamespace(plugin_id="langgenius/wecom-bot", enabled=True),
-            SimpleNamespace(plugin_id="langgenius/wecom-bot", enabled=True),
-            SimpleNamespace(plugin_id="langgenius/wecom-bot", enabled=True),
-        ]
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(f"{MODULE}.PluginEndpointClient") as endpoint_client_cls,
-        ):
-            installer_cls.return_value.list_plugins_with_total.return_value = paged_plugins
-            endpoint_client_cls.return_value.list_endpoints_for_single_plugin.return_value = endpoints
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_with_total("tenant-1", "user-1", 1, 100)
-
-        assert result is paged_plugins
-        assert wecom_plugin.endpoints_setups == 3
-        assert wecom_plugin.endpoints_active == 3
-        assert tool_plugin.endpoints_setups == 0
-        assert tool_plugin.endpoints_active == 0
-        endpoint_client_cls.return_value.list_endpoints_for_single_plugin.assert_called_once_with(
-            tenant_id="tenant-1",
-            user_id="user-1",
-            plugin_id="langgenius/wecom-bot",
-            page=1,
-            page_size=PluginService.ENDPOINT_RECONCILIATION_PAGE_SIZE,
-        )
-
-    def test_list_with_total_falls_back_to_sanitized_daemon_counts_when_reconciliation_fails(self) -> None:
-        """Best-effort reconciliation still clamps daemon sentinel values before returning the list response."""
-        wecom_plugin = SimpleNamespace(
-            plugin_id="langgenius/wecom-bot",
-            endpoints_setups=-1,
-            endpoints_active=-1,
-            declaration=SimpleNamespace(endpoint=object()),
-        )
-        paged_plugins = SimpleNamespace(list=[wecom_plugin], total=1)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(f"{MODULE}.PluginEndpointClient") as endpoint_client_cls,
-        ):
-            installer_cls.return_value.list_plugins_with_total.return_value = paged_plugins
-            endpoint_client_cls.return_value.list_endpoints_for_single_plugin.side_effect = RuntimeError(
-                "endpoint daemon unavailable"
-            )
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_with_total("tenant-1", "user-1", 1, 100)
-
-        assert result is paged_plugins
-        assert wecom_plugin.endpoints_setups == 0
-        assert wecom_plugin.endpoints_active == 0
-
-    def test_list_with_total_clamps_negative_daemon_counts_for_plugins_without_endpoints(self) -> None:
-        """Plugins that do not expose endpoint setup APIs must still never return negative counters."""
-        tool_plugin = SimpleNamespace(
-            plugin_id="langgenius/openai",
-            endpoints_setups=-1,
-            endpoints_active=-1,
-            declaration=SimpleNamespace(endpoint=None),
-        )
-        paged_plugins = SimpleNamespace(list=[tool_plugin], total=1)
-
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_plugins_with_total.return_value = paged_plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_with_total("tenant-1", "user-1", 1, 100)
-
-        assert result is paged_plugins
-        assert tool_plugin.endpoints_setups == 0
-        assert tool_plugin.endpoints_active == 0
-
-
-class TestPluginCategoryList:
-    def test_list_by_category_forwards_search_and_tag_filters(self) -> None:
-        plugins = SimpleNamespace(list=[], has_more=False)
-
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category(
-                "tenant-1",
-                PluginCategory.Tool,
-                2,
-                25,
-                query="weather",
-                tags=["search", "rag"],
-                language="zh_Hans",
-            )
-
-        assert result is plugins
-        installer_cls.return_value.list_plugins_by_category.assert_called_once_with(
-            "tenant-1",
-            PluginCategory.Tool,
-            2,
-            25,
-            query="weather",
-            tags=["search", "rag"],
-            language="zh_Hans",
-        )
-
-    def test_filtered_model_category_does_not_reconcile_from_a_partial_result(self) -> None:
-        plugins = SimpleNamespace(list=[], has_more=False)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category(
-                "tenant-1",
-                PluginCategory.Model,
-                1,
-                100,
-                query="openai",
-                tags=[],
-                language="en_US",
-            )
-
-        assert result is plugins
-        invalidate_cache.assert_not_called()
-        store_marker.assert_not_called()
-
-
-class TestInstalledPluginIds:
-    def test_list_installed_plugin_ids_uses_lightweight_daemon_endpoint(self) -> None:
-        with patch(f"{MODULE}.PluginInstaller") as installer_cls:
-            installer_cls.return_value.list_installed_plugin_ids.return_value = [
-                "langgenius/openai",
-                "langgenius/anthropic",
-            ]
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_installed_plugin_ids("tenant-1", PluginCategory.Tool)
-
-        assert result == ["langgenius/openai", "langgenius/anthropic"]
-        installer_cls.return_value.list_installed_plugin_ids.assert_called_once_with("tenant-1", PluginCategory.Tool)
-
-
 class TestPluginModelProviderCacheInvalidation:
     def test_list_model_provider_bindings_reconciles_remote_provider_cache(self) -> None:
         """The summary binding read owns the remote marker once the full category list leaves the first-load path."""
@@ -1038,22 +827,19 @@ class TestPluginModelProviderCacheInvalidation:
         remote_plugin_marker = "langgenius/debug-model:langgenius/debug-model:1.0.0"
 
         with (
-            patch(
-                f"{MODULE}.PluginService._should_invalidate_model_provider_cache_for_remote_model_plugins",
-                return_value=True,
-            ) as should_invalidate,
+            patch(f"{MODULE}.redis_client") as redis,
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
         ):
+            redis.get.return_value = None
             from core.plugin.plugin_service import PluginService
 
             result = PluginService.list_model_provider_bindings("tenant-1", client=client)
 
         assert result == [remote_binding]
         client.fetch_model_provider_bindings.assert_called_once_with("tenant-1")
-        should_invalidate.assert_called_once_with("tenant-1", [remote_binding])
         invalidate_cache.assert_called_once_with("tenant-1")
-        store_marker.assert_called_once_with("tenant-1", remote_plugin_marker)
+        redis.setex.assert_called_once()
+        assert redis.setex.call_args.args[2] == remote_plugin_marker
 
     def test_get_debugging_key_does_not_invalidate_model_provider_cache(self) -> None:
         """Reading a debug key does not mean a debug runtime has registered a model provider."""
@@ -1070,162 +856,6 @@ class TestPluginModelProviderCacheInvalidation:
         assert result == "debug-key"
         debugging_client_cls.return_value.get_debugging_key.assert_called_once_with("tenant-1")
         invalidate_cache.assert_not_called()
-
-    def test_list_model_category_invalidates_when_remote_model_plugin_is_missing_from_provider_cache(self) -> None:
-        """Remote model plugins are daemon-registered, so category reads repair a stale provider cache."""
-        remote_plugin = _build_remote_model_plugin()
-        remote_plugin_marker = "langgenius/debug-model:langgenius/debug-model:1.0.0"
-        plugins = SimpleNamespace(list=[remote_plugin], has_more=False)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(
-                f"{MODULE}.PluginService._load_cached_remote_model_plugin_marker",
-                return_value=remote_plugin_marker,
-            ),
-            patch(
-                f"{MODULE}.PluginService._load_cached_plugin_model_provider_plugin_ids",
-                return_value={"langgenius/openai"},
-            ),
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category("tenant-1", PluginCategory.Model, 1, 100)
-
-        assert result is plugins
-        installer_cls.return_value.list_plugins_by_category.assert_called_once_with(
-            "tenant-1",
-            PluginCategory.Model,
-            1,
-            100,
-            query="",
-            tags=(),
-            language="en_US",
-        )
-        invalidate_cache.assert_called_once_with("tenant-1")
-        store_marker.assert_called_once_with("tenant-1", remote_plugin_marker)
-
-    def test_list_model_category_invalidates_when_remote_model_plugin_identity_changes(self) -> None:
-        """A debug model plugin can share plugin_id with an installed plugin, so identity changes bust cache too."""
-        remote_plugin = _build_remote_model_plugin(
-            plugin_id="langgenius/openai",
-            plugin_unique_identifier="langgenius/openai:debug",
-        )
-        remote_plugin_marker = "langgenius/openai:langgenius/openai:debug"
-        plugins = SimpleNamespace(list=[remote_plugin], has_more=False)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(
-                f"{MODULE}.PluginService._load_cached_remote_model_plugin_marker",
-                return_value="langgenius/openai:langgenius/openai:1.0.0",
-            ),
-            patch(
-                f"{MODULE}.PluginService._load_cached_plugin_model_provider_plugin_ids",
-                return_value={"langgenius/openai"},
-            ) as load_cached_provider_plugin_ids,
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category("tenant-1", PluginCategory.Model, 1, 100)
-
-        assert result is plugins
-        invalidate_cache.assert_called_once_with("tenant-1")
-        load_cached_provider_plugin_ids.assert_not_called()
-        store_marker.assert_called_once_with("tenant-1", remote_plugin_marker)
-
-    def test_list_model_category_keeps_provider_cache_when_remote_model_plugin_is_already_cached(self) -> None:
-        """A connected remote model plugin should not force provider cache churn once represented."""
-        remote_plugin = _build_remote_model_plugin()
-        remote_plugin_marker = "langgenius/debug-model:langgenius/debug-model:1.0.0"
-        plugins = SimpleNamespace(list=[remote_plugin], has_more=False)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(
-                f"{MODULE}.PluginService._load_cached_remote_model_plugin_marker",
-                return_value=remote_plugin_marker,
-            ),
-            patch(
-                f"{MODULE}.PluginService._load_cached_plugin_model_provider_plugin_ids",
-                return_value={"langgenius/debug-model"},
-            ),
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category("tenant-1", PluginCategory.Model, 1, 100)
-
-        assert result is plugins
-        invalidate_cache.assert_not_called()
-        store_marker.assert_called_once_with("tenant-1", remote_plugin_marker)
-
-    @pytest.mark.parametrize(("page", "has_more"), [(1, True), (2, False)])
-    def test_list_model_category_does_not_reconcile_partial_page(self, page: int, has_more: bool) -> None:
-        """Only an unfiltered, complete first page may write the remote model marker."""
-        installed_plugin = SimpleNamespace(
-            plugin_id="langgenius/openai",
-            plugin_unique_identifier="langgenius/openai:1.0.0",
-            source=PluginInstallationSource.Marketplace,
-        )
-        plugins = SimpleNamespace(list=[installed_plugin], has_more=has_more)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(
-                f"{MODULE}.PluginService._load_cached_remote_model_plugin_marker",
-                return_value="langgenius/debug-model:langgenius/debug-model:1.0.0",
-            ),
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category("tenant-1", PluginCategory.Model, page, 100)
-
-        assert result is plugins
-        invalidate_cache.assert_not_called()
-        store_marker.assert_not_called()
-
-    def test_list_model_category_complete_first_page_reconciles_remote_plugin_disconnect(self) -> None:
-        installed_plugin = SimpleNamespace(
-            plugin_id="langgenius/openai",
-            plugin_unique_identifier="langgenius/openai:1.0.0",
-            source=PluginInstallationSource.Marketplace,
-        )
-        plugins = SimpleNamespace(list=[installed_plugin], has_more=False)
-
-        with (
-            patch(f"{MODULE}.PluginInstaller") as installer_cls,
-            patch(
-                f"{MODULE}.PluginService._load_cached_remote_model_plugin_marker",
-                return_value="langgenius/debug-model:langgenius/debug-model:1.0.0",
-            ),
-            patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
-            patch(f"{MODULE}.PluginService._store_cached_remote_model_plugin_marker") as store_marker,
-        ):
-            installer_cls.return_value.list_plugins_by_category.return_value = plugins
-
-            from core.plugin.plugin_service import PluginService
-
-            result = PluginService.list_by_category("tenant-1", PluginCategory.Model, 1, 100)
-
-        assert result is plugins
-        invalidate_cache.assert_called_once_with("tenant-1")
-        store_marker.assert_called_once_with("tenant-1", None)
 
     def test_fetch_install_task_invalidates_model_provider_cache_when_finished(self) -> None:
         """Finished plugin install tasks invalidate tenant provider cache."""
@@ -1281,7 +911,7 @@ class TestPluginModelProviderCacheInvalidation:
     def test_upgrade_plugin_with_marketplace_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Marketplace upgrades invalidate only the mutated tenant provider cache."""
         with (
-            patch(f"{MODULE}.SystemFeatureService") as feature_service,
+            patch("services.plugin.installation.SystemFeatureService") as feature_service,
             patch(f"{MODULE}.PluginInstaller") as installer_cls,
             patch(f"{MODULE}.marketplace") as marketplace,
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
@@ -1309,7 +939,7 @@ class TestPluginModelProviderCacheInvalidation:
         """Starting a plugin install invalidates only the mutated tenant provider cache."""
         with (
             patch(f"{MODULE}.PluginService._check_marketplace_only_permission"),
-            patch(f"{MODULE}.PluginService._check_plugin_installation_scope"),
+            patch("services.plugin.installation.check_scope"),
             patch(f"{MODULE}.PluginInstaller") as installer_cls,
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
@@ -1367,7 +997,7 @@ class TestPluginModelProviderCacheInvalidation:
         """GitHub installs invalidate only the mutated tenant provider cache."""
         with (
             patch(f"{MODULE}.PluginService._check_marketplace_only_permission"),
-            patch(f"{MODULE}.PluginService._check_plugin_installation_scope"),
+            patch("services.plugin.installation.check_scope"),
             patch(f"{MODULE}.PluginInstaller") as installer_cls,
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
@@ -1389,8 +1019,8 @@ class TestPluginModelProviderCacheInvalidation:
     def test_install_from_marketplace_pkg_invalidates_model_provider_cache_for_tenant(self) -> None:
         """Marketplace package installs invalidate only the mutated tenant provider cache."""
         with (
-            patch(f"{MODULE}.SystemFeatureService") as feature_service,
-            patch(f"{MODULE}.PluginService._check_plugin_installation_scope"),
+            patch("services.plugin.installation.SystemFeatureService") as feature_service,
+            patch("services.plugin.installation.check_scope"),
             patch(f"{MODULE}.PluginInstaller") as installer_cls,
             patch(f"{MODULE}.PluginService.invalidate_plugin_model_providers_cache") as invalidate_cache,
         ):
@@ -1555,7 +1185,7 @@ class TestEnterpriseRetainsReplacedPluginVersion:
             return "task-id"
 
         with (
-            patch(f"{MODULE}.SystemFeatureService") as feature_service,
+            patch("services.plugin.installation.SystemFeatureService") as feature_service,
             patch(f"{MODULE}.PluginService._check_marketplace_only_permission"),
             patch(f"{MODULE}.PluginInstaller") as installer_cls,
             patch(f"{MODULE}.marketplace"),
