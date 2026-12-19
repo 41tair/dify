@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from configs import dify_config
 from core.entities.provider_configuration import ProviderConfiguration, _exhausted_hosted_credit_fallback
+from domain.plugins.provider_id import InvalidProviderIdError
 from graphon.model_runtime.entities.model_entities import AIModelEntity, FetchFrom, ModelType
 from graphon.model_runtime.entities.provider_entities import ConfigurateMethod, ProviderEntity
 from models.enums import CredentialSourceType
@@ -188,7 +189,7 @@ def _get_custom_provider_models(
     model: str | None = None,
 ) -> list[ModelWithProviderEntity]:
     """
-    Get custom provider models.
+    Return matching predefined models and custom schemas with the saved model's name and type.
 
     :param model_types: model types
     :param provider_schema: provider schema
@@ -196,9 +197,6 @@ def _get_custom_provider_models(
     :return:
     """
     credentials = configuration.custom_configuration.provider
-    requested_predefined = bool(model) and any(
-        schema.model_type in model_types and schema.model == model for schema in provider_schema.models
-    )
 
     def entry(schema: AIModelEntity, *, custom: bool, removed: bool) -> ModelWithProviderEntity:
         """Apply enablement and balancing only for the matching credential source. A removed key wins."""
@@ -232,10 +230,14 @@ def _get_custom_provider_models(
         for kind in model_types
         if kind in configuration.provider.supported_model_types
         for schema in provider_schema.models
-        if schema.model_type == kind and (not requested_predefined or schema.model == model)
+        if schema.model_type == kind and (model is None or schema.model == model)
     ]
     for saved in configuration.custom_configuration.models:
-        if saved.model_type in model_types and not saved.unadded_to_model_list and (not model or model == saved.model):
+        if (
+            saved.model_type in model_types
+            and not saved.unadded_to_model_list
+            and (model is None or model == saved.model)
+        ):
             try:
                 schema = configuration.get_model_schema(
                     model_type=saved.model_type, model=saved.model, credentials=saved.credentials
@@ -243,7 +245,7 @@ def _get_custom_provider_models(
             except Exception as ex:
                 logger.warning("get custom model schema failed, %s", ex)
             else:
-                if schema:
+                if schema and schema.model_type == saved.model_type and schema.model == saved.model:
                     removed = bool(saved.available_model_credentials) and not saved.credentials
                     models.append(entry(schema, custom=True, removed=removed))
     return models
@@ -287,15 +289,20 @@ class ProviderConfigurations(BaseModel):
           (model status marked as `no_configure` if preferred provider type is `custom` otherwise `quota_exceeded`)
         model status marked as `active` is available.
 
-        :param provider: provider name
+        :param provider: canonical provider ID or legacy alias, resolved only in this workspace
         :param model_type: model type
         :param only_active: only active models
         :return:
         """
+        if provider:
+            try:
+                selected = self.get(provider)
+            except InvalidProviderIdError:
+                return []
+            return get_provider_models(selected, model_type, only_active) if selected is not None else []
         return [
             entry
             for configuration in self.values()
-            if not provider or configuration.provider.provider == provider
             for entry in get_provider_models(configuration, model_type, only_active)
         ]
 

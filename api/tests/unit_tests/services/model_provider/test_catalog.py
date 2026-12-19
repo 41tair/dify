@@ -52,6 +52,7 @@ from services.billing_service import BillingService
 from services.entities.model_provider_entities import PluginModelProviderBinding, ProviderSummaryState
 from services.model_provider.catalog import ModelCatalogService
 from tests.helpers.billing_builders import subscription_info
+from tests.helpers.unit.model_catalog import build_ai_model, build_provider_configuration
 
 
 def _catalog() -> ModelCatalogService:
@@ -670,44 +671,23 @@ class TestModelCatalog:
     ) -> None:
         service, manager = _create_catalog_with_fake_manager(monkeypatch)
 
-        class _Model:
-            def __init__(self, model_name: str) -> None:
-                self.model_name = model_name
-
-            def model_dump(self) -> dict[str, object]:
-                return {
-                    "model": self.model_name,
-                    "label": {"en_US": self.model_name},
-                    "model_type": ModelType.LLM,
-                    "features": [],
-                    "fetch_from": FetchFrom.PREDEFINED_MODEL,
-                    "model_properties": {},
-                    "deprecated": False,
-                    "status": ModelStatus.ACTIVE,
-                    "load_balancing_enabled": False,
-                    "has_invalid_load_balancing_configs": False,
-                    "provider": {
-                        "provider": "openai",
-                        "label": {"en_US": "OpenAI"},
-                        "icon_small": None,
-                        "icon_small_dark": None,
-                        "supported_model_types": [ModelType.LLM],
-                    },
-                }
-
-        provider_configurations = SimpleNamespace(
-            get_models=MagicMock(return_value=[_Model("gpt-4o"), _Model("gpt-4o-mini")])
-        )
-        manager.configurations = provider_configurations
+        configurations = ProviderConfigurations(tenant_id="tenant-1")
+        provider = "langgenius/openai/openai"
+        selected = build_provider_configuration(provider_name=provider)
+        selected.provider.models = [build_ai_model("gpt-4o"), build_ai_model("gpt-4o-mini")]
+        configurations[provider] = selected
+        other = build_provider_configuration(provider_name="other/openai/openai")
+        other.provider.models = [build_ai_model("unrelated")]
+        configurations[other.provider.provider] = other
+        manager.configurations = configurations
 
         result = service.models.by_provider(tenant_id="tenant-1", provider="openai")
 
-        assert len(result) == 2
-        assert result[0].model == "gpt-4o"
-        assert result[1].provider.provider == "openai"
-        provider_configurations.get_models.assert_called_once_with(
-            provider="openai", model_type=None, only_active=False
-        )
+        assert [entry.model for entry in result] == ["gpt-4o", "gpt-4o-mini"]
+        assert result[1].provider.provider == provider
+        assert result[1].provider.tenant_id == "tenant-1"
+        assert result == service.models.by_provider(tenant_id="tenant-1", provider=provider)
+        assert [entry.model for entry in service.models.by_provider("tenant-1", "other/openai/openai")] == ["unrelated"]
 
     def test_get_models_by_model_type_should_group_active_non_deprecated_models(
         self, monkeypatch: pytest.MonkeyPatch
