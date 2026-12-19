@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+from adapters.tools.mcp_provider import MCPToolProviderController
 from core.db.session_factory import session_factory
-from core.tools.mcp_tool.provider import MCPToolProviderController
 from models.tools import MCPToolProvider
 
 if TYPE_CHECKING:

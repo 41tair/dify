@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from clients.mcp.error import MCPAuthError
 from clients.mcp.mcp_client import MCPClient
-from core.entities.mcp_provider import MCPProviderEntity
+from clients.mcp.provider import MCPProviderEntity
 from extensions.ext_database import db
 from runtime_contracts.mcp.types import CallToolResult, Tool
 
@@ -84,23 +84,19 @@ class MCPClientWithAuthRetry(MCPClient):
         self._has_retried = True
 
         try:
-            # Create a temporary session only for auth retry
-            # This session is short-lived and only exists during the auth operation
+            from clients.mcp.auth.auth_flow import auth
+            from repositories.tools.mcp_providers import MCPProviderStore
 
-            from services.tools.mcp_tools_manage_service import MCPToolManageService
-
+            # OAuth discovery and exchange must finish before the retry write opens.
+            result = auth(
+                self.provider_entity,
+                self.authorization_code,
+                resource_metadata_url=error.resource_metadata_url,
+                scope_hint=error.scope_hint,
+            )
             with Session(db.engine) as session, session.begin():
-                mcp_service = MCPToolManageService(session=session)
-
-                # Perform authentication using the service's auth method
-                # Extract OAuth metadata hints from the error
-                mcp_service.auth_with_actions(
-                    self.provider_entity,
-                    self.authorization_code,
-                    resource_metadata_url=error.resource_metadata_url,
-                    scope_hint=error.scope_hint,
-                )
-
+                mcp_service = MCPProviderStore(session=session)
+                mcp_service.execute_auth_actions(result)
                 # Retrieve new tokens
                 self.provider_entity = mcp_service.get_provider_entity_by_server_identifier(
                     server_identifier=self.provider_entity.server_identifier, tenant_id=self.provider_entity.tenant_id

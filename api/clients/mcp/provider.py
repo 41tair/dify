@@ -15,6 +15,7 @@ from core.tools.entities.common_entities import I18nObject
 from enums.tool import ToolProviderType
 from graphon.file import helpers as file_helpers
 from libs.datetime_utils import to_utc_timestamp
+from runtime_contracts.mcp.provider import IdentityMode
 from runtime_contracts.mcp.types import OAuthClientInformation, OAuthClientMetadata, OAuthTokens
 from runtime_contracts.provider_entities import BasicProviderConfig, ProviderConfigType
 
@@ -36,23 +37,6 @@ class MCPSupportGrantType(StrEnum):
     AUTHORIZATION_CODE = "authorization_code"
     CLIENT_CREDENTIALS = "client_credentials"
     REFRESH_TOKEN = "refresh_token"
-
-
-class IdentityMode(StrEnum):
-    """How Dify forwards the end-user's identity to an MCP server."""
-
-    OFF = "off"
-    IDP_TOKEN = "idp_token"
-
-
-class MCPAuthentication(BaseModel):
-    client_id: str
-    client_secret: str | None = None
-
-
-class MCPConfiguration(BaseModel):
-    timeout: float = 30
-    sse_read_timeout: float = 300
 
 
 class MCPProviderEntity(BaseModel):
@@ -305,9 +289,6 @@ class MCPProviderEntity(BaseModel):
         # For nested structures, client_information is not encrypted as a whole
         encrypted_fields = []
         for key, value in data.items():
-            # Skip nested objects - they are not encrypted
-            if isinstance(value, dict):
-                continue
             # Only process string values that might be encrypted
             if isinstance(value, str) and value:
                 encrypted_fields.append(key)

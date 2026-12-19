@@ -17,12 +17,11 @@ from core.tools.builtin_tool.provider import BuiltinToolProviderController
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.entities.common_entities import I18nObject
 from core.tools.entities.tool_entities import ToolParameter, emoji_icon_adapter
-from core.tools.mcp_tool.tool import schema_accepts_multiple_types
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.utils.encryption import create_provider_encrypter, create_tool_provider_encrypter
 from enums.tool import ToolProviderType
-from extensions.ext_database import db
 from models.tools import BuiltinToolProvider, MCPToolProvider
+from runtime_contracts.mcp.provider import schema_accepts_multiple_types
 from runtime_contracts.mcp.types import Tool as MCPTool
 from services.credentials.tool_cache import ToolProviderCredentialsCache
 from services.tools.api_bundle import ApiToolBundle
@@ -214,17 +213,13 @@ class ToolTransformService:
     @staticmethod
     def mcp_provider_to_user_provider(
         db_provider: MCPToolProvider,
-        user_name: str | None = None,
+        *,
+        user_name: str,
         include_sensitive: bool = True,
     ) -> ToolProviderApiEntity:
-        from core.entities.mcp_provider import MCPConfiguration
+        """Map a scoped row and its preloaded author without a global session. Empty author means anonymous."""
+        from runtime_contracts.mcp.provider import MCPConfiguration
 
-        # Use provided user_name to avoid N+1 query, fallback to load_user() if not provided
-        if user_name is None:
-            user = db_provider.load_user(db.session())
-            user_name = user.name if user else None
-
-        # Convert to entity and use its API response method
         provider_entity = db_provider.to_entity()
 
         response = provider_entity.to_api_response(user_name=user_name, include_sensitive=include_sensitive)
@@ -234,7 +229,7 @@ class ToolTransformService:
             mcp_tools = []
         # Add additional fields specific to the transform
         response["id"] = db_provider.id
-        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(db_provider, mcp_tools, user_name=user_name)
+        response["tools"] = ToolTransformService.mcp_tool_to_user_tool(mcp_tools, user_name=user_name)
         response["server_identifier"] = db_provider.server_identifier
 
         # Convert configuration dict to MCPConfiguration object
@@ -247,14 +242,8 @@ class ToolTransformService:
         return ToolProviderApiEntity(**response)
 
     @staticmethod
-    def mcp_tool_to_user_tool(
-        mcp_provider: MCPToolProvider, tools: list[MCPTool], user_name: str | None = None
-    ) -> list[ToolApiEntity]:
-        # Use provided user_name to avoid N+1 query, fallback to load_user() if not provided
-        if user_name is None:
-            user = mcp_provider.load_user(db.session())
-            user_name = user.name if user else "Anonymous"
-
+    def mcp_tool_to_user_tool(tools: list[MCPTool], *, user_name: str) -> list[ToolApiEntity]:
+        """Convert stored or discovered tools with a preloaded author, preserving title fallbacks."""
         return [
             ToolApiEntity(
                 author=user_name or "Anonymous",

@@ -29,10 +29,10 @@ from clients.mcp.auth.auth_flow import (
     register_client,
     start_authorization,
 )
-from clients.mcp.entities import AuthActionType, AuthResult
 from clients.mcp.error import MCPRefreshTokenError
-from core.entities.mcp_provider import MCPProviderEntity
+from clients.mcp.provider import MCPProviderEntity
 from core.helper import ssrf_proxy
+from runtime_contracts.mcp.provider import AuthActionType, AuthResult
 from runtime_contracts.mcp.types import (
     LATEST_PROTOCOL_VERSION,
     OAuthClientInformation,
@@ -48,7 +48,7 @@ from tests.helpers.unit.clients.mcp.fixtures import make_provider
 @pytest.fixture
 def provider(monkeypatch: pytest.MonkeyPatch) -> MCPProviderEntity:
     """Use real credential parsing with plaintext values at the decryption boundary."""
-    monkeypatch.setattr("core.entities.mcp_provider.encrypter.decrypt_token", lambda _tenant_id, token: token)
+    monkeypatch.setattr("clients.mcp.provider.encrypter.decrypt_token", lambda _tenant_id, token: token)
     monkeypatch.setattr(MCPProviderEntity, "_decrypt_dict", lambda _self, data: data.copy())
     return make_provider(credentials={})
 

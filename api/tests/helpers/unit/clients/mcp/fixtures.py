@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from core.entities.mcp_provider import MCPProviderEntity
+from clients.mcp.provider import MCPProviderEntity
 
 
 def make_provider(credentials: dict[str, object]) -> MCPProviderEntity:

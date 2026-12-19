@@ -2,7 +2,7 @@ import logging
 from collections.abc import Generator, Mapping
 from os import listdir, path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import sqlalchemy as sa
 from sqlalchemy import select
@@ -12,6 +12,8 @@ from yarl import URL
 import contexts
 from adapters.tools.api_provider import ApiToolProviderController
 from adapters.tools.api_tool import ApiTool
+from adapters.tools.mcp_provider import MCPProviderRuntime
+from adapters.tools.mcp_tool import MCPTool
 from adapters.tools.parameters import ToolParameterConfigurationManager
 from adapters.tools.runtime_parameters import convert_tool_parameters
 from adapters.tools.workflow_runtime import load_workflow_tool, workflow_tool_icon
@@ -37,8 +39,6 @@ from core.tools.entities.tool_entities import (
     emoji_icon_adapter,
 )
 from core.tools.errors import ToolProviderNotFoundError
-from core.tools.mcp_tool.provider import MCPToolProviderController
-from core.tools.mcp_tool.tool import MCPTool
 from core.tools.plugin_tool.provider import PluginToolProviderController
 from core.tools.plugin_tool.tool import PluginTool
 from core.tools.utils.encryption import create_tool_provider_encrypter
@@ -49,7 +49,6 @@ from graphon.runtime import VariablePool
 from models.provider_ids import ToolProviderID
 from models.tools import ApiToolProvider, BuiltinToolProvider
 from runtime_contracts.generation import InvokeFrom
-from services.tools.mcp_tools_manage_service import MCPToolManageService
 from services.tools.tools_transform_service import ToolTransformService
 
 if TYPE_CHECKING:
@@ -303,7 +302,9 @@ class ToolManager:
                     runtime.tool_invoke_from = tool_invoke_from
                 return plugin_tool
             case ToolProviderType.MCP:
-                mcp_tool = cls.get_mcp_provider_controller(tenant_id, provider_id).get_tool(tool_name)
+                mcp_tool = (
+                    MCPProviderRuntime(sessionmaker(db.engine)).controller(tenant_id, provider_id).get_tool(tool_name)
+                )
                 runtime = getattr(mcp_tool, "runtime", None)
                 if runtime is not None:
                     runtime.user_id = user_id
@@ -548,58 +549,55 @@ class ToolManager:
         *,
         api_providers: list[ToolProviderApiEntity],
         workflow_providers: list[ToolProviderApiEntity],
+        mcp_providers: list[ToolProviderApiEntity],
     ) -> list[ToolProviderApiEntity]:
+        """Merge already scoped API and MCP catalogue entries with the requested native providers, then sort."""
         result_providers: dict[str, ToolProviderApiEntity] = {}
 
         filters = []
         if not typ:
-            filters.extend(["builtin", "api", "workflow", "mcp"])
+            filters.extend(["builtin", "api", "workflow"])
         else:
             filters.append(typ)
 
-        # Use a single session for all database operations to reduce connection overhead
-        with Session(db.engine) as session:
-            if "builtin" in filters:
-                builtin_providers = list(cls.list_builtin_providers(tenant_id))
+        if "builtin" in filters:
+            builtin_providers = list(cls.list_builtin_providers(tenant_id))
 
-                # key: provider name, value: provider
-                db_builtin_providers = {
-                    str(ToolProviderID(provider.provider)): provider
-                    for provider in cls.list_default_builtin_providers(tenant_id)
-                }
+            # key: provider name, value: provider
+            db_builtin_providers = {
+                str(ToolProviderID(provider.provider)): provider
+                for provider in cls.list_default_builtin_providers(tenant_id)
+            }
 
-                # append builtin providers
-                for provider in builtin_providers:
-                    # handle include, exclude
-                    if is_filtered(
-                        include_set=dify_config.POSITION_TOOL_INCLUDES_SET,
-                        exclude_set=dify_config.POSITION_TOOL_EXCLUDES_SET,
-                        data=provider,
-                        name_func=lambda x: x.entity.identity.name,
-                    ):
-                        continue
-                    user_provider = ToolTransformService.builtin_provider_to_user_provider(
-                        provider_controller=provider,
-                        db_provider=db_builtin_providers.get(provider.entity.identity.name),
-                        decrypt_credentials=False,
-                    )
+            # append builtin providers
+            for provider in builtin_providers:
+                # handle include, exclude
+                if is_filtered(
+                    include_set=dify_config.POSITION_TOOL_INCLUDES_SET,
+                    exclude_set=dify_config.POSITION_TOOL_EXCLUDES_SET,
+                    data=provider,
+                    name_func=lambda x: x.entity.identity.name,
+                ):
+                    continue
+                user_provider = ToolTransformService.builtin_provider_to_user_provider(
+                    provider_controller=provider,
+                    db_provider=db_builtin_providers.get(provider.entity.identity.name),
+                    decrypt_credentials=False,
+                )
 
-                    if isinstance(provider, PluginToolProviderController):
-                        result_providers[f"plugin_provider.{user_provider.name}"] = user_provider
-                    else:
-                        result_providers[f"builtin_provider.{user_provider.name}"] = user_provider
+                if isinstance(provider, PluginToolProviderController):
+                    result_providers[f"plugin_provider.{user_provider.name}"] = user_provider
+                else:
+                    result_providers[f"builtin_provider.{user_provider.name}"] = user_provider
 
-            for provider_record in api_providers:
-                result_providers[f"api_provider.{provider_record.name}"] = provider_record
+        for provider_record in api_providers:
+            result_providers[f"api_provider.{provider_record.name}"] = provider_record
 
-            for workflow_provider in workflow_providers:
-                result_providers[f"workflow_provider.{workflow_provider.name}"] = workflow_provider
+        for workflow_provider in workflow_providers:
+            result_providers[f"workflow_provider.{workflow_provider.name}"] = workflow_provider
 
-            if "mcp" in filters:
-                mcp_service = MCPToolManageService(session=session)
-                mcp_providers = mcp_service.list_providers(tenant_id=tenant_id)
-                for mcp_provider in mcp_providers:
-                    result_providers[f"mcp_provider.{mcp_provider.name}"] = mcp_provider
+        for provider_record in mcp_providers:
+            result_providers[f"mcp_provider.{provider_record.name}"] = provider_record
 
         return BuiltinToolProviderSort.sort(list(result_providers.values()))
 
@@ -652,31 +650,6 @@ class ToolManager:
         return controller, provider.credentials
 
     @classmethod
-    def get_mcp_provider_controller(cls, tenant_id: str, provider_id: str) -> MCPToolProviderController:
-        """
-        get the api provider
-
-        :param tenant_id: the id of the tenant
-        :param provider_id: the persisted reference of the provider, normally its
-            server identifier, or the primary key for graphs written before that
-            convention
-
-        :return: the provider controller, the credentials
-        """
-        with Session(db.engine) as session:
-            mcp_service = MCPToolManageService(session=session)
-            try:
-                provider = mcp_service.get_provider_by_persisted_reference(
-                    id_or_server_identifier=provider_id, tenant_id=tenant_id
-                )
-            except ValueError as caught_error:
-                raise ToolProviderNotFoundError(f"mcp provider {provider_id} not found") from caught_error
-
-        controller = MCPToolProviderController.from_db(provider)
-
-        return controller
-
-    @classmethod
     def generate_builtin_tool_icon_url(cls, provider_id: str) -> str:
         return str(
             URL(dify_config.CONSOLE_API_URL or "/")
@@ -724,21 +697,6 @@ class ToolManager:
             return {"background": "#252525", "content": "\ud83d\ude01"}
 
     @classmethod
-    def generate_mcp_tool_icon_url(cls, tenant_id: str, provider_id: str) -> EmojiIconDict | str:
-        try:
-            with Session(db.engine) as session:
-                mcp_service = MCPToolManageService(session=session)
-                try:
-                    mcp_provider = mcp_service.get_provider_entity_by_persisted_reference(
-                        id_or_server_identifier=provider_id, tenant_id=tenant_id
-                    )
-                    return cast(EmojiIconDict | str, mcp_provider.provider_icon)
-                except ValueError as caught_error:
-                    raise ToolProviderNotFoundError(f"mcp provider {provider_id} not found") from caught_error
-        except Exception:
-            return {"background": "#252525", "content": "\ud83d\ude01"}
-
-    @classmethod
     def get_tool_icon(
         cls,
         tenant_id: str,
@@ -773,7 +731,7 @@ class ToolManager:
                 except Exception:
                     return {"background": "#252525", "content": "\ud83d\ude01"}
             case ToolProviderType.MCP:
-                return cls.generate_mcp_tool_icon_url(tenant_id, provider_id)
+                return MCPProviderRuntime(sessionmaker(db.engine)).icon(tenant_id, provider_id)
             case ToolProviderType.APP | ToolProviderType.DATASET_RETRIEVAL:
                 raise ValueError(f"provider type {provider_type} not found")
             case _:

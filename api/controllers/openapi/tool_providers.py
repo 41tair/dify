@@ -35,7 +35,6 @@ from controllers.openapi._models import (
 )
 from controllers.openapi._search import matches
 from controllers.openapi.auth.requirements import ADMIN_ROLES, WORKSPACE_READ_GUARDS, workspace_write_guards
-from core.db.session_factory import session_factory
 from core.tools.__base.tool import ToolParameter
 from core.tools.entities.api_entities import ToolApiEntity, ToolProviderApiEntity
 from core.tools.errors import ToolProviderNotFoundError
@@ -48,7 +47,6 @@ from services.tools.builtin_contracts import (
     CredentialSummary,
     CredentialWriteError,
 )
-from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 _PROVIDER_EXAMPLE: Final = "langgenius/tavily/tavily"
 _PROVIDER_PATH: Final = "/workspaces/<string:workspace_id>/tool-providers/<path:provider>"
@@ -89,10 +87,8 @@ def _write_response(credential: CredentialSummary) -> CredentialWriteResponse:
 
 
 def _mcp_providers(ctx: RequestContext) -> list[ToolProviderApiEntity]:
-    with session_factory.create_session() as session:
-        return MCPToolManageService(session=session).list_providers(
-            tenant_id=ctx.active_workspace_id, include_sensitive=False
-        )
+    """Use the admitted workspace to list MCP tools without sensitive configuration."""
+    return application_services().mcp_providers.list_providers(ctx.active_workspace_id)
 
 
 def _builtin_providers(ctx: RequestContext) -> list[ToolProviderApiEntity]:

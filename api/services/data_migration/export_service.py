@@ -14,6 +14,7 @@ from models import Account, Tenant
 from models.account import TenantAccountJoin
 from models.model import App
 from models.tools import MCPToolProvider
+from repositories.tools.mcp_providers import MCPProviderStore
 from services.app_dsl_service import AppDslService
 from services.data_migration.dependency_discovery_service import DependencyDiscoveryService, DiscoveredDependency
 from services.data_migration.entities import (
@@ -29,7 +30,6 @@ from services.data_migration.entities import (
 )
 from services.data_migration.package_service import MigrationPackageService
 from services.tools.api_contracts import ApiToolProviderDetail
-from services.tools.mcp_tools_manage_service import MCPToolManageService
 
 SUPPORTED_APP_MODES = {"workflow", "advanced-chat"}
 
@@ -404,7 +404,7 @@ class MigrationExportService:
 
     def _get_mcp_provider(self, tenant_id: str, provider_id: str, *, session: Session) -> MCPToolProvider:
         try:
-            return MCPToolManageService(session=session).get_provider_by_persisted_reference(
+            return MCPProviderStore(session=session).get_provider_by_persisted_reference(
                 id_or_server_identifier=provider_id, tenant_id=tenant_id
             )
         except ValueError as exc:
