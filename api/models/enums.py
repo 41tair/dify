@@ -9,6 +9,7 @@ from enums import invocation, knowledge
 from enums.creator import CreatorUserRole as _CreatorUserRole
 from enums.credentials import PermissionEnum as _PermissionEnum
 from enums.provider import ProviderQuotaType as _ProviderQuotaType
+from enums.tag import TagType as _TagType
 
 ProcessRuleMode = knowledge.ProcessRuleMode
 DocumentCreatedFrom = knowledge.DocumentCreatedFrom
@@ -16,6 +17,7 @@ CreatorUserRole = _CreatorUserRole
 PermissionEnum = _PermissionEnum
 ProviderQuotaType = _ProviderQuotaType
 FeedbackRating = invocation.FeedbackRating
+TagType = _TagType
 MessageStatus = invocation.MessageStatus
 WorkflowRunTriggeredFrom = invocation.WorkflowRunTriggeredFrom
 
@@ -181,16 +183,6 @@ class DocumentDocType(StrEnum):
     SYNCED_FROM_NOTION = "synced_from_notion"
     SYNCED_FROM_GITHUB = "synced_from_github"
     OTHERS = "others"
-
-
-class TagType(StrEnum):
-    """Tag type"""
-
-    KNOWLEDGE = "knowledge"
-    APP = "app"
-    AGENT = "agent"
-    SNIPPET = "snippet"
-    SKILL = "skill"
 
 
 class DatasetMetadataType(StrEnum):

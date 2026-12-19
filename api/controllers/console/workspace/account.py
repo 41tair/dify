@@ -69,11 +69,7 @@ from controllers.console.workspace.error import (
     MissingInvitationCodeRequestError,
     RepeatPasswordNotMatchError,
 )
-from controllers.console.wraps import (
-    email_password_login_enabled,
-    model_validate,
-    setup_required,
-)
+from controllers.console.wraps import model_validate, setup_required
 from extensions.ext_application_services import application_services
 from fields.base import ResponseModel
 from fields.member_fields import AccountProfileResponse, AccountResponse
@@ -464,8 +460,7 @@ class AccountPasswordApi(Resource):
     @error_responses(AccountNotFound, CurrentPasswordIncorrectError, InvalidAccountPasswordRequestError)
     @console_ns.expect(console_ns.models[AccountPasswordPayload.__name__])
     @console_ns.response(HTTPStatus.OK, "Success", console_ns.models[AccountResponse.__name__])
-    @console_account_admission()
-    @email_password_login_enabled
+    @console_account_admission(require_email_password_login=True)
     @model_validate(AccountPasswordPayload)
     def post(self, args: AccountPasswordPayload, request_context: RequestContext):
         """Change admitted Account credentials only while password login is enabled.

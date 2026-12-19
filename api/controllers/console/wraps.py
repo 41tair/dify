@@ -153,10 +153,9 @@ def is_cloud_edition_billing_paid_plan(tenant_id: str) -> bool:
     """
 
     try:
-        plan = FeatureService.get_workspace_plan(tenant_id)
+        return FeatureService.is_paid_cloud_workspace(tenant_id)
     except BillingError as exc:
         raise ServiceUnavailable("Billing entitlement is temporarily unavailable.") from exc
-    return plan is not None and plan.is_paid
 
 
 def evaluation_edition_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
@@ -242,12 +241,17 @@ def plugin_debugging_paid_plan_required[**P, R](view: Callable[P, R]) -> Callabl
     return document_errors(plugin_debugging_plan_decorated, PaidPlanRequiredError)
 
 
+def require_cloud_paid_plan(tenant_id: str) -> None:
+    """For an admitted workspace, reject unpaid Cloud access before dispatch."""
+    if not is_cloud_edition_billing_paid_plan(tenant_id):
+        raise PaidPlanRequiredError()
+
+
 def cloud_edition_billing_paid_plan_required[**P, R](view: Callable[P, R]) -> Callable[P, R]:
     @wraps(view)
     def decorated(*args: P.args, **kwargs: P.kwargs):
         _, current_tenant_id = current_account_with_tenant()
-        if not is_cloud_edition_billing_paid_plan(current_tenant_id):
-            raise PaidPlanRequiredError()
+        require_cloud_paid_plan(current_tenant_id)
         return view(*args, **kwargs)
 
     return decorated

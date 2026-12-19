@@ -3,6 +3,7 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
+from typing import override
 from unittest.mock import Mock, create_autospec
 
 import pytest
@@ -1546,6 +1547,20 @@ class RoleResolutionError(Exception):
 
 class TestWorkspaceMemberQueryServiceCases:
     @staticmethod
+    @pytest.mark.parametrize("keyword", ["", "  ", "  name "])
+    def test_explicit_search_defaults_to_a_bounded_page(keyword: str) -> None:
+        class SearchQuery(RecordingMemberQuery):
+            @override
+            def member_page(self, workspace_id: str, *, page: int, limit: int, keyword: str) -> WorkspaceMemberPage:
+                assert (workspace_id, page, limit, keyword) == ("workspace-1", 1, 50, expected)
+                return WorkspaceMemberPage((), 0, 2)
+
+        expected = keyword.strip()
+        service = WorkspaceMemberQueryService(members=SearchQuery([]), roles=RecordingRoleResolver({}))
+        roster = service.list_current(make_context(), keyword=keyword)
+        assert (roster.accounts, roster.total, roster.pending_total) == ((), 0, 2)
+
+    @staticmethod
     @pytest.mark.parametrize("language", [None, "ja"])
     def test_list_current_projects_members_and_merges_roles_by_account_id(language: str | None) -> None:
         active = make_member("active", legacy_role="owner")
@@ -1563,7 +1578,8 @@ class TestWorkspaceMemberQueryServiceCases:
 
         result = service.list_current(make_context(), language=language)
 
-        by_id = {member.id: member for member in result}
+        assert (result.total, result.pending_total) == (None, None)
+        by_id = {member.id: member for member in result.accounts}
         assert set(by_id) == {"active", "pending"}
         assert by_id["active"] == WorkspaceMemberSummary(
             id=active.id,

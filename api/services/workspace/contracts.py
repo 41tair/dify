@@ -205,6 +205,15 @@ class WorkspaceMemberSummary(NamedTuple):
 
 
 @dataclass(frozen=True, slots=True)
+class WorkspaceMemberRoster:
+    """Localized member summaries with counts only for bounded queries."""
+
+    accounts: tuple[WorkspaceMemberSummary, ...]
+    total: int | None = None
+    pending_total: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class WorkspaceCreation:
     id: str
     name: str

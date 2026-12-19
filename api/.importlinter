@@ -538,6 +538,54 @@ forbidden_modules =
     sqlalchemy
 allow_indirect_imports = True
 
+[importlinter:contract:console-workspace-policy-controllers]
+name = Console account, memberships, billing, notification, network and tag routes use admitted identities and services
+type = forbidden
+source_modules =
+    controllers.console.workspace.account
+    controllers.console.workspace.members
+    controllers.console.workspace.workspace
+    controllers.console.workspace.network_access_group
+    controllers.console.billing.billing
+    controllers.console.billing.compliance
+    controllers.console.notification
+    controllers.console.tag.tags
+    controllers.common.network_access
+    controllers.common.app_access_error
+forbidden_modules =
+    adapters
+    core
+    extensions.ext_database
+    libs.login
+    models
+    repositories
+    services.billing_service
+    services.enterprise
+    services.network_access_group_gateway
+    services.workspace.gateways
+    sqlalchemy
+    tasks
+allow_indirect_imports = True
+
+[importlinter:contract:notification-application-boundary]
+name = Console notification localization and dismissal use application records and a gateway port
+type = forbidden
+source_modules =
+    services.notification_service
+    services.entities.notification_entities
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    repositories
+    sqlalchemy
+    tasks
+    werkzeug
+
 [importlinter:contract:network-access-group-service-boundary]
 name = Network access group application service is framework and persistence neutral
 type = forbidden
@@ -546,11 +594,13 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:dataset-application-boundary]
@@ -1437,6 +1487,7 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
@@ -1444,6 +1495,7 @@ forbidden_modules =
     services.enterprise
     services.workspace.gateways
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:rbac-admission-service]
@@ -1475,6 +1527,7 @@ name = Common RBAC gates reach permission providers and resource stores through 
 type = forbidden
 source_modules =
     controllers.common.rbac
+    controllers.console.tag.admission
 forbidden_modules =
     adapters
     configs
@@ -1784,11 +1837,13 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:api-based-extension-application-service-boundary]
@@ -2091,12 +2146,14 @@ source_modules =
 forbidden_modules =
     configs
     controllers
+    core
     extensions
     flask
     models
     repositories
     services.billing_service
     sqlalchemy
+    tasks
     werkzeug
 
 [importlinter:contract:workflow-run-archive-application-boundary]

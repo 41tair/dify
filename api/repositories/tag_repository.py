@@ -280,10 +280,10 @@ class TagRepository(TagStore):
 
         Agent mutations acquire the workspace lock before loading mutable tag
         state. Missing tags and conflicting names roll back without side effects.
-        Resolve immutable pool membership in a separate read so MySQL's repeatable
-        read snapshot cannot retain tag state from before the workspace lock.
+        Reuse the admitted pool or resolve it before starting the transaction
+        so MySQL's snapshot cannot retain state from before the lock.
         """
-        tag_type = self.get_tag_type(workspace_id, tag_id)
+        tag_type = expected_type if expected_type is not None else self.get_tag_type(workspace_id, tag_id)
         with self._session_factory.begin() as session:
             self._lock_agent_tag_pool(session, workspace_id, tag_type)
             conditions = [Tag.id == tag_id, Tag.tenant_id == workspace_id]
@@ -338,10 +338,10 @@ class TagRepository(TagStore):
 
         Agent-pool writes share a workspace lock so a concurrent bind cannot
         recreate a binding after this transaction deletes the tag.
-        Resolve the immutable pool in a separate read, then establish the write
-        transaction's snapshot only after acquiring the workspace lock.
+        Reuse the admitted pool or resolve it before starting the transaction.
+        Establish the write snapshot only after acquiring the workspace lock.
         """
-        tag_type = self.get_tag_type(workspace_id, tag_id)
+        tag_type = expected_type if expected_type is not None else self.get_tag_type(workspace_id, tag_id)
         with self._session_factory.begin() as session:
             self._lock_agent_tag_pool(session, workspace_id, tag_type)
             conditions = [Tag.id == tag_id, Tag.tenant_id == workspace_id]

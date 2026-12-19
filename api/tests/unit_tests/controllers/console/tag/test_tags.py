@@ -1,8 +1,6 @@
-from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from inspect import unwrap
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 from flask import Flask
@@ -11,7 +9,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Forbidden, NotFound, UnprocessableEntity
 
 import controllers.console.tag.tags as module
+from controllers.common.rbac import RBACPermission, Workspace
 from controllers.console import console_ns
+from controllers.console.tag import admission
 from controllers.console.tag.tags import (
     TagBasePayload,
     TagBindingCollectionApi,
@@ -24,6 +24,7 @@ from controllers.console.tag.tags import (
     TagUpdateRequestPayload,
 )
 from extensions.application_services.rbac import RBACServices
+from extensions.ext_application_services import ApplicationServices
 from machinery.context import RequestContext
 from models import Account
 from models.account import Tenant, TenantAccountRole
@@ -70,10 +71,11 @@ def _account(role: TenantAccountRole) -> Account:
 
 
 @pytest.fixture
-def tags_service() -> Iterator[MagicMock]:
-    tags = MagicMock()
-    with patch.object(module, "application_services", return_value=SimpleNamespace(tags=tags)):
-        yield tags
+def tags_service(app: Flask, application_service_graph: ApplicationServices, monkeypatch: pytest.MonkeyPatch) -> Mock:
+    tags = Mock(spec=TagApplicationService)
+    tags.get_tag_type.return_value = "app"
+    monkeypatch.setitem(app.extensions, "application_services", replace(application_service_graph, tags=tags))
+    return tags
 
 
 class TestTagListApi:
@@ -89,7 +91,7 @@ class TestTagListApi:
                 Handler().get()
 
     def test_get_uses_application_service(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.list_tags.return_value = (TagSummary("tag-1", "Tag", "knowledge", 2),)
 
@@ -105,7 +107,7 @@ class TestTagListApi:
         assert result == [{"id": "tag-1", "name": "Tag", "type": "knowledge", "binding_count": "2"}]
 
     def test_get_skill_tags_uses_same_query_boundary(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.list_tags.return_value = (TagSummary("tag-1", "Skill", "skill", 1),)
 
@@ -121,7 +123,7 @@ class TestTagListApi:
         assert result[0]["type"] == "skill"
 
     def test_get_snippet_tags_uses_same_query_boundary(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.list_tags.return_value = (TagSummary("tag-1", "Snippet", "snippet", 1),)
 
@@ -137,7 +139,7 @@ class TestTagListApi:
         assert result[0]["type"] == "snippet"
 
     def test_post_preserves_dataset_editor_permission(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.create_tag.return_value = TagSummary("tag-1", "Tag", "knowledge", 0)
         dataset_operator = _account(TenantAccountRole.DATASET_OPERATOR)
@@ -145,7 +147,7 @@ class TestTagListApi:
         with (
             app.test_request_context("/", json={"name": "Tag", "type": "knowledge"}),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(dataset_operator, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(dataset_operator, "tenant-1")),
         ):
             result, status = unwrap(TagListApi().post)(
                 TagListApi(),
@@ -158,16 +160,14 @@ class TestTagListApi:
         tags_service.create_tag.assert_called_once()
 
     def test_post_snippet_tag_checks_rbac(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.create_tag.return_value = TagSummary("tag-1", "Snippet", "snippet", 0)
-        owner = _account(TenantAccountRole.OWNER)
 
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
-            patch.object(module, "enforce_rbac_checks") as enforce_rbac_checks,
+            patch.object(admission, "enforce_rbac_checks") as enforce_rbac_checks,
         ):
             unwrap(TagListApi().post)(
                 TagListApi(),
@@ -180,8 +180,8 @@ class TestTagListApi:
         assert rbac_kwargs["tenant_id"] == "tenant-1"
         assert rbac_kwargs["account_id"] == "user-1"
         (rbac_check,) = rbac_kwargs["checks"]
-        assert rbac_check.scene is module.RBACPermission.SNIPPETS_CREATE_AND_MODIFY
-        assert isinstance(rbac_check.locator, module.Workspace)
+        assert rbac_check.scene is RBACPermission.SNIPPETS_CREATE_AND_MODIFY
+        assert isinstance(rbac_check.locator, Workspace)
 
     def test_post_rejects_read_only_member(self, app: Flask, request_context: RequestContext) -> None:
         readonly = _account(TenantAccountRole.NORMAL)
@@ -189,7 +189,7 @@ class TestTagListApi:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
         ):
             with pytest.raises(Forbidden):
                 unwrap(TagListApi().post)(
@@ -199,7 +199,7 @@ class TestTagListApi:
                 )
 
     def test_post_maps_name_conflict_to_legacy_value_error(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.create_tag.side_effect = TagNameConflictError()
         owner = _account(TenantAccountRole.OWNER)
@@ -207,7 +207,7 @@ class TestTagListApi:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             with pytest.raises(ValueError, match="Tag name already exists") as exc_info:
                 unwrap(TagListApi().post)(
@@ -220,7 +220,7 @@ class TestTagListApi:
         assert exc_info.value.__suppress_context__ is True
 
     def test_post_does_not_coerce_unknown_application_error_to_transport_error(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.create_tag.side_effect = TagApplicationError("unexpected")
         owner = _account(TenantAccountRole.OWNER)
@@ -228,7 +228,7 @@ class TestTagListApi:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             with pytest.raises(TagApplicationError, match="unexpected"):
                 unwrap(TagListApi().post)(
@@ -240,17 +240,15 @@ class TestTagListApi:
 
 class TestTagUpdateDeleteApi:
     def test_patch_authorizes_snippet_before_update(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.get_tag_type.return_value = "snippet"
         tags_service.update_tag.return_value = TagSummary("tag-1", "Updated", "snippet", 3)
-        owner = _account(TenantAccountRole.OWNER)
 
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
-            patch.object(module, "enforce_rbac_checks") as enforce_rbac_checks,
+            patch.object(admission, "enforce_rbac_checks") as enforce_rbac_checks,
         ):
             result, status = unwrap(TagUpdateDeleteApi().patch)(
                 TagUpdateDeleteApi(),
@@ -264,9 +262,11 @@ class TestTagUpdateDeleteApi:
         assert rbac_kwargs["tenant_id"] == "tenant-1"
         assert rbac_kwargs["account_id"] == "user-1"
         (rbac_check,) = rbac_kwargs["checks"]
-        assert rbac_check.scene is module.RBACPermission.SNIPPETS_CREATE_AND_MODIFY
-        assert isinstance(rbac_check.locator, module.Workspace)
-        tags_service.update_tag.assert_called_once_with(request_context, "tag-1", UpdateTagInput(name="Updated"))
+        assert rbac_check.scene is RBACPermission.SNIPPETS_CREATE_AND_MODIFY
+        assert isinstance(rbac_check.locator, Workspace)
+        tags_service.update_tag.assert_called_once_with(
+            request_context, "tag-1", UpdateTagInput(name="Updated"), expected_type=TagKind.SNIPPET
+        )
         assert status == 200
         assert result["binding_count"] == "3"
 
@@ -276,7 +276,7 @@ class TestTagUpdateDeleteApi:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
         ):
             with pytest.raises(Forbidden):
                 unwrap(TagUpdateDeleteApi().patch)(
@@ -287,7 +287,7 @@ class TestTagUpdateDeleteApi:
                 )
 
     def test_patch_maps_missing_tag_to_not_found(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.update_tag.side_effect = TagNotFoundError()
         owner = _account(TenantAccountRole.OWNER)
@@ -295,7 +295,7 @@ class TestTagUpdateDeleteApi:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             with pytest.raises(NotFound, match="Tag not found") as exc_info:
                 unwrap(TagUpdateDeleteApi().patch)(
@@ -316,37 +316,35 @@ class TestTagUpdateDeleteApi:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(dataset_operator, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(dataset_operator, "tenant-1")),
         ):
             with pytest.raises(Forbidden):
                 unwrap(TagUpdateDeleteApi().delete)(TagUpdateDeleteApi(), request_context, "tag-1")
 
     def test_delete_calls_application_service(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         owner = _account(TenantAccountRole.OWNER)
 
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             result, status = unwrap(TagUpdateDeleteApi().delete)(TagUpdateDeleteApi(), request_context, "tag-1")
 
-        tags_service.delete_tag.assert_called_once_with(request_context, "tag-1")
+        tags_service.delete_tag.assert_called_once_with(request_context, "tag-1", expected_type=TagKind.APP)
         assert (result, status) == ("", 204)
 
     def test_delete_snippet_tag_checks_type_in_current_workspace(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.get_tag_type.return_value = "snippet"
-        owner = _account(TenantAccountRole.OWNER)
 
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
-            patch.object(module, "enforce_rbac_checks") as enforce_rbac_checks,
+            patch.object(admission, "enforce_rbac_checks") as enforce_rbac_checks,
         ):
             unwrap(TagUpdateDeleteApi().delete)(TagUpdateDeleteApi(), request_context, "tag-1")
 
@@ -354,27 +352,25 @@ class TestTagUpdateDeleteApi:
         enforce_rbac_checks.assert_called_once()
 
     def test_delete_does_not_authorize_tag_outside_current_workspace(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.get_tag_type.return_value = None
-        tags_service.delete_tag.side_effect = TagNotFoundError()
-        owner = _account(TenantAccountRole.OWNER)
 
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=True),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
-            patch.object(module, "enforce_rbac_checks") as enforce_rbac_checks,
+            patch.object(admission, "enforce_rbac_checks") as enforce_rbac_checks,
         ):
             with pytest.raises(NotFound):
                 unwrap(TagUpdateDeleteApi().delete)(TagUpdateDeleteApi(), request_context, "tag-1")
 
         enforce_rbac_checks.assert_not_called()
+        tags_service.delete_tag.assert_not_called()
 
 
 class TestTagBindings:
     def test_create_passes_stable_binding_input(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         owner = _account(TenantAccountRole.OWNER)
         payload = TagBindingPayload(
@@ -386,7 +382,7 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             result, status = unwrap(TagBindingCollectionApi().post)(TagBindingCollectionApi(), payload, request_context)
 
@@ -397,7 +393,7 @@ class TestTagBindings:
         assert (result, status) == ({"result": "success"}, 200)
 
     def test_create_passes_skill_binding_input(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         owner = _account(TenantAccountRole.OWNER)
         payload = TagBindingPayload(tag_ids=["tag-1"], target_id="skill-1", type=TagType.SKILL)
@@ -405,7 +401,7 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             result, status = unwrap(TagBindingCollectionApi().post)(TagBindingCollectionApi(), payload, request_context)
 
@@ -416,7 +412,7 @@ class TestTagBindings:
         assert (result, status) == ({"result": "success"}, 200)
 
     def test_create_maps_missing_target_to_not_found(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.create_bindings.side_effect = TagBindingTargetNotFoundError(TagKind.APP)
         owner = _account(TenantAccountRole.OWNER)
@@ -425,7 +421,7 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             with pytest.raises(NotFound, match="App not found") as exc_info:
                 unwrap(TagBindingCollectionApi().post)(TagBindingCollectionApi(), payload, request_context)
@@ -440,13 +436,13 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
         ):
             with pytest.raises(Forbidden):
                 unwrap(TagBindingCollectionApi().post)(TagBindingCollectionApi(), payload, request_context)
 
     def test_remove_passes_stable_binding_input(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         owner = _account(TenantAccountRole.OWNER)
         payload = TagBindingRemovePayload(
@@ -458,7 +454,7 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             result, status = unwrap(TagBindingRemoveApi().post)(TagBindingRemoveApi(), payload, request_context)
 
@@ -469,7 +465,7 @@ class TestTagBindings:
         assert (result, status) == ({"result": "success"}, 200)
 
     def test_remove_maps_missing_target_to_not_found(
-        self, app: Flask, request_context: RequestContext, tags_service: MagicMock
+        self, app: Flask, request_context: RequestContext, tags_service: Mock
     ) -> None:
         tags_service.delete_bindings.side_effect = TagBindingTargetNotFoundError(TagKind.KNOWLEDGE)
         owner = _account(TenantAccountRole.OWNER)
@@ -478,7 +474,7 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(owner, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(owner, "tenant-1")),
         ):
             with pytest.raises(NotFound, match="Dataset not found") as exc_info:
                 unwrap(TagBindingRemoveApi().post)(TagBindingRemoveApi(), payload, request_context)
@@ -493,7 +489,7 @@ class TestTagBindings:
         with (
             app.test_request_context("/"),
             config_overrides_context(RBAC_ENABLED=False),
-            patch.object(module, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
+            patch.object(admission, "current_account_with_tenant", return_value=(readonly, "tenant-1")),
         ):
             with pytest.raises(Forbidden):
                 unwrap(TagBindingRemoveApi().post)(TagBindingRemoveApi(), payload, request_context)
@@ -552,7 +548,7 @@ def agent_tag_services(
     services = _AgentTagApplicationServices(tags=tags, rbac=rbac_domain.rbac)
     app.extensions["application_services"] = services
     account = _account(TenantAccountRole.NORMAL)
-    monkeypatch.setattr(module, "current_account_with_tenant", lambda: (account, "tenant-1"))
+    monkeypatch.setattr(admission, "current_account_with_tenant", lambda: (account, "tenant-1"))
     with sqlite_session_factory.begin() as session:
         workspace = Tenant(name="Agent workspace")
         workspace.id = "tenant-1"
@@ -611,7 +607,7 @@ def test_agent_tag_management_honors_custom_workspace_permission(
     assert authorization.json == {
         "account_id": "user-1",
         "tenant_id": "tenant-1",
-        "scene": module.RBACPermission.AGENT_TAG_MANAGE,
+        "scene": RBACPermission.AGENT_TAG_MANAGE,
     }
     with sqlite_session_factory() as session:
         names = set(session.scalars(select(Tag.name).where(Tag.type == TagType.AGENT)).all())
@@ -657,7 +653,7 @@ def test_agent_tag_binding_requires_target_edit_permission(
     assert authorization.json == {
         "account_id": "user-1",
         "tenant_id": "tenant-1",
-        "scene": module.RBACPermission.AGENT_EDIT,
+        "scene": RBACPermission.AGENT_EDIT,
         "resource_type": "agent",
         "resource_id": AGENT_TAG_TARGET_ID,
     }
@@ -684,9 +680,10 @@ def test_agent_tags_keep_legacy_edit_roles_when_rbac_is_disabled(
                 TagListApi(), TagBasePayload(name="Research", type=TagType.AGENT), request_context
             )
             assert created["type"] == "agent"
-            assert module._create_tag_bindings(
-                request_context,
+            assert unwrap(TagBindingCollectionApi.post)(
+                TagBindingCollectionApi(),
                 TagBindingPayload(tag_ids=[existing.id], target_id=AGENT_TAG_TARGET_ID, type=TagType.AGENT),
+                request_context,
             ) == ({"result": "success"}, 200)
         else:
             with pytest.raises(Forbidden):
@@ -694,9 +691,10 @@ def test_agent_tags_keep_legacy_edit_roles_when_rbac_is_disabled(
                     TagListApi(), TagBasePayload(name="Research", type=TagType.AGENT), request_context
                 )
             with pytest.raises(Forbidden):
-                module._create_tag_bindings(
-                    request_context,
+                unwrap(TagBindingCollectionApi.post)(
+                    TagBindingCollectionApi(),
                     TagBindingPayload(tag_ids=[existing.id], target_id=AGENT_TAG_TARGET_ID, type=TagType.AGENT),
+                    request_context,
                 )
             with pytest.raises(Forbidden):
                 unwrap(TagUpdateDeleteApi.patch)(

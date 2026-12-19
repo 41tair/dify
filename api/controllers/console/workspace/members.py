@@ -31,7 +31,7 @@ from controllers.console.auth.error import (
     OwnerTransferRateLimitExceededError,
 )
 from controllers.console.error import EmailSendIpLimitError, SeatsLimitExceeded, WorkspaceMembersLimitExceeded
-from controllers.console.flask_admission import console_account_admission
+from controllers.console.flask_admission import console_account_admission, require_workspace_path
 from controllers.console.workspace.error import (
     InvalidMemberRoleError,
     MemberCannotOperateSelfError,
@@ -189,41 +189,12 @@ class MemberListApi(Resource):
     @console_account_admission()
     def get(self, request_context: RequestContext):
         """Return the legacy roster or, when pagination/search is requested, a bounded page with its total."""
-        queries = application_services().workspaces.member_queries
-        total = pending_total = None
         query = MemberListQuery.model_validate({**request.args.to_dict(), "language": rbac_language()})
-        if query.page is not None or query.limit is not None or query.keyword is not None:
-            members, total, pending_total = queries.list_current_page(
-                request_context,
-                page=query.page or 1,
-                limit=query.limit or 50,
-                keyword=(query.keyword or "").strip(),
-                language=query.language,
-            )
-        else:
-            members = queries.list_current(request_context, language=query.language)
-        serialized_members = [
-            {
-                "id": member.id,
-                "name": member.name,
-                "email": member.email,
-                "avatar": member.avatar,
-                "last_login_at": member.last_login_at,
-                "last_active_at": member.last_active_at,
-                "created_at": member.created_at,
-                "role": member.role,
-                "roles": [{"id": role.id, "name": role.name} for role in member.roles],
-                "status": member.status,
-            }
-            for member in members
-        ]
-        if total is not None:
-            return dump_response(
-                WorkspaceMemberListResponse,
-                {"accounts": serialized_members, "total": total, "pending_total": pending_total},
-            ), HTTPStatus.OK
+        roster = application_services().workspaces.member_queries.list_current(
+            request_context, page=query.page, limit=query.limit, keyword=query.keyword, language=query.language
+        )
         return dump_response(
-            WorkspaceMemberListResponse, {"accounts": serialized_members}, include={"accounts"}
+            WorkspaceMemberListResponse, roster, include={"accounts"} if roster.total is None else None
         ), HTTPStatus.OK
 
 
@@ -234,8 +205,7 @@ class PendingWorkspaceInvitationListApi(Resource):
     @console_account_admission()
     def get(self, request_context: RequestContext, workspace_id: UUID):
         """List pending invitations for the active workspace."""
-        if str(workspace_id) != request_context.active_workspace_id:
-            raise ForbiddenError()
+        require_workspace_path(request_context, str(workspace_id))
         try:
             invitations = application_services().workspaces.invitations.list_pending(request_context)
         except NoPermissionError as error:
@@ -259,8 +229,7 @@ class PendingWorkspaceInvitationRevokeApi(Resource):
     @console_account_admission()
     def post(self, request_context: RequestContext, workspace_id: UUID):
         """Revoke an email's invitation: links stop working, a pending member is removed, the seat is freed."""
-        if str(workspace_id) != request_context.active_workspace_id:
-            raise ForbiddenError()
+        require_workspace_path(request_context, str(workspace_id))
         args = PendingInvitationRevokePayload.model_validate(console_ns.payload or {})
         try:
             application_services().workspaces.invitations.revoke_pending(request_context, args.email)
