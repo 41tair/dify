@@ -27,6 +27,7 @@ from repositories.agent.agent_roster_queries import (
     build_roster_agents_stmt,
     load_published_workflows_by_agent_id,
     load_reference_counts_by_agent_id,
+    roster_visibility_filter,
 )
 from repositories.agent.publish_visibility import workflow_callable_active_snapshot_filter
 from repositories.tag_repository import TagRepository
@@ -173,6 +174,7 @@ def list_invite_options_in_session(
     keyword: str | None,
     app_id: str | None,
     accessible_agent_ids: set[str] | None,
+    account_id: str | None = None,
     tag_ids: tuple[str, ...] = (),
 ) -> AgentInviteOptionsPage:
     """Read a callable Agent page with all requested Agent tags before pagination.
@@ -187,7 +189,7 @@ def list_invite_options_in_session(
         .order_by(Agent.id)
     )
     if accessible_agent_ids is not None:
-        stmt = stmt.where(Agent.id.in_(accessible_agent_ids))
+        stmt = stmt.where(roster_visibility_filter(account_id=account_id, agent_ids=accessible_agent_ids))
     if tag_ids:
         target_ids = TagRepository.get_target_ids_by_tag_ids("agent", tenant_id, list(tag_ids), session, match_all=True)
         stmt = stmt.where(Agent.agent_kind == AgentKind.DIFY_AGENT, Agent.id.in_(target_ids))
@@ -268,6 +270,7 @@ class SQLAlchemyAgentRosterRepository:
                 keyword=keyword,
                 app_id=app_id,
                 accessible_agent_ids=accessible_agent_ids,
+                account_id=context.account_id,
                 tag_ids=tag_ids,
             )
 

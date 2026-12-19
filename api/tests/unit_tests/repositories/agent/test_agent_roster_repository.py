@@ -156,6 +156,7 @@ def test_invite_options_uses_db_filtered_pagination(sqlite_session: Session) -> 
         revision=1,
         operation=AgentConfigRevisionOperation.PUBLISH_DRAFT,
     )
+    configured_agent.created_by = "creator"
     session.add_all([configured_agent, version, publish_revision])
     session.commit()
 
@@ -166,6 +167,19 @@ def test_invite_options_uses_db_filtered_pagination(sqlite_session: Session) -> 
     assert result.total == 1
     assert result.has_more is False
     assert [item.id for item in result.data] == ["agent-2"]
+
+    for viewer, expected in (("creator", 1), ("other", 0)):
+        scoped = list_invite_options_in_session(
+            session,
+            tenant_id="tenant-1",
+            account_id=viewer,
+            page=1,
+            limit=1,
+            app_id=None,
+            keyword=None,
+            accessible_agent_ids=set(),
+        )
+        assert scoped.total == len(scoped.data) == expected
 
 
 def test_active_config_is_published_flags_use_stored_agent_state() -> None:

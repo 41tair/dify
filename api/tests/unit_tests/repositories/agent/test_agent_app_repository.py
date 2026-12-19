@@ -380,3 +380,33 @@ def test_save_agent_app_composer_keeps_published_when_draft_matches_active_snaps
     session.refresh(agent)
     assert agent.active_config_is_published is True
     assert result.active_config_is_published is True
+
+
+# spec: workspace-rbac/ee-child-resource-resolution-and-agent-backed-app-routing-enforce-the-owning-scope
+@pytest.mark.parametrize("created_only", [True, False])
+def test_agent_scope_cannot_be_bypassed_by_app_maintainer_or_creator(
+    sqlite_session_factory: sessionmaker[Session], created_only: bool
+) -> None:
+    with sqlite_session_factory.begin() as session:
+        for key in ("owned", "listed", "hidden"):
+            agent = make_test_agent(agent_id=key, app_id=key, source=AgentSource.AGENT_APP, name=key)
+            agent.created_by = "member" if key == "owned" else "other"
+            app = make_app(
+                app_id=key, mode=AppMode.AGENT, created_by="member", maintainer="member" if key == "hidden" else "other"
+            )
+            session.add_all([app, agent])
+
+    repository = AgentAppRepository(
+        session_factory=sqlite_session_factory,
+        stage_evaluation_cleanup=EvaluationService.stage_target_evaluation_cleanup,
+    )
+    context = RequestContext("test", None, "member", "tenant-1")
+    page = repository.list_apps(
+        context, AppListParams(mode="agent", is_created_by_me=created_only), accessible_agent_ids={"listed"}
+    )
+    assert {row.agent_id for row in page.data} == {"owned", "listed"}
+    assert page.total == page.publication_counts.drafts == 2
+    restricted = repository.list_apps(
+        context, AppListParams(mode="agent", resource_ids=["hidden"]), accessible_agent_ids=set()
+    )
+    assert restricted.total == 0
