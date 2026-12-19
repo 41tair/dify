@@ -5,22 +5,15 @@ from typing import Annotated, cast
 from flask import Request as FlaskRequest
 from pydantic import UUID4, BaseModel, Field, ValidationError
 
-from core.db.session_factory import session_factory
-from extensions.ext_application_services import application_services
+from extensions.ext_application_services import application_services, application_services_for
 from extensions.ext_socketio import sio
 from extensions.otel.workflow_collaboration import observe_workflow_event
-from libs.passport import PassportService
 from libs.token import extract_access_token
-from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
 from services.errors.billing import BillingUpstreamError
-from services.workflow_collaboration_service import (
+from services.workflow.collaboration_contracts import (
     WorkflowCollaborationNotEntitledError,
-    WorkflowCollaborationService,
     WorkflowPageResume,
 )
-
-repository = WorkflowCollaborationRepository()
-collaboration_service = WorkflowCollaborationService(repository, sio)
 
 
 class WorkflowPageResumePayload(BaseModel):
@@ -50,24 +43,8 @@ def socket_connect(sid, environ, auth=None):
         return False
 
     try:
-        decoded = PassportService().verify(token)
-        user_id = decoded.get("user_id")
-        if not user_id:
-            logging.warning("Socket connect rejected: missing user_id (sid=%s)", sid)
-            return False
-
         with sio.app.app_context():
-            user = application_services().accounts.identity.load_user(user_id)
-            if not user:
-                logging.warning("Socket connect rejected: user not found (user_id=%s, sid=%s)", user_id, sid)
-                return False
-            if not user.has_edit_permission:
-                logging.warning("Socket connect rejected: no edit permission (user_id=%s, sid=%s)", user_id, sid)
-                return False
-
-            collaboration_service.save_socket_identity(sid, user)
-            return True
-
+            return application_services().workflow_collaboration.connect(sid, token)
     except Exception:
         logging.exception("Socket authentication failed")
         return False
@@ -93,9 +70,9 @@ def handle_user_connect(sid: str, data: object) -> dict[str, object] | tuple[dic
         resume = WorkflowPageResume(payload.page_id.hex, payload.sequence)
 
     try:
-        with sio.app.app_context(), session_factory.create_session() as session:
-            result = collaboration_service.authorize_and_join_workflow_room(
-                workflow_id, sid, session=session, resume=resume
+        with sio.app.app_context():
+            result = application_services().workflow_collaboration.authorize_and_join_workflow_room(
+                workflow_id, sid, resume=resume
             )
     except BillingUpstreamError:
         logging.exception("Failed to check collaboration entitlement (workflow_id=%s)", workflow_id)
@@ -113,13 +90,13 @@ def handle_user_connect(sid: str, data: object) -> dict[str, object] | tuple[dic
 def handle_get_online_user_avatars(sid: str, _data: object = None) -> dict[str, str]:
     """Return avatar URLs to the requesting socket using its server-side room membership."""
     with sio.app.app_context():
-        return collaboration_service.get_online_user_avatars(sid, avatar_service=application_services().accounts.avatar)
+        return application_services().workflow_collaboration.get_online_user_avatars(sid)
 
 
 @observe_workflow_event("disconnect", sio)
 def _handle_disconnect(sid):
     """Remove the session from online users and observe the result."""
-    collaboration_service.disconnect_session(sid)
+    application_services_for(sio.app).workflow_collaboration.disconnect_session(sid)
 
 
 @_sio_on("disconnect")
@@ -144,7 +121,7 @@ def handle_collaboration_event(sid, data):
     6. node_panel_presence
     7. graph_view_state (session reports tab visibility; drives leader election)
     """
-    return collaboration_service.relay_collaboration_event(sid, data)
+    return application_services_for(sio.app).workflow_collaboration.relay_collaboration_event(sid, data)
 
 
 @_sio_on("graph_event")
@@ -153,4 +130,4 @@ def handle_graph_event(sid, data):
     """
     Handle graph events - simple broadcast relay.
     """
-    return collaboration_service.relay_graph_event(sid, data)
+    return application_services_for(sio.app).workflow_collaboration.relay_graph_event(sid, data)

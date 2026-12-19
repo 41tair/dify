@@ -1,7 +1,8 @@
 """Exercise collaboration metrics through Socket.IO's real lifecycle dispatch."""
 
 from collections.abc import Callable, Iterator
-from unittest.mock import MagicMock
+from contextlib import closing
+from unittest.mock import MagicMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -11,15 +12,19 @@ from flask import Flask
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import Gauge, Histogram, InMemoryMetricReader, Metric, Sum
 from socketio.packet import ACK, CONNECT_ERROR, Packet
-from sqlalchemy.orm import Session
 from werkzeug.test import EnvironBuilder
 
 from controllers.console.socketio import workflow
+from enums.account import TenantAccountRole
+from extensions.ext_application_services import ApplicationServices
 from extensions.ext_redis import RedisClientWrapper
 from extensions.otel import workflow_collaboration
 from extensions.otel.workflow_collaboration import WorkflowCollaborationMetrics
+from libs.passport import PassportService
+from repositories.workflow_collaboration_repository import WorkflowCollaborationRepository
 from services.errors.billing import BillingUpstreamUnavailableError
-from services.workflow_collaboration_service import WorkflowCollaborationNotEntitledError, WorkflowPageResume
+from services.workflow.collaboration_contracts import WorkflowCollaborationNotEntitledError, WorkflowPageResume
+from tests.helpers.unit.model_factories import make_account, make_tenant
 
 PAGE_ID = "97b8e908-8f47-4ad8-95d9-f8ebe3da8218"
 
@@ -27,7 +32,7 @@ PAGE_ID = "97b8e908-8f47-4ad8-95d9-f8ebe3da8218"
 @pytest.fixture
 def collaboration_server(
     monkeypatch: pytest.MonkeyPatch,
-    redis_transport: tuple[RedisClientWrapper, MagicMock],
+    application_service_graph: ApplicationServices,
     config_overrides: Callable[..., None],
 ) -> Iterator[tuple[socketio.Server, WorkflowCollaborationMetrics, InMemoryMetricReader]]:
     """Initialize app-owned metrics for registered handlers while replacing only transports and metric export."""
@@ -40,7 +45,7 @@ def collaboration_server(
     monkeypatch.setattr(server, "environ", {})
     monkeypatch.setattr(server, "app", app, raising=False)
     monkeypatch.setattr(server.eio, "sockets", {})
-    monkeypatch.setattr(workflow.repository, "_redis", redis_transport[0])
+    app.extensions["application_services"] = application_service_graph
 
     reader = InMemoryMetricReader()
     provider = MeterProvider(metric_readers=[reader])
@@ -109,6 +114,38 @@ def test_connect_without_auth_payload_records_one_rejection(
     _assert_single_event(_read_metrics(reader), "connect", "rejected")
 
 
+@pytest.mark.parametrize("can_edit", [True, False])
+def test_connect_saves_only_authenticated_editor_fields(
+    collaboration_server: tuple[socketio.Server, WorkflowCollaborationMetrics, InMemoryMetricReader],
+    monkeypatch: pytest.MonkeyPatch,
+    can_edit: bool,
+    config_overrides: Callable[..., None],
+) -> None:
+    server, _, _ = collaboration_server
+    config_overrides(RBAC_ENABLED=False)
+    user = make_account(
+        account_id="u-1",
+        name="Jane",
+        tenant=make_tenant(tenant_id="t-1"),
+        role=TenantAccountRole.EDITOR if can_edit else TenantAccountRole.NORMAL,
+    )
+    user.avatar = "avatar.png"
+    services = workflow.application_services_for(workflow.sio.app)
+    monkeypatch.setattr(workflow, "extract_access_token", lambda _request: "token")
+    monkeypatch.setattr(PassportService, "verify", lambda _self, _token: {"user_id": "u-1"})
+    monkeypatch.setattr(services.accounts.identity, "load_user", lambda _id: user)
+    save = Mock()
+    monkeypatch.setattr(server, "save_session", save)
+    with closing(EnvironBuilder(path="/socket.io")) as builder:
+        assert workflow.socket_connect("sid-1", builder.get_environ()) is can_edit
+    if can_edit:
+        save.assert_called_once_with(
+            "sid-1", {"user_id": "u-1", "username": "Jane", "avatar": "avatar.png", "tenant_id": "t-1"}
+        )
+    else:
+        save.assert_not_called()
+
+
 def test_user_connect_returns_ack_when_billing_is_unavailable(
     collaboration_server: tuple[socketio.Server, WorkflowCollaborationMetrics, InMemoryMetricReader],
     monkeypatch: pytest.MonkeyPatch,
@@ -123,8 +160,11 @@ def test_user_connect_returns_ack_when_billing_is_unavailable(
     def billing_unavailable(*_args: object, **_kwargs: object) -> None:
         raise BillingUpstreamUnavailableError("billing unavailable")
 
-    monkeypatch.setattr(workflow.session_factory, "create_session", Session)
-    monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", billing_unavailable)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration,
+        "authorize_and_join_workflow_room",
+        billing_unavailable,
+    )
 
     server._handle_event_internal(server, sid, eio_sid, ["user_connect", {"workflow_id": "wf-1"}], "/", 42)
 
@@ -140,15 +180,22 @@ def test_user_connect_distinguishes_plan_rejection_from_missing_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     server, _, _ = collaboration_server
-    monkeypatch.setattr(workflow.session_factory, "create_session", Session)
 
     def not_entitled(*_args: object, **_kwargs: object) -> None:
         raise WorkflowCollaborationNotEntitledError
 
-    monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", not_entitled)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration,
+        "authorize_and_join_workflow_room",
+        not_entitled,
+    )
     assert server.handlers["/"]["user_connect"]("sid-1", {"workflow_id": "wf-1"}) == ({"msg": "not_entitled"}, 403)
 
-    monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", lambda *_args, **_kw: None)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration,
+        "authorize_and_join_workflow_room",
+        lambda *_args, **_kw: None,
+    )
     assert server.handlers["/"]["user_connect"]("sid-1", {"workflow_id": "wf-1"}) == ({"msg": "unauthorized"}, 401)
 
 
@@ -165,13 +212,15 @@ def test_user_connect_accepts_legacy_and_page_resume_payloads(
         payload["resume"] = {"page_id": str(page_id), "sequence": 2}
     expected_resume = WorkflowPageResume(page_id.hex, 2) if with_resume else None
 
-    def admit(workflow_id: str, sid: str, *, session: Session, resume: WorkflowPageResume | None) -> tuple[str, bool]:
-        assert isinstance(session, Session)
+    def admit(workflow_id: str, sid: str, *, resume: WorkflowPageResume | None) -> tuple[str, bool]:
         assert (workflow_id, sid, resume) == ("wf-1", "sid-1", expected_resume)
         return "u-1", True
 
-    monkeypatch.setattr(workflow.session_factory, "create_session", Session)
-    monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", admit)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration,
+        "authorize_and_join_workflow_room",
+        admit,
+    )
 
     assert server.handlers["/"]["user_connect"]("sid-1", payload) == {
         "msg": "connected",
@@ -198,10 +247,14 @@ def test_user_connect_rejects_invalid_page_resume_before_admission(
 ) -> None:
     server, _, _ = collaboration_server
 
-    def unexpected_session() -> Session:
-        pytest.fail("Malformed page resume reached database session creation")
+    def unexpected_join(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Malformed page resume reached admission")
 
-    monkeypatch.setattr(workflow.session_factory, "create_session", unexpected_session)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration,
+        "authorize_and_join_workflow_room",
+        unexpected_join,
+    )
     payload = {"workflow_id": "wf-1", "resume": {"page_id": page_id, "sequence": sequence}}
 
     assert server.handlers["/"]["user_connect"]("sid-1", payload) == ({"msg": "invalid resume"}, 400)
@@ -216,8 +269,11 @@ def test_user_connect_does_not_hide_unrelated_errors(
     def unexpected_error(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("unexpected error")
 
-    monkeypatch.setattr(workflow.session_factory, "create_session", Session)
-    monkeypatch.setattr(workflow.collaboration_service, "authorize_and_join_workflow_room", unexpected_error)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration,
+        "authorize_and_join_workflow_room",
+        unexpected_error,
+    )
 
     with pytest.raises(RuntimeError, match="unexpected error"):
         server.handlers["/"]["user_connect"]("sid-1", {"workflow_id": "wf-1"})
@@ -238,7 +294,7 @@ def test_disconnect_with_reason_records_one_success(
     server._handle_disconnect(eio_sid, "/", server.reason.PING_TIMEOUT)
 
     redis_transport[1].assert_called_once_with(
-        "GET", workflow.repository.sid_key(sid), keys=[workflow.repository.sid_key(sid)]
+        "GET", WorkflowCollaborationRepository.sid_key(sid), keys=[WorkflowCollaborationRepository.sid_key(sid)]
     )
     assert not server.manager.is_connected(sid, "/")
     _assert_single_event(_read_metrics(reader), "disconnect", "success")
@@ -266,7 +322,9 @@ def test_disconnect_type_error_is_not_retried(
         if len(calls) == 1:
             raise failure
 
-    monkeypatch.setattr(workflow.collaboration_service, "disconnect_session", cleanup)
+    monkeypatch.setattr(
+        workflow.application_services_for(workflow.sio.app).workflow_collaboration, "disconnect_session", cleanup
+    )
 
     with pytest.raises(TypeError) as caught:
         server._handle_disconnect(eio_sid, "/", server.reason.CLIENT_DISCONNECT)

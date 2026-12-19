@@ -6486,3 +6486,44 @@ forbidden_modules =
     sqlalchemy
     tasks
 allow_indirect_imports = True
+
+[importlinter:contract:workflow-collaboration-service]
+name = Workflow collaboration uses detached editor identities and room ports
+type = forbidden
+source_modules =
+    services.workflow_collaboration_service
+    services.workflow.collaboration_contracts
+forbidden_modules =
+    adapters
+    configs
+    controllers
+    core
+    extensions
+    flask
+    models
+    redis
+    repositories
+    socketio
+    sqlalchemy
+    tasks
+    werkzeug
+
+[importlinter:contract:workflow-collaboration-controller]
+name = Workflow collaboration routes use application-owned room state
+type = forbidden
+source_modules =
+    controllers.console.app.workflow_collaboration
+    controllers.console.socketio.workflow
+forbidden_modules =
+    adapters
+    configs
+    core
+    extensions.ext_database
+    extensions.ext_redis
+    libs.passport
+    models
+    redis
+    repositories
+    services.workflow_service
+    sqlalchemy
+allow_indirect_imports = True

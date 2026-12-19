@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
-from typing import NotRequired, TypedDict, override
+from collections.abc import Sequence
+from itertools import batched
+from typing import override
 
 from redis.lock import Lock
 
-from extensions.ext_redis import redis_client
+from extensions.ext_redis import RedisClientWrapper
 from extensions.redis_names import serialize_redis_name
+from services.workflow.collaboration_contracts import OnlineUser, SidMapping, WorkflowPageSession, WorkflowSessionInfo
 
+WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE = 50
 SESSION_STATE_TTL_SECONDS = 3600
 SERVER_HEARTBEAT_TTL_SECONDS = 90
 WORKFLOW_ONLINE_USERS_PREFIX = "workflow_online_users:"
@@ -44,31 +48,32 @@ return 1
 """
 
 
-class WorkflowSessionInfo(TypedDict):
-    user_id: str
-    username: str
-    avatar: str | None
-    sid: str
-    connected_at: int
-    server_id: NotRequired[str]
-    graph_active: NotRequired[bool]
-
-
-class SidMapping(TypedDict):
-    workflow_id: str
-    user_id: str
-    server_id: NotRequired[str]
-    page_id: NotRequired[str]
-
-
-class WorkflowPageSession(TypedDict):
-    sid: str
-    sequence: int
-
-
 class WorkflowCollaborationRepository:
-    def __init__(self) -> None:
-        self._redis = redis_client
+    def __init__(self, redis: RedisClientWrapper) -> None:
+        self._redis = redis
+
+    @staticmethod
+    def _online_user(raw: str | bytes) -> OnlineUser | None:
+        """Read legacy presence rows without requiring a SID or trusting cached avatar URLs."""
+        try:
+            record = json.loads(raw)
+        except (TypeError, ValueError, RecursionError):
+            return None
+        if not isinstance(record, dict):
+            return None
+        user_id, username = record.get("user_id"), record.get("username")
+        return OnlineUser(user_id, username) if isinstance(user_id, str) and isinstance(username, str) else None
+
+    def online_users(self, app_ids: Sequence[str]) -> dict[str, list[OnlineUser]]:
+        """Read admitted apps in bounded pipelines. Skip malformed rows but propagate Redis failures."""
+        users: dict[str, list[OnlineUser]] = {}
+        for batch in batched(app_ids, WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE, strict=False):
+            pipe = self._redis.pipeline(transaction=False)
+            for app_id in batch:
+                pipe.hgetall(self.workflow_key(app_id))
+            for app_id, rows in zip(batch, pipe.execute(), strict=False):
+                users[app_id] = [user for raw in rows.values() if (user := self._online_user(raw)) is not None]
+        return users
 
     @override
     def __repr__(self) -> str:

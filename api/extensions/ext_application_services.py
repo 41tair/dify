@@ -136,6 +136,7 @@ from extensions.application_services.trial_app import TrialAppServices, build_tr
 from extensions.application_services.trigger import TriggerServices, build_trigger_services
 from extensions.application_services.web_admission import build_web_admission, build_web_migration, build_webapp_access
 from extensions.application_services.webhook import build_webhook_requests
+from extensions.application_services.workflow_collaboration import build_workflow_collaboration
 from extensions.application_services.workflow_draft import build_workflow_drafts
 from extensions.application_services.workflow_publication import build_workflow_publication
 from extensions.application_services.workflow_runs import build_workflow_runs
@@ -382,6 +383,7 @@ from services.workflow.run_queries import RunReader
 from services.workflow.versions import WorkflowVersions
 from services.workflow_app_log_contracts import WorkflowLogExportFilters
 from services.workflow_app_log_query_service import WorkflowAppLogQueryService
+from services.workflow_collaboration_service import WorkflowCollaborationService
 from services.workflow_run_agg import WorkflowRunAgg
 from services.workflow_run_service import WorkflowRunService
 from services.workflow_service import WorkflowService
@@ -534,6 +536,7 @@ class ApplicationServices:
     file_transfers: FileTransferService
     trial_apps: TrialAppServices
     workflow_run_archives: WorkflowRunArchiveService
+    workflow_collaboration: WorkflowCollaborationService
     workflow_versions: WorkflowVersions
     workflow_runs: WorkflowRunService
     workflow_events: WorkflowEventService
@@ -1250,6 +1253,9 @@ def build_application_services(
             runtime=explore_generation,
         ),
         workflow_run_archives=retention.archives,
+        workflow_collaboration=build_workflow_collaboration(
+            identity=account_services.identity, apps=console_apps, redis=redis, avatars=account_services.avatar
+        ),
         workflow_versions=build_workflow_versions(
             database_client, workflow_run_query_repository, workflow_agent_retirement
         ),
@@ -1331,4 +1337,9 @@ def init_app(app: Flask) -> None:
 
 def application_services() -> ApplicationServices:
     """Return the application services bound to the current Flask app."""
-    return cast(ApplicationServices, current_app.extensions[_EXTENSION_KEY])
+    return application_services_for(current_app)
+
+
+def application_services_for(app: Flask) -> ApplicationServices:
+    """Resolve the graph for an explicit app, including Socket.IO callbacks outside Flask requests."""
+    return cast(ApplicationServices, app.extensions[_EXTENSION_KEY])

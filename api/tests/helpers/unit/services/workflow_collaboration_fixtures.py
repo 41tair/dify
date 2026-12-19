@@ -9,8 +9,8 @@ from redis.lock import Lock
 from repositories.workflow_collaboration_repository import (
     _UPDATE_SESSION_GRAPH_ACTIVE_LUA,
     WorkflowCollaborationRepository,
-    WorkflowSessionInfo,
 )
+from services.workflow.collaboration_contracts import WorkflowSessionInfo
 
 
 class RedisState:

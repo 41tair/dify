@@ -685,6 +685,16 @@ class ConsoleAppRepository(
                 )
             )
 
+    def normal_app_maintainers(self, tenant_id: str, app_ids: Sequence[str]) -> dict[str, str | None]:
+        """Close the read before permission checks, billing or presence I/O. Absence differs from a null owner."""
+        if not app_ids:
+            return {}
+        statement = select(App.id, App.maintainer).where(
+            App.id.in_(app_ids), App.tenant_id == tenant_id, App.status == AppStatus.NORMAL
+        )
+        with self._session_factory() as session:
+            return {str(app_id): maintainer for app_id, maintainer in session.execute(statement)}
+
     def get_maintainer_id(self, workspace_id: str, resource_id: str, *, normal_only: bool = False) -> str | None:
         statement = select(App.maintainer).where(App.id == resource_id, App.tenant_id == workspace_id)
         if normal_only:

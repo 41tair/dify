@@ -353,7 +353,11 @@ def version_context(
     monkeypatch.setattr(app_release, "application_services", lambda: application_service_graph)
     _app_context(sqlite_session)
     return AppCallerContext(
-        tenant_id=WORKSPACE_ID, app_id=APP_ID, caller_id=ACCOUNT_ID, caller_role=CreatorUserRole.ACCOUNT
+        mode="workflow",
+        tenant_id=WORKSPACE_ID,
+        app_id=APP_ID,
+        caller_id=ACCOUNT_ID,
+        caller_role=CreatorUserRole.ACCOUNT,
     )
 
 

@@ -13,12 +13,11 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.orm import Session
-from werkzeug.exceptions import BadRequest, InternalServerError, NotFound
+from werkzeug.exceptions import InternalServerError, NotFound
 
 import services
 from adapters.app.features.file_upload import FileUploadConfigManager
 from adapters.files.access import DatabaseFileAccessController
-from configs import dify_config
 from constants.trigger import TRIGGER_SCHEDULE_NODE_TYPE
 from controllers.common.controller_schemas import DefaultBlockConfigQuery
 from controllers.common.fields import GeneratedAppResponse, SimpleResultResponse
@@ -43,16 +42,13 @@ from controllers.console.wraps import (
     model_validate,
     rbac_permission_required,
     setup_required,
-    with_current_tenant_id,
     with_current_user,
 )
 from controllers.web.error import InvokeRateLimitError as InvokeRateLimitHttpError
-from core.db.session_factory import session_factory
 from core.plugin.impl.exc import PluginInvokeError
 from core.workflow.nodes.human_input.entities import FormInputConfig, UserActionConfig
 from extensions.ext_application_services import application_services
 from extensions.ext_database import db
-from extensions.ext_redis import redis_client
 from factories import file_factory
 from fields.base import ResponseModel
 from fields.conversation_variable_fields import WorkflowConversationVariableResponse
@@ -75,9 +71,7 @@ from libs.login import login_required
 from models import Account, App
 from models.model import AppMode
 from models.workflow import Workflow
-from repositories.workflow_collaboration_repository import WORKFLOW_ONLINE_USERS_PREFIX
 from runtime_contracts.generation import InvokeFrom
-from services.app.access import resolve_app_access_filter
 from services.app_task_service import AppTaskService
 from services.errors.llm import InvokeRateLimitError
 from services.trigger.debug_service import TriggerDebugEvent
@@ -87,9 +81,6 @@ logger = logging.getLogger(__name__)
 
 _file_access_controller = DatabaseFileAccessController()
 LISTENING_RETRY_IN = 2000
-
-MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS = 1000
-WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE = 50
 
 
 class BaseWorkflowRunPayload(BaseModel):
@@ -127,35 +118,11 @@ class DraftWorkflowNodeRunPayload(BaseWorkflowRunPayload):
     query: str = ""
 
 
-class WorkflowOnlineUsersPayload(BaseModel):
-    app_ids: list[str] = Field(default_factory=list, description="App IDs")
-
-    @field_validator("app_ids")
-    @classmethod
-    def normalize_app_ids(cls, app_ids: list[str]) -> list[str]:
-        return list(dict.fromkeys(app_id.strip() for app_id in app_ids if app_id.strip()))
-
-
 class WorkflowTriggerRunErrorResponse(ResponseModel):
     """400 body when a draft trigger run fails; ``error`` is omitted when there is nothing user-facing to say."""
 
     status: Literal["error"]
     error: str | SkipJsonSchema[None] = None
-
-
-class WorkflowOnlineUser(ResponseModel):
-    user_id: str
-    username: str
-    avatar: str | None = None
-
-
-class WorkflowOnlineUsersByApp(ResponseModel):
-    app_id: str
-    users: list[WorkflowOnlineUser]
-
-
-class WorkflowOnlineUsersResponse(ResponseModel):
-    data: list[WorkflowOnlineUsersByApp]
 
 
 class DefaultBlockConfigItemResponse(ResponseModel):
@@ -208,7 +175,6 @@ register_schema_models(
     DraftWorkflowRunPayload,
     DraftWorkflowNodeRunPayload,
     DefaultBlockConfigQuery,
-    WorkflowOnlineUsersPayload,
     DraftWorkflowTriggerRunPayload,
     DraftWorkflowTriggerRunAllPayload,
 )
@@ -220,9 +186,6 @@ register_response_schema_models(
     PipelineVariableResponse,
     WorkflowEnvironmentVariableResponse,
     WorkflowResponse,
-    WorkflowOnlineUser,
-    WorkflowOnlineUsersByApp,
-    WorkflowOnlineUsersResponse,
     DefaultBlockConfigsResponse,
     DefaultBlockConfigResponse,
     HumanInputFormPreviewResponse,
@@ -1155,99 +1118,3 @@ class DraftWorkflowTriggerRunAllApi(Resource):
                     "status": "error",
                 }
             ), 400
-
-
-@console_ns.route("/apps/workflows/online-users")
-class WorkflowOnlineUsersApi(Resource):
-    @console_ns.expect(console_ns.models[WorkflowOnlineUsersPayload.__name__])
-    @console_ns.response(
-        200,
-        "Workflow online users retrieved successfully",
-        console_ns.models[WorkflowOnlineUsersResponse.__name__],
-    )
-    @console_ns.doc("get_workflow_online_users")
-    @console_ns.doc(description="Get workflow online users")
-    @setup_required
-    @login_required
-    @account_initialization_required
-    @with_current_user
-    @with_current_tenant_id
-    @model_validate(WorkflowOnlineUsersPayload)
-    def post(self, args: WorkflowOnlineUsersPayload, current_tenant_id: str, current_user: Account):
-        app_ids = args.app_ids
-        if len(app_ids) > MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS:
-            raise BadRequest(f"Maximum {MAX_WORKFLOW_ONLINE_USERS_REQUEST_IDS} app_ids are allowed per request.")
-
-        if not app_ids:
-            return {"data": []}
-
-        access_filter = None
-        if dify_config.RBAC_ENABLED:
-            access_filter = resolve_app_access_filter(current_tenant_id, current_user.id)
-        workflow_service = WorkflowService()
-        with session_factory.create_session() as session:
-            app_maintainers = workflow_service.get_tenant_app_maintainers(app_ids, current_tenant_id, session=session)
-
-        accessible_app_ids = set(app_maintainers)
-        if access_filter is not None:
-            accessible_app_ids = {
-                app_id
-                for app_id, maintainer in app_maintainers.items()
-                if access_filter.is_app_accessible(app_id, maintainer, current_user.id)
-            }
-        ordered_accessible_app_ids = [app_id for app_id in app_ids if app_id in accessible_app_ids]
-
-        users_json_by_app_id: dict[str, Any] = {}
-        for start_index in range(0, len(ordered_accessible_app_ids), WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE):
-            app_id_batch = ordered_accessible_app_ids[
-                start_index : start_index + WORKFLOW_ONLINE_USERS_REDIS_BATCH_SIZE
-            ]
-            pipe = redis_client.pipeline(transaction=False)
-            for app_id in app_id_batch:
-                pipe.hgetall(f"{WORKFLOW_ONLINE_USERS_PREFIX}{app_id}")
-
-            users_json_batch = pipe.execute()
-            for app_id, users_json in zip(app_id_batch, users_json_batch, strict=False):
-                users_json_by_app_id[app_id] = users_json
-
-        users_by_app_id: dict[str, list[dict[str, str]]] = {}
-        account_ids: list[str] = []
-        for app_id in ordered_accessible_app_ids:
-            users_json = users_json_by_app_id.get(app_id, {})
-
-            users: list[dict[str, str]] = []
-            for _, user_info_json in users_json.items():
-                try:
-                    user_info = json.loads(user_info_json)
-                except Exception:
-                    continue
-
-                if not isinstance(user_info, dict):
-                    continue
-
-                user_id = user_info.get("user_id")
-                username = user_info.get("username")
-                if not isinstance(user_id, str) or not isinstance(username, str):
-                    continue
-
-                users.append({"user_id": user_id, "username": username})
-                account_ids.append(user_id)
-            users_by_app_id[app_id] = users
-
-        avatar_urls: dict[str, str] = {}
-        if account_ids:
-            try:
-                avatar_urls = application_services().accounts.avatar.resolve_current_for_accounts(
-                    account_ids=tuple(dict.fromkeys(account_ids))
-                )
-            except Exception:
-                logger.warning("Failed to resolve workflow online user avatars", exc_info=True)
-        results = [
-            {
-                "app_id": app_id,
-                "users": [{**user, "avatar": avatar_urls.get(user["user_id"])} for user in users_by_app_id[app_id]],
-            }
-            for app_id in ordered_accessible_app_ids
-        ]
-
-        return WorkflowOnlineUsersResponse.model_validate({"data": results}).model_dump(mode="json")
