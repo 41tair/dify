@@ -155,8 +155,8 @@ def test_binary_validation_exchange_only_replaces_invalid_bytes_in_logs() -> Non
     assert _service(store, plugin).process("endpoint", lambda: request, _FAILURE) == reply
     assert store.operations == ["subscription", "draft", "log"]
     (log,) = store.logs
-    assert log.request[r"data"] == "\xff"
-    assert log.response[r"data"] == "answer\xfe"
+    assert log.request["data"] == r"\xff"
+    assert log.response["data"] == r"answer\xfe"
     assert not store.published
 
 
