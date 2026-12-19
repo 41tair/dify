@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager, suppress
 from datetime import datetime
 from typing import Protocol
 
+from enums.account import AccountStatus
 from services.account_email import normalize_email
 from services.account_errors import (
     AccountEmailDomainSuspendedError,
@@ -30,9 +31,6 @@ from services.entities.account_oauth_entities import (
     OAuthInvitationResult,
     OAuthSignInResult,
 )
-
-_BANNED_ACCOUNT_STATUS = "banned"
-_PENDING_ACCOUNT_STATUS = "pending"
 
 
 class OAuthProviderGateway(Protocol):
@@ -164,7 +162,7 @@ class AccountOAuthService:
                     self._provision_new_account_workspaces(account.id, account_claim)
                 else:
                     self._provision_owner_workspace_if_required(account.id, account_claim)
-            if account.status == _PENDING_ACCOUNT_STATUS:
+            if account.status == AccountStatus.PENDING:
                 account_claim.ensure_owned()
                 self._accounts.activate_pending(account.id, initialized_at=self._now())
                 account_claim.ensure_owned()
@@ -233,7 +231,7 @@ class AccountOAuthService:
             raise InvalidOAuthInvitationError
         if self._normalize_email(invitation.account_email) != self._normalize_email(identity.email):
             raise OAuthInvitationAccountMismatchError(invite_token)
-        if invitation.account_status == _BANNED_ACCOUNT_STATUS:
+        if invitation.account_status == AccountStatus.BANNED:
             raise OAuthAccountBannedError
 
         identity_claim.ensure_owned()
@@ -296,7 +294,7 @@ class AccountOAuthService:
 
     @staticmethod
     def _ensure_account_can_login(account: AccountSnapshot) -> None:
-        if account.status == _BANNED_ACCOUNT_STATUS:
+        if account.status == AccountStatus.BANNED:
             raise OAuthAccountBannedError
 
     def _provider(self, provider: str) -> OAuthProviderGateway:

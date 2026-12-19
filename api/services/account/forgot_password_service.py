@@ -101,10 +101,11 @@ class AccountForgotPasswordService:
         self,
         *,
         email: str,
-        language: str,
+        language: str | None,
         ip_address: str,
         require_account: bool = False,
     ) -> str:
+        """Send a reset code using the requested language, defaulting to English when omitted."""
         if self._security.is_ip_limited(ip_address):
             raise ForgotPasswordSendIPLimitedError
 
@@ -129,7 +130,7 @@ class AccountForgotPasswordService:
             self._notifications.send(
                 email=destination,
                 code=code,
-                language=language,
+                language=language if language is not None else "en-US",
                 account_exists=account is not None,
                 registration_allowed=registration_allowed,
             )

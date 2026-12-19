@@ -18,7 +18,6 @@ from werkzeug.test import TestResponse
 
 from controllers.console import bp as console_bp
 from controllers.console import wraps
-from controllers.console.auth import login as console_login
 from controllers.web import account_admission
 from controllers.web import bp as web_bp
 from extensions.ext_application_services import ApplicationServices
@@ -28,6 +27,9 @@ from libs.passport import PassportService
 from models.account import Account, AccountStatus
 from repositories.account.repository import SQLAlchemyAccountRepository
 from repositories.web_passport_repository import WebPassportRepository
+from services.account_errors import InvalidRefreshTokenError
+from services.entities.account_entities import AccountSessionTokens
+from services.entities.account_login_entities import LoginMode
 from services.web_authentication_adapters import PassportWebAppSessionGateway
 from services.web_identity_service import WebIdentityService
 from services.web_login_handoff import WebLoginHandoffService, WebLoginTarget
@@ -126,7 +128,11 @@ def handoff(
         console_web_url="https://console.example.com",
         now=lambda: clock[0],
     )
-    services = replace(identity_flow.services, web_login_handoff=handoff_service)
+    services = replace(
+        identity_flow.services,
+        web_login_handoff=handoff_service,
+        console_login=replace(identity_flow.services.console_login, web=handoff_service),
+    )
     monkeypatch.setattr(wraps, "_is_setup_completed", lambda: True)
     app = Flask("login-handoff")
     app.extensions["application_services"] = services
@@ -355,8 +361,6 @@ def test_personal_portal_login_rejects_invalid_console_identity(
 def test_personal_portal_login_refreshes_without_workspace(
     handoff: LoginHandoff, target: str | None, pkce: bool, sqlite_session: Session, mocker: MockerFixture
 ) -> None:
-    from services.entities.account_entities import AccountSessionTokens
-    from services.entities.account_login_entities import LoginMode
 
     refresh = mocker.patch.object(
         handoff.services.accounts.authentication,
@@ -381,9 +385,30 @@ def test_personal_portal_login_refreshes_without_workspace(
     assert _cookie_value(client, "__Host-refresh_token", domain="console.example.com") == "new-refresh"
 
 
-def test_personal_portal_login_falls_back_to_configured_console_base_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    apply_config_overrides(monkeypatch, APP_WEB_URL="", CONSOLE_WEB_URL="https://console.example.com/dify")
-    assert console_login._personal_portal_target("/my-apps") == "https://console.example.com/dify/my-apps"
+@pytest.mark.parametrize("invalid_refresh", [True, False])
+def test_failed_silent_refresh_does_not_expose_rotated_tokens(
+    handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch, invalid_refresh: bool
+) -> None:
+    """Both an invalid refresh token and an unusable replacement must leave the browser anonymous."""
+    calls: list[tuple[str, LoginMode]] = []
+
+    def refresh(refresh_token: str, *, mode: LoginMode) -> AccountSessionTokens:
+        calls.append((refresh_token, mode))
+        if invalid_refresh:
+            raise InvalidRefreshTokenError("Invalid refresh token")
+        return AccountSessionTokens("bad-access", "new-refresh", "csrf")
+
+    monkeypatch.setattr(handoff.services.accounts.authentication, "refresh", refresh)
+    client = handoff.app.test_client()
+    client.set_cookie("__Host-access_token", "expired", domain="console.example.com", secure=True)
+    client.set_cookie("__Host-refresh_token", "old-refresh", domain="console.example.com", secure=True)
+    response = client.get("/console/api/login?mode=end_user", base_url="https://console.example.com")
+
+    assert calls == [("old-refresh", LoginMode.END_USER)]
+    assert response.status_code == 200
+    assert _json(response) == {"logged_in": False, "redirect_url": None}
+    assert response.headers["Cache-Control"] == "no-store"
+    assert not response.headers.getlist("Set-Cookie")
 
 
 def test_portal_handoff_writes_only_a_host_scoped_webapp_cookie(handoff: LoginHandoff) -> None:
@@ -556,8 +581,6 @@ def test_account_switch_rejects_previous_account_passport(handoff: LoginHandoff)
 
 
 def test_silent_login_refreshes_without_workspace(handoff: LoginHandoff, mocker: MockerFixture) -> None:
-    from services.entities.account_entities import AccountSessionTokens
-    from services.entities.account_login_entities import LoginMode
 
     refresh = mocker.patch.object(
         handoff.services.accounts.authentication,
@@ -580,7 +603,6 @@ def test_silent_login_refreshes_without_workspace(handoff: LoginHandoff, mocker:
 def test_oauth_returns_through_webapp_signin_with_pkce_handoff(
     handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_oauth_entities import OAuthSignInResult
     from tests.unit_tests.controllers.console.auth.test_oauth import FakeOAuthService
 
@@ -660,7 +682,6 @@ def test_oauth_personal_portal_handoff_authenticates_profile_on_web_origin(
     target: str | None,
 ) -> None:
     from controllers.console.auth import oauth
-    from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_oauth_entities import OAuthSignInResult
     from tests.unit_tests.controllers.console.auth.test_oauth import FakeOAuthService
 
@@ -790,7 +811,6 @@ def test_handoff_storage_failure_has_documented_retryable_error(
 def test_concurrent_oauth_attempts_keep_separate_state_and_share_account_session(
     handoff: LoginHandoff, monkeypatch: pytest.MonkeyPatch, modes: tuple[str, str], reverse_callbacks: bool
 ) -> None:
-    from services.entities.account_entities import AccountSessionTokens
     from services.entities.account_oauth_entities import OAuthSignInResult
     from tests.unit_tests.controllers.console.auth.test_oauth import FakeOAuthService
 

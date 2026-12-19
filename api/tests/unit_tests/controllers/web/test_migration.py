@@ -32,7 +32,7 @@ from core.app.app_config.entities import (
 )
 from core.app.entities.app_invoke_entities import ChatAppGenerateEntity
 from enums import WebAppAccessMode
-from extensions.ext_application_services import build_webapp_access
+from extensions.ext_application_services import ApplicationServices, build_webapp_access
 from extensions.ext_redis import RedisClientWrapper, redis_client
 from libs.passport import PassportService
 from models.account import Account, AccountStatus
@@ -50,6 +50,7 @@ from repositories.web_migration_repository import WebMigrationRepository
 from repositories.web_passport_repository import WebPassportRepository
 from repositories.webapp_access_query_repository import WebAppAccessQueryRepository
 from runtime_contracts.generation import InvokeFrom as AppInvokeFrom
+from services.account.login_handoff import ConsoleLoginHandoff
 from services.app_task_service import AppTaskControlService
 from services.end_user_connections.entities import WebConnectionContext
 from services.end_user_connections.errors import ConnectionConflictError
@@ -77,6 +78,7 @@ class MigrationServices:
     end_user_connections: ConnectionService
     web_migration: WebMigrationService
     web_login_handoff: WebLoginHandoffService
+    console_login: ConsoleLoginHandoff
 
 
 @dataclass
@@ -118,6 +120,7 @@ def account_proof(signer: PassportService, account_id: str, *, expired: bool = F
 
 @pytest.fixture
 def harness(
+    application_service_graph: ApplicationServices,
     sqlite_session_factory: sessionmaker[Session],
     monkeypatch: pytest.MonkeyPatch,
     config_overrides: Callable[..., None],
@@ -198,6 +201,7 @@ def harness(
         access_token_expire_minutes=60,
     )
     services = MigrationServices(
+        console_login=application_service_graph.console_login,
         connection_selections=make_selection_service(oauth),
         web_identity=identity,
         web_passport=passports,
@@ -550,6 +554,7 @@ def test_login_is_exchanged_before_delayed_claim_confirmation(
         console_web_url="https://console.example.com",
         now=lambda: clock[0],
     )
+    services.console_login = replace(services.console_login, web=services.web_login_handoff)
     console_token = harness.signer.issue(
         {
             "sub": "Console API Passport",

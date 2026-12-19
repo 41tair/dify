@@ -5,7 +5,9 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Never, Protocol
 
+from constants.account_auth import ACCOUNT_ACTIVITY_REFRESH_INTERVAL
 from constants.languages import get_valid_language, language_timezone_mapping
+from enums.account import AccountStatus
 from services import account_errors
 from services.account_ports import AccountPasswordHasher
 from services.entities.account_entities import AccountSessionTokens, AccountSnapshot
@@ -20,7 +22,6 @@ from services.entities.account_login_entities import (
     PasswordLoginCommand,
     PasswordLoginCompletion,
     PasswordLoginResult,
-    RefreshAccountStatus,
 )
 from services.entities.auth_audit_entities import LoginFailureReason
 from services.errors.workspace import (
@@ -31,11 +32,18 @@ from services.errors.workspace import (
 )
 from services.workspace.contracts import WorkspaceActivation
 
-_BANNED_ACCOUNT_STATUS = "banned"
 _EMAIL_DOMAIN_SUSPENDED = "email_domain_suspended"
 
 
 class ConsoleAuthAccountRepository(Protocol):
+    def get_refresh_account_status(self, account_id: str, *, require_workspace: bool, now: datetime) -> str | None:
+        """Return the status or None for a missing account or required workspace."""
+        ...
+
+    def touch_activity(self, account_id: str, *, now: datetime, before: datetime, touch_updated_at: bool) -> None:
+        """Advance stale activity timestamps only when the previous activity predates before."""
+        ...
+
     def list_for_login(self, email: str) -> Sequence[LoginAccountSnapshot]: ...
 
     def complete_password_login(self, completion: PasswordLoginCompletion) -> bool: ...
@@ -93,10 +101,6 @@ class AccountSessionGateway(Protocol):
     def resolve_refresh_token(self, refresh_token: str) -> str | None: ...
 
     def rotate(self, *, refresh_token: str, account_id: str) -> AccountSessionTokens: ...
-
-
-class AccountRefreshPreparationGateway(Protocol):
-    def prepare(self, account_id: str, *, mode: LoginMode = LoginMode.CONSOLE) -> RefreshAccountStatus: ...
 
 
 class AccountProvisioningGateway(Protocol):
@@ -179,7 +183,6 @@ class ConsoleAuthenticationService:
         passwords: AccountPasswordHasher,
         human_verification: HumanVerificationGateway,
         sessions: AccountSessionGateway,
-        refresh_preparation: AccountRefreshPreparationGateway,
         account_provisioning: AccountProvisioningGateway,
         account_registration: AccountOnlyRegistrationGateway,
         workspace_provisioning: WorkspaceProvisioningGateway,
@@ -199,7 +202,6 @@ class ConsoleAuthenticationService:
         self._passwords = passwords
         self._human_verification = human_verification
         self._sessions = sessions
-        self._refresh_preparation = refresh_preparation
         self._account_provisioning = account_provisioning
         self._account_registration = account_registration
         self._workspace_provisioning = workspace_provisioning
@@ -393,7 +395,7 @@ class ConsoleAuthenticationService:
                         timezone=timezone,
                         ip_address=command.ip_address,
                         check_normalized_email=True,
-                        status="uninitialized",
+                        status=AccountStatus.UNINITIALIZED.value,
                         initialized=False,
                     )
                 except account_errors.SeatsLimitExceededError as exc:
@@ -425,20 +427,31 @@ class ConsoleAuthenticationService:
         tokens = self._issue_session(
             account_id=account_id,
             ip_address=command.ip_address,
-            activate_pending_account=account is not None and account.status == "pending",
+            activate_pending_account=account is not None and account.status == AccountStatus.PENDING,
         )
         self._security.reset_login_failures(normalized_email)
         return tokens
 
     def refresh(self, refresh_token: str, *, mode: LoginMode = LoginMode.CONSOLE) -> AccountSessionTokens:
+        """Recheck an existing session before rotation, requiring a workspace only for Console.
+
+        End User refresh must never select or provision a workspace. Rejected
+        credentials leave the activity timestamp and refresh token untouched.
+        """
         account_id = self._sessions.resolve_refresh_token(refresh_token)
         if account_id is None:
             raise account_errors.InvalidRefreshTokenError("Invalid refresh token")
-        refresh_status = self._refresh_preparation.prepare(account_id, mode=mode)
-        if refresh_status == RefreshAccountStatus.BANNED:
+        now = self._now()
+        refresh_status = self._accounts.get_refresh_account_status(
+            account_id, require_workspace=mode != LoginMode.END_USER, now=now
+        )
+        if refresh_status == AccountStatus.BANNED:
             raise account_errors.InvalidRefreshTokenError("Account is banned.")
-        if refresh_status == RefreshAccountStatus.NOT_FOUND:
+        if refresh_status is None:
             raise account_errors.InvalidRefreshTokenError("Invalid account")
+        self._accounts.touch_activity(
+            account_id, now=now, before=now - ACCOUNT_ACTIVITY_REFRESH_INTERVAL, touch_updated_at=False
+        )
         return self._sessions.rotate(refresh_token=refresh_token, account_id=account_id)
 
     def _password_login_completion(
@@ -449,7 +462,7 @@ class ConsoleAuthenticationService:
         invitation_token: str | None,
         normalized_email: str,
     ) -> PasswordLoginCompletion | None:
-        if account.status == _BANNED_ACCOUNT_STATUS:
+        if account.status == AccountStatus.BANNED:
             self._fail(
                 account_errors.LoginAccountBannedError(),
                 email=normalized_email,
@@ -468,7 +481,7 @@ class ConsoleAuthenticationService:
             password_salt=account.password_salt,
         ):
             return None
-        activate_pending_account = account.status == "pending"
+        activate_pending_account = account.status == AccountStatus.PENDING
         return PasswordLoginCompletion(
             account_id=account.id,
             password=password_update,
@@ -570,7 +583,7 @@ class ConsoleAuthenticationService:
         email: str,
         ip_address: str,
     ) -> None:
-        if account is not None and account.status == _BANNED_ACCOUNT_STATUS:
+        if account is not None and account.status == AccountStatus.BANNED:
             self._fail(
                 account_errors.LoginAccountBannedError(),
                 email=email,

@@ -5,7 +5,7 @@ import secrets
 import uuid
 from collections.abc import Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from hashlib import sha256
 from time import time
 from typing import assert_never, override
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from werkzeug.exceptions import Unauthorized
 
 from configs import dify_config
+from constants.account_auth import ACCOUNT_ACTIVITY_REFRESH_INTERVAL
 from enums import DeploymentEdition
 from enums.account import TenantAccountRole
 from extensions.ext_redis import RedisClientWrapper
@@ -100,7 +101,6 @@ _CHANGE_EMAIL_RATE_LIMIT_ATTEMPTS = 1
 _CHANGE_EMAIL_RATE_LIMIT_SECONDS = 60
 _ACCOUNT_DELETION_RATE_LIMIT_ATTEMPTS = 1
 _ACCOUNT_DELETION_RATE_LIMIT_SECONDS = 60
-_ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL = timedelta(minutes=10)
 
 _RELEASE_INVITATION_ACCEPTANCE_LUA = """
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -171,13 +171,13 @@ class AccountIdentityGateway:
         account_id = account.id
         if account.status == AccountStatus.BANNED:
             raise Unauthorized("Account is banned.")
-        before = now - _ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL
+        before = now - ACCOUNT_ACTIVITY_REFRESH_INTERVAL
         if account.last_active_at < before:
             try:
                 should_refresh = self._redis.set(
                     f"account_last_active_refresh:{account_id}",
                     1,
-                    ex=int(_ACCOUNT_LAST_ACTIVE_REFRESH_INTERVAL.total_seconds()),
+                    ex=int(ACCOUNT_ACTIVITY_REFRESH_INTERVAL.total_seconds()),
                     nx=True,
                 )
             except RedisError:

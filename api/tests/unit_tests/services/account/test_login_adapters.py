@@ -55,7 +55,6 @@ from services.entities.account_login_entities import (
     EmailCodeSendCommand,
     LoginMode,
     PasswordLoginCommand,
-    RefreshAccountStatus,
 )
 from services.errors.workspace import WorkspaceInvitationQuotaError
 from services.turnstile_service import TurnstileChallengeRejectedError, TurnstileUpstreamError
@@ -479,42 +478,6 @@ def test_workspace_provisioning_rejects_missing_account(
 
     with pytest.raises(account_errors.AccountNotFoundError):
         gateway.ensure_owner_workspace("missing-account")
-
-
-@pytest.mark.parametrize(
-    ("status", "with_workspace", "expected_status"),
-    [
-        (AccountStatus.ACTIVE, True, RefreshAccountStatus.READY),
-        (AccountStatus.ACTIVE, False, RefreshAccountStatus.NOT_FOUND),
-        (AccountStatus.BANNED, False, RefreshAccountStatus.BANNED),
-    ],
-)
-def test_refresh_preparation_gateway_owns_account_state_query(
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    status: AccountStatus,
-    with_workspace: bool,
-    expected_status: RefreshAccountStatus,
-) -> None:
-    account = _persist_account(sqlite_session)
-    account.status = status
-    if with_workspace:
-        tenant = Tenant(name="Workspace")
-        sqlite_session.add(tenant)
-        sqlite_session.add(
-            TenantAccountJoin(
-                tenant_id=tenant.id,
-                account_id=account.id,
-                role=TenantAccountRole.OWNER,
-                current=True,
-            )
-        )
-    sqlite_session.commit()
-    gateway = adapters.SQLAlchemyAccountRefreshPreparationGateway(
-        accounts=SQLAlchemyAccountRepository(sqlite_session_factory)
-    )
-
-    assert gateway.prepare("account-1") == expected_status
 
 
 @pytest.mark.parametrize(
@@ -998,23 +961,6 @@ def test_sign_in_with_invitation_issues_a_session_and_joins_only_on_acceptance(
         assert account.initialized_at is not None
         assert account.first_workspace_created_at is None
         assert account.name == ("Invitee" if status == AccountStatus.PENDING else "invitee")
-
-
-@pytest.mark.parametrize("status", [AccountStatus.UNINITIALIZED, AccountStatus.ACTIVE, AccountStatus.BANNED])
-def test_end_user_refresh_does_not_require_or_create_workspace(
-    sqlite_session: Session,
-    sqlite_session_factory: sessionmaker[Session],
-    status: AccountStatus,
-) -> None:
-    account = _persist_account(sqlite_session)
-    account.status = status
-    sqlite_session.commit()
-    gateway = adapters.SQLAlchemyAccountRefreshPreparationGateway(
-        accounts=SQLAlchemyAccountRepository(sqlite_session_factory)
-    )
-    expected = RefreshAccountStatus.BANNED if status == AccountStatus.BANNED else RefreshAccountStatus.READY
-    assert gateway.prepare(account.id, mode=LoginMode.END_USER) == expected
-    assert sqlite_session.scalar(select(TenantAccountJoin)) is None
 
 
 def test_end_user_email_login_creates_account_without_builder_resources(

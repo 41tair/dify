@@ -26,7 +26,7 @@ from tests.helpers.unit.config_override import apply_config_overrides
 class FakeForgotPasswordService:
     def __init__(self) -> None:
         self.error: Exception | None = None
-        self.send_arguments: dict[str, str] | None = None
+        self.send_arguments: dict[str, str | None] | None = None
         self.verify_arguments: dict[str, str] | None = None
         self.reset_arguments: dict[str, str] | None = None
 
@@ -38,7 +38,7 @@ class FakeForgotPasswordService:
         self,
         *,
         email: str,
-        language: str,
+        language: str | None,
         ip_address: str,
     ) -> str:
         self.send_arguments = {"email": email, "language": language, "ip_address": ip_address}
@@ -103,21 +103,6 @@ def test_send_parses_input_and_serializes_service_result(app: Flask, service: Fa
         "language": "zh-Hans",
         "ip_address": "127.0.0.1",
     }
-
-
-@pytest.mark.parametrize(("language", "expected"), [(None, "en-US"), ("ja-JP", "ja-JP")])
-def test_send_uses_requested_mail_locale_or_english(
-    app: Flask, service: FakeForgotPasswordService, language: str | None, expected: str
-) -> None:
-    with app.test_request_context(
-        "/forgot-password",
-        method="POST",
-        json={"email": "user@example.com", "language": language},
-    ):
-        forgot_password.ForgotPasswordSendEmailApi().post()
-
-    assert service.send_arguments is not None
-    assert service.send_arguments["language"] == expected
 
 
 @pytest.mark.parametrize(

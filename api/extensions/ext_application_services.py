@@ -26,7 +26,7 @@ from core.schemas.schema_manager import SchemaManager
 from core.tools.tool_file_manager import ToolFileManager
 from core.tools.tool_manager import ToolManager
 from enums import DeploymentEdition, WebAppAccessMode
-from extensions.application_services.account import AccountServices, build_account_services
+from extensions.application_services.account import AccountServices, build_account_services, build_console_login_handoff
 from extensions.application_services.agent import (
     AgentAppServices,
     build_agent_app_repository,
@@ -163,6 +163,7 @@ from services.account.forgot_password_service import (
     FORGOT_PASSWORD_SEND_RATE_LIMIT_WINDOW_SECONDS,
 )
 from services.account.login_adapters import RedisConsoleAuthSecurityGateway
+from services.account.login_handoff import ConsoleLoginHandoff
 from services.account_password_hasher import DefaultAccountPasswordHasher
 from services.agent.agent_tracing_config_service import AgentTracingConfigService
 from services.agent.app_composer import redact_published_agent_composer
@@ -538,6 +539,7 @@ class ApplicationServices:
     web_passport: WebPassportService[tuple[App, EndUser]]
     web_identity: WebIdentityService
     web_login_handoff: WebLoginHandoffService
+    console_login: ConsoleLoginHandoff
     connection_selections: ConnectionSelectionService
     end_user_connection_execution: ConnectionExecutionService
     end_user_connection_runtime: ConnectionRuntimeService
@@ -972,6 +974,17 @@ def build_application_services(
         database_client=database_client, retirement=workflow_agent_retirement
     )
 
+    web_login_handoff = WebLoginHandoffService(
+        grants=RedisWebLoginGrantStore(redis=redis),
+        onboarding=accounts,
+        apps=web_passport_repository,
+        identities=web_identity,
+        tokens=web_passport_tokens,
+        enabled=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
+        app_web_url=dify_config.APP_WEB_URL,
+        console_web_url=dify_config.CONSOLE_WEB_URL,
+        now=lambda: datetime.now(UTC),
+    )
     return ApplicationServices(
         consumer=build_consumer_service(
             database_client=database_client,
@@ -1335,17 +1348,8 @@ def build_application_services(
         inner_admission=inner_api.admission,
         inner_mail=InnerMailService(dispatch=enqueue_inner_mail),
         web_identity=web_identity,
-        web_login_handoff=WebLoginHandoffService(
-            grants=RedisWebLoginGrantStore(redis=redis),
-            onboarding=accounts,
-            apps=web_passport_repository,
-            identities=web_identity,
-            tokens=web_passport_tokens,
-            enabled=dify_config.WEBAPP_ACCOUNT_PASSPORT_ENABLED,
-            app_web_url=dify_config.APP_WEB_URL,
-            console_web_url=dify_config.CONSOLE_WEB_URL,
-            now=lambda: datetime.now(UTC),
-        ),
+        web_login_handoff=web_login_handoff,
+        console_login=build_console_login_handoff(accounts=account_services, web=web_login_handoff),
         connection_selections=build_end_user_connection_selections(database_client=database_client),
         end_user_connection_execution=ConnectionExecutionService(preflight=end_user_connection_preflight),
         end_user_connection_runtime=build_end_user_connection_runtime(

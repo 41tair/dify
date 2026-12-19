@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -18,7 +18,6 @@ from services.entities.account_login_entities import (
     LoginMode,
     PasswordLoginCommand,
     PasswordLoginCompletion,
-    RefreshAccountStatus,
 )
 from services.entities.auth_audit_entities import LoginFailureReason
 from services.errors.workspace import WorkSpaceNotAllowedCreateError, WorkspacesLimitExceededError
@@ -35,6 +34,17 @@ class FakeAccounts:
     session_prepared: bool = True
     completions: list[PasswordLoginCompletion] = field(default_factory=list)
     session_preparations: list[tuple[str, AccountSessionPreparation]] = field(default_factory=list)
+
+    refresh_status: str | None = "active"
+    refresh_queries: list[tuple[str, bool, datetime]] = field(default_factory=list)
+    touches: list[tuple[str, datetime, datetime, bool]] = field(default_factory=list)
+
+    def get_refresh_account_status(self, account_id: str, *, require_workspace: bool, now: datetime) -> str | None:
+        self.refresh_queries.append((account_id, require_workspace, now))
+        return self.refresh_status
+
+    def touch_activity(self, account_id: str, *, now: datetime, before: datetime, touch_updated_at: bool) -> None:
+        self.touches.append((account_id, now, before, touch_updated_at))
 
     def list_for_login(self, email: str) -> tuple[LoginAccountSnapshot, ...]:
         self.lookup_email = email
@@ -186,17 +196,6 @@ class FakeSessions:
 
 
 @dataclass
-class FakeRefreshPreparation:
-    status: RefreshAccountStatus = RefreshAccountStatus.READY
-    account_ids: list[str] = field(default_factory=list)
-
-    def prepare(self, account_id: str, *, mode: LoginMode = LoginMode.CONSOLE) -> RefreshAccountStatus:
-        del mode
-        self.account_ids.append(account_id)
-        return self.status
-
-
-@dataclass
 class FakeAccountProvisioning:
     failure: Exception | None = None
     calls: list[dict[str, str]] = field(default_factory=list)
@@ -329,7 +328,6 @@ class Dependencies:
     passwords: FakePasswords = field(default_factory=FakePasswords)
     human: FakeHumanVerification = field(default_factory=FakeHumanVerification)
     sessions: FakeSessions = field(default_factory=FakeSessions)
-    refresh_preparation: FakeRefreshPreparation = field(default_factory=FakeRefreshPreparation)
     accounts_provisioning: FakeAccountProvisioning = field(default_factory=FakeAccountProvisioning)
     workspaces_provisioning: FakeWorkspaceProvisioning = field(default_factory=FakeWorkspaceProvisioning)
     email_codes: FakeEmailCodes = field(default_factory=FakeEmailCodes)
@@ -352,7 +350,6 @@ class Dependencies:
             passwords=self.passwords,
             human_verification=self.human,
             sessions=self.sessions,
-            refresh_preparation=self.refresh_preparation,
             account_provisioning=self.accounts_provisioning,
             account_registration=self.accounts_provisioning,
             workspace_provisioning=self.workspaces_provisioning,
@@ -1071,38 +1068,41 @@ def test_reset_password_email_uses_shared_account_snapshot() -> None:
     assert dependencies.reset_emails.sent == [("account-1", "user@example.com", "ja-JP", True)]
 
 
-def test_logout_and_refresh_delegate_to_session_gateway() -> None:
+@pytest.mark.parametrize(("mode", "require_workspace"), [(LoginMode.CONSOLE, True), (LoginMode.END_USER, False)])
+def test_logout_and_refresh_delegate_to_session_gateway(mode: LoginMode, require_workspace: bool) -> None:
     dependencies = Dependencies()
     service = dependencies.service()
 
     service.logout(refresh_token="old-refresh")
 
     assert dependencies.sessions.revoked == ["old-refresh"]
-    assert service.refresh("old-refresh") == TOKENS
-    assert dependencies.refresh_preparation.account_ids == ["account-1"]
+    assert service.refresh("old-refresh", mode=mode) == TOKENS
+    assert dependencies.accounts.refresh_queries == [("account-1", require_workspace, LOGIN_TIME)]
+    assert dependencies.accounts.touches == [("account-1", LOGIN_TIME, LOGIN_TIME - timedelta(minutes=10), False)]
     assert dependencies.sessions.rotations == [("old-refresh", "account-1")]
 
 
 @pytest.mark.parametrize(
     ("refresh_account_id", "refresh_status", "message"),
     [
-        (None, RefreshAccountStatus.READY, "Invalid refresh token"),
-        ("account-1", RefreshAccountStatus.NOT_FOUND, "Invalid account"),
-        ("account-1", RefreshAccountStatus.BANNED, "Account is banned"),
+        (None, "active", "Invalid refresh token"),
+        ("account-1", None, "Invalid account"),
+        ("account-1", "banned", "Account is banned"),
     ],
 )
 def test_refresh_rejects_invalid_account_state(
     refresh_account_id: str | None,
-    refresh_status: RefreshAccountStatus,
+    refresh_status: str | None,
     message: str,
 ) -> None:
     dependencies = Dependencies()
     dependencies.sessions.refresh_account_id = refresh_account_id
-    dependencies.refresh_preparation.status = refresh_status
+    dependencies.accounts.refresh_status = refresh_status
 
     with pytest.raises(account_errors.InvalidRefreshTokenError, match=message):
         dependencies.service().refresh("old-refresh")
 
+    assert dependencies.accounts.touches == []
     assert dependencies.sessions.rotations == []
 
 

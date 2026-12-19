@@ -16,10 +16,12 @@ class EmailCodeChallengeStatus(StrEnum):
     EXHAUSTED = "exhausted"
 
 
-class RefreshAccountStatus(StrEnum):
-    READY = "ready"
-    NOT_FOUND = "not_found"
-    BANNED = "banned"
+@dataclass(frozen=True, slots=True)
+class PortalLoginTarget:
+    """An optional personal portal route and its optional Web-origin challenge."""
+
+    redirect_url: str | None
+    code_challenge: str | None
 
 
 @dataclass(frozen=True, slots=True)

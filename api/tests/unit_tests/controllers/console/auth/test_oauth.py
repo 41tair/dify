@@ -502,10 +502,3 @@ def test_end_user_oauth_preserves_registration_outcome_on_signin_resume(
         "redirect_url": ["/chatbot/app-code"],
         "oauth_new_user": [str(oauth_new_user).lower()],
     }
-
-
-@pytest.mark.parametrize("prefix", ["", "/console"])
-def test_end_user_oauth_resumes_relative_signin_on_console(config_overrides: Callable[..., None], prefix: str) -> None:
-    config_overrides(CONSOLE_WEB_URL=f"{CONSOLE_WEB_URL}/console", APP_WEB_URL="https://apps.example.com/web")
-    path = "/signin?is_end_user=1&redirect_url=%2Fmy-apps"
-    assert oauth_controller._end_user_return_target(f"{prefix}{path}") == f"{CONSOLE_WEB_URL}/console{path}"
